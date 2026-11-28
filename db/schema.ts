@@ -1,7 +1,8 @@
+import {floorAddressSql} from '../lib/warehouse-floor';
 import {sql} from "drizzle-orm";
 export * from './bale-schema';
 export * from './accounting-schema';
-import {sqliteTable,text,index,integer,uniqueIndex,check} from "drizzle-orm/sqlite-core";
+import {sqliteTable,text,index,integer,primaryKey,uniqueIndex,check} from "drizzle-orm/sqlite-core";
 export const records=sqliteTable("records",{id:text("id").primaryKey(),kind:text("kind").notNull(),payload:text("payload").notNull(),created:text("created").notNull()},t=>[index("idx_records_kind").on(t.kind),index("idx_records_kind_code").on(t.kind,sql`json_extract(${t.payload},'$.code')`)]);
 
 export const appIdentity=sqliteTable("app_identity",{id:text("id").primaryKey(),subject:text("subject").notNull().unique()});
@@ -133,8 +134,8 @@ export const flowEntities=sqliteTable('flow_entities',{
  index('idx_foreign_statement_match').on(sql`json_extract(${t.data},'$.account')`,sql`json_extract(${t.data},'$.currency')`,sql`json_extract(${t.data},'$.day')`).where(sql`type='foreign_statement_row'`)
 ]);
 export const flowSlots=sqliteTable('flow_slots',{
- location:text('location').primaryKey(),batchId:text('batch_id').notNull().references(()=>records.id),quantity:integer('quantity').notNull(),
-},t=>[check('flow_slot_nonnegative',sql`${t.quantity} >= 0`)]);
+ location:text('location').notNull(),batchId:text('batch_id').notNull().references(()=>records.id),quantity:integer('quantity').notNull(),note:text('note').notNull().default(''),
+},t=>[primaryKey({columns:[t.location,t.batchId]}),index('idx_flow_slots_batch').on(t.batchId),uniqueIndex('idx_flow_slots_shelf_location').on(t.location).where(sql`${t.quantity}>0 AND NOT ${sql.raw(floorAddressSql("location"))}`),check('flow_slot_nonnegative',sql`${t.quantity} >= 0`)]);
 
 export const assistantActions=sqliteTable('assistant_actions',{
  id:text('id').primaryKey(),owner:text('owner').notNull(),turnId:text('turn_id').notNull().references(()=>assistantTurns.id),tool:text('tool').notNull(),args:text('args').notNull(),state:text('state').notNull(),result:text('result'),created:text('created').notNull(),expires:text('expires').notNull(),

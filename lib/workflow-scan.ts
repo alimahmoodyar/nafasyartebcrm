@@ -168,7 +168,7 @@ async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWo
   if(candidates.length>20)throw new AccessError('چندین کار در جریان است. کار موردنظر را از کارتابل انبار انتخاب کنید.',409);
   const sources=candidates.map(row=>({...row,data:JSON.parse(row.data)}));
   const actions:ScanAction[]=materialProfileWork(centralStoreScanWorkspace,sources).map(row=>({
-   ...nav(row.id,row.title,row.section,row.target),warehouseId:sources.find(source=>source.id===row.sourceId)?.data.warehouseId
+   ...nav(row.id,row.title,row.section,row.target),sourceId:row.sourceId,warehouseId:sources.find(source=>source.id===row.sourceId)?.data.warehouseId
   }));
   actions.push(...await transferActions(u,batch,'batch',warehouses));
   const passport=await batchScanPassport(u,record,warehouses,actions.flatMap(action=>action.warehouseId?[action.warehouseId]:[]));
@@ -223,12 +223,12 @@ export async function resolveWorkflowScan(u:Session,raw:string,origin:string,wor
   const id=bs[0].id,rs=(await db.prepare("SELECT id,data FROM flow_entities WHERE type='receipt' AND id=? UNION ALL SELECT id,data FROM flow_entities WHERE type='receipt' AND json_extract(data,'$.batchId')=? AND id<>? LIMIT 2").bind(id,id,id).all()).results as any[];
   actions.push(...await transferActions(u,id,'batch'));
   if(rs.length>1)throw new AccessError('اتصال لیبل به رسید یکتا نیست.',409);
-  if(flowRole(u,'qc')){try{const q=await incomingQcForLabel(u,label.raw,origin);if(q.receipt)actions.push(nav('qc',q.canInspect?'کنترل کیفیت همین ردیف':'وضعیت کنترل کیفیت','warehouse',warehouseTarget('flow','qc-scan:'+encodeURIComponent(label.code),'receipts')))}catch(e){if(!(e instanceof AccessError)||![403,404].includes(e.status))throw e}}
+  if(flowRole(u,'qc')){try{const q=await incomingQcForLabel(u,label.raw,origin);if(q.receipt)actions.push({...nav('qc',q.canInspect?'کنترل کیفیت همین ردیف':'وضعیت کنترل کیفیت','warehouse',warehouseTarget('flow','qc-scan:'+encodeURIComponent(label.code),'receipts')),sourceId:q.receipt.id})}catch(e){if(!(e instanceof AccessError)||![403,404].includes(e.status))throw e}}
   const ws=flowRole(u,'inventory')?(await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory')):[];
   const passport=ws.length?await batchScanPassport(u,bs[0],ws,actions.flatMap(action=>action.warehouseId?[action.warehouseId]:[])):undefined;
   if(rs.length&&flowRole(u,'inventory')){const r=rs[0],d=JSON.parse(r.data);
    if((u.isAdmin||ws.some(w=>w.id===d.warehouseId))&&(!passport||['pending_qc','awaiting_qc_template','awaiting_warehouse','awaiting_relabel'].includes(d.state))){
-    actions.push({...nav('warehouse',d.state==='awaiting_warehouse'?'دریافت و جانمایی':d.state==='awaiting_relabel'?'تعویض لیبل اصلاح‌شده':'مشاهدهٔ ردیف دریافت و کارهای مجاز','warehouse',warehouseTarget('flow',r.id,'receipts')),warehouseId:d.warehouseId});
+    actions.push({...nav('warehouse',d.state==='awaiting_warehouse'?'دریافت و جانمایی':d.state==='awaiting_relabel'?'تعویض لیبل اصلاح‌شده':'مشاهدهٔ ردیف دریافت و کارهای مجاز','warehouse',warehouseTarget('flow',r.id,'receipts')),sourceId:r.id,warehouseId:d.warehouseId});
    }
   }
   if(!actions.length&&!passport)throw new AccessError('کار یا سابقهٔ مجازی برای این لیبل در نقش فعلی پیدا نشد.',404);

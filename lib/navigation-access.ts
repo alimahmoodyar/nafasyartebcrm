@@ -106,6 +106,7 @@ export function warehouseNavigation(user:Session){
   if(quality||production)add('receive','builds',quality?'کنترل سریالی محصول':'ثبت بچ‌های مصرفی محصول','flow','builds');
   if(production)add('returns','nonconforming','ثبت قطعه نامنطبق خط','flow','nonconforming');
   if(inventory&&materialScope.length||p.supplyRoles?.includes('engineering'))add('settings','materials','شناسنامه کالاها','flow','materials');
+  if(inventory&&warehouseAccess(u,'raw'))add('settings','floor-map','نقشهٔ کف سالن','warehouse','floor-map');
   if(u.isAdmin)add('settings','warehouses','انبارها و محل‌های نگهداری','flow','warehouses');
  }
  if(canOpenSection(u,'inventory')&&(!inventory||materialScope.length)){

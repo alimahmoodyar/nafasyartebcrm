@@ -43,19 +43,19 @@ export async function batchScanPassport(user:Session,batch:BatchRecord,warehouse
      (COALESCE(json_extract(r.data,'$.materialId'),'')='' OR json_extract(r.data,'$.materialId')=?)))
  ), stock AS (
   SELECT l.id batchId,CASE WHEN instr(s.location,'|')>0 THEN substr(s.location,1,instr(s.location,'|')-1) ELSE l.owner END warehouseId,
-   substr(s.location,instr(s.location,'|')+1) location,s.quantity
+   substr(s.location,instr(s.location,'|')+1) location,s.quantity,s.note
   FROM lots l JOIN flow_slots s ON s.batch_id=l.id WHERE ?=1 AND s.quantity>0
   UNION ALL
-  SELECT l.id,CASE WHEN b.warehouse='quarantine' THEN COALESCE(NULLIF(l.quarantine,''),l.owner) ELSE l.owner END,'',b.quantity
+  SELECT l.id,CASE WHEN b.warehouse='quarantine' THEN COALESCE(NULLIF(l.quarantine,''),l.owner) ELSE l.owner END,'',b.quantity,''
   FROM lots l JOIN inventory_balances b ON b.item_id=l.id
   WHERE b.quantity>0 AND ((?=1 AND b.warehouse='quarantine') OR
    (?=1 AND b.warehouse='raw' AND NOT EXISTS (SELECT 1 FROM flow_slots s WHERE s.batch_id=l.id)))
  )
- SELECT batchId,warehouseId,location,quantity FROM stock WHERE warehouseId IN (SELECT value FROM json_each(?))
+ SELECT batchId,warehouseId,location,quantity,note FROM stock WHERE warehouseId IN (SELECT value FROM json_each(?))
  ORDER BY warehouseId,location,batchId`)
  .bind(material?.id||'',material?.id||'',batch.id,productCode,productCode,material?.id||'',
   Number(warehouseAccess(user,'raw')),Number(warehouseAccess(user,'quarantine')),Number(warehouseAccess(user,'raw')),JSON.stringify(scoped.map(w=>w.id)))
- .all<{batchId:string;warehouseId:string;location:string;quantity:number}>();
+ .all<{batchId:string;warehouseId:string;location:string;quantity:number;note:string}>();
  const photo=material?await db.prepare(`SELECT id FROM flow_entities WHERE type='material_photo'
   AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.active')=1 ORDER BY created,id LIMIT 1`)
   .bind(material.id).first<{id:string}>():null;
@@ -64,7 +64,7 @@ export async function batchScanPassport(user:Session,batch:BatchRecord,warehouse
   const rows=stock.results.filter(s=>s.warehouseId===warehouse.id),batchRows=rows.filter(s=>s.batchId===batch.id);
   const uncounted=data.openingLabel&&!String(data.quantity??'').trim()&&!batchRows.length&&warehouse.id===owner;
   const locations:BatchScanPassport['warehouses'][number]['locations']=batchRows
-   .filter(s=>s.location).map(s=>({location:s.location,quantity:s.quantity/1000}));
+   .filter(s=>s.location).map(s=>({location:s.location,quantity:s.quantity/1000,...(s.note?{note:s.note}:{})}));
   if(uncounted&&data.openingLocation)locations.push({location:data.openingLocation,quantity:null});
   return {id:warehouse.id,name:warehouse.data.name,
    batchQuantity:uncounted?null:batchRows.reduce((total,row)=>total+row.quantity,0)/1000,

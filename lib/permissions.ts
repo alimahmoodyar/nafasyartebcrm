@@ -208,3 +208,7 @@ export function accessPermissions(p:Permissions):Permissions {
 export function storedAccessPermissions(value:string):Permissions {
  try{return accessPermissions(JSON.parse(value))}catch{return {read:[],write:[],eventStages:[],finance:'none'}}
 }
+
+export function internalWarehouseUser({isAdmin,permissions:p}:Pick<Session,'isAdmin'|'permissions'>){
+ return isAdmin||!p.hospitalCenterId&&!p.salesAgentId&&!p.serviceAgentId&&!p.qmsRoles?.includes('observer')&&!p.salesRoles?.includes('agent')&&!p.serviceRoles?.includes('agent');
+}

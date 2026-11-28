@@ -1,6 +1,7 @@
 // Isolated training tables. Keep aligned with schema.ts; verified by training tests.
+import {floorAddressSql} from '../lib/warehouse-floor';
 import {sql} from "drizzle-orm";
-import {sqliteTable,text,index,integer,uniqueIndex,check} from "drizzle-orm/sqlite-core";
+import {sqliteTable,text,index,integer,primaryKey,uniqueIndex,check} from "drizzle-orm/sqlite-core";
 export const trainingRecords=sqliteTable("training_records",{id:text("id").primaryKey(),kind:text("kind").notNull(),payload:text("payload").notNull(),created:text("created").notNull()},t=>[index("training_idx_records_kind").on(t.kind)]);
 
 export const trainingAppIdentity=sqliteTable("training_app_identity",{id:text("id").primaryKey(),subject:text("subject").notNull().unique()});
@@ -114,8 +115,8 @@ export const trainingFlowEntities=sqliteTable('training_flow_entities',{
  id:text('id').primaryKey(),type:text('type').notNull(),data:text('data').notNull(),revision:integer('revision').notNull().default(1),created:text('created').notNull(),updated:text('updated').notNull(),
 },t=>[index('training_idx_flow_type').on(t.type)]);
 export const trainingFlowSlots=sqliteTable('training_flow_slots',{
- location:text('location').primaryKey(),batchId:text('batch_id').notNull().references(()=>trainingRecords.id),quantity:integer('quantity').notNull(),
-},t=>[check('training_flow_slot_nonnegative',sql`${t.quantity} >= 0`)]);
+ location:text('location').notNull(),batchId:text('batch_id').notNull().references(()=>trainingRecords.id),quantity:integer('quantity').notNull(),note:text('note').notNull().default(''),
+},t=>[primaryKey({columns:[t.location,t.batchId]}),index('idx_training_flow_slots_batch').on(t.batchId),uniqueIndex('idx_training_flow_slots_shelf_location').on(t.location).where(sql`${t.quantity}>0 AND NOT ${sql.raw(floorAddressSql("location"))}`),check('training_flow_slot_nonnegative',sql`${t.quantity} >= 0`)]);
 
 export const trainingAssistantActions=sqliteTable('training_assistant_actions',{
  id:text('id').primaryKey(),owner:text('owner').notNull(),turnId:text('turn_id').notNull().references(()=>trainingAssistantTurns.id),tool:text('tool').notNull(),args:text('args').notNull(),state:text('state').notNull(),result:text('result'),created:text('created').notNull(),expires:text('expires').notNull(),

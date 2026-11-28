@@ -162,5 +162,47 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  const editForm=workspace.operationForm(warehouseTool,{warehouseId:parent.id,revision:byId(parent.id).revision,name:'Preserve current policy'},'flow','ویرایش');assert.equal(editForm.args.directReceiptEnabled,undefined,'Partial assistant edits preserve the current server policy');
  const mcpCount=entities('material_warehouse').length;await catalog.executeTool('save_material_warehouse',{id:crypto.randomUUID(),confirmed:true,...config('MCP receiving','storage',true)},base,token);assert.equal(entities('material_warehouse').length,mcpCount+2,'MCP creates the same atomic receiving parent and child');
  assert.equal(catalog.tools.find(t=>t.name==='initialize_batch_stock').inputSchema.properties.to.enum.join(','),'quarantine');await assert.rejects(()=>catalog.executeTool('receive_material_batch',{id:crypto.randomUUID(),confirmed:true,...receipt(line.id),maker:'',manufacturerLot:'',purchase:'',specs:'',discrepancyNotes:'',purchaseOrderId:''},base,token),e=>e.status===400);
+ await op(admin,'warehouse',config('Floor store','storage',true));
+ const floorStore=entities('material_warehouse').find(w=>w.data.name==='Floor store');
+ assert.ok(floorStore);
+ const floorOperator=actor('floor-inv',[{warehouseId:floorStore.id,role:'inventory'}]);
+ const floorInspector=actor('floor-qc',[{warehouseId:floorStore.data.quarantineWarehouseId,role:'qc'}]);
+ await op(admin,'material',{revision:0,code:'13',name:'Floor carton',unit:'عدد',specs:'',fields});
+ const carton=entities('material').find(row=>row.data.code==='13'),bay='F-01-05';
+ await op(floorOperator,'material_location',{materialId:carton.id,warehouseId:floorStore.id,location:bay,locationNote:'پیش‌فرض کنار ستون',revision:carton.revision});
+ assert.equal(byId(carton.id).data.defaultLocations[floorStore.id],bay);
+ const floorBatches=[];
+ for(const [material,quantity,note] of [[carton,'5','کنار ستون'],[m,'7','سمت ورودی'],[m,'3','سمت چپ']]){
+  const oldLots=new Set(entities('receipt').map(row=>row.id));
+  const incoming=await op(floorOperator,'receipt',{...receipt(floorStore.id),materialId:material.id,
+   quantity,invoiceQuantity:quantity,supplier:'Floor receipt '+note});
+  const lot=entities('receipt').find(row=>row.data.warehouseId===floorStore.id&&!oldLots.has(row.id));
+  assert.ok(lot,incoming.body.id);
+  await op(floorInspector,'incoming_qc',{receiptId:lot.id,accepted:quantity,values:{quality:'pass'},notes:'تأیید نمونه'});
+  await op(floorOperator,'shelve',{receiptId:lot.id,materialRevision:byId(material.id).revision,placed:true,placements:[{location:'F-01-25',quantity,note}]},400);
+  const placement=await op(floorOperator,'shelve',{receiptId:lot.id,materialRevision:byId(material.id).revision,placed:true,placements:[{location:bay,quantity,note}]});
+  const replay=await context.run(floorOperator,()=>flow.POST(request('/api/flow','POST',placement.body)));
+  assert.equal(replay.status,200);
+  assert.equal(balance(lot.id,'raw'),Number(quantity)*1000);
+  floorBatches.push({id:lot.id,quantity:Number(quantity),note});
+ }
+ const floorRoute=load('app/api/warehouse/floor/route.ts');
+ const floorAddress='/api/warehouse/floor?warehouseId='+encodeURIComponent(floorStore.id);
+ const floorResult=await context.run(floorOperator,()=>floorRoute.GET(request(floorAddress,'GET')));
+ assert.equal(floorResult.status,200,await floorResult.clone().text());
+ const floorData=await floorResult.json();
+ assert.equal(floorData.stock.length,3);
+ assert.deepEqual(floorData.stock.map(({quantity,note,location})=>[quantity,note,location]).sort(),floorBatches.map(({quantity,note})=>[quantity,note,bay]).sort());
+ assert.equal((await context.run(inv,()=>floorRoute.GET(request(floorAddress,'GET')))).status,403);
+ const snapshots=await context.run(floorOperator,()=>load('lib/inventory-counts.ts').countItems(floorStore.id));
+ assert.equal(new Set(snapshots.map(item=>item.key)).size,3);
+ const slots=sql.prepare('SELECT batch_id,quantity,note FROM flow_slots WHERE location=? ORDER BY batch_id').all(floorStore.id+'|'+bay);
+ assert.equal(slots.length,3);
+ assert.deepEqual(slots.map(row=>[row.batch_id,row.quantity,row.note]),floorBatches.map(({id,quantity,note})=>[id,quantity*1000,note]).sort());
+ const firstCode=JSON.parse(sql.prepare('SELECT payload FROM records WHERE id=?').get(floorBatches[0].id).payload).code;
+ const scanFloor=load('app/api/workflow-scan/route.ts'),scanned=await context.run(floorOperator,()=>scanFloor.GET(request('/api/workflow-scan?code='+firstCode,'GET')));
+ assert.equal(scanned.status,200,await scanned.clone().text());
+ assert.deepEqual((await scanned.json()).passport.warehouses[0].locations,[{location:bay,quantity:5,note:'کنار ستون'}]);
+ console.log('PASS shared floor bay: three batches across two items, independent quantities and notes, no overwrite on retry, scoped map, counts and scan.');
  console.log('PASS direct material entry law: explicit receiving flag, no line/unconfigured/admin/MCP bypass, atomic internal quarantine definition, scoped inspector/tasks, split QC then shelf, physical stock attribution, opening stock also quarantined, replay, disabled config, freeze/reset/FK integrity.');
 })().catch(e=>{console.error(e);process.exitCode=1});

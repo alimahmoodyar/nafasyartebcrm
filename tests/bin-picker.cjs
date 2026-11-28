@@ -5,8 +5,10 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname,'../components/trace/batch-placement.tsx'),'utf8');
 const exportsForTest = {};
+const floor = {};
+vm.runInNewContext(ts.transpile(fs.readFileSync(path.join(__dirname,'../lib/warehouse-floor.ts'),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}),{exports:floor});
 vm.runInNewContext(ts.transpile(source,{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}),{
- exports:exportsForTest, require:id=>id==='@/lib/production'?{}:require(id)
+ exports:exportsForTest, require:id=>id==='@/lib/production'?{}:id==='@/lib/warehouse-floor'?floor:id==='./warehouse-floor-map'?{}:require(id)
 });
 function fields(node) {
  if (Array.isArray(node)) return node.flatMap(fields);

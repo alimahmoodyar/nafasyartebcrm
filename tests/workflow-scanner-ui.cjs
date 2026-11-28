@@ -1,7 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),React=require('react'),{webcrypto}=require('node:crypto');
 const listeners=new Map();const win={addEventListener:(k,fn)=>listeners.set(k,fn),removeEventListener:k=>listeners.delete(k),dispatchEvent:e=>listeners.get(e.type)?.(e),location:{origin:'https://test.local'}};
 const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,postReply=null,calls=[];
-const react={...React,useId:()=>'test-region',useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef:init=>{const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect:(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old[j]))effects.push(fn);slots[i]=deps}};
+let scanContext=null;
+const react={...React,useContext:()=>scanContext,useId:()=>'test-region',useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef:init=>{const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect:(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old[j]))effects.push(fn);slots[i]=deps}};
 function leaf(name){return leaves[name]||(leaves[name]=function TestLeaf(){return null})}
 function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});if(n.startsWith('./')||n.includes('components/')||n.startsWith('./')&&/(warehouse-(hub|returns-panel|stock-panel)|personal-home|production-panel|material-flow)\.tsx$/.test(file))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(fs.existsSync(p+'.ts')?p+'.ts':p+'.tsx')},fetch:async (url,options={})=>{calls.push({url,...options});return options.method?postReply||reply:reply},crypto:webcrypto,URL,URLSearchParams,Date,Intl,JSON,Map,Set,BigInt,console,window:win,Event,CustomEvent,localStorage:{getItem:()=>JSON.stringify(['sales','flow','inventory','batch','fulfillment','personnel']),setItem(){}}},{filename:file});return exports;}
 
@@ -41,15 +42,17 @@ async function scanFixture(actions){
 }
 let result=await scanFixture([]);
 assert.equal(nodes(result).find(n=>n.type===leaves.BatchScanPassportView).props.passport,passport);
-const exact={...nav,warehouseId:'workshop'};
+const exact={...nav,warehouseId:'workshop',sourceId:'warehouse-receipt-1'};
 await scanFixture([exact]);
 assert.deepEqual(navigated.at(-1).slice(0,2),['warehouse','exact']);
 assert.equal(navigated.at(-1)[2].warehouseId,'workshop');
+assert.equal(navigated.at(-1)[2].sourceId,'warehouse-receipt-1');
 assert.equal(navigated.at(-1)[2].hasChoices,false);
 const lastNavigation=navigated.length;
 const transfer={id:'move',kind:'transfer',title:'Transfer',target:'move-2',warehouseId:'store'};
 result=await scanFixture([exact,transfer]);
 assert.equal(navigated.length,lastNavigation);
+assert.equal(nodes(result).find(n=>n.type===leaves.BatchScanProcessPassport).props.context.passport,passport);
 nodes(result).find(n=>n.type==='button'&&text(n).startsWith('Transfer')).props.onClick();
 result=tree();
 assert.equal(nodes(result).find(n=>n.type===leaves.WarehouseOperations).props.initialTransferId,'move-2');
@@ -57,7 +60,8 @@ assert.equal(nodes(result).find(n=>n.type===leaves.BatchScanProcessPassport).pro
 nodes(result).find(n=>n.type==='button'&&text(n)==='بازگشت به فهرست فرایندها').props.onClick();
 nodes(tree()).find(n=>n.type==='button'&&text(n).startsWith('Receive')).props.onClick();
 assert.equal(navigated.at(-1)[2].hasChoices,true);
-const {BatchScanPassportView,BatchScanProcessPassport}=load('components/trace/batch-scan-passport.tsx');
+assert.equal(navigated.at(-1)[2].scanCode,passport.batchCode,'Camera rescans retain the actual code even without typing it');
+const {BatchScanPassportView,BatchScanProcessPassport,BatchScanFormPassport}=load('components/trace/batch-scan-passport.tsx');
 slots=[];cursor=0;
 const detail=BatchScanPassportView({passport,warehouseId:'store'});
 assert.equal(nodes(detail).find(n=>n.type==='img').props.src,'/api/material-photos?materialId=filter&id=photo-1&thumb=1');
@@ -71,6 +75,13 @@ toggle.props.onClick();
 const opened=nodes(pane()).find(n=>n.type===BatchScanPassportView);
 assert.equal(opened.props.warehouseId,'workshop');
 assert.equal(opened.props.passport,passport);
+scanContext=navigated.at(-1)[2];
+assert.equal(BatchScanFormPassport({sourceId:'another-transaction'}),null);
+const inside=BatchScanFormPassport({sourceId:'warehouse-receipt-1'});
+assert.equal(inside.type,BatchScanProcessPassport);
+assert.equal(inside.props.insideForm,true);
+assert.equal(inside.props.context.warehouseId,'workshop');
+scanContext=null;
 // The generic role shell also delegates scanning to each operational panel.
 const {RoleTestingPanel}=load('components/trace/role-testing-panel.tsx');slots=[[],{activeProfile:'custodian',profile:{id:'custodian',title:'اموال‌دار',group:'اداری و اموال',operational:true,links:[{title:'مدیریت اموال، تحویل و پیگیری',section:'assets'}],workflowRoles:[],gaps:[]},work:[],unverified:[],personalPreview:false},'',false,'',null,[],''];cursor=0;effects=[];
 const role=RoleTestingPanel({targetId:'custodian',onNavigate(){},onProfile(){}});

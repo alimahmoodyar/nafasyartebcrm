@@ -5,7 +5,9 @@ import {warehouseDisplayName} from '@/lib/warehouse-tree';
 import {captureForm} from '@/lib/form-control';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
-import {warehouseDirectory,warehouseMember,storageLocation,displayLocation} from '@/lib/material-warehouses';
+import {warehouseDirectory,warehouseMember,storageLocation,displayLocation,stockSlotUpsert} from '@/lib/material-warehouses';
+import {isFloorLocation,validWarehouseLocation} from '@/lib/warehouse-floor';
+import {allocationSlotKey} from '@/lib/material-issue';
 import {slotWarehouse,ownsSlot,internalWarehouseUser} from '@/lib/warehouse-custody';
 import {warehouseAccess,flowRole,entity} from '@/lib/material-flow';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -23,7 +25,7 @@ async function get(){try{
  const balances=(await db.prepare('SELECT * FROM inventory_balances WHERE quantity>0').all()).results as any[],slots=(await db.prepare('SELECT * FROM flow_slots WHERE quantity>0').all()).results as any[],stock:any[]=[];
  for(const s of slots){const receipt=all.find(r=>r.id===s.batch_id&&r.type==='receipt'),wid=slotWarehouse(s.location,receipt?.data.warehouseId||''),r=records.find(r=>r.id===s.batch_id&&r.kind==='batch');if(!r||!ownIds.has(wid)||!warehouseAccess(u,'raw')||receipt?.data.state!=='stored'||r.data.status!=='تأیید'||receipt.data.expiry&&receipt.data.expiry<tehranDay())continue;
  const held:any=await db.prepare("SELECT COALESCE(SUM(quantity),0) AS n FROM sourcing_holds WHERE source_type='stock' AND source_id=?").bind(r.id).first(),raw=balances.find(b=>b.item_id===r.id&&b.warehouse==='raw')?.quantity||0;
- stock.push({key:s.location,itemId:r.id,kind:'batch',name:r.data.part,code:r.data.code,itemCode:r.data.partCode||'',unit:r.data.unit,warehouseId:wid,location:s.location,quantity:Math.min(s.quantity,Math.max(0,raw-(held?.n||0)))});
+ stock.push({key:allocationSlotKey(s.location,r.id),itemId:r.id,kind:'batch',name:r.data.part,code:r.data.code,itemCode:r.data.partCode||'',unit:r.data.unit,warehouseId:wid,location:s.location,quantity:Math.min(s.quantity,Math.max(0,raw-(held?.n||0)))});
  }
  if(warehouseAccess(u,'finished'))for(const b of all.filter(r=>r.type==='build'&&r.data.state==='finished')){const r=records.find(r=>r.id===b.id&&r.kind==='device');if(!r||!balances.some(x=>x.item_id===r.id&&x.warehouse==='finished'&&x.quantity===1000)||!(ownIds.has(b.data.warehouseId)||u.isAdmin&&!b.data.warehouseId))continue;stock.push({key:r.id,itemId:r.id,kind:'device',name:r.data.productName||r.data.model,code:r.data.code,itemCode:r.data.productCode||records.find(p=>p.kind==='product'&&p.id===r.data.product)?.data.code||'',unit:'دستگاه',warehouseId:b.data.warehouseId||'',location:'',quantity:1000});}
  const historicalIds=new Set(ws.filter(w=>warehouseMember(u,w,'inventory')).map(w=>w.id));const transfers=all.filter(r=>r.type==='warehouse_transfer'&&(u.isAdmin||historicalIds.has(r.data.fromWarehouseId)||historicalIds.has(r.data.toWarehouseId))).map(r=>({...r,canReceive:r.data.state==='pending'&&ownIds.has(r.data.toWarehouseId)&&warehouseAccess(u,r.data.kind==='batch'?'raw':'finished'),canCancel:r.data.state==='pending'&&ownIds.has(r.data.fromWarehouseId)&&warehouseAccess(u,r.data.kind==='batch'?'raw':'finished')}));
@@ -41,7 +43,13 @@ async function post(request:Request){try{
  const put=(eid:string,type:string,data:any,old?:any)=>stmts.push(old?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),now,eid,old.revision):db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(eid,type,JSON.stringify(data),now,now));
  const countMovements:CountMovement[]=[];
  const entry=(item:string,stage:string,q:number)=>{countMovements.push({itemId:item,stage,delta:q});touched.push(item);stmts.push(db.prepare('INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,?,0) ON CONFLICT(item_id,warehouse) DO NOTHING').bind(item+'@'+stage,item,stage),db.prepare('UPDATE inventory_balances SET quantity=quantity+? WHERE item_id=? AND warehouse=?').bind(q,item,stage),db.prepare('INSERT INTO inventory_entries(id,operation_id,item_id,warehouse,delta) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),id,item,stage,q));};
- const place=(wid:string,loc:any,item:string,q:number)=>{const w=warehouse(wid,true),name=text(loc,100);if(name.includes('|')||! /^[^\s]+-[^\s]+-[^\s]+-[^\s]+$/.test(name)||w.data.locations.length&&!w.data.locations.includes(name))fail('محل معتبر همین انبار انتخاب کنید.');const key=storageLocation(w.id,name);guard('NOT EXISTS(SELECT 1 FROM flow_slots WHERE location=? AND quantity>0 AND batch_id<>?)',key,item);stmts.push(db.prepare('INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?) ON CONFLICT(location) DO UPDATE SET batch_id=excluded.batch_id,quantity=flow_slots.quantity+excluded.quantity').bind(key,item,q));};
+ const place=(wid:string,loc:unknown,item:string,q:number,note:string|null)=>{
+  const w=warehouse(wid,true),name=text(loc,100);
+  if(!validWarehouseLocation(name,w.data.locations||[]))fail('محل معتبر همین انبار انتخاب کنید.');
+  const key=storageLocation(w.id,name);
+  if(!isFloorLocation(name))guard('NOT EXISTS(SELECT 1 FROM flow_slots WHERE location=? AND quantity>0 AND batch_id<>?)',key,item);
+  stmts.push(db.prepare(stockSlotUpsert).bind(key,item,q,note));
+ };
  if(b.mode==='send'){
  const itemId=text(b.itemId),r:any=await db.prepare("SELECT * FROM records WHERE id=? AND kind IN ('batch','device')").bind(itemId).first();if(!r)fail('کالا یا محصول پیدا نشد.');const data=JSON.parse(r.payload);guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',r.id,r.payload);
  if(b.notes!==undefined&&(typeof b.notes!=='string'||b.notes.length>2000))fail('توضیحات باید حداکثر ۲۰۰۰ نویسه باشد.');
@@ -53,8 +61,9 @@ async function post(request:Request){try{
  }
  entry(r.id,'warehouse_transit:'+id,quantity);put(id,'warehouse_transfer',{itemId:r.id,kind:r.kind,name:data.part||data.productName||data.model,code:data.code,unit:data.unit||'دستگاه',quantity,fromWarehouseId:from.id,toWarehouseId:to.id,sourceLocation,state:'pending',by:u.name,actor:u.userId,at:now,notes:typeof b.notes==='string'?b.notes.slice(0,2000):''});
  }else if(b.mode==='receive'||b.mode==='cancel'){
+ if(b.locationNote!==undefined&&(typeof b.locationNote!=='string'||b.locationNote.length>500))fail('یادداشت محل حداکثر ۵۰۰ نویسه است.');
  const transfer=await get(text(b.transferId),'warehouse_transfer'),d=transfer.data;if(d.state!=='pending')fail('این انتقال قبلاً تعیین تکلیف شده است.',409);const cancel=b.mode==='cancel',wid=cancel?d.fromWarehouseId:d.toWarehouseId;warehouse(wid,true);await assertWarehouseNotCounting(db,wid);const stage=d.kind==='batch'?'raw':'finished';if(!warehouseAccess(u,stage))fail('دسترسی نوع موجودی لازم است.',403);
- if(d.kind==='batch'){if(!cancel){const receipt=await get(d.itemId,'receipt'),batch:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='batch'").bind(d.itemId).first();if(!batch||JSON.parse(batch.payload).status!=='تأیید'||receipt.data.state!=='stored'||receipt.data.expiry&&receipt.data.expiry<tehranDay())fail('بچ دیگر قابل دریافت در موجودی آماده مصرف نیست؛ ابتدا تعیین تکلیف شود.');guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',d.itemId,batch.payload);}place(wid,cancel?displayLocation(d.sourceLocation):b.location,d.itemId,d.quantity);}else{const build=await get(d.itemId,'build');if(build.data.state!=='warehouse_transit'||build.data.warehouseTransferId!==transfer.id)fail('وضعیت محصول تغییر کرده است.',409);put(d.itemId,'build',{...build.data,state:'finished',warehouseId:wid,warehouseTransferId:null},build);}
+ if(d.kind==='batch'){if(!cancel){const receipt=await get(d.itemId,'receipt'),batch:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='batch'").bind(d.itemId).first();if(!batch||JSON.parse(batch.payload).status!=='تأیید'||receipt.data.state!=='stored'||receipt.data.expiry&&receipt.data.expiry<tehranDay())fail('بچ دیگر قابل دریافت در موجودی آماده مصرف نیست؛ ابتدا تعیین تکلیف شود.');guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',d.itemId,batch.payload);}place(wid,cancel?displayLocation(d.sourceLocation):b.location,d.itemId,d.quantity,cancel?null:b.locationNote?.trim()??null);}else{const build=await get(d.itemId,'build');if(build.data.state!=='warehouse_transit'||build.data.warehouseTransferId!==transfer.id)fail('وضعیت محصول تغییر کرده است.',409);put(d.itemId,'build',{...build.data,state:'finished',warehouseId:wid,warehouseTransferId:null},build);}
  entry(d.itemId,'warehouse_transit:'+transfer.id,-d.quantity);entry(d.itemId,stage,d.quantity);put(transfer.id,'warehouse_transfer',{...d,state:cancel?'cancelled':'received',resolvedBy:u.name,resolvedActor:u.userId,resolvedAt:now,location:cancel?d.sourceLocation:d.kind==='batch'?storageLocation(wid,b.location):''},transfer);
  }else fail('نوع عملیات معتبر نیست.');
  const forms=await captureForm(id,'warehouse.'+b.mode,b,u);

@@ -43,7 +43,7 @@ export function centralWarehouseMenus(user:Session):WarehouseMenu[]{
    count('دوره‌های باز شمارش','inventory-counts:open'),count('مغایرت‌ها و سوابق','inventory-counts:history'),
   ]),
   group('locations','شناسنامه و محل کالا',[
-   entry('materials','شناسنامهٔ کالاها'),
+   entry('materials','شناسنامهٔ کالاها'),entry('floor-map'),
   ]),
  ].filter(menu=>menu.links.length);
 }

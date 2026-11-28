@@ -17,8 +17,9 @@ import {AfterSalesPanel} from './after-sales-panel';
 import {WarehouseReturnsPanel} from './warehouse-returns-panel';
 import {BuildProjectsPanel} from './build-projects-panel';
 import {WarehouseStockPanel} from './warehouse-stock-panel';
+import {WarehouseFloorPanel} from './warehouse-floor-map';
 
-export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,targetId=''}:{user:Session;records:Row[];demo:boolean;onSaved:()=>void;onOpen:(row:Row)=>void;onNavigate:(section:string,target?:string)=>void;targetId?:string}){
+export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,targetId='',scanInHeader=false}:{user:Session;records:Row[];demo:boolean;onSaved:()=>void;onOpen:(row:Row)=>void;onNavigate:(section:string,target?:string)=>void;targetId?:string;scanInHeader?:boolean}){
  const groups=warehouseNavigation(user),[group,setGroup]=useState(''),[leaf,setLeaf]=useState(''),[focus,setFocus]=useState('');
  const available=Object.entries(groups).filter(([,items])=>items.length);
  useEffect(()=>{
@@ -33,6 +34,7 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
  const openGroup=(key:string)=>{if(!groups[key]?.length)return false;setGroup(key);setFocus('');setLeaf(key!=='tasks'&&groups[key].length===1?groups[key][0].key:'');};
  function render(item:WarehouseEntry,receiptLaunch?:number){
   const key=item.key+focus;
+  if(item.source==='warehouse'&&item.view==='floor-map')return <WarehouseFloorPanel/>;
   if(item.source==='sourcing')return <WarehouseSupplyPanel key={key} demo={demo} initialId={focus.startsWith('warehouse-menu:')?'':focus} initialView={focus==='warehouse-menu:direct'?'direct':focus==='warehouse-menu:history'?'history':'open'} onNavigate={onNavigate}/>;
   if((item.source==='flow'||item.source==='warehouse')&&item.view==='stock')return <WarehouseStockPanel key={key} user={user} demo={demo} onOpen={onOpen} onHistory={g=>onNavigate('warehouse',stockHistoryTarget(g))}/>;
   if(item.source==='flow')return <MaterialFlow key={key} hideHeading receiptLaunch={receiptLaunch} initialTab={item.view==='nonconforming'?'requests':item.view} initialAction={item.view==='nonconforming'?'reject':undefined} embedded catalogLocationsOnly={focus==='warehouse-menu:locations'} initialReceiptFilter={focus==='warehouse-menu:shelving'?'awaiting_warehouse':undefined} onWarehouseReceipt={item.view==='materials'?(mid=>onNavigate('warehouse',warehouseTarget('flow','new-receipt:'+mid,'receipts'))):undefined} targetId={focus.startsWith('warehouse-menu:')?'':focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>;
@@ -50,7 +52,7 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
   </ProgramWorkspace>;
  }
  return <ProgramWorkspace programId="warehouse" title="انبار" direct={!!active&&!!targetId}>
-  {!demo&&!group&&<WorkflowScanButton/>}<SubprogramNavigation showLabel={false} items={available.map(([key])=>[key,warehouseGroupTitles[key]])} value={group} onChange={openGroup}/>
+  {!demo&&!group&&!scanInHeader&&<WorkflowScanButton/>}<SubprogramNavigation showLabel={false} items={available.map(([key])=>[key,warehouseGroupTitles[key]])} value={group} onChange={openGroup}/>
   {group&&<ProgramWorkspace key={group+(active||taskOverview?'leaf':'menu')} programId={'warehouse-'+group} title={warehouseGroupTitles[group]} direct={group==='operations'||!!active||taskOverview}>
    {group!=='operations'&&group!=='dispatch'&&!taskOverview&&<SubprogramNavigation showLabel={false} items={choices.map(item=>[item.key,item.title])} value={leaf} onChange={key=>{if(!choices.some(item=>item.key===key))return false;setLeaf(key);setFocus('');}}/>}
    <nav className="warehouse-page-path" aria-label="مسیر صفحه انبار" dir="rtl"><ol>{['انبار',warehouseGroupTitles[group],...(active&&active.title!==warehouseGroupTitles[group]?[active.title]:[])].map((title,index,path)=><li key={index}>{index>0&&<span className="warehouse-page-path__separator" aria-hidden="true">←</span>}<span aria-current={index===path.length-1?'page':undefined}>{title}</span></li>)}</ol></nav>

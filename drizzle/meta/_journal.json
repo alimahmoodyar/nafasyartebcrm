@@ -218,6 +218,13 @@
       "when": 1795660200000,
       "tag": "0031_password_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1795846200000,
+      "tag": "0032_shared_floor_placements",
+      "breakpoints": true
     }
   ]
 }

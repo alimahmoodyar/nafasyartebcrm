@@ -1,10 +1,11 @@
 import {storage} from './storage';
 import {tehranDay} from './serials';
 import {slotWarehouse} from './warehouse-custody';
+import {allocationSlotKey} from './material-issue';
 export async function countItems(warehouseId:string){
  const db=storage(),[raw,entities,balances,records]=await Promise.all([db.prepare('SELECT * FROM flow_slots WHERE quantity>0 ORDER BY location').all(),db.prepare("SELECT * FROM flow_entities WHERE type IN ('receipt','build')").all(),db.prepare('SELECT * FROM inventory_balances WHERE quantity>0').all(),db.prepare("SELECT id,kind,payload FROM records WHERE kind IN ('batch','device')").all()]);
  const es=entities.results.map((e:any)=>({...e,data:JSON.parse(e.data)})),rs=new Map(records.results.map((r:any)=>[r.id,JSON.parse(r.payload)])),items:any[]=[];
- for(const slot of raw.results as any[]){const receipt=es.find(e=>e.type==='receipt'&&e.id===slot.batch_id);if(slotWarehouse(slot.location,receipt?.data.warehouseId)!==warehouseId)continue;const r=rs.get(slot.batch_id)||{};items.push({key:'raw:'+slot.location,itemId:slot.batch_id,stage:'raw',location:slot.location,partCode:r.partCode||'',name:r.part||r.code||slot.batch_id,code:r.code||slot.batch_id,unit:r.unit||'',quantity:slot.quantity,expected:slot.quantity,actual:null});}
+ for(const slot of raw.results as any[]){const receipt=es.find(e=>e.type==='receipt'&&e.id===slot.batch_id);if(slotWarehouse(slot.location,receipt?.data.warehouseId)!==warehouseId)continue;const r=rs.get(slot.batch_id)||{};items.push({key:'raw:'+allocationSlotKey(slot.location,slot.batch_id),itemId:slot.batch_id,stage:'raw',location:slot.location,partCode:r.partCode||'',name:r.part||r.code||slot.batch_id,code:r.code||slot.batch_id,unit:r.unit||'',quantity:slot.quantity,expected:slot.quantity,actual:null});}
  for(const b of balances.results as any[]){const r=rs.get(b.item_id)||{},receipt=es.find(e=>e.type==='receipt'&&e.id===b.item_id),build=es.find(e=>e.type==='build'&&e.id===b.item_id);if(!(b.warehouse==='quarantine'&&receipt?.data.warehouseId===warehouseId||b.warehouse==='finished'&&build?.data.warehouseId===warehouseId))continue;items.push({key:b.warehouse+':'+b.item_id,itemId:b.item_id,stage:b.warehouse,location:'',partCode:r.partCode||r.productCode||'',name:r.part||r.productName||r.code||b.item_id,code:r.code||b.item_id,unit:r.unit||'دستگاه',quantity:b.quantity,expected:b.quantity,actual:null});}
  return items;
 }
