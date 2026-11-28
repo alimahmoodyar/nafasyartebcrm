@@ -24,9 +24,9 @@ for (const [tab, identity, destination, target] of [
   ['warehouse', {profileReview:{id:'central-store'}}, 'role-testing', 'central-store']
 ]) {
   const state = {};
-  const context = {tab,identity,workTarget:'',centralWorkspace:false,centralPage:false,centralHistory:{current:[]},navigationHistory:{current:['home','warehouse','tasks']},visibleSections:[],
+  const context = {tab,identity,workTarget:'',warehouseRoleWorkspace:false,warehouseRolePage:false,warehouseHistory:{current:[]},navigationHistory:{current:[{section:'home',target:''},{section:'warehouse',target:'stock'}]},visibleSections:[],
     sectionDestination:(user,section,target)=>({section,target}),window:{dispatchEvent(){}},CustomEvent:class {}};
-  for (const key of ['Tab','WorkTarget','EmployeeWorkspace','WarehouseMenu','AssistantWorkspace','Selected','Form','BreadcrumbSegments','Query','Filter']) {
+  for (const key of ['Tab','WorkTarget','EmployeeWorkspace','WarehouseMenu','AssistantWorkspace','Selected','Form','BreadcrumbSegments','Query','Filter','BatchScanPage']) {
     context['set'+key] = value => { state[key] = typeof value === 'function' ? value(null) : value; };
   }
   vm.runInNewContext(script, context);
@@ -42,18 +42,20 @@ console.log('PASS: shared home button, nested warehouse, employee home, admin an
 const centralScript = ts.transpile(handlers.join('\n'));
 for (const [origin, identity, homeTarget] of [
   ['home', {userId:'warehouse-user'}, ''],
+  ['home', {userId:'line-warehouse-user'}, ''],
+  ['role-testing', {userId:'manager',profileReview:{id:'line-store'}}, 'line-store'],
   ['role-testing', {userId:'manager',profileReview:{id:'central-store'}}, 'central-store']
 ]) {
   for (const menu of ['stock','operations','supply','dispatch','returns','counts','']) {
     const context = {
-      tab:origin,workTarget:homeTarget,identity,centralWorkspace:true,centralPage:false,warehouseMenu:menu,
-      centralHistory:{current:[]},navigationHistory:{current:[]},visibleSections:[{key:'warehouse'},{key:'routine-production'}],
+      tab:origin,workTarget:homeTarget,identity,centralWorkspace:true,warehouseRoleWorkspace:true,warehouseRolePage:false,warehouseMenu:menu,
+      warehouseHistory:{current:[]},navigationHistory:{current:[]},visibleSections:[{key:'warehouse'},{key:'routine-production'}],
       sectionDestination:(_user,section,target)=>({section,target}),window:{dispatchEvent(){}},CustomEvent:class {}
     };
-    context.setTab=value=>{context.tab=value;context.centralPage=!['home','role-testing'].includes(value)};
+    context.setTab=value=>{context.tab=value;context.warehouseRolePage=!['home','role-testing'].includes(value)};
     context.setWorkTarget=value=>{context.workTarget=value};
     context.setWarehouseMenu=value=>{context.warehouseMenu=value};
-    for (const key of ['AssistantWorkspace','BreadcrumbSegments','Query','Filter']) context['set'+key]=()=>{};
+    for (const key of ['AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
     vm.createContext(context);
     vm.runInContext(centralScript,context);
     vm.runInContext('navigate("warehouse","first");navigate("warehouse","nested");navigate("routine-production","count");',context);
@@ -70,4 +72,23 @@ for (const [origin, identity, homeTarget] of [
     assert.equal(context.navigationHistory.current.length,0);
   }
 }
-console.log('PASS: central warehouse Back restores exact screen and home menu for each warehouse group');
+console.log('PASS: warehouse Back restores exact screen and home menu for both warehouse roles');
+
+for (const identity of [{userId:'foreign-user'}, {isAdmin:true,profileReview:{id:'foreign'}}]) {
+  for (const target of ['', 'inbox', 'role-tools:inbox-workflow']) {
+    const context = {
+      tab:'tasks',workTarget:target,identity,foreignWorkspace:true,warehouseRoleWorkspace:false,
+      warehouseRolePage:false,centralWorkspace:false,navigationHistory:{current:[]},
+      visibleSections:[{key:'tasks'},{key:'sourcing'}],
+      sectionDestination:(_user,section,target)=>({section,target}),window:{dispatchEvent(){}},CustomEvent:class {}
+    };
+    context.setTab=value=>{context.tab=value};
+    context.setWorkTarget=value=>{context.workTarget=value};
+    for (const key of ['AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
+    vm.runInNewContext(centralScript,context);
+    assert.equal(context.navigate('sourcing','foreign:CASE-EXAMPLE'),true);
+    context.goBack();
+    assert.deepEqual([context.tab,context.workTarget],['tasks',target]);
+  }
+}
+console.log('PASS: Back from a foreign purchase restores the originating cartable view for the assigned user and role preview');

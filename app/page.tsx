@@ -215,7 +215,7 @@ function Workspace(){
  const [workTarget,setWorkTarget]=useState("");
  const [batchScanPage,setBatchScanPage]=useState<{section:string;target:string;account:string;context:BatchScanContext}|null>(null);
  const scanAccount=JSON.stringify([identity?.userId,identity?.profileReview,identity?.permissions,scanWorkspace]);
- const navigationHistory=useRef<string[]>([]);
+ const navigationHistory=useRef<{section:string;target:string}[]>([]);
  const warehouseHistory=useRef<{section:string;target:string}[]>([]);
  const warehouseRolePage=warehouseRoleWorkspace&&tab!=='home'&&tab!=='role-testing';
  function goHome(){
@@ -249,19 +249,22 @@ function Workspace(){
   if(tab==='home'&&selectedRole&&identity){setEmployeeWorkspace({accountId:identity.userId,id:'personal'});return;}
   const roleId=identity?.profileReview?.id;
   let previous:string;
+  let previousTarget="";
   if(roleId&&tab==='role-testing'&&workTarget){
    previous='role-testing';
-  }else if(roleId&&tab!=='role-testing'&&!(roleId==='foreign'&&navigationHistory.current.at(-1)==='tasks')){
-   const boundary=navigationHistory.current.lastIndexOf("role-testing");
+  }else if(roleId&&tab!=='role-testing'&&!(roleId==='foreign'&&navigationHistory.current.at(-1)?.section==='tasks')){
+   const boundary=navigationHistory.current.findLastIndex(entry=>entry.section==="role-testing");
    if(boundary>=0)navigationHistory.current.splice(boundary);
    previous="role-testing";
   }else{
-   previous=navigationHistory.current.pop()||"home";
-   while(previous!=="home"&&!visibleSections.some(s=>s.key===previous)&&!((identity?.isAdmin&&previous==="users"||(identity?.isAdmin||roleId)&&previous==="role-testing")))previous=navigationHistory.current.pop()||"home";
+   let entry=navigationHistory.current.pop();
+   while(entry&&entry.section!=="home"&&!visibleSections.some(s=>s.key===entry?.section)&&!(identity?.isAdmin&&entry.section==="users"||(identity?.isAdmin||roleId)&&entry.section==="role-testing"))entry=navigationHistory.current.pop();
+   previous=entry?.section||"home";
+   if(foreignWorkspace&&previous==="tasks")previousTarget=entry?.target||"";
   }
-  resetPageNavigation(previous,previous==="role-testing"&&tab!=="role-testing"?roleId||"":"");
+  resetPageNavigation(previous,previous==="role-testing"&&tab!=="role-testing"?roleId||"":previousTarget);
  }
- function navigate(t:string,target="",batchScan?:BatchScanContext){if(t==="assets"&&!visibleSections.some(s=>s.key==="assets")){window.dispatchEvent(new CustomEvent("nafasyar-assets",{detail:{id:target}}));return true;}const destination=identity?sectionDestination(identity,t,target):{section:t,target};t=destination.section;target=destination.target;if(t!=="home"&&!((identity?.isAdmin&&t==="users"||(identity?.isAdmin||identity?.profileReview)&&t==="role-testing"))&&!visibleSections.some(s=>s.key===t))return false;if(warehouseRoleWorkspace&&(t!==tab||target!==workTarget)){if(!warehouseRolePage)warehouseHistory.current=[];warehouseHistory.current.push({section:tab,target:workTarget});}if(t!==tab)navigationHistory.current.push(tab);setAssistantWorkspace(current=>current&&(current.section!==t||!!target)?null:current);setBatchScanPage(batchScan?{section:t,target,account:scanAccount,context:batchScan}:null);setWorkTarget(target);setTab(t);setBreadcrumbSegments([]);setQuery("");setFilter("all");window.dispatchEvent(new CustomEvent("nafasyar-pair-navigation",{detail:{section:t,target}}));return true;}
+ function navigate(t:string,target="",batchScan?:BatchScanContext){if(t==="assets"&&!visibleSections.some(s=>s.key==="assets")){window.dispatchEvent(new CustomEvent("nafasyar-assets",{detail:{id:target}}));return true;}const destination=identity?sectionDestination(identity,t,target):{section:t,target};t=destination.section;target=destination.target;if(t!=="home"&&!((identity?.isAdmin&&t==="users"||(identity?.isAdmin||identity?.profileReview)&&t==="role-testing"))&&!visibleSections.some(s=>s.key===t))return false;if(warehouseRoleWorkspace&&(t!==tab||target!==workTarget)){if(!warehouseRolePage)warehouseHistory.current=[];warehouseHistory.current.push({section:tab,target:workTarget});}if(t!==tab)navigationHistory.current.push({section:tab,target:workTarget});setAssistantWorkspace(current=>current&&(current.section!==t||!!target)?null:current);setBatchScanPage(batchScan?{section:t,target,account:scanAccount,context:batchScan}:null);setWorkTarget(target);setTab(t);setBreadcrumbSegments([]);setQuery("");setFilter("all");window.dispatchEvent(new CustomEvent("nafasyar-pair-navigation",{detail:{section:t,target}}));return true;}
  async function exitRolePreview(){const r=await fetch('/api/role-preview',{method:'DELETE'});if(!r.ok){setMessage('پایان آزمایش انجام نشد؛ دوباره تلاش کنید.');return;}window.location.reload();}
  function start(k:Kind,initial:Record<string,string>={}){if(k==="service"&&(identity?.isAdmin||identity?.permissions.serviceRoles?.length)){setSelected(null);navigate("after-sales");return;}if(k==="event"){setSelected(null);navigate("event");return;}if(k==="batch"&&(identity?.isAdmin||identity?.permissions.flowRoles?.includes("inventory"))){setSelected(null);navigate("flow");return;}if(k==="distribution"){setDistributionSerial(initial.serial||"");navigate("distribution");return;}if(!canWrite(k)){setMessage("مجوز ثبت در این بخش ندارید.");return;}setEditing(null);setForm(k);if(k==="product")productCreateRequest.current=null;setDraft(k==="product"?{...initial}:{date:localDay(),...initial});setFormError("");setSelected(null);}
  async function submit(e:React.FormEvent){e.preventDefault();if(!form||busy)return;setFormError("");if(demo){setFormError("برای ثبت اطلاعات، ابتدا به «اطلاعات شرکت» بروید.");return;}setBusy(true);try{if(form==="product"&&!editing){const signature=JSON.stringify(draft);if(productCreateRequest.current?.signature!==signature)productCreateRequest.current={signature,id:crypto.randomUUID()};}const res=await fetch("/api/records",{method:editing?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(editing?{id:editing.id,data:draft,previous:JSON.stringify(editing.data)}:{kind:form,data:draft,...(form==="product"?{requestId:productCreateRequest.current?.id}:{})})});const result=await res.json() as {error?:string;record:Row};if(!res.ok)throw new Error(result.error);if(form==="product"&&!editing)productCreateRequest.current=null;setLive(prev=>[result.record,...prev.filter(r=>r.id!==result.record.id)]);setMessage("اطلاعات با موفقیت ذخیره شد.");if(result.record.kind==="batch"||result.record.kind==="product")setSelected(result.record);setForm(null);setEditing(null);}catch(e){setFormError(e instanceof Error?e.message:"ذخیره انجام نشد.");}finally{setBusy(false)}}

@@ -15,6 +15,25 @@ vm.runInNewContext(source,{exports,require:n=>{if(n==='@bwip-js/generic')return 
 
 const migration=fs.readFileSync(path.join(root,'drizzle/0026_lookup_indexes.sql'),'utf8');sql.exec(migration);
 const journal=JSON.parse(fs.readFileSync(path.join(root,'drizzle/meta/_journal.json'),'utf8'));for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')))assert.ok(journal.entries.some(e=>e.tag===f.slice(0,-4)),'Migration must be discoverable: '+f);
+const {readMigrationFiles}=require('drizzle-orm/migrator');
+const discoveryDb=new DatabaseSync(':memory:');
+discoveryDb.exec('PRAGMA foreign_keys=ON');
+const discovered=readMigrationFiles({migrationsFolder:path.join(root,'drizzle')});
+const backfillIndex=journal.entries.findIndex(entry=>entry.tag==='0028_staff_mission_indexes');
+const floorMigrationIndex=journal.entries.findIndex(entry=>entry.tag==='0032_shared_floor_placements');
+const backfill=discovered[backfillIndex];
+assert.ok(backfill.folderMillis>discovered[floorMigrationIndex].folderMillis,'A deployed database must pick up the missing indexes after the existing floor migration');
+for(const item of discovered.slice(0,backfillIndex)){
+ for(const statement of item.sql)discoveryDb.exec(statement);
+}
+const missingIndexes=()=>discoveryDb.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name GLOB 'staff_mission_*' ORDER BY name").all().map(row=>row.name);
+assert.deepEqual(missingIndexes(),[]);
+assert.equal(backfill.sql.length,4);
+for(let pass=0;pass<2;pass++)for(const statement of backfill.sql)discoveryDb.exec(statement);
+assert.deepEqual(missingIndexes(),['staff_mission_children_idx','staff_mission_event_idx','staff_mission_report_file_idx','staff_mission_source_idx']);
+assert.equal(discoveryDb.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+assert.equal(discoveryDb.prepare('PRAGMA foreign_key_check').all().length,0);
+discoveryDb.close();
 const base="type='as_case' AND json_extract(data,'$.domain')='home' AND COALESCE(json_extract(data,'$.agentId'),'')=''",closed="json_extract(data,'$.state') IN ('closed','resolved','returned')";
 const samples=[['idx_records_kind_code',"SELECT id FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=?",['code']],['idx_flow_receipt_batch',"SELECT id FROM flow_entities WHERE type='receipt' AND json_extract(data,'$.batchId')=?",['batch']],['idx_receipt_retired_candidates',"SELECT r.id FROM flow_entities r,json_each(r.data,'$.identityHistory') h WHERE r.type='receipt' AND json_array_length(r.data,'$.identityHistory')>0 AND json_extract(h.value,'$.from.code')=? LIMIT 1",['old']],['idx_office_serial_created','SELECT id FROM flow_entities WHERE '+base+" AND json_extract(data,'$.serial')=? ORDER BY created DESC,id LIMIT 20",['serial']],['idx_office_open_created','SELECT COUNT(*) n FROM flow_entities WHERE '+base+' AND NOT ('+closed+')',[]],['idx_office_history_created','SELECT id FROM flow_entities WHERE '+base+' AND '+closed+' ORDER BY created DESC,id LIMIT 20',[]]];
 samples.push(['idx_office_serial_created','SELECT id FROM flow_entities WHERE '+base+" AND json_extract(data,'$.serial')=? AND NOT ("+closed+') ORDER BY created DESC,id LIMIT 1',['serial']]);

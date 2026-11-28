@@ -225,6 +225,13 @@
       "when": 1795846200000,
       "tag": "0032_shared_floor_placements",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1795906620000,
+      "tag": "0028_staff_mission_indexes",
+      "breakpoints": true
     }
   ]
 }
