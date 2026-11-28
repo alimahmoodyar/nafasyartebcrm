@@ -2,7 +2,7 @@ import {getDocument,GlobalWorkerOptions} from './pdfjs-6.5.438/pdf.min.mjs';
 
 GlobalWorkerOptions.workerSrc = new URL('./pdfjs-6.5.438/pdf.worker.min.mjs',import.meta.url).href;
 
-export async function openBatchPdf(file,filename,printDpi){
+export async function openBatchPdf(file,filename,printDpi,test){
  const task = getDocument({data:new Uint8Array(await file.arrayBuffer()),useWasm:false,isEvalSupported:false});
  const pdf = await task.promise;
  const viewer = document.getElementById('batch-pdf-viewer');
@@ -56,7 +56,15 @@ export async function openBatchPdf(file,filename,printDpi){
 
  print.onclick = async()=>{
   const labelPanel=document.querySelector('.direct-label');
-  if(labelPanel){close.click();labelPanel.querySelector('[data-connect]').click();labelPanel.scrollIntoView({block:'center'});return;}
+  if(labelPanel){
+   if(!labelPanel.requestPrint){
+    status.textContent='ابزار چاپ بارگذاری نشد. صفحه را دوباره باز کنید.';
+    return;
+   }
+   close.click();
+   await labelPanel.requestPrint(test);
+   return;
+  }
   print.disabled = close.disabled = true;
   try{
    const printCanvas = document.createElement('canvas');

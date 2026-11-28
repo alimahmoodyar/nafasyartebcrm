@@ -18,16 +18,22 @@ import {memberId} from './duties';
 import {materialProfileWork} from './role-profiles';
 import {domainWriteAccess} from './service-access';
 import {serviceActions} from './after-sales-labels';
+import {batchScanPassport} from './batch-scan-passport';
 
 const external=(u:Session)=>!internalWarehouseUser(u);
 const nav=(id:string,title:string,section:string,target:string):ScanAction=>({id,title,kind:'navigate',section,target});
 async function response(r:Response){const data:any=await r.json();if(!r.ok)throw new AccessError(data.error||'در دسترسی این حساب نیست.',r.status);return data;}
-async function transferActions(u:Session,itemId:string,kind:string):Promise<ScanAction[]>{
+async function transferActions(u:Session,itemId:string,kind:string,scope?:Awaited<ReturnType<typeof warehouseDirectory>>):Promise<ScanAction[]>{
  if(external(u)||!flowRole(u,'inventory')||!warehouseAccess(u,kind==='batch'?'raw':'finished'))return [];
- const ws=await warehouseDirectory(),ids=ws.filter(w=>w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory')).map(w=>w.id);
+ const ws=scope??await warehouseDirectory(),ids=ws.filter(w=>w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory')).map(w=>w.id);
  const rows=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='warehouse_transfer' AND json_extract(data,'$.itemId')=? AND json_extract(data,'$.state')='pending' AND (json_extract(data,'$.toWarehouseId') IN (SELECT value FROM json_each(?)) OR json_extract(data,'$.fromWarehouseId') IN (SELECT value FROM json_each(?))) ORDER BY created,id LIMIT 21").bind(itemId,JSON.stringify(ids),JSON.stringify(ids)).all()).results as any[];
  if(rows.length>20)throw new AccessError('انتقال‌های متعدد وجود دارد؛ از فهرست انتقال‌ها انتخاب کنید.',409);
- return rows.map(r=>({id:'transfer:'+r.id,title:ids.includes(JSON.parse(r.data).toWarehouseId)?'دریافت انتقال از انبار دیگر':'پیگیری انتقال به انبار دیگر',kind:'transfer',target:r.id}));
+ return rows.map(r=>{
+  const data=JSON.parse(r.data),incoming=ids.includes(data.toWarehouseId),warehouseId=incoming?data.toWarehouseId:data.fromWarehouseId;
+  const amount=typeof data.quantity==='number'?(data.quantity/1000).toLocaleString('fa-IR')+' '+(data.unit||''):'';
+  const detail=[amount.trim(),data.sourceLocation?.split('|').at(-1)].filter(Boolean).join(' · ');
+  return {id:'transfer:'+r.id,title:incoming?'دریافت انتقال از انبار دیگر':'پیگیری انتقال به انبار دیگر',kind:'transfer',target:r.id,warehouseId,detail};
+ });
 }
 async function assignedWorkspace(u:Session,workspace:string){
  if(u.profileReview)return u.profileReview.id===workspace?{warehouseIds:u.profileReview.warehouseIds}:undefined;
@@ -149,14 +155,25 @@ async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWo
  type ScanRow={id:string;type:string;data:string};
  let candidates:ScanRow[];
  if(label.kind==='batch'){
-  const records=await db.prepare("SELECT id FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2").bind(label.code).all<{id:string}>();
+  const records=await db.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2").bind(label.code).all<{id:string;payload:string}>();
   if(records.results.length!==1)throw missing();
-  const batch=records.results[0].id;
+  const record=records.results[0],batch=record.id;
   candidates=(await db.prepare(`SELECT id,type,data FROM flow_entities WHERE
    ((type='receipt' AND (id=? OR json_extract(data,'$.batchId')=?) AND json_extract(data,'$.state') IN ('awaiting_warehouse','awaiting_relabel'))
-   OR (type='line_return' AND json_extract(data,'$.batchId')=? AND json_extract(data,'$.state') IN ('pending','resubmitted')))
+   OR (type='line_return' AND json_extract(data,'$.batchId')=? AND json_extract(data,'$.state') IN ('pending','resubmitted'))
+   OR (type='request' AND json_extract(data,'$.state')='line_discrepancy' AND
+    EXISTS(SELECT 1 FROM json_each(data,'$.allocations') a WHERE json_extract(a.value,'$.batchId')=?)))
    AND json_extract(data,'$.warehouseId') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 21`)
-   .bind(batch,batch,batch,scope).all<ScanRow>()).results;
+   .bind(batch,batch,batch,batch,scope).all<ScanRow>()).results;
+  if(candidates.length>20)throw new AccessError('چندین کار در جریان است. کار موردنظر را از کارتابل انبار انتخاب کنید.',409);
+  const sources=candidates.map(row=>({...row,data:JSON.parse(row.data)}));
+  const actions:ScanAction[]=materialProfileWork(centralStoreScanWorkspace,sources).map(row=>({
+   ...nav(row.id,row.title,row.section,row.target),warehouseId:sources.find(source=>source.id===row.sourceId)?.data.warehouseId
+  }));
+  actions.push(...await transferActions(u,batch,'batch',warehouses));
+  const passport=await batchScanPassport(u,record,warehouses,actions.flatMap(action=>action.warehouseId?[action.warehouseId]:[]));
+  if(!passport&&!actions.length)throw missing();
+  return {kind:'batch',message:actions.length>1?'فرایند موردنظر را انتخاب کنید.':actions.length?'فرایند مرتبط با لیبل شناسایی شد.':'شناسنامهٔ کالای این بچ',actions,passport};
  }else if(label.kind==='device'||label.kind==='unknown'&&label.code.length<=160&&!/[:/\n]/.test(label.code)){
   if(!warehouseAccess(u,'finished'))throw missing();
   const records=await db.prepare("SELECT id FROM records WHERE kind='device' AND json_extract(payload,'$.code')=? LIMIT 2").bind(label.code).all<{id:string}>();
@@ -200,18 +217,22 @@ export async function resolveWorkflowScan(u:Session,raw:string,origin:string,wor
  }
  if(label.kind==='batch'){
   if(external(u))throw new AccessError('این لیبل در دسترسی نقش فعلی نیست.',404);
-  const bs=(await db.prepare("SELECT id FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2").bind(label.code).all()).results as any[];
+  const bs=(await db.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2").bind(label.code).all<{id:string;payload:string}>()).results;
   if(!bs.length){const retired=await db.prepare("SELECT r.id FROM flow_entities r,json_each(r.data,'$.identityHistory') h WHERE r.type='receipt' AND json_array_length(r.data,'$.identityHistory')>0 AND json_extract(h.value,'$.from.code')=? LIMIT 1").bind(label.code).first();throw new AccessError(retired?'این لیبل باطل شده است؛ لیبل اصلاح‌شده را دریافت کنید.':'لیبل داخلی پیدا نشد؛ دریافت جدید ایجاد نشد.',retired?410:404)}
   if(bs.length!==1)throw new AccessError('کد بچ یکتا نیست؛ تعیین ردیف لازم است.',409);
   const id=bs[0].id,rs=(await db.prepare("SELECT id,data FROM flow_entities WHERE type='receipt' AND id=? UNION ALL SELECT id,data FROM flow_entities WHERE type='receipt' AND json_extract(data,'$.batchId')=? AND id<>? LIMIT 2").bind(id,id,id).all()).results as any[];
   actions.push(...await transferActions(u,id,'batch'));
   if(rs.length>1)throw new AccessError('اتصال لیبل به رسید یکتا نیست.',409);
   if(flowRole(u,'qc')){try{const q=await incomingQcForLabel(u,label.raw,origin);if(q.receipt)actions.push(nav('qc',q.canInspect?'کنترل کیفیت همین ردیف':'وضعیت کنترل کیفیت','warehouse',warehouseTarget('flow','qc-scan:'+encodeURIComponent(label.code),'receipts')))}catch(e){if(!(e instanceof AccessError)||![403,404].includes(e.status))throw e}}
-  if(rs.length&&flowRole(u,'inventory')){const r=rs[0],d=JSON.parse(r.data),ws=await warehouseDirectory(),w=ws.find(w=>w.id===d.warehouseId&&w.data.active&&!w.data.deletedAt);
-   if(u.isAdmin||w&&warehouseMember(u,w,'inventory'))actions.push(nav('warehouse',d.state==='awaiting_warehouse'?'دریافت و جانمایی':d.state==='awaiting_relabel'?'تعویض لیبل اصلاح‌شده':'مشاهدهٔ ردیف دریافت و کارهای مجاز','warehouse',warehouseTarget('flow',r.id,'receipts')));
+  const ws=flowRole(u,'inventory')?(await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory')):[];
+  const passport=ws.length?await batchScanPassport(u,bs[0],ws,actions.flatMap(action=>action.warehouseId?[action.warehouseId]:[])):undefined;
+  if(rs.length&&flowRole(u,'inventory')){const r=rs[0],d=JSON.parse(r.data);
+   if((u.isAdmin||ws.some(w=>w.id===d.warehouseId))&&(!passport||['pending_qc','awaiting_qc_template','awaiting_warehouse','awaiting_relabel'].includes(d.state))){
+    actions.push({...nav('warehouse',d.state==='awaiting_warehouse'?'دریافت و جانمایی':d.state==='awaiting_relabel'?'تعویض لیبل اصلاح‌شده':'مشاهدهٔ ردیف دریافت و کارهای مجاز','warehouse',warehouseTarget('flow',r.id,'receipts')),warehouseId:d.warehouseId});
+   }
   }
-  if(!actions.length)throw new AccessError('کار یا سابقهٔ مجازی برای این لیبل در نقش فعلی پیدا نشد.',404);
-  return {kind:label.kind,message:'ردیف ورودی شناسایی شد؛ فقط کارهای مجاز نقش فعلی نمایش داده می‌شوند.',actions};
+  if(!actions.length&&!passport)throw new AccessError('کار یا سابقهٔ مجازی برای این لیبل در نقش فعلی پیدا نشد.',404);
+  return {kind:label.kind,message:actions.length?'ردیف ورودی شناسایی شد؛ فقط کارهای مجاز نقش فعلی نمایش داده می‌شوند.':'شناسنامهٔ کالای این بچ',actions,passport};
  }
  // Permanent device labels and legacy serials resolve to their current workflow.
  const serial=label.code;

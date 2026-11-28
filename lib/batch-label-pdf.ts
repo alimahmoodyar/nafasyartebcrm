@@ -60,28 +60,28 @@ function fitBatchNames(){
   ctx.font=style.fontWeight+' '+fontSize+'px '+style.fontFamily;
   ctx.direction=style.direction;
   const fits=value=>ctx.measureText(value).width<=width;
-  if(fits(text)){
-   lines=[text];
-   break;
+  const limit=Math.max(1,Math.min(3,Math.floor(height/(fontSize*lineHeight))));
+  let start=0;
+  lines=[];
+  while(start<characters.length&&lines.length<limit){
+   const end=batchNameLineEnd(characters,start,fits);
+   if(end===characters.length){
+    lines.push(characters.slice(start).join(''));
+    start=end;
+   }else if(lines.length===limit-1){
+    if(fontSize===minimumSize){
+     const last=batchNameLineEnd(characters,start,fits,'…');
+     lines.push(characters.slice(start,last).join('').trimEnd()+'…');
+    }
+    break;
+   }else{
+    const space=characters.lastIndexOf(' ',end);
+    const split=space>start?space:Math.max(end,start+1);
+    lines.push(characters.slice(start,split).join(''));
+    start=characters[split]===' '?split+1:split;
+   }
   }
-  const end=batchNameLineEnd(characters,0,fits);
-  const lastSpace=characters.lastIndexOf(' ',end);
-  const split=lastSpace>0?lastSpace:end;
-  const start=characters[split]===' '?split+1:split;
-  const first=characters.slice(0,split).join('');
-  const second=characters.slice(start).join('');
-  const twoLines=fontSize*lineHeight*2<=height;
-  if(twoLines&&fits(second)){
-   lines=[first,second];
-   break;
-  }
-  if(fontSize===minimumSize){
-   const ellipsis='…',lastStart=twoLines?start:0;
-   const lastEnd=batchNameLineEnd(characters,lastStart,fits,ellipsis);
-   const last=characters.slice(lastStart,lastEnd).join('').trimEnd()+ellipsis;
-   lines=twoLines?[first,last]:[last];
-   break;
-  }
+  if(start===characters.length||fontSize===minimumSize)break;
  }
  for(const node of names){
   node.style.fontSize=fontSize+'px';
@@ -95,6 +95,22 @@ function fitBatchNames(){
 }
 
 const batchNamesReady=document.fonts.ready.then(fitBatchNames);
+
+function syncBatchLabelCopies(count){
+ const sheet=document.querySelector('.sheet');
+ const labels=sheet.querySelectorAll('.label');
+ if(labels.length===count)return;
+ const template=labels[0],rowTemplate=template.closest('.roll-row');
+ const columns=batchPdf.roll?.columns??1,content=document.createDocumentFragment();
+ for(let index=0;index<count;index+=columns){
+  const row=rowTemplate?rowTemplate.cloneNode(false):content;
+  for(let column=0;column<columns&&index+column<count;column++){
+   row.append(template.cloneNode(true));
+  }
+  if(rowTemplate)content.append(row);
+ }
+ sheet.replaceChildren(content);
+}
 
 function drawBatchText(ctx,node,x,y,width,height){
  const style=getComputedStyle(node),fontSize=parseFloat(style.fontSize)*batchPdf.scale;
@@ -160,7 +176,7 @@ async function buildBatchLabelPdf(directLabel){
     const rect=label.querySelector('.qr').getBoundingClientRect();
     ctx.drawImage(qrImage,x+rect.left-origin.left,y+rect.top-origin.top,rect.width,rect.height);
    }
-   for(const node of label.querySelectorAll('.name-line,.batch,.part,.storage')){
+   for(const node of label.querySelectorAll('.name-line,.batch,.storage')){
     const rect=node.getBoundingClientRect();
     drawBatchText(ctx,node,x+rect.left-origin.left,y+rect.top-origin.top,rect.width,rect.height);
    }
@@ -172,11 +188,11 @@ async function buildBatchLabelPdf(directLabel){
  batchPdf.layout==='a4'?600:thermalDpi);
 }
 
-async function showBatchLabelPdf(){
+async function showBatchLabelPdf(test){
  try{
   const pdf=await buildBatchLabelPdf();
   const {openBatchPdf}=await import('/label-pdf/batch-viewer.mjs');
-  await openBatchPdf(pdf,'batch-labels.pdf',batchPdf.layout==='a4'?300:thermalDpi);
+  await openBatchPdf(pdf,'batch-labels.pdf',batchPdf.layout==='a4'?300:thermalDpi,test);
   batchPdfStatus('');
  }catch(error){
   batchPdfStatus('ساخت PDF لیبل انجام نشد. '+error.message);
@@ -185,9 +201,10 @@ async function showBatchLabelPdf(){
 `+(printRequested?`
 window.addEventListener('load',()=>{
  const url=new URL(window.location.href);
+ const test=url.searchParams.get('print')==='test';
  url.searchParams.delete('print');
  window.history.replaceState(null,'',url);
- void showBatchLabelPdf();
+ void showBatchLabelPdf(test);
 });
 `:'');
 }

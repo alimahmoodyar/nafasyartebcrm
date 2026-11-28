@@ -59,14 +59,14 @@ function verifyCodes(file,expected,formats=[zx.BarcodeFormat.CODE_128,zx.Barcode
  assert.ok(gray.slice(w*(h-7)).every(pixel=>pixel>250));
 }
 
-async function verifyViewer(markup){
+async function verifyViewer(markup,test=false){
  const probe = `<script>
  const panel=document.getElementById('batch-pdf-viewer');
  const report=body=>fetch('/result',{method:'POST',body});
  window.print=()=>report('Unexpected browser print');
- document.querySelector('.direct-label [data-connect]').addEventListener('click',()=>{
-  void report(panel.hidden?'PASS':'PDF viewer did not return to the label printer');
- });
+ document.querySelector('.direct-label').requestPrint=test=>{
+  void report(panel.hidden&&test===${test}?'PASS':'PDF viewer did not send the correct print request');
+ };
  new MutationObserver(()=>{
   if(panel.hidden)return;
   const canvas=panel.querySelector('canvas');
@@ -82,11 +82,11 @@ async function verifyViewer(markup){
   if(status.startsWith('ساخت PDF لیبل انجام نشد'))void report(status);
  }).observe(document.getElementById('batch-pdf-status'),{childList:true});
  </script>`;
- const result=await runBrowserProbe(markup,probe,'viewer');
+ const result=await runBrowserProbe(markup,probe,test?'viewer-test':'viewer',test?'test':'1');
  assert.equal(result.toString(),'PASS');
 }
 
-async function runBrowserProbe(markup,probe,name){
+async function runBrowserProbe(markup,probe,name,action='1'){
  const html = markup.replace('</body>',probe+'</body>');
  const assets = new Map([
   ['/label-pdf/batch-viewer.mjs','text/javascript'],
@@ -115,7 +115,7 @@ async function runBrowserProbe(markup,probe,name){
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const browser=spawn(chrome,['--headless=new','--disable-gpu','--no-first-run',
   '--user-data-dir='+path.join(output,'chrome-'+name),
-  'http://127.0.0.1:'+server.address().port+'/batch?print=1'],
+  'http://127.0.0.1:'+server.address().port+'/batch?print='+action],
  {windowsHide:true,stdio:'ignore'});
  const timeout=setTimeout(()=>finish(Buffer.from('ERROR Timed out waiting for rendered PDF')),25000);
  browser.once('error',error=>finish(Buffer.from('ERROR '+error.message)));
@@ -156,7 +156,10 @@ window.addEventListener('load',async()=>{
   const visibleNames=labels.map(label=>{
    const name=label.querySelector('.name'),slot=name.getBoundingClientRect();
    const lines=Array.from(name.querySelectorAll('.name-line'));
-   if(lines.length!==${sample.part?2:1})throw Error('Unexpected number of product name lines');
+   if(label.querySelector('.part')||label.textContent.includes('کد کالا'))throw Error('Part code still takes print space');
+   if(${sample.name.startsWith('compact-')?'lines.length!==3':sample.part?'lines.length<2||lines.length>3':'lines.length!==1'}){
+    throw Error('Unexpected number of product name lines');
+   }
    for(const line of lines){
     const range=document.createRange();
     range.selectNodeContents(line);
@@ -216,6 +219,8 @@ window.addEventListener('load',async()=>{
  }
  const viewerQuery = new URLSearchParams('layout=thermal&width=45&height=30&copies=2');
  await verifyViewer(await batchLabelHtml(batch,batchLabelOptions(viewerQuery),true));
+ const testQuery = new URLSearchParams('layout=roll&width=45&height=30&copies=3&columns=2&rollWidth=92&print=test');
+ await verifyViewer(await batchLabelHtml(batch,batchLabelOptions(testQuery),true),true);
  console.log('PASS print request opens the generated PDF in the site viewer and routes printing to the direct thermal printer');
  console.log('PASS Code 128 and QR at 203 dpi from the actual 45×30 PDF. Footer is blank.');
  console.log(output);

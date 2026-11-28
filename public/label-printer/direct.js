@@ -6,7 +6,14 @@
   const width = Math.round(Number(panel.dataset.width) * 8);
   const height = Math.round(Number(panel.dataset.height) * 8);
   const form = document.querySelector('#label-options');
-  const fields = () => form ? new URLSearchParams(new FormData(form)).toString() : '';
+  const copies = typeof syncBatchLabelCopies === 'function' ? form?.elements.namedItem('copies') : null;
+  const fields = () => {
+    if(!form)return '';
+    const values=new URLSearchParams(new FormData(form));
+    // Batch pages can change their count locally. Other options affect the prepared layout.
+    if(copies)values.delete('copies');
+    return values.toString();
+  };
   const initial = fields();
   const key = 'hamnafas.label.printer';
   const offsetsKey = () => JSON.stringify([key, printer.value, width, height]);
@@ -131,7 +138,8 @@
     if (busy) return;
     if (fields() !== initial) { status.textContent='تنظیمات تغییر کرده است. ابتدا پیش‌نمایش را بزنید.'; return; }
     const x=get('x'), y=get('y');
-    if (!x.reportValidity() || !y.reportValidity()) return;
+    if ((copies&&!copies.reportValidity()) || !x.reportValidity() || !y.reportValidity()) return;
+    if(copies)syncBatchLabelCopies(copies.valueAsNumber);
     const labels = Array.from(document.querySelectorAll(panel.dataset.selector));
     const groups=new Map();
     for(const label of labels){
@@ -153,14 +161,20 @@
       await document.fonts.ready;
       if (typeof buildBatchLabelPdf !== 'function' && !rows[0][0].matches('.approved-asset')) await loadRenderer();
       const pages=[];
+      // Batch copies are identical. Keep a separate bitmap for the partial last row.
+      const repeatedRows=new Map();
       for (const row of rows) {
+        const cached=repeatedRows.get(row.length);
+        if(cached){pages.push(cached);continue;}
         status.textContent='آماده‌سازی لیبل '+(pages.length+1)+' از '+rows.length;
         const merged=new Uint8Array(Math.ceil(width/8)*height);
         for(const label of row){
           const image=await bitmap(label,Number(x.value)*8,Number(y.value)*8);
           for(let i=0;i<merged.length;i++)merged[i]|=image[i];
         }
-        pages.push(Array.from(merged,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase());
+        const page=Array.from(merged,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+        pages.push(page);
+        if(copies)repeatedRows.set(row.length,page);
       }
       submitted=true;
       const reply=await call('jobs',{id:crypto.randomUUID(),printer:printer.value,width,height,pages});
