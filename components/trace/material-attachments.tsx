@@ -1,5 +1,5 @@
 "use client";
-import {forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
+import {forwardRef,useEffect,useImperativeHandle,useRef,useState,type ReactNode} from 'react';
 import {Camera,Images} from 'lucide-react';
 import {ReceiptPhotoEditor} from './receipt-photo-editor';
 import {MaterialPhotoGallery} from './material-photo-gallery';
@@ -13,7 +13,7 @@ function PendingPhoto({blob,name}:{blob:Blob;name:string}){
  useEffect(()=>{const next=URL.createObjectURL(blob);setUrl(next);return()=>URL.revokeObjectURL(next)},[blob]);
  return url?<img src={url} alt={name} width={72} height={64} style={{objectFit:'contain'}}/>:null;
 }
-export const MaterialAttachments=forwardRef<MaterialAttachmentsHandle,{materialId?:string;write:boolean;disabled?:boolean;autoUpload?:boolean;onBusyChange?:(busy:boolean)=>void}>(function MaterialAttachments({materialId='',write,disabled=false,autoUpload=false,onBusyChange},ref){const [pending,setPending]=useState<Pending[]>([]),[files,setFiles]=useState<any[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0);const previous=useRef(materialId),epoch=useRef(0),autoAttempt=useRef(false),inFlight=useRef(false),pendingRef=useRef<Pending[]>([]),preparation=useRef<Promise<void>|null>(null);
+export const MaterialAttachments=forwardRef<MaterialAttachmentsHandle,{materialId?:string;write:boolean;disabled?:boolean;autoUpload?:boolean;actions?:ReactNode;onBusyChange?:(busy:boolean)=>void}>(function MaterialAttachments({materialId='',write,disabled=false,autoUpload=false,actions,onBusyChange},ref){const [pending,setPending]=useState<Pending[]>([]),[files,setFiles]=useState<any[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0);const previous=useRef(materialId),epoch=useRef(0),autoAttempt=useRef(false),inFlight=useRef(false),pendingRef=useRef<Pending[]>([]),preparation=useRef<Promise<void>|null>(null);
  const camera=useRef<HTMLInputElement>(null),picker=useRef<HTMLInputElement>(null),[photoQueue,setPhotoQueue]=useState<File[]>([]);
  const [photoSession,setPhotoSession]=useState(0);
  function choosePhotos(input:HTMLInputElement){
@@ -34,7 +34,7 @@ export const MaterialAttachments=forwardRef<MaterialAttachmentsHandle,{materialI
  useImperativeHandle(ref,()=>({upload}));
  useEffect(()=>{if(autoUpload&&materialId&&!autoAttempt.current){autoAttempt.current=true;void upload().catch(()=>{});}if(!autoUpload)autoAttempt.current=false;},[autoUpload,materialId]);
  async function remove(f:any){if(!window.confirm('این فایل از پیوست‌های فعال کالا حذف شود؟'))return;setBusy(true);setError('');try{const r=await fetch('/api/material-files',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),confirmed:true,materialId,fileId:f.id,revision:f.revision})}),d:any=await r.json();if(!r.ok)throw Error(d.error);await load();}catch(e:any){setError(e.message);}finally{setBusy(false);}}
- return <section className="wide material-attachments" style={{gridColumn:'1 / -1',border:'1px solid #cddbd4',borderRadius:12,padding:16,marginTop:16}} aria-label="عکس، نقشه فنی و فایل‌های کالا"><h3>عکس‌های کالا و مدارک</h3><p className="subtle">پیوست‌ها متعلق به خود کالا هستند و بین همه بچ‌ها مشترک می‌مانند. عکس JPG/PNG/WebP وارد گالری مرجع می‌شود؛ PDF، نقشه CAD، فایل اکسل و سایر مدارک به‌صورت فایل دانلودی نگه داشته می‌شوند. هر مدرک تا ۱۰ مگابایت؛ حداکثر ۲۰ عکس و ۵۰ فایل فعال.</p>{write&&<><div className="tools">
+ return <section className="wide material-attachments" style={{gridColumn:'1 / -1',border:'1px solid #cddbd4',borderRadius:12,padding:16,marginTop:16}} aria-label="عکس، نقشه فنی و فایل‌های کالا"><h3>عکس‌های کالا و مدارک</h3>{actions&&<div className="tools">{actions}</div>}<p className="subtle">پیوست‌ها متعلق به خود کالا هستند و بین همه بچ‌ها مشترک می‌مانند. عکس JPG/PNG/WebP وارد گالری مرجع می‌شود؛ PDF، نقشه CAD، فایل اکسل و سایر مدارک به‌صورت فایل دانلودی نگه داشته می‌شوند. هر مدرک تا ۱۰ مگابایت؛ حداکثر ۲۰ عکس و ۵۰ فایل فعال.</p>{write&&<><div className="tools">
  <button type="button" className="btn" disabled={busy||disabled||!!photoQueue.length} onClick={()=>camera.current?.click()}><Camera size={18} aria-hidden="true"/>گرفتن عکس</button>
  <button type="button" className="btn" disabled={busy||disabled||!!photoQueue.length} onClick={()=>picker.current?.click()}><Images size={18} aria-hidden="true"/>انتخاب چند عکس</button>
  <input hidden type="file" ref={camera} accept="image/*" capture="environment" onChange={e=>choosePhotos(e.currentTarget)}/>

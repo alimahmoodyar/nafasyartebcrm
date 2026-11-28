@@ -1,3 +1,4 @@
+import {openingControlId} from '@/lib/opening-stock-control';
 import {batchScanCode} from '@/lib/batch-qr';
 import {suggestBatchNumber,BATCH_SCHEME} from '@/lib/batch-number';
 import {reservedBatchCodes} from '@/lib/batch-code-reservations';
@@ -17,7 +18,6 @@ const fail=(message:string,status=400):never=>{throw new AccessError(message,sta
 const uuid=(v:unknown)=>{if(typeof v!=='string'||! /^[a-f0-9-]{36}$/i.test(v))fail('شناسه درخواست معتبر نیست.');return v as string;};
 const str=(v:unknown,max=4000)=>{if(typeof v!=='string'||v.length>max)fail('متن معتبر نیست.');return v as string;};
 const respond=(v:unknown)=>Response.json(v,{headers:{'Cache-Control':'no-store'}});
-const openingControlId='warehouse:opening-control';
 async function openingControl(db:D1Database){
  const row=await db.prepare("SELECT data,revision FROM flow_entities WHERE id=? AND type='opening_stock_control'").bind(openingControlId).first<{data:string;revision:number}>();
  const data=row?JSON.parse(row.data):{};

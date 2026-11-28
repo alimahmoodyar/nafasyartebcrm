@@ -32,6 +32,70 @@ function batchPdfPages(labels){
  return {width:isRoll?roll.rollWidth:210,height:isRoll?pitch:297,pages};
 }
 
+function batchNameLineEnd(characters,start,fits,suffix=''){
+ let end=start,line='';
+ for(;end<characters.length;end++){
+  const next=line+characters[end];
+  if(!fits(next.trimEnd()+suffix))break;
+  line=next;
+ }
+ return end;
+}
+
+function fitBatchNames(){
+ const names=document.querySelectorAll('.sheet .name'),name=names[0];
+ if(!name)return;
+ const style=getComputedStyle(name),size=parseFloat(style.fontSize);
+ const lineHeight=parseFloat(style.lineHeight)/size;
+ const box=name.getBoundingClientRect();
+ const width=box.width/batchPdf.scale-.5,height=box.height/batchPdf.scale;
+ const text=name.textContent.trim().replace(/\s+/gu,' ')||'کالا';
+ const characters=typeof Intl.Segmenter==='function'
+  ?Array.from(new Intl.Segmenter('fa',{granularity:'grapheme'}).segment(text),item=>item.segment)
+  :Array.from(text);
+ const ctx=document.createElement('canvas').getContext('2d');
+ const minimumSize=Math.min(size,7*96/72);
+ let fontSize=size,lines;
+ for(;;fontSize=Math.max(minimumSize,fontSize-2/3)){
+  ctx.font=style.fontWeight+' '+fontSize+'px '+style.fontFamily;
+  ctx.direction=style.direction;
+  const fits=value=>ctx.measureText(value).width<=width;
+  if(fits(text)){
+   lines=[text];
+   break;
+  }
+  const end=batchNameLineEnd(characters,0,fits);
+  const lastSpace=characters.lastIndexOf(' ',end);
+  const split=lastSpace>0?lastSpace:end;
+  const start=characters[split]===' '?split+1:split;
+  const first=characters.slice(0,split).join('');
+  const second=characters.slice(start).join('');
+  const twoLines=fontSize*lineHeight*2<=height;
+  if(twoLines&&fits(second)){
+   lines=[first,second];
+   break;
+  }
+  if(fontSize===minimumSize){
+   const ellipsis='…',lastStart=twoLines?start:0;
+   const lastEnd=batchNameLineEnd(characters,lastStart,fits,ellipsis);
+   const last=characters.slice(lastStart,lastEnd).join('').trimEnd()+ellipsis;
+   lines=twoLines?[first,last]:[last];
+   break;
+  }
+ }
+ for(const node of names){
+  node.style.fontSize=fontSize+'px';
+  node.replaceChildren(...lines.map(text=>{
+   const line=document.createElement('span');
+   line.className='name-line';
+   line.textContent=text;
+   return line;
+  }));
+ }
+}
+
+const batchNamesReady=document.fonts.ready.then(fitBatchNames);
+
 function drawBatchText(ctx,node,x,y,width,height){
  const style=getComputedStyle(node),fontSize=parseFloat(style.fontSize)*batchPdf.scale;
  const lineHeight=(parseFloat(style.lineHeight)||parseFloat(style.fontSize)*1.2)*batchPdf.scale;
@@ -51,7 +115,7 @@ function drawBatchText(ctx,node,x,y,width,height){
 }
 
 async function buildBatchLabelPdf(directLabel){
- await document.fonts.ready;
+ await batchNamesReady;
  const labels=directLabel?[directLabel]:Array.from(document.querySelectorAll('.sheet .label'));
  if(!labels.length)throw Error('لیبلی برای چاپ وجود ندارد.');
  const {width,height,pages}=batchPdfPages(labels);
@@ -96,7 +160,7 @@ async function buildBatchLabelPdf(directLabel){
     const rect=label.querySelector('.qr').getBoundingClientRect();
     ctx.drawImage(qrImage,x+rect.left-origin.left,y+rect.top-origin.top,rect.width,rect.height);
    }
-   for(const node of label.querySelectorAll('.name,.batch,.part,.storage')){
+   for(const node of label.querySelectorAll('.name-line,.batch,.part,.storage')){
     const rect=node.getBoundingClientRect();
     drawBatchText(ctx,node,x+rect.left-origin.left,y+rect.top-origin.top,rect.width,rect.height);
    }

@@ -7,7 +7,7 @@ type Place={warehouseId:string;warehouseName:string;location:string};
 type LabelRow={id:string;code:string;name?:string;warehouseId?:string;location:string;quantity?:number|null};
 type OpeningBatch={id:string;code:string;name:string;unit:string;warehouseId:string;location:string;supplierId:string;supplier:string;quantity:number|null;revision:number|null;editable:boolean};
 type Choice={id:string;name:string;code:string};
-type Data={
+export type OpeningLabelData={
  opening:{open:boolean;labelsOpen?:boolean;revision:number};
  canManageOpening:boolean;openingLabels:LabelRow[];openingMaterials:Choice[];openingSuppliers:{id:string;name:string;route?:string}[];
  physicalWarehouses:{id:string;name:string;canReceive:boolean}[];
@@ -17,8 +17,8 @@ const endpoint='/api/production';
 const binKey=(place:Place)=>JSON.stringify([place.warehouseId,place.location]);
 const number=(n:number)=>n.toLocaleString('fa-IR',{maximumFractionDigits:3});
 
-export function OpeningLabelSetup({data,demo,onChanged}:{data:Data;demo:boolean;onChanged:()=>Promise<void>}){
- const [stage,setStage]=useState<'labels'|'count'>('labels'),[item,setItem]=useState(''),[places,setPlaces]=useState<Place[]>([]);
+export function OpeningLabelSetup({data,demo,onChanged,material,locationRevision}:{data:OpeningLabelData;demo:boolean;onChanged:()=>Promise<void>;material?:Choice;locationRevision?:number}){
+ const [stage,setStage]=useState<'labels'|'count'>('labels'),[item,setItem]=useState(material?.id||''),[places,setPlaces]=useState<Place[]>([]);
  const [selected,setSelected]=useState<Record<string,string>>({}),[warehouse,setWarehouse]=useState(''),[lot,setLot]=useState('');
  const [readingPlaces,setReadingPlaces]=useState(false),[placeError,setPlaceError]=useState(''),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[printRows,setPrintRows]=useState<LabelRow[]>([]);
@@ -45,7 +45,7 @@ export function OpeningLabelSetup({data,demo,onChanged}:{data:Data;demo:boolean;
    finally{if(!controller.signal.aborted)setReadingPlaces(false);}
   })();
   return ()=>controller.abort();
- },[item]);
+ },[item,locationRevision]);
 
  async function post(body:Record<string,unknown>){
   const signature=JSON.stringify(body);
@@ -108,11 +108,11 @@ export function OpeningLabelSetup({data,demo,onChanged}:{data:Data;demo:boolean;
  }
  const selectedCount=Object.keys(selected).length;
  const blockLabels=busy||demo||!opening.labelsOpen;
- return <section aria-label="لیبل‌گذاری اولیه و ثبت موجودی">
-  <div className="tools" role="group" aria-label="مرحلهٔ استقرار">
+ return <section aria-label="لیبل‌گذاری اولیه و ثبت موجودی" data-workspace-mutation-busy={busy||undefined}>
+  {!material&&<div className="tools" role="group" aria-label="مرحلهٔ استقرار">
    <button type="button" className="btn" aria-pressed={stage==='labels'} onClick={()=>setStage('labels')}>لیبل‌گذاری اولیه</button>
    <button type="button" className="btn" aria-pressed={stage==='count'} onClick={()=>setStage('count')}>شمارش و تأمین‌کننده</button>
-  </div>
+  </div>}
   {error&&<p className="notice error" role="alert">{error}</p>}
   {message&&<p className="notice" role="status">{message}</p>}
   {stage==='labels'?<>
@@ -123,7 +123,8 @@ export function OpeningLabelSetup({data,demo,onChanged}:{data:Data;demo:boolean;
    })}>{opening.labelsOpen?'بستن لیبل‌گذاری':'باز کردن لیبل‌گذاری'}</button>}
    {!!receiving.length&&opening.labelsOpen&&<form onSubmit={newLabels}>
     <fieldset className="flow-fieldset" disabled={blockLabels}>
-     <MaterialSelect title="کالا" value={item} choices={data.openingMaterials||[]} onChange={id=>{setItem(id);setPrintRows([]);setError('');setMessage('');setReadingPlaces(!!id);setPlaces([]);setSelected({});}}/>
+     {material?<p><strong>{material.name}</strong> · <bdi>{material.code}</bdi></p>:
+     <MaterialSelect title="کالا" value={item} choices={data.openingMaterials||[]} onChange={id=>{setItem(id);setPrintRows([]);setError('');setMessage('');setReadingPlaces(!!id);setPlaces([]);setSelected({});}}/>}
      {readingPlaces&&<p role="status">در حال دریافت محل‌های کالا…</p>}
      {placeError&&<p className="notice error" role="alert">{placeError}</p>}
      {item&&!readingPlaces&&!placeError&&(places.length?<fieldset className="flow-fieldset">

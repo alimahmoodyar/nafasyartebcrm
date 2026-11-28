@@ -6,7 +6,6 @@ const vm = require('node:vm');
 const {spawnSync,spawn} = require('node:child_process');
 const {createServer} = require('node:http');
 const {createRequire} = require('node:module');
-const {pathToFileURL} = require('node:url');
 const ts = require('typescript');
 
 const root = path.resolve(__dirname,'..');
@@ -42,7 +41,7 @@ function run(command,args){
  return result.stdout;
 }
 
-function verifyCodes(file,expected){
+function verifyCodes(file,expected,formats=[zx.BarcodeFormat.CODE_128,zx.BarcodeFormat.QR_CODE]){
  const prefix = path.join(output,'thermal-203dpi');
  run('pdftoppm',['-f','1','-l','1','-singlefile','-r','203',file,prefix]);
  const ppm = fs.readFileSync(prefix+'.ppm');
@@ -52,7 +51,7 @@ function verifyCodes(file,expected){
  const gray = new Uint8ClampedArray(w*h);
  for(let pixel=0;pixel<gray.length;pixel++)gray[pixel]=ppm[header[0].length+pixel*3];
  const bitmap = new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(gray,w,h)));
- for(const format of [zx.BarcodeFormat.CODE_128,zx.BarcodeFormat.QR_CODE]){
+ for(const format of formats){
   const hints = new Map([[zx.DecodeHintType.POSSIBLE_FORMATS,[format]],[zx.DecodeHintType.TRY_HARDER,true]]);
   assert.equal(new zx.MultiFormatReader().decode(bitmap,hints).getText(),expected);
  }
@@ -63,7 +62,7 @@ function verifyCodes(file,expected){
 async function verifyViewer(markup){
  const probe = `<script>
  const panel=document.getElementById('batch-pdf-viewer');
- const report=body=>fetch('/viewer-result',{method:'POST',body});
+ const report=body=>fetch('/result',{method:'POST',body});
  window.print=()=>report('Unexpected browser print');
  document.querySelector('.direct-label [data-connect]').addEventListener('click',()=>{
   void report(panel.hidden?'PASS':'PDF viewer did not return to the label printer');
@@ -83,12 +82,18 @@ async function verifyViewer(markup){
   if(status.startsWith('ساخت PDF لیبل انجام نشد'))void report(status);
  }).observe(document.getElementById('batch-pdf-status'),{childList:true});
  </script>`;
+ const result=await runBrowserProbe(markup,probe,'viewer');
+ assert.equal(result.toString(),'PASS');
+}
+
+async function runBrowserProbe(markup,probe,name){
  const html = markup.replace('</body>',probe+'</body>');
  const assets = new Map([
   ['/label-pdf/batch-viewer.mjs','text/javascript'],
   ['/label-pdf/pdfjs-6.5.438/pdf.min.mjs','text/javascript'],
   ['/label-pdf/pdfjs-6.5.438/pdf.worker.min.mjs','text/javascript'],
   ['/fonts/Vazirmatn.woff2','font/woff2'],
+  ['/brand/nafasyar-logo.png','image/png'],
  ]);
  let finish;
  const result = new Promise(resolve=>{finish=resolve;});
@@ -96,13 +101,12 @@ async function verifyViewer(markup){
   const url = new URL(req.url,'http://localhost');
   if(url.pathname==='/batch'){
    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',
-    'Content-Security-Policy':"default-src 'none'; img-src blob:; font-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'"});
+    'Content-Security-Policy':"default-src 'none'; img-src blob: 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self'; connect-src 'self'"});
    res.end(html);
-  }else if(url.pathname==='/viewer-result'&&req.method==='POST'){
-   let value='';
-   req.setEncoding('utf8');
-   req.on('data',chunk=>value+=chunk);
-   req.on('end',()=>{res.writeHead(204).end();finish(value);});
+  }else if(url.pathname==='/result'&&req.method==='POST'){
+   const chunks=[];
+   req.on('data',chunk=>chunks.push(chunk));
+   req.on('end',()=>{res.writeHead(204).end();finish(Buffer.concat(chunks));});
   }else if(assets.has(url.pathname)){
    res.writeHead(200,{'Content-Type':assets.get(url.pathname)});
    res.end(fs.readFileSync(path.join(root,'public',url.pathname)));
@@ -110,13 +114,13 @@ async function verifyViewer(markup){
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const browser=spawn(chrome,['--headless=new','--disable-gpu','--no-first-run',
-  '--user-data-dir='+path.join(output,'chrome-viewer-'+Date.now()),
+  '--user-data-dir='+path.join(output,'chrome-'+name),
   'http://127.0.0.1:'+server.address().port+'/batch?print=1'],
  {windowsHide:true,stdio:'ignore'});
- const timeout=setTimeout(()=>finish('Timed out waiting for rendered PDF'),25000);
- browser.once('error',error=>finish(error.message));
+ const timeout=setTimeout(()=>finish(Buffer.from('ERROR Timed out waiting for rendered PDF')),25000);
+ browser.once('error',error=>finish(Buffer.from('ERROR '+error.message)));
  try{
-  assert.equal(await result,'PASS');
+  return await result;
  }finally{
   clearTimeout(timeout);
   browser.kill();
@@ -127,39 +131,75 @@ async function verifyViewer(markup){
 
 (async()=>{
  const {batchLabelHtml,batchLabelOptions} = load(path.join(root,'lib/batch-labels.ts'));
- const font = fs.readFileSync(path.join(root,'public/fonts/Vazirmatn.woff2')).toString('base64');
  const batch = {id:'test-batch',data:{code:'991002-14050812-001',part:'ابر آکوستیک',partCode:'991002'}};
+ const longName='فیلتر ورودی هوای تقویت‌شده مدل بزرگ مخصوص دستگاه اکسیژن‌ساز خانگی سری جدید';
  const samples = [
   {name:'thermal-45x30',query:'layout=thermal&copies=2',width:45,height:30,pages:2},
-  {name:'roll-test-row',query:'layout=roll&rollWidth=94&columns=2&gapX=2&gapY=2&left=1&top=1&copies=5&print=test',width:94,height:32,pages:1},
+  {name:'roll-test-row',query:'layout=roll&rollWidth=94&columns=2&gapX=2&gapY=2&left=1&top=1&copies=5&print=test',width:94,height:32,pages:1,part:longName},
   {name:'roll',query:'layout=roll&rollWidth=94&columns=2&gapX=2&gapY=2&left=1&top=1&copies=5',width:94,height:32,pages:3},
   {name:'a4',query:'layout=a4&copies=35',width:210,height:297,pages:2},
+  {name:'compact-long-name',query:'layout=thermal',size:'width=45&height=30&symbol=qr',width:45,height:30,pages:1,part:longName,truncated:true},
+  {name:'compact-unbroken-name',query:'layout=thermal',size:'width=45&height=30&symbol=qr',width:45,height:30,pages:1,part:'اکسیژن‌ساز'.repeat(18),truncated:true},
+  {name:'opening-long-name',query:'layout=thermal&location=show',size:'width=60&height=75&symbol=qr',width:60,height:75,pages:1,part:longName,truncated:false},
  ];
  for(const sample of samples){
-  const query = new URLSearchParams(sample.query+'&width=45&height=30&symbol=both');
-  const markup = await batchLabelHtml(batch,batchLabelOptions(query),false,batch.data.code,'قفسه ۲');
+  const query = new URLSearchParams(sample.query+'&'+(sample.size||'width=45&height=30&symbol=both'));
+  const data = {...batch.data,part:sample.part||batch.data.part};
+  const markup = await batchLabelHtml({...batch,data},batchLabelOptions(query),false,batch.data.code,'قفسه ۲');
   assert.ok(!markup.includes('window.print()'));
-  const probe = `<pre id="pdf-result"></pre><script>
+  const probe = `<script>
 window.addEventListener('load',async()=>{
- const result=document.getElementById('pdf-result');
+ const report=body=>fetch('/result',{method:'POST',body});
  try{
+  await batchNamesReady;
+  const labels=Array.from(document.querySelectorAll('.label'));
+  const visibleNames=labels.map(label=>{
+   const name=label.querySelector('.name'),slot=name.getBoundingClientRect();
+   const lines=Array.from(name.querySelectorAll('.name-line'));
+   if(lines.length!==${sample.part?2:1})throw Error('Unexpected number of product name lines');
+   for(const line of lines){
+    const range=document.createRange();
+    range.selectNodeContents(line);
+    const box=line.getBoundingClientRect(),text=range.getBoundingClientRect();
+    if(box.top<slot.top-.1||box.bottom>slot.bottom+.1||text.left<slot.left-.1||text.right>slot.right+.1){
+     throw Error('Product name overflowed its print area');
+    }
+   }
+   for(const other of label.querySelectorAll('.product-logo,.brand-rule,.symbols,.batch,.part,.storage')){
+    const box=other.getBoundingClientRect();
+    const overlap=Math.min(box.right,slot.right)-Math.max(box.left,slot.left)>.1&&
+     Math.min(box.bottom,slot.bottom)-Math.max(box.top,slot.top)>.1;
+    if(overlap)throw Error('Name overlaps '+other.className);
+   }
+   return lines.map(line=>line.textContent);
+  });
+  const expectedName=${JSON.stringify(data.part)};
+  const name=visibleNames[0].join(' ');
+  const truncated=${JSON.stringify(sample.truncated??null)};
+  if(truncated===true&&(!name.endsWith('…')||!expectedName.replaceAll(' ','').startsWith(name.slice(0,-1).replaceAll(' ','')))){
+   throw Error('Long name should end with an ellipsis');
+  }
+  if(truncated===false&&name!==expectedName)throw Error('The full name fits this label');
+  const printed=[];
+  const originalFill=CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText=function(text,...args){
+   if(visibleNames[0].includes(text))printed.push(text);
+   return originalFill.call(this,text,...args);
+  };
   const pdf=await buildBatchLabelPdf();
-  const reader=new FileReader();
-  reader.onload=()=>{result.textContent=reader.result.split(',')[1]};
-  reader.readAsDataURL(pdf);
- }catch(error){result.textContent='ERROR '+error.message}
+  if(printed.join('|')!==visibleNames.flat().join('|'))throw Error('PDF and preview product names differ');
+  printed.length=0;
+  const bitmap=await buildBatchLabelPdf(labels[0]);
+  if(!bitmap.width||!bitmap.height||printed.join('|')!==visibleNames[0].join('|')){
+   throw Error('Direct print and preview product names differ');
+  }
+  CanvasRenderingContext2D.prototype.fillText=originalFill;
+  await report(pdf);
+ }catch(error){await report('ERROR '+error.message)}
 });
 </script>`;
-  const html = path.join(output,sample.name+'.html');
-  fs.writeFileSync(html,markup
-   .replace("url('/fonts/Vazirmatn.woff2')",'url(data:font/woff2;base64,'+font+')')
-   .replace('<head>',"<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">")
-   .replace('</body>',probe+'</body>'));
-  const dom = run(chrome,['--headless=new','--disable-gpu','--disable-extensions','--no-first-run',
-   '--user-data-dir='+path.join(output,'chrome-'+sample.name),'--virtual-time-budget=15000','--dump-dom',pathToFileURL(html).href]);
-  const payload = /<pre id="pdf-result">([^<]+)<\/pre>/.exec(dom)?.[1];
-  assert.ok(payload&&!payload.startsWith('ERROR'),payload||'Browser PDF generation did not complete');
-  const content = Buffer.from(payload,'base64');
+  const content=await runBrowserProbe(markup,probe,sample.name);
+  assert.equal(content.subarray(0,5).toString(),'%PDF-',content.subarray(0,300).toString());
   assert.doesNotMatch(content.toString('latin1'),/\/(URI|Annots|CreationDate|Metadata)\b/);
   const pdf = path.join(output,sample.name+'.pdf');
   fs.writeFileSync(pdf,content);
@@ -171,6 +211,7 @@ window.addEventListener('load',async()=>{
    assert.ok(Math.abs(Number(dimensions[i+1])*25.4/72-mm)<.03,info);
   }
   if(sample.name==='thermal-45x30')verifyCodes(pdf,batch.data.code);
+  if(sample.name==='compact-long-name'||sample.name==='opening-long-name')verifyCodes(pdf,batch.data.code,[zx.BarcodeFormat.QR_CODE]);
   console.log('PASS',sample.name,sample.pages+' page(s)',sample.width+'×'+sample.height+' mm');
  }
  const viewerQuery = new URLSearchParams('layout=thermal&width=45&height=30&copies=2');
