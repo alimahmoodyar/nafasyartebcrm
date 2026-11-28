@@ -1,5 +1,6 @@
 import {openingControlId} from '@/lib/opening-stock-control';
 import {batchScanCode} from '@/lib/batch-qr';
+import {incomingQcCode} from '@/lib/incoming-qc-contract';
 import {suggestBatchNumber,BATCH_SCHEME} from '@/lib/batch-number';
 import {reservedBatchCodes} from '@/lib/batch-code-reservations';
 import {drainAccountingQueue} from '@/lib/accounting';
@@ -51,7 +52,7 @@ async function previewGET(request?:Request){try{const u=await requireAccess();co
  const materialCatalog=product?(await db.prepare("SELECT * FROM flow_entities WHERE type='material' ORDER BY id").all()).results.map((m:any)=>({...m,data:JSON.parse(m.data)})):[];
  const physicalWarehouses=(await warehouseDirectory()).filter(w=>u.isAdmin||warehouseMember(u,w,'inventory'));
  const receiving=physicalWarehouses.filter(w=>canReceiveWarehouse(u,w)),receivingIds=receiving.map(w=>w.id);
- const query=request?new URL(request.url).searchParams:null;
+ const url=request?new URL(request.url):null,query=url?.searchParams;
  const materialId=query?.get('openingMaterial');
  const scan=query?.get('openingScan');
  if(materialId||scan!==null&&scan!==undefined){
@@ -61,7 +62,7 @@ async function previewGET(request?:Request){try{const u=await requireAccess();co
    if(!material)throw new AccessError('کالا پیدا نشد.',404);
    return respond({locations:await openingLocations(db,material,receiving)});
   }
-  const code=batchScanCode(scan);
+  const code=typeof scan==='string'&&url&&incomingQcCode(scan,url.origin)||batchScanCode(scan);
   if(!code)fail('کد روی لیبل را وارد کنید.');
   const rows=(await db.prepare(`SELECT b.id,b.payload,r.data AS receipt,r.revision FROM records b LEFT JOIN flow_entities r ON r.id=b.id AND r.type='receipt'
    WHERE b.kind='batch' AND json_extract(b.payload,'$.code')=? AND

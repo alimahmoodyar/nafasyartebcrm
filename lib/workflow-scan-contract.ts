@@ -17,6 +17,7 @@ export const agencyScanWorkspace='home-service';
 export const customerScanWorkspace='home-service-customer-support';
 export const lineManagerScanWorkspace='line-manager';
 export const centralStoreScanWorkspace='central-store';
+export const lineStoreScanWorkspace='line-store';
 export const agencyCaseForms=['authorize','report_submit','labor','followup'] as const;
 export type AgencyCaseForm=typeof agencyCaseForms[number];
 export type CustomerCaseForm='contact'|'consent'|'deliver'|'confirm'|'return_unrepaired';

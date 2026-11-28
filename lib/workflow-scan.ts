@@ -13,7 +13,7 @@ import {readOfficeService,officeServiceAccess} from './service-office';
 import {transportDriver} from './transport';
 import {GET as packages} from '@/app/api/finished-packages/route';
 import {GET as driverWorkspace} from '@/app/api/transport/driver-workspace/route';
-import {agencyScanWorkspace,customerScanWorkspace,lineManagerScanWorkspace,centralStoreScanWorkspace,agencyCaseForms,agencyCaseFormAvailable,customerCaseForm,parseWorkflowLabel,type ScanAction,type ScanResult} from './workflow-scan-contract';
+import {agencyScanWorkspace,customerScanWorkspace,lineManagerScanWorkspace,centralStoreScanWorkspace,lineStoreScanWorkspace,agencyCaseForms,agencyCaseFormAvailable,customerCaseForm,parseWorkflowLabel,type ScanAction,type ScanResult} from './workflow-scan-contract';
 import {memberId} from './duties';
 import {materialProfileWork} from './role-profiles';
 import {domainWriteAccess} from './service-access';
@@ -145,6 +145,33 @@ async function resolveLineManagerScan(u:Session,label:ReturnType<typeof parseWor
   [nav('build-history','مشاهدهٔ وضعیت تولید دستگاه','warehouse',warehouseTarget('flow',device.id,'builds'))];
  return {kind:label.kind,message:'دستگاه در تولید شناسایی شد.',actions};
 }
+async function resolveLineStoreScan(u:Session,code:string):Promise<ScanResult>{
+ const assignment=await assignedWorkspace(u,lineStoreScanWorkspace);
+ if(external(u)||!assignment||!warehouseAccess(u,'line'))throw new AccessError('دسترسی نقش انبار خط تولید در این نشست فعال نیست.',403);
+ const lines=(await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt&&w.data.warehouseType==='production_line'&&
+  assignment.warehouseIds?.includes(w.id)&&warehouseMember(u,w,'inventory'));
+ if(!lines.length)throw new AccessError('انبار خط تولید در مسئولیت این نقش نیست.',403);
+ const missing=()=>new AccessError('این لیبل در موجودی یا کارهای باز انبار خط پیدا نشد.',404);
+ const db=storage(),matches=await db.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2")
+  .bind(code).all<{id:string;payload:string}>();
+ if(matches.results.length!==1)throw missing();
+ const batch=matches.results[0];
+ const [balance,work]=await Promise.all([
+  db.prepare("SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='line' AND quantity>0").bind(batch.id).first(),
+  db.prepare(`SELECT id,type,data FROM flow_entities WHERE
+   (type='request' AND json_extract(data,'$.state')='awaiting_line_receipt' AND
+    EXISTS(SELECT 1 FROM json_each(data,'$.allocations') WHERE json_extract(value,'$.batchId')=?))
+   OR (type='line_return' AND json_extract(data,'$.state')='discrepancy' AND json_extract(data,'$.batchId')=?)
+   ORDER BY created,id LIMIT 21`).bind(batch.id,batch.id).all<{id:string;type:string;data:string}>(),
+ ]);
+ if(work.results.length>20)throw new AccessError('کارهای باز متعدد است. کار را از کارتابل انبار خط انتخاب کنید.',409);
+ const actions=materialProfileWork(lineStoreScanWorkspace,work.results.map(row=>({...row,data:JSON.parse(row.data)})))
+  .map(row=>({...nav(row.id,row.title,row.section,row.target),sourceId:row.sourceId,warehouseId:'line'}));
+ if(!balance&&!actions.length)throw missing();
+ // The line ledger is shared. Its balance does not identify an individual physical line.
+ const passport=await batchScanPassport(u,batch,[{id:'line',data:{name:'انبار خط تولید'}}],['line'],true);
+ return {kind:'batch',message:actions.length?'کار مرتبط با لیبل در انبار خط شناسایی شد.':'شناسنامهٔ کالای این بچ',actions,passport};
+}
 async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWorkflowLabel>):Promise<ScanResult>{
  const assignment=await assignedWorkspace(u,centralStoreScanWorkspace);
  if(external(u)||!flowRole(u,'inventory')||!assignment)throw new AccessError('نقش مسئول انبار مرکزی در این نشست فعال نیست.',403);
@@ -196,6 +223,7 @@ export async function resolveWorkflowScan(u:Session,raw:string,origin:string,wor
  if(workspace===customerScanWorkspace)return resolveCustomerScan(u,label);
  if(workspace===lineManagerScanWorkspace)return resolveLineManagerScan(u,label);
  if(workspace===centralStoreScanWorkspace)return resolveCentralStoreScan(u,label);
+ if(workspace===lineStoreScanWorkspace&&label.kind==='batch')return resolveLineStoreScan(u,label.code);
  const db=storage(),actions:ScanAction[]=[];
  if(label.kind==='asset'){
   const {accessWorkflowAsset}=await import('./asset-workflow');const {r}=await accessWorkflowAsset(u,label.code);

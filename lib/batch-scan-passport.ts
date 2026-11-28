@@ -6,7 +6,7 @@ import type {BatchScanPassport} from './workflow-scan-contract';
 type BatchRecord={id:string;payload:string};
 type ScanWarehouse={id:string;data:{name:string}};
 
-export async function batchScanPassport(user:Session,batch:BatchRecord,warehouses:ScanWarehouse[],processWarehouseIds:string[]):Promise<BatchScanPassport|undefined>{
+export async function batchScanPassport(user:Session,batch:BatchRecord,warehouses:ScanWarehouse[],processWarehouseIds:string[],lineStock=false):Promise<BatchScanPassport|undefined>{
  const db=storage(),data=JSON.parse(batch.payload);
  const receipt=await db.prepare(`SELECT data FROM flow_entities WHERE type='receipt' AND
   (id=? OR json_extract(data,'$.batchId')=?) ORDER BY (id=?) DESC,id LIMIT 1`)
@@ -50,11 +50,16 @@ export async function batchScanPassport(user:Session,batch:BatchRecord,warehouse
   FROM lots l JOIN inventory_balances b ON b.item_id=l.id
   WHERE b.quantity>0 AND ((?=1 AND b.warehouse='quarantine') OR
    (?=1 AND b.warehouse='raw' AND NOT EXISTS (SELECT 1 FROM flow_slots s WHERE s.batch_id=l.id)))
+  UNION ALL
+  SELECT l.id,'line','',b.quantity,''
+  FROM lots l JOIN inventory_balances b ON b.item_id=l.id
+  WHERE ?=1 AND b.warehouse='line' AND b.quantity>0
  )
  SELECT batchId,warehouseId,location,quantity,note FROM stock WHERE warehouseId IN (SELECT value FROM json_each(?))
  ORDER BY warehouseId,location,batchId`)
  .bind(material?.id||'',material?.id||'',batch.id,productCode,productCode,material?.id||'',
-  Number(warehouseAccess(user,'raw')),Number(warehouseAccess(user,'quarantine')),Number(warehouseAccess(user,'raw')),JSON.stringify(scoped.map(w=>w.id)))
+  Number(!lineStock&&warehouseAccess(user,'raw')),Number(!lineStock&&warehouseAccess(user,'quarantine')),
+  Number(!lineStock&&warehouseAccess(user,'raw')),Number(lineStock&&warehouseAccess(user,'line')),JSON.stringify(scoped.map(w=>w.id)))
  .all<{batchId:string;warehouseId:string;location:string;quantity:number;note:string}>();
  const photo=material?await db.prepare(`SELECT id FROM flow_entities WHERE type='material_photo'
   AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.active')=1 ORDER BY created,id LIMIT 1`)

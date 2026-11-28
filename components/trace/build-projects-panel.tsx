@@ -19,10 +19,11 @@ const labels:Record<string,string>={shortage:'بررسی کسری خرید',warr
 export function BuildProjectsPanel({demo=false,targetId='',onNavigate=()=>{},initialTab='overview',warehouseOnly=false}:{warehouseOnly?:boolean;initialTab?:string;demo?:boolean;targetId?:string;onNavigate?:(section:string,target?:string)=>void}){
  const qualityTarget=targetId.startsWith('project-quality?')?new URLSearchParams(targetId.slice('project-quality?'.length)):null;
  const projectTarget=qualityTarget?.get('project')||targetId,unitTarget=qualityTarget?.get('unit')||'';
- const [data,setData]=useState<any>(null),[selected,setSelected]=useState(projectTarget),[tab,setTab]=useState(unitTarget?'bom':initialTab),[draft,setDraft]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [data,setData]=useState<any>(null),[selected,setSelected]=useState(projectTarget),[requestedTab,setTab]=useState(unitTarget?'bom':initialTab),[draft,setDraft]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  async function load(){const r=await fetch('/api/build-projects',{cache:'no-store'}),v:any=await r.json();if(!r.ok)throw Error(v.error);setData(v);}
  useEffect(()=>{if(!demo)void load().catch(e=>setError(e.message));},[demo]);useEffect(()=>{if(projectTarget)setSelected(projectTarget);if(unitTarget)setTab('bom')},[projectTarget,unitTarget]);
  const project=data?.projects.find((x:any)=>x.id===selected),p=project?.data,roles=data?.roles||{},report=project?.report;
+ const tab=requestedTab==='execution'&&p?.executionVersion!==2?'overview':requestedTab;
  const begin=(mode:string,extra:any={})=>{setError('');setDraft({mode,id:crypto.randomUUID(),confirmed:true,revision:project?.revision||0,projectId:project?.id,notes:'',day:localDay(),...extra});};
  const btn=(mode:string,label:string,extra:any={},disabled=false)=><button className="btn" disabled={busy||disabled||p?.state==='closed'&&mode!=='reopen'&&mode!=='create'} onClick={()=>!warehouseOnly&&['reserve','issue','return','cancel_request','shortage'].includes(mode)?onNavigate('warehouse',warehouseTarget('build-projects',project.id,'operation:materials')):begin(mode,extra)}>{label}</button>;
  const field=(k:string,value:any)=>setDraft((x:any)=>({...x,[k]:value}));

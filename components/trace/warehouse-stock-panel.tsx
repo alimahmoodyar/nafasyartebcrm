@@ -10,7 +10,7 @@ import type {Row} from '@/lib/model';
 import {filterWarehouseStock,groupWarehouseStock} from '@/lib/warehouse-stock';
 import {warehouseName} from '@/lib/production';
 type TestStockPreview={batchId:string;code:string;name:string;unit:string;quantity:number;revision:number;balances:{warehouse:string;quantity:number}[]};
-export function WarehouseStockPanel({user,demo,onOpen,onHistory}:{onHistory?:(group:any)=>void;user:Session;demo:boolean;onOpen:(row:Row)=>void}){
+export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false}:{onHistory?:(group:any)=>void;user:Session;demo:boolean;onOpen:(row:Row)=>void;lineOnly?:boolean}){
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[query,setQuery]=useState(''),[warehouse,setWarehouse]=useState(''),[includeChildren,setIncludeChildren]=useState(true),[kind,setKind]=useState(''),[selected,setSelected]=useState<any>(null),[expanded,setExpanded]=useState<string[]>([]);
  const canRemoveTestStock=user.isAdmin&&!user.profileReview&&!user.rolePreview;
  const [cleanup,setCleanup]=useState<TestStockPreview|null>(null),[reason,setReason]=useState(''),[cleanupError,setCleanupError]=useState(''),[cleanupBusy,setCleanupBusy]=useState(false),[cleanupMessage,setCleanupMessage]=useState('');
@@ -40,15 +40,15 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory}:{onHistory?:(gr
  async function load(){setError('');try{const r=await fetch('/api/warehouse/stock',{cache:'no-store'}),v:any=await r.json();if(!r.ok){setData(null);throw Error(v.error||'دریافت موجودی انجام نشد.');}setData(v);setSelected(null);}catch(e:any){setError(e.message);}}
  useEffect(()=>{if(!demo)void load();},[demo]);
  if(demo)return <p className="notice">برای موجودی واقعی وارد اطلاعات شرکت شوید.</p>;
- const warehouses=data?.warehouses||[],entries=data?.entries||[],filtered=filterWarehouseStock(entries,{kind,query,warehouse,includeChildren},warehouses),groups=groupWarehouseStock(filtered);
+ const warehouses=data?.warehouses||[],entries=data?.entries||[],filtered=filterWarehouseStock(entries,{kind,query,warehouse,includeChildren,stage:lineOnly?'line':undefined},warehouses),groups=groupWarehouseStock(filtered);
  const showService=filtered.some((e:any)=>e.serviceLotId||(e.reserved||0)>0),columns=showService?8:6;
  return <section className="panel warehouse-stock"><div className="inside">
   <div className="warehouse-stock__filters">
    <label className="field warehouse-stock__search">جست‌وجو با نام یا کد<input type="search" placeholder="نام، کد کالا یا محصول، بچ یا سریال" value={query} onChange={e=>setQuery(e.target.value)}/></label>
    <label className="field">نوع موجودی<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">همه</option><option value="material">مواد اولیه</option><option value="product">محصول نهایی</option></select></label>
-   <label className="field">انبار یا مرکز خدمات<select value={warehouse} onChange={e=>setWarehouse(e.target.value)}><option value="">همه انبارهای مجاز</option>{warehouses.map((w:any)=><option key={w.id} value={w.id}>{warehousePath(warehouses,w.id)}</option>)}</select></label>
+   {!lineOnly&&<label className="field">انبار یا مرکز خدمات<select value={warehouse} onChange={e=>setWarehouse(e.target.value)}><option value="">همه انبارهای مجاز</option>{warehouses.map((w:any)=><option key={w.id} value={w.id}>{warehousePath(warehouses,w.id)}</option>)}</select></label>}
   </div>
-  <div className="warehouse-stock__toolbar"><label className="flow-check"><input type="checkbox" checked={includeChildren} onChange={e=>setIncludeChildren(e.target.checked)}/>شامل زیرانبارها</label><RefreshButton retry={!!error} type="button" className="btn" onRefresh={()=>load()} /></div>
+  <div className="warehouse-stock__toolbar">{!lineOnly&&<label className="flow-check"><input type="checkbox" checked={includeChildren} onChange={e=>setIncludeChildren(e.target.checked)}/>شامل زیرانبارها</label>}<RefreshButton retry={!!error} type="button" className="btn" onRefresh={()=>load()} /></div>
   {cleanupMessage&&<p role="status">{cleanupMessage}</p>}{!cleanup&&cleanupError&&<p className="notice error" role="alert">{cleanupError}</p>}
   {canRemoveTestStock&&<Dialog open={!!cleanup} onOpenChange={open=>{if(!open&&!cleanupBusy){setCleanup(null);setCleanupError('')}}}>
    <DialogContent className="modal sm:max-w-lg">
@@ -64,7 +64,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory}:{onHistory?:(gr
    </DialogContent>
   </Dialog>}
   {error&&<p className="notice error" role="alert">{error}</p>}{!data&&!error&&<p role="status">در حال دریافت موجودی…</p>}
-  {entries.some((e:any)=>e.serviceLotId&&!e.warehouseId)&&<p className="notice">بخشی از موجودی خدمات هنوز به انبار متصل نشده است؛ در «همه انبارهای مجاز» دیده می‌شود. مدیر می‌تواند در تعریف انبار، مرکز خدمات را انتخاب کند.</p>}
+  {!lineOnly&&entries.some((e:any)=>e.serviceLotId&&!e.warehouseId)&&<p className="notice">بخشی از موجودی خدمات هنوز به انبار متصل نشده است؛ در «همه انبارهای مجاز» دیده می‌شود. مدیر می‌تواند در تعریف انبار، مرکز خدمات را انتخاب کند.</p>}
   {data&&<>
    <div className="warehouse-stock__scroll" role="region" aria-label="گزارش موجودی" tabIndex={0}>
     <table className="warehouse-stock__table" aria-label="موجودی کالا و محصول"><thead><tr>

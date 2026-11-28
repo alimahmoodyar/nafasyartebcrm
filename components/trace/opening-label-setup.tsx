@@ -1,7 +1,9 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {BookOpen} from 'lucide-react';
 import {BatchLabelLink} from './batch-label-link';
 import {MaterialSelect} from './material-select';
+import {openWorkflowScan} from './workflow-scan-button';
 
 type Place={warehouseId:string;warehouseName:string;location:string};
 type LabelRow={id:string;code:string;name?:string;warehouseId?:string;location:string;quantity?:number|null};
@@ -157,7 +159,12 @@ export function OpeningLabelSetup({data,demo,onChanged,material,locationRevision
     <button className="btn" disabled={busy||demo}>باز کردن بچ</button>
    </form>
    {batch&&<div className="flow-card" key={batch.id}>
-    <h4>{batch.name} · <bdi>{batch.code}</bdi></h4>
+    <div className="tools">
+     <h4>{batch.name} · <bdi>{batch.code}</bdi></h4>
+     {!demo&&<button type="button" className="btn" onClick={()=>openWorkflowScan(batch.code)}>
+      <BookOpen size={18} aria-hidden/>مشاهدهٔ شناسنامه و موجودی
+     </button>}
+    </div>
     {batch.location&&<p>محل روی لیبل <bdi>{batch.location}</bdi></p>}
     <p>{batch.quantity===null?'در انتظار شمارش':number(batch.quantity/1000)+' '+batch.unit+' موجودی آغازین ثبت‌شده'}</p>
     {!opening.open&&<p className="subtle">مدیر باید ثبت موجودی آغازین را باز کند.</p>}

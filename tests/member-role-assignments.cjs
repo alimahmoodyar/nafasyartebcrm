@@ -79,6 +79,18 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
   }
  }
  assert.equal(menuPolicy.centralWarehouseMenus({...target,permissions:empty}).length,0);
+ const assignedLine=await preview(await draft([{profileId:'line-store',warehouseIds:['line']}],'replace'));
+ const lineUser={...target,permissions:assignedLine.after,assignedProfileIds:['line-store']};
+ const [lineHome]=homePolicy.employeeWorkspaces(lineUser,['line-store']);
+ const approvedLineTools=load('lib/line-warehouse-home.ts').lineWarehouseLinks;
+ assert.deepEqual(Array.from(lineHome.links,link=>[link.section,link.target]),Array.from(approvedLineTools,link=>[link.section,link.target]));
+ for(const link of lineHome.links.filter(link=>link.section==='warehouse')){
+  const route=warehouseRoutes.parseWarehouseTarget(link.target);
+  assert.ok(Object.values(navigation.warehouseNavigation(lineUser)).flat().some(item=>item.source===route.source&&item.view===route.view),link.title);
+ }
+ const limitedLine={...lineUser,permissions:{...lineUser.permissions,manualPrograms:lineUser.permissions.manualPrograms.filter(section=>section!=='build-projects')}};
+ assert.ok(!homePolicy.employeeWorkspaces(limitedLine,['line-store'])[0].links.some(link=>link.section==='build-projects'),'The home must honor the existing project navigation grant');
+ assert.deepEqual(Array.from(lineUser.permissions.warehouses),['line']);
  for(const profile of profiles.filter(p=>p.operational&&!['sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const d=await draft([binding],'replace'),projection=await preview(d),real={...target,permissions:projection.after};const homes=homePolicy.employeeWorkspaces(real,[profile.id]);assert.equal(homes.length,1,profile.id+' must have a real role home');assert.equal(homes[0].title,profile.title);assert.ok(homes[0].links.every(l=>!l.taskOnly));}
  assert.equal(homePolicy.employeeWorkspaces({...target,permissions:empty},['personnel-hr','custodian']).length,0,'metadata alone grants no HR or custody launcher');
  b=await draft([{profileId:'personnel-hr'},{profileId:'custodian'}],'replace');p=await preview(b);assert.deepEqual(Array.from(homePolicy.employeeWorkspaces({...target,permissions:p.after},['personnel-hr','custodian']),w=>w.id),['personnel-hr','custodian']);

@@ -11,7 +11,7 @@ import {batchScanCode} from '@/lib/batch-qr';
 import type {CartableRow} from '@/lib/cartable-view';
 import {DomesticSupplyHome} from './domestic-supply-home';
 import {ForeignCommerceHome} from './foreign-commerce-home';
-import {LineManagerHome,OperationalRoleHome} from './line-manager-home';
+import {LineManagerHome,LineWarehouseHome,OperationalRoleHome} from './line-manager-home';
 import './technical-role.css';
 import type {RoleProfile,ProfileWork} from '@/lib/role-profiles';
 
@@ -97,13 +97,14 @@ export function RoleTestingPanel({assigned,targetId='',onNavigate,onProfile,onAc
   onNavigate={onNavigate} onExit={assigned?.exit}
   firstTask={assigned?.tasks?.[0]?.title??snapshot.work[0]?.title}
   loading={assigned?!!assigned.loading:loading} error={assigned?assigned.error:error}/>;
- if(['line-manager','central-store'].includes(id)&&snapshot?.profile.id===id&&!choosing){
+ if(['line-manager','central-store','line-store'].includes(id)&&snapshot?.profile.id===id&&!choosing){
   const work=assigned?(assigned.tasks||[]).map(row=>({
    id:row.id,title:row.title,context:row.context,reference:row.subtitle,
    section:row.kind==='position'?row.source.section:'tasks',target:row.kind==='position'?row.source.target:undefined,
   })):snapshot.work.map(row=>({...row,reference:row.sourceId}));
   const home={profile:snapshot.profile,work,loading:assigned?!!assigned.loading:loading,error:assigned?assigned.error:error,
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};
+  if(id==='line-store')return <LineWarehouseHome {...home}/>;
   return id==='line-manager'?<LineManagerHome {...home}/>:<OperationalRoleHome {...home} groupLabel="انبار مرکزی">
    {centralWarehouseTools||<p>ابزارهای انبار برای دسترسی فعلی در دسترس نیستند.</p>}
   </OperationalRoleHome>;

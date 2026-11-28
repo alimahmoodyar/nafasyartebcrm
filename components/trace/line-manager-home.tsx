@@ -1,6 +1,8 @@
-import {Barcode,Boxes,CalendarDays,FolderKanban} from 'lucide-react';
+import {Barcode,Boxes,CalendarDays,ChevronLeft,ClipboardList,FolderKanban,PackageCheck,RotateCcw,Users} from 'lucide-react';
 import {useId,type ReactNode} from 'react';
 import type {RoleProfile} from '@/lib/role-profiles';
+import {lineWarehouseLinks} from '@/lib/line-warehouse-home';
+import {WorkflowScanButton} from './workflow-scan-button';
 import './line-manager-home.css';
 
 type Work = {id:string;title:string;context?:string;reference?:string;section?:string;target?:string};
@@ -35,12 +37,32 @@ export function LineManagerHome(props:Props){
   </OperationalRoleHome>;
 }
 
-export function OperationalRoleHome({profile,work,loading,error,limited,onExit,onNavigate,children,groupLabel=profile.group}:Props&{children:ReactNode;groupLabel?:string}){
+const lineWarehouseIcons={inbound:ClipboardList,stock:Boxes,workers:Users,output:PackageCheck,returns:RotateCcw,projects:FolderKanban};
+
+export function LineWarehouseHome(props:Props){
+  return <OperationalRoleHome {...props} groupLabel="انبار خط تولید" headerActions={<WorkflowScanButton title="اسکن لیبل"/>}>
+    <section className="line-warehouse-tools" aria-label="ابزارهای انبار خط تولید">
+      {lineWarehouseLinks.filter(item=>props.profile.links.some(link=>link.section===item.section&&(link.target||'')===item.target)).map(item=>{
+        const Icon=lineWarehouseIcons[item.id];
+        return <button type="button" className="line-manager-tile line-warehouse-tile" key={item.id} onClick={()=>props.onNavigate(item.section,item.target)}>
+          <span className="line-manager-icon"><Icon size={20} aria-hidden="true"/></span>
+          <span className="line-warehouse-tile-copy"><strong>{item.title}</strong><small>{item.hint}</small></span>
+          <ChevronLeft size={17} className="line-warehouse-arrow" aria-hidden="true"/>
+        </button>;
+      })}
+    </section>
+  </OperationalRoleHome>;
+}
+
+export function OperationalRoleHome({profile,work,loading,error,limited,onExit,onNavigate,children,headerActions,groupLabel=profile.group}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string}){
   const titleId=useId(),cartableId=useId();
   return <section className="line-manager-home" dir="rtl" aria-labelledby={titleId}>
     <header className="line-manager-hero">
       <div><p>خانهٔ نقش · {groupLabel}</p><h1 id={titleId}>{profile.title}</h1></div>
-      {onExit&&<button type="button" className="btn role-home-exit" onClick={onExit}>بازگشت به خانهٔ من</button>}
+      {(headerActions||onExit)&&<div className="line-manager-hero-actions">
+        {headerActions}
+        {onExit&&<button type="button" className="btn role-home-exit" onClick={onExit}>بازگشت به خانهٔ من</button>}
+      </div>}
     </header>
     {children}
     <section aria-labelledby={cartableId}>

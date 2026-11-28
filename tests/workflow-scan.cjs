@@ -58,6 +58,9 @@ async function scan(code,status=200,workspace=''){const before=snapshot(),r=awai
  assert.equal((await scan(code,200,centralWorkspace)).actions[0].target,'worker-custody:line-return:return-scan');
  const materialCode='10245',openingCode='10245-14050907-001',storedCode='10245-14050907-002';
  const elsewhere=require('./helpers/receiving-warehouse.cjs')(sql,{id:'warehouse:scan-hidden',name:'Other store'});
+ const lineId='warehouse:scan-line',lineStoreWorkspace='line-store';
+ entity(lineId,'material_warehouse',{name:'Line A',warehouseType:'production_line',active:true,locations:[]});
+ const lineOperator=actor('scan-line-operator',{flowRoles:['inventory'],warehouses:['line'],warehouseResponsibilities:[{warehouseId:lineId,role:'inventory'}]});
  entity('scan-material','material',{code:materialCode,name:'Intake filter',unit:'piece',specs:'Replaceable air filter'});
  entity('scan-photo','material_photo',{materialId:'scan-material',active:true,objectKey:'private-object'});
  const baseBatch={partCode:materialCode,part:'Old item name',warehouseId:wh.id};
@@ -78,10 +81,37 @@ async function scan(code,status=200,workspace=''){const before=snapshot(),r=awai
  assert.deepEqual(openingScan.passport.warehouses,[{id:wh.id,name:'Synthetic receiving store',batchQuantity:null,materialQuantity:68,locations:[{location:'A-01',quantity:null}]}]);
  assert.ok(!JSON.stringify(openingScan).includes('private-object'));
  assert.equal((await scan(openingCode)).passport.batchCode,openingCode);
+ const publicLabelRoute=load('app/b/[code]/route.ts');
+ const printedText=load('lib/batch-qr.ts').batchQrText({id:'new-opening',data:{code:openingCode}},'https://test.local');
+ const printedLink=printedText.split('\n').at(-1);
+ assert.equal(printedLink,'https://test.local/b/'+openingCode);
+ for(const url of [printedLink,printedLink+'?details=1']){
+  const page=await ctx.run(inv,()=>publicLabelRoute.GET(new Request(url),{params:Promise.resolve({code:openingCode})}));
+  assert.equal(page.status,200,'A label can open even before a receipt is recorded');
+  assert.match(await page.text(),new RegExp('href="/\\?batch='+openingCode+'"'));
+ }
+ assert.deepEqual((await scan(printedLink,200,centralWorkspace)).passport,openingScan.passport);
  const stocked=await scan(storedCode,200,centralWorkspace);
  assert.equal(stocked.passport.warehouses[0].batchQuantity,24);
  assert.equal(stocked.passport.warehouses[0].materialQuantity,68);
  assert.deepEqual(stocked.passport.warehouses[0].locations,[{location:'A-02',quantity:18},{location:'A-03',quantity:6}]);
+ user=lineOperator;
+ await scan(storedCode,403,lineStoreWorkspace);
+ entity('member-role-assignment:scan-line-operator','member_role_assignment',{bindings:[{profileId:lineStoreWorkspace,warehouseIds:[lineId]}]});
+ await scan(storedCode,404,lineStoreWorkspace);
+ entity('scan-line-receive','request',{materialId:'scan-material',warehouseId:wh.id,state:'awaiting_line_receipt',allocations:[{batchId:'stored-opening',quantity:'6'}]});
+ const waitingAtLine=await scan(storedCode,200,lineStoreWorkspace);
+ assert.deepEqual(waitingAtLine.actions.map(a=>[a.sourceId,a.warehouseId]),[['scan-line-receive','line']]);
+ assert.equal(waitingAtLine.passport.warehouses[0].batchQuantity,0);
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','issued') WHERE id='scan-line-receive'").run();
+ const lineStock=sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'line',?)");
+ lineStock.run('scan-line-lot','stored-opening',6000);
+ lineStock.run('scan-line-sibling','stored-sibling',3000);
+ const scannedFromLine=await scan(storedCode,200,lineStoreWorkspace);
+ assert.deepEqual(scannedFromLine.actions,[]);
+ assert.deepEqual(scannedFromLine.passport.warehouses,[{id:'line',name:'انبار خط تولید',batchQuantity:6,materialQuantity:9,locations:[]}]);
+ assert.equal(scannedFromLine.passport.photoId,'scan-photo');
+ user=inv;
  entity('scan-transfer','warehouse_transfer',{itemId:'stored-opening',state:'pending',fromWarehouseId:wh.id,toWarehouseId:elsewhere.id});
  const inTransfer=await scan(storedCode,200,centralWorkspace);
  assert.deepEqual(inTransfer.actions.map(a=>[a.kind,a.target,a.warehouseId]),[['transfer','scan-transfer',wh.id]]);
