@@ -1,9 +1,14 @@
+import {canEditMaterialQualityTemplate} from './material-catalog-access';
 import {flowRole} from './material-flow';
 import {domainWriteAccess,serviceReadDomains} from './service-access';
 import {salesManager,salesStaff,salesFinance,salesRep,salesWarehouse,salesViewer,salesReportRead} from './sales-access';
 import {accessPermissions,type Session} from './permissions';
 import type {Kind} from './model';
 export function scopedAssistantRecordTool<T extends {name:string;inputSchema:any}>(u:Session,tool:T):T|null{
+ if(tool.name==='save_material_master'&&!canEditMaterialQualityTemplate(u)){
+  const {fields:_qualityFields,...properties}=tool.inputSchema.properties;
+  return {...tool,inputSchema:{...tool.inputSchema,properties}};
+ }
  if(tool.name!=='create_record')return tool;
  const kind=tool.inputSchema.properties.kind,allowed=kind.enum.filter((k:Kind)=>u.isAdmin||u.permissions.write.includes(k));
  return allowed.length?{...tool,inputSchema:{...tool.inputSchema,properties:{...tool.inputSchema.properties,kind:{...kind,enum:allowed}}}}:null;

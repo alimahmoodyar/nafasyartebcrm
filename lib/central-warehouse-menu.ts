@@ -23,7 +23,7 @@ export function centralWarehouseMenus(user:Session):WarehouseMenu[]{
   ]),
   group('operations','ورود و انتقال',[
    entry('receipts','دریافت کالا و ثبت رسید'),entry('finished-receive'),
-   entry('receipts','جانمایی محموله','warehouse-menu:shelving'),entry('requests'),entry('move'),
+   entry('receipts','جانمایی محموله','warehouse-menu:shelving'),entry('requests'),entry('move'),entry('opening','موجودی آغازین'),
   ]),
   group('supply','تأمین مواد',[
    entry('warehouse-supply','درخواست مستقیم تأمین','warehouse-menu:direct'),

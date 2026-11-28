@@ -30,6 +30,7 @@ async function issueToLine(batch,index,quantity){const requestId=crypto.randomUU
  const batches=[];for(let n=1;n<=2;n++)batches.push(await create('batch',{code:'B'+n,partCode:'0'+n,part:'Part'+n,date:'2026-10-01',supplier:'S',quantity:'10',unit:'عدد',status:'تأیید'}));
  const bomId=crypto.randomUUID(),lines=[{partCode:'01',name:'Part1',unit:'عدد',quantity:'2'},{partCode:'02',name:'Part2',unit:'عدد',quantity:'3'}];
  await operate({mode:'bom',id:bomId,productId:p.id,previousVersion:0,lines});
+ await operate({mode:'opening_control',revision:0,open:true,confirmed:true});
  await operate({mode:'opening',batchId:batches[0].id,to:'line',quantity:'10',warehouseId:''},400);
  await operate({mode:'opening',batchId:batches[0].id,to:'semi',quantity:'10'},400);
  await operate({mode:'opening',batchId:batches[0].id,to:'line',quantity:'10'},400);await operate({mode:'opening',batchId:batches[0].id,to:'quarantine',quantity:'10'});await inspectAndShelve(batches[0],1);await issueToLine(batches[0],1,'10');

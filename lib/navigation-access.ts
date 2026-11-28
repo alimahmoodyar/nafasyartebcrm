@@ -111,8 +111,8 @@ export function warehouseNavigation(user:Session){
  if(canOpenSection(u,'inventory')&&(!inventory||materialScope.length)){
   if(!flow||!inventory)add('stock','material-stock','موجودی','inventory','report');
   if(inventory&&materialScope.length>1)add('issue','move','انتقال بین انبارها','inventory','transfer');
-  if(u.isAdmin)add('settings','opening','موجودی آغازین و سوابق قبلی','inventory','opening');
  }
+ if(u.isAdmin||inventory&&warehouseAccess(u,'quarantine'))add('settings','opening','موجودی آغازین و سوابق قبلی','inventory','opening');
  if(canOpenSection(u,'batch')&&(!inventory||materialScope.length)||inventory&&(materialScope.length||warehouseAccess(u,'finished')))add('stock','batches','گردش کالا','batch','batches');
  if(canOpenSection(u,'fulfillment')){
   const finished=warehouseAccess(u,'finished'),sales=u.isAdmin||!!p.salesRoles?.some(r=>['staff','manager'].includes(r))||!!p.flowRoles?.includes('sales'),logistics=u.isAdmin||!!p.flowRoles?.includes('logistics')||!!p.transportRoles?.includes('driver');

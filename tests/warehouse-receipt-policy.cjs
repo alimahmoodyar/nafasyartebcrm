@@ -54,8 +54,54 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  const legacy={code:'LEGACY-IN',partCode:'11',part:'Actual material',date:'2026-11-01',quantity:'4',unit:'عدد',supplier:'Historical supplier',status:'تأیید',test:'Old manual status is not a QC decision'};sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('legacy-in','batch',?,?)").run(JSON.stringify(legacy),now);
  const opening={id:crypto.randomUUID(),mode:'opening',batchId:'legacy-in',warehouseId:parent.id,quantity:'4',to:'line'};
  let result=await context.run(admin,()=>production.POST(request('/api/production','POST',opening)));assert.equal(result.status,400);assert.equal(balance('legacy-in','line'),0);
- result=await context.run(admin,()=>production.POST(request('/api/production','POST',{...opening,to:'quarantine'})));assert.equal(result.status,200,await result.clone().text());assert.equal(byId('legacy-in').data.state,'pending_qc');assert.equal(byId('legacy-in').data.quarantineWarehouseId,child.id);assert.equal(balance('legacy-in','quarantine'),4000);assert.equal(JSON.parse(sql.prepare("SELECT payload FROM records WHERE id='legacy-in'").get().payload).status,'قرنطینه');
- const originalBatch=db.batch;let raced=false;const raceBefore=before();db.batch=async statements=>{if(!raced){raced=true;sql.prepare('UPDATE flow_entities SET revision=revision+1 WHERE id=?').run(parent.id);}return originalBatch(statements)};try{await op(inv,'receipt',receipt(parent.id),409);}finally{db.batch=originalBatch;}assert.equal(before(),raceBefore,'Concurrent policy changes roll back the receipt, stock and trace together');
+ const openingOp=async(u,args,status)=>{const res=await context.run(u,()=>production.POST(request('/api/production','POST',{id:crypto.randomUUID(),...args})));assert.equal(res.status,status,await res.clone().text());return res.json();};
+ const openingInput={...opening,to:'quarantine'};
+ await openingOp(admin,openingInput,409);
+ await openingOp(inv,{mode:'opening_control',open:true,revision:0,confirmed:true},403);
+ await openingOp(admin,{mode:'opening_control',open:true,revision:0,confirmed:true},200);
+ await openingOp(other,openingInput,403);
+ await openingOp(inv,openingInput,200);assert.equal(byId('legacy-in').data.state,'pending_qc');assert.equal(byId('legacy-in').data.quarantineWarehouseId,child.id);assert.equal(balance('legacy-in','quarantine'),4000);assert.equal(JSON.parse(sql.prepare("SELECT payload FROM records WHERE id='legacy-in'").get().payload).status,'قرنطینه');
+ const adjustment={mode:'opening_adjust',batchId:'legacy-in',quantity:'3',revision:1,reason:'Physical recount',confirmed:true};
+ await openingOp(other,adjustment,403);
+ await openingOp(inv,{...adjustment,reason:'   '},400);
+ await openingOp(inv,adjustment,200);
+ assert.equal(balance('legacy-in','quarantine'),3000);
+ assert.equal(byId('legacy-in').data.quantity,3000);
+ assert.equal(balance(batch.id,'raw'),8000);
+ assert.equal(sql.prepare("SELECT count(*) AS n FROM access_audit WHERE action='opening_stock_quantity' AND target='legacy-in' AND actor=?").get(inv.userId).n,1);
+ await openingOp(inv,adjustment,409);
+ const openingView=await (await context.run(admin,()=>production.GET(request('/api/production','GET')))).json();
+ assert.equal(openingView.opening.open,true);
+ assert.equal(openingView.openingHistory[0].quantity,3000);
+ const originalBatch=db.batch;
+ db.batch=async statements=>{
+  sql.prepare("UPDATE flow_entities SET revision=revision+1,data=json_set(data,'$.open',0) WHERE id='warehouse:opening-control'").run();
+  return originalBatch(statements);
+ };
+ try{await openingOp(inv,{...adjustment,quantity:'2',revision:2},409);}finally{db.batch=originalBatch;}
+ assert.equal(balance('legacy-in','quarantine'),3000,'Close during edit rolls back all inventory and audit changes');
+ await openingOp(inv,{...adjustment,quantity:'2',revision:2},409);
+ await op(inv,'edit_receipt',{receiptId:'legacy-in',revision:2,materialId:m.id,quantity:'2',day:'2026-11-04',notes:'Cannot bypass opening gate'},409);
+ assert.equal(balance('legacy-in','quarantine'),3000);
+ await openingOp(admin,{mode:'opening_control',open:true,revision:2,confirmed:true},200);
+ await op(qc,'start_incoming_qc',{receiptId:'legacy-in'});
+ await openingOp(inv,{...adjustment,quantity:'2',revision:3},409);
+ await op(admin,'material',{revision:0,code:'12',name:'No QC template yet',unit:'عدد',specs:''});
+ const newStock={id:crypto.randomUUID(),mode:'opening',materialId:'material:12',warehouseId:parent.id,quantity:'5',to:'quarantine',manufacturerLot:'LEGACY-LOT'};
+ const createdOpening=await openingOp(inv,newStock,200);
+ assert.match(createdOpening.batchId,/^batch:12-/);
+ assert.equal((await openingOp(inv,newStock,200)).batchId,createdOpening.batchId);
+ assert.equal(byId(createdOpening.batchId).data.state,'awaiting_qc_template');
+ assert.equal(balance(createdOpening.batchId,'quarantine'),5000);
+ const newRecord=()=>JSON.parse(sql.prepare('SELECT payload FROM records WHERE id=?').get(createdOpening.batchId).payload);
+ assert.equal(newRecord().manufacturerLot,'LEGACY-LOT');
+ await openingOp(inv,{...adjustment,batchId:createdOpening.batchId,quantity:'6',revision:1},200);
+ assert.equal(newRecord().quantity,'6');
+ assert.equal(balance(createdOpening.batchId,'quarantine'),6000);
+ await openingOp(admin,{mode:'opening_control',open:false,revision:3,confirmed:true},200);
+ await openingOp(inv,{...newStock,id:crypto.randomUUID()},409);
+ if(process.argv.includes('--opening-only')){console.log('PASS opening stock: default closed, scoped roles, audited adjustment, concurrent close and QC freeze');return;}
+ let raced=false;const raceBefore=before();db.batch=async statements=>{if(!raced){raced=true;sql.prepare('UPDATE flow_entities SET revision=revision+1 WHERE id=?').run(parent.id);}return originalBatch(statements)};try{await op(inv,'receipt',receipt(parent.id),409);}finally{db.batch=originalBatch;}assert.equal(before(),raceBefore,'Concurrent policy changes roll back the receipt, stock and trace together');
  const latest=byId(parent.id);await op(admin,'warehouse',{...latest.data,warehouseId:latest.id,revision:latest.revision,directReceiptEnabled:false});snap=before();await op(inv,'receipt',receipt(parent.id),400);assert.equal(before(),snap);
  const same=await context.run(inv,()=>flow.POST(request('/api/flow','POST',created.body)));assert.equal(same.status,200,'Replay of a committed receipt remains read-only after disabling future ingress');assert.equal(before(),snap);
  // Definition, child creation and stock must all remain frozen during reset.
