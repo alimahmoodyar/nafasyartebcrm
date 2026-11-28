@@ -1,3 +1,4 @@
+import {staffInitialCredentials} from '@/lib/staff-account';
 import {accountPersonnelLink,personnelAccountLinkPlan} from '@/lib/personnel-account-link';
 import {testStaffCleanup,testStaffWasCleaned} from '@/lib/test-staff-cleanup';
 import {hrRows} from '@/lib/personnel';
@@ -169,18 +170,29 @@ export async function POST(request: Request) {
   } catch (error) {return failure(error, localAccount ? 'username' : 'email');}
 }
 async function resetMemberPassword(body:any,actor:{userId:string}){
+  if(body.confirmed!==true||typeof body.id!=='string'||!body.id||!Number.isSafeInteger(body.revision))throw new AccessError('بازنشانی رمز همین حساب را تأیید کنید.',400);
   const db=storage();
   const account=await db.prepare("SELECT m.*,a.username,a.version AS credentialVersion FROM app_members m JOIN password_accounts a ON a.member_id=m.id WHERE m.id=? AND m.status='active'").bind(body.id).first<any>();
   if(!account)throw new AccessError('حساب فعال با رمز ورود پیدا نشد.',404);
   if(await protectedAccount(account,actor))throw new AccessError('این حساب محافظت‌شده است.',403);
   if(account.revision!==body.revision)return conflict();
-  const hash=await hashPassword(password(body.temporaryPassword)),now=new Date().toISOString(),op=crypto.randomUUID();
+  if(!personnelStaff(account))throw new AccessError('بازنشانی به اطلاعات اولیه برای حساب کارکنان داخلی است.',403);
+  const profileQuery="FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=?";
+  const profiles=(await db.prepare('SELECT id,data,revision '+profileQuery+' LIMIT 2').bind(account.id).all<{id:string;data:string;revision:number}>()).results;
+  if(profiles.length!==1)throw new AccessError('برای بازنشانی، حساب باید به یک پروندهٔ پرسنلی مشخص متصل باشد.',409);
+  const profile=profiles[0],{login,mobile}=staffInitialCredentials(JSON.parse(profile.data));
+  if(await db.prepare('SELECT member_id FROM password_accounts WHERE username=? AND member_id<>?').bind(login,account.id).first())throw new AccessError('کد ملی این پرونده برای ورود حساب دیگری استفاده شده است؛ اتصال پرونده‌ها را بررسی کنید.',409);
+  const hash=await hashPassword(mobile),now=new Date().toISOString(),op=crypto.randomUUID();
+  const rateKeys=await Promise.all([digest('user:'+account.username),digest('user:'+login),digest('credentials:'+account.id)]);
   await db.batch([
     db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'admin_reset_password','{}',?,?,CASE WHEN EXISTS(SELECT 1 FROM password_accounts a JOIN app_members m ON m.id=a.member_id WHERE m.id=? AND m.status='active' AND m.revision=? AND a.version=?) THEN 1 ELSE 0 END)").bind(op,actor.userId,now,account.id,account.revision,account.credentialVersion),
-    db.prepare('UPDATE password_accounts SET password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1,password_changed_at=? WHERE member_id=?').bind(hash,now,account.id),
+    db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN
+      (SELECT COUNT(*) ${profileQuery})=1 AND EXISTS(SELECT 1 ${profileQuery} AND id=? AND revision=?)
+      THEN guard ELSE 0 END WHERE id=?`).bind(account.id,account.id,profile.id,profile.revision,op),
+    db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1,password_changed_at=? WHERE member_id=?').bind(login,hash,now,account.id),
     db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=?').bind(now,account.id),
     db.prepare('DELETE FROM password_sessions WHERE member_id=?').bind(account.id),
-    db.prepare('DELETE FROM login_attempts WHERE key IN (?,?)').bind(await digest('user:'+account.username),await digest('credentials:'+account.id)),
+    db.prepare('DELETE FROM login_attempts WHERE key IN (?,?,?)').bind(...rateKeys),
     db.prepare('UPDATE mcp_tokens SET revoked=1 WHERE subject IN (?,?,?)').bind('local:'+account.id,account.id,account.subject||account.id),
     db.prepare('DELETE FROM mcp_streams WHERE token_id IN (SELECT id FROM mcp_tokens WHERE subject IN (?,?,?))').bind('local:'+account.id,account.id,account.subject||account.id),
     db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'admin_reset_password','{}',?)").bind(op,actor.userId,account.id,now)

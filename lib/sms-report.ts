@@ -7,13 +7,13 @@ const reportType='sms_attempt_report';
 const daysKept=30;
 const maxReports=3000;
 const pageSize=25;
-const purposes=['recovery_enroll','recovery_reset','admin_test','warranty_activation','warranty_welcome','asset_otp','other'] as const;
+const purposes=['recovery_enroll','recovery_enroll_confirm','recovery_reset','admin_test','warranty_activation','warranty_welcome','asset_otp','other'] as const;
 export type SmsPurpose=typeof purposes[number];
 const outcomes=[
  'invalid_mobile','rate_limited','invalid_password','backup_required','mobile_in_use','config_unavailable',
  'account_mismatch','recovery_mobile_unverified','recovery_mobile_mismatch','recovery_backup_unavailable',
  'schema_unavailable','challenge_unavailable','network_timeout','network_dns','network_tls','network_error',
- 'provider_rejected','provider_response_unknown','provider_accepted','challenge_changed','internal_error',
+ 'provider_rejected','provider_response_unknown','provider_accepted','challenge_changed','verification_saved','verification_save_failed','internal_error',
 ] as const;
 export type SmsOutcome=typeof outcomes[number];
 type ProviderDetails={httpStatus?:number;panelCode?:number;messageId?:number};

@@ -13,8 +13,13 @@ async function request(input?:Record<string,string>,accountId?:string):Promise<R
   headers:{...(input?{'Content-Type':'application/json'}:{}),...(accountId?{'x-profile-account':accountId}:{})},
   body:input?JSON.stringify(input):undefined,
  });
- const result=await response.json().catch(()=>({})) as Result;
- if(!response.ok)throw new Error(result.error||'بازیابی حساب در دسترس نیست. دوباره تلاش کنید.');
+ const result=await response.json().catch(()=>null) as Result|null;
+ if(!response.ok||!result){
+  const fallback=input?.action==='enroll_confirm'
+   ?'پاسخ تأیید شماره از سرور دریافت نشد (وضعیت '+response.status+'). اگر شماره در پروفایل تأیید نشده، دوباره تلاش کنید.'
+   :'بازیابی حساب در دسترس نیست. دوباره تلاش کنید.';
+  throw new Error(result?.error||fallback);
+ }
  return result;
 }
 const errorText=(error:unknown)=>error instanceof Error?error.message:'درخواست انجام نشد. دوباره تلاش کنید.';

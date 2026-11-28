@@ -5,6 +5,7 @@ import {formatDateTime,latinDigits} from '@/lib/persian-date';
 
 const purposes={
  recovery_enroll:'ثبت شمارهٔ بازیابی',
+ recovery_enroll_confirm:'تأیید کد شمارهٔ بازیابی',
  recovery_reset:'بازیابی رمز عبور',
  admin_test:'تست پیامک',
  warranty_activation:'کد فعال‌سازی گارانتی',
@@ -32,7 +33,9 @@ const outcomes={
  provider_rejected:'پنل ارسال را تأیید نکرد',
  provider_response_unknown:'نتیجهٔ ارسال از پاسخ پنل مشخص نشد',
  provider_accepted:'پنل ارسال را پذیرفت',
- challenge_changed:'درخواست تأیید در حین ارسال تغییر کرد',
+ challenge_changed:'درخواست تأیید تغییر کرد',
+ verification_saved:'کد تأیید و شمارهٔ بازیابی ثبت شد',
+ verification_save_failed:'کد معتبر بود ولی ثبت شماره در پایگاه داده انجام نشد',
  internal_error:'خطای داخلی هنگام پردازش درخواست',
 } as const;
 const panelErrors:Partial<Record<number,string>>={

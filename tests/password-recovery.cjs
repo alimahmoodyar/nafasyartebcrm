@@ -138,6 +138,18 @@ const request=(path,method='GET',body,headers={})=>new Request(base+path,{
  const expiredEnrollment=await confirmSetup(workerId,workerProof.token,workerCode);
  assert.equal(expiredEnrollment.status,400);assert.match(await expiredEnrollment.text(),/مهلت پنج‌دقیقه‌ای/);
  expirySql.run(enrollmentExpiry,workerId,'enroll');
+ sql.prepare('UPDATE password_accounts SET recovery_mobile=? WHERE member_id=?').run(workerMobile,adminId);
+ const duplicateConfirmation=await confirmSetup(workerId,workerProof.token,workerCode);
+ assert.equal(duplicateConfirmation.status,409);
+ assert.match(await duplicateConfirmation.text(),/حساب دیگری/);
+ sql.prepare('UPDATE password_accounts SET recovery_mobile=NULL WHERE member_id=?').run(adminId);
+ sql.exec("CREATE TRIGGER fixture_enrollment_failure BEFORE UPDATE OF recovery_mobile ON password_accounts BEGIN SELECT RAISE(ABORT,'TEST_CONFIRM_WRITE_FAILURE'); END");
+ try{
+  const storageFailure=await confirmSetup(workerId,workerProof.token,workerCode);
+  assert.equal(storageFailure.status,503);
+  assert.match(await storageFailure.text(),/کد پیامک درست بود/);
+  assert.equal(sql.prepare('SELECT recovery_mobile FROM password_accounts WHERE member_id=?').get(workerId).recovery_mobile,null);
+ }finally{sql.exec('DROP TRIGGER fixture_enrollment_failure');}
  assert.deepEqual(await (await confirmSetup(workerId,workerProof.token,workerCode)).json(),{mobileLast4:'0123'});
  assert.equal((await confirmSetup(workerId,workerProof.token,workerCode)).status,400);
  const statusForWorker=()=>recovery.GET(request(authPath,'GET',undefined,{'x-profile-account':'local:'+workerId})).then(r=>r.json());
@@ -191,6 +203,9 @@ const request=(path,method='GET',body,headers={})=>new Request(base+path,{
  assert(unverified.some(x=>x.outcome==='recovery_mobile_unverified'&&x.last4==='0123'&&x.messageId===undefined));
  const wrongNumber=(await (await listReport('?purpose=recovery_reset&last4='+encodeURIComponent('۰۱۲۴'))).json()).entries;
  assert(wrongNumber.some(x=>x.outcome==='recovery_mobile_mismatch'&&x.last4==='0124'&&x.messageId===undefined));
+ const confirmations=(await (await listReport('?purpose=recovery_enroll_confirm&last4=0123')).json()).entries;
+ assert.deepEqual(new Set(confirmations.map(entry=>entry.outcome)),new Set(['mobile_in_use','verification_save_failed','verification_saved']));
+ assert.ok(confirmations.every(entry=>entry.last4==='0123'&&entry.messageId===undefined));
  const filtered=await listReport('?purpose=recovery_enroll&last4='+encodeURIComponent('۰۱۲۳'));
  assert.equal(filtered.status,200);assert.match(filtered.headers.get('cache-control'),/no-store/);
  const {entries}=await filtered.json();

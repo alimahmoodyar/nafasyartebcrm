@@ -172,16 +172,41 @@ function guard(account:Account,challenge:Challenge,purpose:Purpose,op:string,now
    AND c.token_hash=? AND c.purpose=? AND c.delivered=1 AND c.expires>?
   ) THEN 1 ELSE 0 END)`).bind(op,'local:'+account.member_id,now,account.member_id,challenge.token_hash,purpose,now);
 }
+export function recoveryMobileConflict(error:unknown){
+ return /unique constraint failed:[^\n]*(?:password_accounts\.recovery_mobile|idx_password_recovery_mobile)/i.test(String(error));
+}
+
 export async function finishEnrollment(memberId:string,input:{token?:unknown;code?:unknown}){
  const {account,challenge}=await consumeAttempt(input,'enroll',memberId);
- const db=storage(),now=new Date().toISOString(),op=crypto.randomUUID(),backup=await createBackup(account.admin);
- await db.batch([
-  guard(account,challenge,'enroll',op,now),
-  db.prepare('UPDATE password_accounts SET recovery_mobile=?,recovery_backup_hash=?,recovery_revision=recovery_revision+1 WHERE member_id=?').bind(challenge.mobile,backup.hash,memberId),
-  db.prepare('DELETE FROM password_recovery_challenges WHERE member_id=?').bind(memberId),
-  db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'recovery_mobile_verified','{}',?)").bind(op,'local:'+memberId,memberId,now),
- ]);
- return {mobileLast4:challenge.mobile.slice(-4),backupCode:backup.text};
+ return withSmsReport('recovery_enroll_confirm',async report=>{
+  const db=storage(),now=new Date().toISOString(),op=crypto.randomUUID();
+  const details={mobile:challenge.mobile};
+  report('internal_error',details);
+  const conflict=()=>new AccessError('این شماره برای بازیابی حساب دیگری ثبت شده است.',409);
+  if(await db.prepare('SELECT 1 FROM password_accounts WHERE recovery_mobile=? AND member_id<>?').bind(challenge.mobile,memberId).first()){
+   report('mobile_in_use');
+   throw conflict();
+  }
+  const backup=await createBackup(account.admin);
+  try{
+   await db.batch([
+    guard(account,challenge,'enroll',op,now),
+    db.prepare('UPDATE password_accounts SET recovery_mobile=?,recovery_backup_hash=?,recovery_revision=recovery_revision+1 WHERE member_id=?').bind(challenge.mobile,backup.hash,memberId),
+    db.prepare('DELETE FROM password_recovery_challenges WHERE member_id=?').bind(memberId),
+    db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'recovery_mobile_verified','{}',?)").bind(op,'local:'+memberId,memberId,now),
+   ]);
+  }catch(error){
+   if(recoveryMobileConflict(error)){report('mobile_in_use');throw conflict();}
+   if(/inventory_operation_guard/i.test(String(error))){report('challenge_changed');throw error;}
+   report('verification_save_failed');
+   const storageError=new AccessError('کد پیامک درست بود، اما سرور نتوانست شمارهٔ بازیابی را ثبت کند. وضعیت شماره را در پروفایل بررسی کنید و دوباره تلاش کنید.',503);
+   // Preserve schema errors so the route and report can identify missing updates.
+   if(/no such (?:table|column)/i.test(String(error)))throw error;
+   throw storageError;
+  }
+  report('verification_saved');
+  return {mobileLast4:challenge.mobile.slice(-4),backupCode:backup.text};
+ });
 }
 export async function finishRecovery(input:{token?:unknown;code?:unknown;backupCode?:unknown;newPassword?:unknown},client:string){
  await rate('recovery-confirm-client',client,30,15*60000);

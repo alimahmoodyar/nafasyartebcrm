@@ -36,6 +36,53 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
  assert.equal((await context.run(hr,()=>personnel.applyPersonnel(hr,approve))).repeated,true);assert.equal(sql.prepare('SELECT count(*) n FROM password_accounts WHERE member_id=?').get(mid).n,1);
  identity=null;let entered=await login.POST(req('/api/auth/login','POST',{username:form.nationalId,password:form.mobile}));assert.equal(entered.status,200);cookie=entered.headers.get('set-cookie').split(';')[0].split('=')[1];const initialCookie=cookie;assert.equal((await auth.session(true)).mustChangePassword,true);assert.equal((await declarations.GET(req('/api/assets/declarations'))).status,403,'must change before reading');
  const changed=await credentials.POST(req('/api/auth/credentials','POST',{username:form.nationalId,currentPassword:form.mobile,newPassword:'New-private-password-123',confirmed:true},{'x-profile-account':'local:'+mid}));assert.equal(changed.status,200,await changed.clone().text());await assert.rejects(()=>auth.session(),e=>e.status===401);cookie='';entered=await login.POST(req('/api/auth/login','POST',{username:form.nationalId,password:'New-private-password-123'}));assert.equal(entered.status,200);cookie=entered.headers.get('set-cookie').split(';')[0].split('=')[1];const staff=await auth.session();assert.equal(staff.mustChangePassword,false);cookie='';identity=owner;
+ async function verifyStaffReset(admin){
+  const updatedMobile='09351234001';
+  const revision=sql.prepare('SELECT revision FROM app_members WHERE id=?').get(mid).revision;
+  const requestData={mode:'reset_password',id:mid,revision,confirmed:true};
+  const resetCall=(actor,body=requestData)=>context.run(actor,()=>userApi.PATCH(req('/api/users','PATCH',body)));
+  assert.equal((await resetCall(other)).status,403);
+  assert.equal((await resetCall(admin,{...requestData,confirmed:false})).status,400);
+  const updateProfile=sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.mobile',?),revision=revision+1 WHERE id=?");
+  updateProfile.run('',employee.id);
+  assert.equal((await resetCall(admin)).status,400);
+  updateProfile.run('+98 935 123 4001',employee.id);
+  sql.prepare("UPDATE password_accounts SET username='changed.login' WHERE member_id=?").run(mid);
+  const oldCookie=cookie;
+  const authToken=await load('lib/password-auth.ts').digest(oldCookie);
+  const wasActive=sql.prepare('SELECT member_id FROM password_sessions WHERE hash=?').get(authToken);
+  const resetResponse=await resetCall(admin);
+  assert.equal(resetResponse.status,200,await resetResponse.clone().text());
+  assert.deepEqual(await resetResponse.json(),{saved:true});
+  assert.equal((await resetCall(admin)).status,409);
+  assert.equal(sql.prepare('SELECT username FROM password_accounts WHERE member_id=?').get(mid).username,form.nationalId);
+  const audit=sql.prepare("SELECT after FROM access_audit WHERE action='admin_reset_password' AND target=?").get(mid);
+  assert.equal(audit.after,'{}');
+  if(wasActive)assert.equal(sql.prepare('SELECT member_id FROM password_sessions WHERE hash=?').get(authToken),undefined);
+  cookie=oldCookie;identity=null;
+  await assert.rejects(()=>auth.session(true),e=>e.status===401);
+  cookie='';
+  const enter=(username,password)=>login.POST(req('/api/auth/login','POST',{username,password}));
+  assert.equal((await enter(form.nationalId,'New-private-password-123')).status,401);
+  assert.equal((await enter('changed.login',updatedMobile)).status,401);
+  assert.equal((await enter(form.nationalId,form.mobile)).status,401);
+  const initialLogin=await enter(form.nationalId,updatedMobile);
+  assert.equal(initialLogin.status,200);
+  cookie=initialLogin.headers.get('set-cookie').split(';')[0].split('=')[1];
+  assert.equal((await auth.session(true)).mustChangePassword,true);
+  const finishReset=await credentials.POST(req('/api/auth/credentials','POST',{username:form.nationalId,currentPassword:updatedMobile,newPassword:'My-own-fresh-password',confirmed:true},{'x-profile-account':'local:'+mid}));
+  assert.equal(finishReset.status,200,await finishReset.clone().text());
+ }
+ if(process.argv.includes('--reset-only')){
+  const activeStaffCookie=entered.headers.get('set-cookie').split(';')[0].split('=')[1];
+  identity=owner;cookie='';
+  const manager=await auth.session();
+  cookie=activeStaffCookie;identity=null;
+  assert.equal((await auth.session()).userId,'local:'+mid);
+  await verifyStaffReset(manager);
+  console.log('PASS administrative staff reset: current personnel mobile, national username, administrator validation, session revocation and forced password change');
+  return;
+ }
  assert.equal((await read(staff,'?review=true')).status,403);assert.equal((await context.run(staff,()=>onboarding.GET())).status,403);assert.equal((await context.run(hr,()=>onboarding.GET())).status,200);assert.equal((await context.run(custodian,()=>onboarding.GET())).status,403);
  const item={name:'Office chair',category:'مبلمان اداری',location:'Room 1',condition:'good',serial:'CHAIR-1',existingCode:'002877',photoFileIds:[]};
  let result=await call(staff,op('save',{items:[item,{...item,name:'Second chair',serial:'CHAIR-2'}],memberId:other.userId}));assert.equal(result.status,400);
@@ -210,17 +257,6 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
   if(scope==='custodian'){const follow=result.positionWork.find(w=>w.sourceId===myRecord.id);assert.equal(follow.state,'awaiting_other_reviewer');assert.match(follow.title,/اصلاح‌شده/);}
   assert.ok(!result.tasks.some(t=>t.state==='open'&&t.data.sourceId===myRecord.id));
  }
- const resetRequest={mode:'reset_password',id:mid,revision:sql.prepare('SELECT revision FROM app_members WHERE id=?').get(mid).revision,temporaryPassword:'Temporary-key-123'};
- const resetCall=actor=>context.run(actor,()=>userApi.PATCH(req('/api/users','PATCH',resetRequest)));
- assert.equal((await resetCall(other)).status,403);
- let resetResponse=await resetCall(admin);assert.equal(resetResponse.status,200,await resetResponse.clone().text());
- assert.equal((await resetCall(admin)).status,409);
- cookie='';identity=null;
- assert.equal((await login.POST(req('/api/auth/login','POST',{username:form.nationalId,password:'New-private-password-123'}))).status,401);
- const temporaryLogin=await login.POST(req('/api/auth/login','POST',{username:form.nationalId,password:resetRequest.temporaryPassword}));
- assert.equal(temporaryLogin.status,200);cookie=temporaryLogin.headers.get('set-cookie').split(';')[0].split('=')[1];
- assert.equal((await auth.session(true)).mustChangePassword,true);
- const finishReset=await credentials.POST(req('/api/auth/credentials','POST',{username:form.nationalId,currentPassword:resetRequest.temporaryPassword,newPassword:'My-own-fresh-password',confirmed:true},{'x-profile-account':'local:'+mid}));
- assert.equal(finishReset.status,200,await finishReset.clone().text());
+ await verifyStaffReset(admin);
  console.log('PASS staff onboarding + assets: atomic personal account after HR approval with missing docs, no duplicate/collision/reset or role grants, forced first password and old-session revocation, self-only draft/photos and private read, numbered independent photos, staff/HR/custodian separation, review return/inbox, serial/holder guards, atomic official opening inventory and labels, retry, no-assets conflict, HTTP/MCP/FK parity.');
 })().catch(e=>{console.error(e);process.exitCode=1});
