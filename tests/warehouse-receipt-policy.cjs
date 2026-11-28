@@ -3,8 +3,8 @@ const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'.
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
-const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+let bwip;const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInNewContext(source,{exports,require:n=>{if(n==='@bwip-js/generic')return bwip;if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
 const base='https://test.local';const owner={userId:'owner',email:'owner@example.com',displayName:'Owner',fullName:null};
 const request=(path,method='GET',body,headers={})=>new Request(base+path,{method,headers:{origin:base,...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});
@@ -21,7 +21,7 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  identity=owner;const admin=await auth.session(),now=new Date().toISOString(),policy=load('lib/material-warehouses.ts'),stock=load('lib/warehouse-stock.ts'),production=load('app/api/production/route.ts'),reset=load('lib/reset-contract.ts');
  const byId=id=>{const row=sql.prepare('SELECT * FROM flow_entities WHERE id=?').get(id);return row&&{...row,data:JSON.parse(row.data)}};
  const balance=(id,stage)=>sql.prepare('SELECT quantity FROM inventory_balances WHERE item_id=? AND warehouse=?').get(id,stage)?.quantity||0;
- const config=(name,warehouseType='storage',directReceiptEnabled=false)=>({warehouseId:'',revision:0,name,warehouseType,directReceiptEnabled,quarantineWarehouseId:'',locations:['A-1-1-1'],active:true});
+ const config=(name,warehouseType='storage',directReceiptEnabled=false)=>({warehouseId:'',revision:0,name,warehouseType,directReceiptEnabled,quarantineWarehouseId:'',locations:['A-1-1-1','A-1-1-2'],active:true});
  const before=()=>JSON.stringify({records:sql.prepare('SELECT * FROM records').all(),receipts:entities('receipt'),balances:sql.prepare('SELECT * FROM inventory_balances').all(),slots:sql.prepare('SELECT * FROM flow_slots').all()});
  const fields=[{key:'quality',label:'Quality',type:'result',unit:'',min:'',max:'',required:true}];
  await op(admin,'material',{revision:0,code:'11',name:'Actual material',unit:'عدد',specs:'',fields});
@@ -100,7 +100,56 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  assert.equal(balance(createdOpening.batchId,'quarantine'),6000);
  await openingOp(admin,{mode:'opening_control',open:false,revision:3,confirmed:true},200);
  await openingOp(inv,{...newStock,id:crypto.randomUUID()},409);
- if(process.argv.includes('--opening-only')){console.log('PASS opening stock: default closed, scoped roles, audited adjustment, concurrent close and QC freeze');return;}
+ await op(admin,'material_location',{materialId:m.id,warehouseId:parent.id,location:'A-1-1-2',revision:byId(m.id).revision});
+ const listPlaces=()=>context.run(inv,()=>production.GET(request('/api/production?openingMaterial='+encodeURIComponent(m.id),'GET'))).then(r=>r.json());
+ const places=(await listPlaces()).locations;
+ assert.deepEqual(places.map(place=>place.location),['A-1-1-1','A-1-1-2']);
+ const labelOrder={id:crypto.randomUUID(),mode:'opening_labels',materialId:m.id,locations:places.map(place=>({...place,manufacturerLot:'SAME-LOT'})),confirmed:true};
+ await openingOp(inv,labelOrder,409);
+ await openingOp(inv,{mode:'opening_control',stage:'labels',open:true,revision:4,confirmed:true},403);
+ await openingOp(admin,{mode:'opening_control',stage:'labels',open:true,revision:4,confirmed:true},200);
+ await openingOp(other,{...labelOrder,locations:[{warehouseId:parent.id,location:places[0].location}]},403);
+ const labelResult=await openingOp(inv,labelOrder,200);
+ assert.equal(labelResult.batches.length,2);
+ assert.notEqual(labelResult.batches[0].id,labelResult.batches[1].id);
+ assert.deepEqual((await openingOp(inv,labelOrder,200)).batches,labelResult.batches);
+ assert.deepEqual((await openingOp(inv,{...labelOrder,id:crypto.randomUUID()},200)).batches,labelResult.batches);
+ const [labelA,labelB]=labelResult.batches;
+ assert.equal(byId(labelA.id),undefined);
+ assert.equal(balance(labelA.id,'quarantine'),0);
+ assert.equal(balance(labelB.id,'quarantine'),0);
+ const labelContext=load('lib/batch-label-context.ts');
+ assert.match((await labelContext.batchLabelContext(labelB.id,m.data.code)).printDefaultLocation,/A-1-1-2/);
+ bwip=await import('@bwip-js/generic');
+ const labelApi=load('app/api/batch-labels/route.ts');
+ const printOpeningLabel=actor=>context.run(actor,()=>labelApi.GET(request('/api/batch-labels?id='+encodeURIComponent(labelB.id),'GET')));
+ const printable=await printOpeningLabel(inv);
+ assert.equal(printable.status,200);
+ assert.match(await printable.text(),/A-1-1-2/);
+ assert.equal((await printOpeningLabel(other)).status,403);
+
+ const scan=async(user,code)=>context.run(user,()=>production.GET(request('/api/production?openingScan='+encodeURIComponent(code),'GET')));
+ assert.equal((await scan(other,labelB.code)).status,403);
+ assert.equal((await (await scan(inv,labelB.code)).json()).batch.quantity,null);
+ const countLabel={mode:'opening',batchId:labelB.id,quantity:'8',to:'quarantine',confirmed:true};
+ await openingOp(inv,countLabel,409);
+ await openingOp(admin,{mode:'opening_control',open:true,revision:5,confirmed:true},200);
+ await openingOp(admin,{mode:'opening_control',stage:'labels',open:false,revision:6,confirmed:true},200);
+ await openingOp(inv,{...labelOrder,id:crypto.randomUUID()},409);
+ assert.equal((await openingOp(inv,countLabel,200)).batchId,labelB.id);
+ assert.equal(balance(labelB.id,'quarantine'),8000);
+ assert.equal(balance(labelA.id,'quarantine'),0);
+ assert.equal(byId(labelB.id).data.openingLocation,'A-1-1-2');
+ await openingOp(inv,countLabel,409);
+ sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES('opening-test-supplier','supplier',?,1,?,?)").run(JSON.stringify({name:'Supplier for opening batch',active:true}),now,now);
+ const supplierLink={mode:'opening_supplier',batchId:labelB.id,supplierId:'opening-test-supplier',previousSupplierId:'',confirmed:true};
+ await openingOp(other,supplierLink,403);
+ await openingOp(inv,supplierLink,200);
+ assert.equal(byId(labelB.id).data.supplierId,'opening-test-supplier');
+ assert.equal((await (await scan(inv,labelB.code)).json()).batch.supplierId,'opening-test-supplier');
+ assert.equal(balance(labelB.id,'quarantine'),8000);
+ await openingOp(inv,supplierLink,409);
+ if(process.argv.includes('--opening-only')){console.log('PASS opening labels: scope, per-location labels, zero stock before count, same-code quantity and supplier links, independent gates, retry');return;}
  let raced=false;const raceBefore=before();db.batch=async statements=>{if(!raced){raced=true;sql.prepare('UPDATE flow_entities SET revision=revision+1 WHERE id=?').run(parent.id);}return originalBatch(statements)};try{await op(inv,'receipt',receipt(parent.id),409);}finally{db.batch=originalBatch;}assert.equal(before(),raceBefore,'Concurrent policy changes roll back the receipt, stock and trace together');
  const latest=byId(parent.id);await op(admin,'warehouse',{...latest.data,warehouseId:latest.id,revision:latest.revision,directReceiptEnabled:false});snap=before();await op(inv,'receipt',receipt(parent.id),400);assert.equal(before(),snap);
  const same=await context.run(inv,()=>flow.POST(request('/api/flow','POST',created.body)));assert.equal(same.status,200,'Replay of a committed receipt remains read-only after disabling future ingress');assert.equal(before(),snap);

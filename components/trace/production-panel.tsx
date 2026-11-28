@@ -3,6 +3,7 @@ import {CustomProductSettings} from './custom-product-settings';
 import {ReceiptWarehouseFields} from './warehouse-receipt-fields';
 import {BomEffectivity} from './bom-effectivity';
 import {RefreshButton} from './refresh-button';
+import {OpeningLabelSetup} from './opening-label-setup';
 import {BatchLabelLink} from './batch-label-link';
 import {MaterialSelect} from './material-select';
 import {MaterialAttachments} from './material-attachments';
@@ -49,7 +50,7 @@ export function ProductionPanel({records,user,demo,onSaved,view='production',pro
   setBatch(id);setAmount(receipt?String(receipt.quantity/1000):'');setOpeningReason('');
  }
  const initialized=data.initialized.some((r:any)=>r.batch_id===batch);
- async function reload(){if(demo){setData(empty);setLoading(false);return;}setLoading(true);try{const r=await fetch('/api/production');const d=await r.json() as any;if(!r.ok)throw new Error(d.error);setData(d);setError('');}catch(e){setError(e instanceof Error?e.message:'دریافت ممکن نشد.');}finally{setLoading(false);}}
+ async function reload(quiet=false){if(demo){setData(empty);setLoading(false);return;}if(!quiet)setLoading(true);try{const r=await fetch('/api/production'+(stockMode==='opening'?'?view=opening':''));const d=await r.json() as any;if(!r.ok)throw new Error(d.error);setData(d);setError('');}catch(e){setError(e instanceof Error?e.message:'دریافت ممکن نشد.');}finally{if(!quiet)setLoading(false);}}
  useEffect(()=>{void reload()},[demo]);
  useEffect(()=>{const b=latest(product);setBomLines(b?JSON.parse(b.lines):[]);setPreviousVersion(b?.version||0)},[product,data.boms]);
  async function save(body:any){if(readOnly&&view==='bom')return;if(demo){setError('برای ثبت، وارد محیط اطلاعات شرکت شوید.');return;}if(busy)return;setBusy(true);setError('');setMessage('');try{
@@ -76,7 +77,8 @@ export function ProductionPanel({records,user,demo,onSaved,view='production',pro
      void save({mode:'opening_control',open:next,revision:opening.revision,confirmed:true});
    }}>{opening.open?'بستن ثبت و اصلاح':'باز کردن ثبت و اصلاح'}</button>
   </div>}
-  {opening.open&&canEnterOpening&&<form onSubmit={e=>{
+  {data.opening&&<OpeningLabelSetup data={data} demo={demo} onChanged={async()=>{await reload(true);onSaved()}}/>}
+  {opening.open&&canEnterOpening&&<details><summary>ثبت و اصلاح آغازین با انتخاب کالا یا بچ</summary><form onSubmit={e=>{
    e.preventDefault();
    if(!(useExistingBatch?batch:openingMaterial)||!amount||busy)return;
    void save(openingReceipt?{mode:'opening_adjust',batchId:batch,quantity:amount,revision:openingReceipt.revision,reason:openingReason,confirmed:true}
@@ -94,7 +96,7 @@ export function ProductionPanel({records,user,demo,onSaved,view='production',pro
    </div>
    <p className="subtle">موجودی آغازین در قرنطینه ثبت می‌شود. اصلاح مقدار از همین فرم تا پیش از شروع کنترل کیفیت در دسترس است.</p>
    <button className="btn primary" disabled={busy||demo||!(useExistingBatch?batch:openingMaterial)||!amount||!!openingReceipt&&!openingReason.trim()}>{openingReceipt?'تأیید اصلاح موجودی آغازین':'ثبت موجودی آغازین'}</button>
-  </form>}
+  </form></details>}
   {lastOpeningBatch&&<div className="tools"><BatchLabelLink batchId={lastOpeningBatch}/></div>}
   {opening.open&&!canEnterOpening&&<p className="notice">برای ثبت، باید مسئول دریافت یک انبار فعال باشید.</p>}
   {data.canManageOpening&&!!data.openingHistory?.length&&<details>
