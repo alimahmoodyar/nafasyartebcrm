@@ -26,5 +26,18 @@ async function mount(d){slots=[];effects=[];reply={ok:true,json:async()=>d};tree
  // A compatible basket with distinct line discounts must not advertise the max as its total rate.
  buyer.props.onChange({target:{value:'owned'}});d.templates[1].data.cashBps=5000;d.templates[1].data.minCashBps=3000;d.templates[1].data.days=30;d.templates[1].data.maxDays=90;await mount(d);nav().props.onChange('new_order');productSelect(0).props.onChange({target:{value:'p'}});click('افزودن کالا');productSelect(1).props.onChange({target:{value:'p2'}});
  const quote={day:'2026-10-12',lines:[{productId:'p',name:'کالای اول',quantity:1,unitNet:'850',net:'850',discountBps:1500},{productId:'p2',name:'کالای دوم',quantity:1,unitNet:'1800',net:'1800',discountBps:1000}],amount:'2650',discount:'350',discountBps:1500,termDays:30,recipient:{address:'Actual address'}};reply={ok:true,json:async()=>quote};await formTree().find(n=>n.type==='form').props.onSubmit({preventDefault(){}});rendered=nodes(tree());const summary=rendered.find(n=>n.type==='div'&&n.props.className==='sales-order-terms wide');assert.ok(summary);assert.ok(text(summary).includes('۱۵٪'));assert.ok(text(summary).includes('۱۰٪'));assert.ok(!text(summary).includes('(۱۵٪)'),'Different line rates are not presented as a common basket rate');quote.lines[1].discountBps=1500;assert.ok(text(nodes(tree()).find(n=>n.type==='div'&&n.props.className==='sales-order-terms wide')).includes('(۱۵٪)'),'A genuinely common rate can be displayed once');
+ d.roles.homeSales=true;
+ await mount(d);
+ nav().props.onChange('profiles');
+ const directory=nodes(tree()).find(n=>n.type===leaves.SalesBuyerDirectory);
+ const register=nodes(directory.props.createAction).find(n=>n.type==='button'&&text(n)==='ثبت خریدار جدید');
+ register.props.onClick();
+ const buyerForm=formTree().find(n=>n.type==='form');
+ for(const key of ['name','contact','nationalId','mobile','address'])assert.ok(nodes(buyerForm).some(n=>n.props.fieldKey===key),key);
+ const kindSelector=nodes(buyerForm).find(n=>n.type==='select'&&nodes(n).some(o=>o.type==='option'&&o.props.value==='referrer'));
+ assert.deepEqual(nodes(kindSelector).filter(n=>n.type==='option'&&n.props.value).map(n=>n.props.value).sort(),['branch','end_customer','referrer','representative','reseller']);
+ assert.ok(nodes(buyerForm).some(n=>n.props.formNoValidate&&n.props.value==='draft'));
+ assert.ok(text(buyerForm).includes('ارسال به مدیر فروش'));
+ console.log('PASS: expert registration opens the complete buyer form directly with five types and both submission options.');
  console.log('PASS main sales product terms: products before conditions, buyer/category and exact product policy, missing/incompatible states, clear negotiation on basket/buyer edits, quantity preservation, branch consignment, per-line discount summary.');
 })().catch(e=>{console.error(e);process.exit(1)});

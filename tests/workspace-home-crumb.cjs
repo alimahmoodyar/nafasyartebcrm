@@ -10,7 +10,7 @@ const handlers = [];
 let homeButton;
 function visit(node) {
   if (ts.isFunctionDeclaration(node) && ['goHome', 'goBack', 'resetPageNavigation', 'navigate'].includes(node.name?.text)) handlers.push(node.getText(page));
-  if (ts.isJsxElement(node) && node.openingElement.getText(page).includes('onClick={goHome}')) homeButton = node;
+  if (ts.isJsxElement(node) && node.openingElement.getText(page).includes('workspace-crumb-link') && node.openingElement.getText(page).includes('onClick={goHome}')) homeButton = node;
   ts.forEachChild(node, visit);
 }
 visit(page);
@@ -92,3 +92,28 @@ for (const identity of [{userId:'foreign-user'}, {isAdmin:true,profileReview:{id
   }
 }
 console.log('PASS: Back from a foreign purchase restores the originating cartable view for the assigned user and role preview');
+
+for (const [origin, identity, target] of [
+  ['home', {userId:'sales'}, ''],
+  ['home', {isAdmin:true}, ''],
+  ['role-testing', {isAdmin:true,profileReview:{id:'home-sales'}}, 'home-sales']
+]) {
+  const context = {
+    tab:origin,workTarget:target,identity,warehouseRoleWorkspace:false,warehouseRolePage:false,
+    centralWorkspace:false,selectedRole:null,navigationHistory:{current:[]},
+    visibleSections:[{key:'sales'},{key:'tasks'}],
+    sectionDestination:(_user,section,target)=>({section,target}),window:{dispatchEvent(){}},CustomEvent:class {}
+  };
+  context.setTab=value=>{context.tab=value};
+  context.setWorkTarget=value=>{context.workTarget=value};
+  for(const key of ['AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
+  vm.runInNewContext(centralScript,context);
+  context.navigate('sales','sales-view:profiles');
+  context.navigate('sales','sales-view:orders');
+  context.navigate('tasks','inbox');
+  for(const expected of [['sales','sales-view:orders'],['sales','sales-view:profiles'],[origin,target]]){
+    context.goBack();
+    assert.deepEqual([context.tab,context.workTarget],expected);
+  }
+}
+console.log('PASS: sales, administrator and role preview restore visited destinations in reverse order');

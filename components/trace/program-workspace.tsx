@@ -95,13 +95,14 @@ export function ProgramWorkspace({programId,title,direct=false,children,status}:
  const parentPath=useContext(ProgramPathContext),path=parentPath?parentPath+'/'+programId:programId;
  const register=useCallback((next:Menu|null)=>setMenu(next),[]);
  const breadcrumb=useCallback((items?:[string,string][],key?:string)=>{const parent=parentNavigation?.breadcrumb()||[];const label=items?.find(([id])=>id===key)?.[1];return [...parent,title,...(label?[label]:[])].filter((part,index,list)=>!!part&&(index===0||part!==list[index-1]));},[parentNavigation,title]);
- const select=useCallback((key:string)=>{if(!menu?.items.some(([id])=>id===key))return;if(menu.onChange(key)!==false){setShowHome(false);publishWorkspaceBreadcrumb(accountId,activeSection,breadcrumb(menu.items,key));}},[menu,accountId,activeSection,breadcrumb]);
+ const selectedFromMenu=useRef(false);
+ const select=useCallback((key:string)=>{if(!menu?.items.some(([id])=>id===key))return;if(menu.onChange(key)!==false){selectedFromMenu.current=true;setShowHome(false);publishWorkspaceBreadcrumb(accountId,activeSection,breadcrumb(menu.items,key));}},[menu,accountId,activeSection,breadcrumb]);
  const open=useCallback(()=>{if(menu?.items.length)setShowHome(true);else if(parentNavigation)parentNavigation.open();else rootBack?.();},[menu?.items.length,parentNavigation?.open,rootBack]);
  const reveal=useCallback(()=>setShowHome(false),[]);
  useEffect(()=>{if(direct)setShowHome(false)},[direct]);
  const navigation=useMemo(()=>accountId?({register,showHome,open,reveal,select,breadcrumb}):null,[accountId,register,showHome,open,reveal,select,breadcrumb]);
  const canLaunch=!!accountId&&!!menu?.items.length;
- const backRef=useWorkspaceBack(()=>setShowHome(true),canLaunch&&!showHome);
+ const backRef=useWorkspaceBack(()=>{selectedFromMenu.current=false;setShowHome(true);publishWorkspaceBreadcrumb(accountId,activeSection,breadcrumb());},canLaunch&&!showHome&&selectedFromMenu.current);
  return <NavigationContext.Provider value={navigation}><div className="program-workspace" ref={backRef}>
  {status}
  {canLaunch&&showHome&&<PersonalHome key={accountId+path} accountId={accountId} name="" scope={path} title={title} greeting={false} shortTitles={false} apps={[...menu!.items.map(([key,label])=>({key,title:label,icon:subprogramIcon(key,label)})),...(openTasks?[{key:'__role_inbox',title:'کارتابل',icon:Inbox,control:<button type="button" onClick={openTasks}/> }]:[])]} onNavigate={select}/>}

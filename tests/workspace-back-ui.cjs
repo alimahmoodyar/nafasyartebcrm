@@ -50,3 +50,25 @@ header(true);assert.equal(stack.length,3);
 history.back();assert.equal(backs,1);
 history.back();assert.equal(backs,2);assert.equal(stack.length,3);
 header(false);history.back();assert.equal(backs,2);assert.equal(history.state.outside,true);
+
+const {ProgramWorkspace}=load('components/trace/program-workspace.tsx');
+for(const direct of [true,false]){
+ values.clear();slots=[];cursor=0;
+ const steps=[];
+ let provider=LayoutAccountProvider({accountId:'sales',onBack:()=>steps.push('dashboard'),children:null}),scope;
+ while(React.isValidElement(provider)){values.set(provider.type,provider.props.value);if(provider.props.value?.entries instanceof Map)scope=provider.props.value;provider=provider.props.children;}
+ slots=[];
+ function workspace(){cursor=0;const tree=ProgramWorkspace({programId:'sales',title:'فروش',direct,children:null});flush();return tree;}
+ let tree=workspace();
+ tree.props.value.register({items:[['profiles','نمایندگان']],value:'profiles',onChange:()=>true});
+ tree=workspace();
+ tree.props.children.props.ref(node);
+ if(direct){scope.run();assert.deepEqual(steps,['dashboard']);}
+ else{
+   tree.props.value.select('profiles');
+   tree=workspace();scope.run();tree=workspace();
+   assert.equal(tree.props.value.showHome,true);assert.deepEqual(steps,[]);
+   scope.run();assert.deepEqual(steps,['dashboard']);
+ }
+}
+console.log('PASS: direct form returns to dashboard; a form opened through the menu returns to that menu first.');
