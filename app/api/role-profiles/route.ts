@@ -1,3 +1,4 @@
+import {namedKeeperRoot} from '@/lib/warehouse-tree';
 import {mcpActor} from '@/lib/mcp/context';
 import {staffMissionProfileWork} from '@/lib/staff-mission-tasks';
 import {runServiceRolePreview,serviceRolePreview} from '@/lib/service-role-preview';
@@ -22,17 +23,18 @@ export async function GET(request:Request){try{
  const json=(value:unknown)=>Response.json(value,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
  const active=(await session()).profileReview;
  if(!profile){
-  const warehouseRoles=(await storage().prepare("SELECT id,json_extract(data,'$.name') name FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.active')=1 AND COALESCE(json_extract(data,'$.deletedAt'),'')='' AND COALESCE(json_extract(data,'$.internalQuarantine'),0)=0 ORDER BY name,id").all()).results;
+  const rows=await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse' ORDER BY json_extract(data,'$.name'),id").all<{id:string;data:string}>();
+  const warehouseRoles=rows.results.map(w=>({...w,data:JSON.parse(w.data)})).filter(namedKeeperRoot).map(w=>({id:w.id,name:w.data.name}));
   return json({profiles:roleProfiles.map(visibleProfile),warehouseRoles,activeProfile:active?.id||''});
  }
  if(!profile.operational)return json({profile:visibleProfile(profile),work:[],activeProfile:active?.id||'',unverified:[],personalPreview:!profile.pendingWorkflow});
- const buyerId=params.get('buyer')||(active?.id===profile.id?active.buyerId||active.missionId:'')||'';
+ const buyerId=params.get('buyer')||(active?.id===profile.id?active.warehouseId||active.buyerId||active.missionId:'')||'';
  if(!await validProfileScope(profile.id,buyerId)&&buyerId)throw new AccessError('پرونده خریدار یا مأموریت معتبر برای این پروفایل لازم است.',400);
  if(profile.id==='sales-representative'&&!buyerId){
   const work=active?.id===profile.id?await runRepresentativeSample(profileSession(admin,profile.id,[]),async position=>(await profileWork(position)).work):[];
   return json({profile:visibleProfile(profile),work,activeProfile:active?.id||'',buyerChoices:await profileScopeChoices(profile.id),sample:true,unverified:[],personalPreview:false});
  }
- const previewPosition=profileSession(admin,profile.id,[],buyerId);
+ const previewPosition=profileSession(admin,profile.id,[],profile.id==='central-store'?'':buyerId);
  if(serviceRolePreview(previewPosition)){
   return await runServiceRolePreview(previewPosition,async position=>{
    // Mission preview verifies the administrator separately from the role whose queue it reads.
@@ -45,7 +47,7 @@ export async function GET(request:Request){try{
  const buyerChoices=await profileScopeChoices(profile.id);
  const position=profileSession(admin,profile.id,(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse'").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)})),buyerId);
  const {work,workHasMore}=await runServiceRolePreview(position,()=>profileWork(position));
- return json({profile:visibleProfile(profile),work,workHasMore:!!workHasMore,activeProfile:active?.id||'',buyerId,buyerChoices,unverified:[],personalPreview:false});
+ return json({profile:{...visibleProfile(profile),title:position.profileReview?.title||profile.title},work,workHasMore:!!workHasMore,activeProfile:active?.id||'',buyerId,buyerChoices,unverified:[],personalPreview:false});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت پروفایل نقش انجام نشد.'},{status:500,headers:{'Cache-Control':'no-store'}})}}
 
 export async function POST(request:Request){try{

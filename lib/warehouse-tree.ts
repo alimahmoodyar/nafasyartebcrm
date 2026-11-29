@@ -1,4 +1,10 @@
-// Hierarchy is reporting structure only; it never grants stock custody or access.
+export function keeperRoot(w:any){
+ return !!w&&!w.data.parentId&&!w.data.internalQuarantine&&!w.data.deletedAt&&w.data.warehouseType!=='quarantine';
+}
+export function namedKeeperRoot(w:any){
+ return keeperRoot(w)&&w.data.active&&w.data.warehouseType==='storage'&&
+  (w.data.assignmentVersion===2||w.data.name==='انبار مرکزی');
+}
 export function warehouseDisplayName(w:any,snapshotName=''){const name=snapshotName||w?.data.name||'انبار ثبت‌شده';return w?.data.deletedAt?name+' (حذف‌شده)':name;}
 export function warehouseDescendants(warehouses:any[],id:string){
  const ids=new Set<string>([id]);let changed=true;

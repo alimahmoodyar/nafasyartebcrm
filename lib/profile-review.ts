@@ -1,3 +1,4 @@
+import {namedKeeperRoot,warehouseDescendants} from './warehouse-tree';
 import {servicePreviewAgent} from './service-role-preview';
 import {storage} from './storage';
 import {resolveRoleAssignment,type Session} from './permissions';
@@ -21,19 +22,24 @@ export const profileJobRoles:Record<string,string[]>={
 /** An authenticated admin tests a position's grants; the actor never becomes a person. */
 export function profileSession(admin:Session,id:string,warehouses:any[],buyerId=''):Session{
  const profile=roleProfiles.find(p=>p.id===id);if(!admin.isAdmin||!profile)throw Error('پروفایل معتبر مدیر لازم است.');
+ const warehouseId=id==='central-store'?buyerId:'';
+ if(warehouseId)buyerId='';
  if((!profile.buyerScope&&!profile.missionScope&&buyerId)&&!(id==='home-service-representative'&&buyerId===servicePreviewAgent))throw Error('پرونده خریدار برای این پروفایل معتبر نیست.');
 
  if(profile.buyerScope==='required'&&!buyerId)return {...admin,isAdmin:false,permissions:{read:[],write:[],eventStages:[],manualPrograms:[]},profileReview:{id,title:profile.title,warehouseIds:[]},productionParticipant:false};
  const serviceRepresentative=id==='home-service-representative';
  if(serviceRepresentative&&!buyerId)buyerId=servicePreviewAgent;
  const roles=profileJobRoles[id];if(!roles)throw Error('مجوزهای این پروفایل تعریف نشده است.');
- const selected=warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&(id==='quality'||id==='line-store'?id==='quality'||w.data.warehouseType==='production_line':!w.data.serviceDomain&&!['production_line','quarantine'].includes(w.data.warehouseType)));
+ const root=warehouseId?warehouses.find(w=>w.id===warehouseId&&namedKeeperRoot(w)):null;
+ if(warehouseId&&!root)throw Error('انبار مستقل و فعال برای این نقش لازم است.');
+ const tree=root?warehouseDescendants(warehouses.filter(w=>w.data.active&&!w.data.deletedAt),root.id):null;
+ const selected=tree?warehouses.filter(w=>tree.has(w.id)):warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&(id==='quality'||id==='line-store'?id==='quality'||w.data.warehouseType==='production_line':!w.data.serviceDomain&&!['production_line','quarantine'].includes(w.data.warehouseType)));
  const responsibilities=['central-store','line-store','quality'].includes(id)?selected.map(w=>({warehouseId:w.id,role:(id==='quality'?'qc':'inventory') as 'inventory'|'qc'})):[];
  let permissions=roles.length?resolveRoleAssignment({roles,...(id==='sales-representative'?{salesAgentId:buyerId}:{}),...(serviceRepresentative?{serviceAgentId:buyerId}:{}),...(['central-store','line-store','quality'].includes(id)?{...(responsibilities.length?{warehouseResponsibilities:responsibilities}:{}),warehouses:id==='line-store'?['line']:['raw','quarantine','nonconforming','finished']}:{}),...(['home-service-customer-support','home-service-technician','home-service-intake','hospital-service-intake','central-store','home-service','home-service-manager','home-service-representative','hospital-service'].includes(id)?{serviceDomains:[id==='hospital-service'||id==='hospital-service-intake'?'hospital':'home']}: {})}):{read:[],write:[],eventStages:[]};
  // Entry points follow the agreed profile; operation grants still come from the job policy.
  const {roleAssignment,...grants}=permissions;
  permissions={...grants,...(['central-store','line-store','quality'].includes(id)?{warehouseResponsibilities:responsibilities}:{}),manualPrograms:[...new Set(profile.links.filter(l=>!['phone-activation','activation-history'].includes(l.section)).map(l=>l.section==='warehouse'?'flow':l.section).concat(['central-store','line-store'].includes(id)?['routine-production','flow','inventory','fulfillment','sourcing','build-projects']:[]))]};
- return {...admin,isAdmin:false,permissions,profileReview:{id,title:profile.title,warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
+ return {...admin,isAdmin:false,permissions,profileReview:{id,title:root?'مسئول '+root.data.name:profile.title,...(root?{warehouseId:root.id}:{}),warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
 }
 
 export async function profileScopeChoices(profileId:string){
@@ -48,6 +54,10 @@ export async function validProfileScope(profileId:string,buyerId:string,allowUns
  const profile=roleProfiles.find(p=>p.id===profileId);
  if(profileId==='home-service-representative'&&buyerId===servicePreviewAgent)return true;
  if(!buyerId)return !!profile&&(allowUnscoped||profile.buyerScope!=='required');
+ if(profileId==='central-store'&&/^[A-Za-z0-9:_-]{1,160}$/.test(buyerId)){
+  const row=await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse' AND id=?").bind(buyerId).first<{id:string;data:string}>();
+  return !!row&&namedKeeperRoot({...row,data:JSON.parse(row.data)});
+ }
  if((!profile?.buyerScope&&!profile?.missionScope)||!/^[A-Za-z0-9:_-]{1,160}$/.test(buyerId))return false;
  if(profile.serviceScope)return !!await storage().prepare("SELECT 1 FROM flow_entities WHERE id=? AND type='as_agent' AND json_extract(data,'$.domain')='home' AND json_extract(data,'$.active')=1").bind(buyerId).first();
  if(profile.missionScope)return !!await storage().prepare("SELECT 1 FROM flow_entities WHERE id=? AND type='transport' AND json_extract(data,'$.driverId')<>'' AND json_extract(data,'$.state') NOT IN ('cancelled','requested')").bind(buyerId).first();

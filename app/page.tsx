@@ -29,7 +29,7 @@ import {PhoneActivationPanel} from "@/components/trace/phone-activation-panel";
 import {ActivationHistoryPanel} from "@/components/trace/activation-history-panel";
 import {ActivationCodePanel} from '@/components/trace/activation-code-panel';
 import {KeyRound,MessageSquare} from 'lucide-react';
-import {LayoutAccountProvider,WorkspaceBackButton,SubprogramNavigation} from "@/components/trace/program-workspace";
+import {AdminReloadMenus,LayoutAccountProvider,WorkspaceBackButton,SubprogramNavigation} from "@/components/trace/program-workspace";
 import {QmsPanel} from '@/components/trace/qms-panel';
 import {AssetsPanel} from '@/components/trace/assets-panel';
 import {PersonnelPanel} from '@/components/trace/personnel-panel';
@@ -149,12 +149,6 @@ function Workspace(){
  },[recoveryOwner]);
  const incomingQcOpened=useRef('');
  const productCreateRequest=useRef<{signature:string;id:string}|null>(null);
- const restoredWarehouseSettings=useRef(false);
- useEffect(()=>{
-  if(!identity||restoredWarehouseSettings.current)return;
-  restoredWarehouseSettings.current=true;
-  if(identity.isAdmin&&window.location.hash==='#warehouse-settings')navigate('warehouse',warehouseTarget('flow','','warehouses'));
- },[identity]);
  useEffect(()=>{if(!identity)return;const q=new URLSearchParams(window.location.search),raw=q.get('incomingQc');if(!raw)return;const key=identity.userId+':'+(identity.profileReview?.id||'')+':'+raw;if(incomingQcOpened.current===key)return;incomingQcOpened.current=key;const code=incomingQcCode(raw,window.location.origin);if(code&&navigate('warehouse',warehouseTarget('flow','qc-scan:'+encodeURIComponent(code),'receipts'))){const url=new URL(window.location.href);url.searchParams.delete('incomingQc');window.history.replaceState(null,'',url.pathname+url.search+url.hash)}},[identity?.userId,identity?.profileReview?.id]);
  useEffect(()=>{
   if(!identity||identity.mustChangePassword)return;
@@ -204,12 +198,28 @@ function Workspace(){
  useEffect(()=>{let checking=false;const refresh=async()=>{if(document.visibilityState==='hidden'||checking)return;checking=true;const sequence=++sessionRequest.current;try{const r=await fetch('/api/session',{cache:'no-store'}),account=await r.json() as Session;if(sequence!==sessionRequest.current)return;if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId)setLive([]);if(r.ok)setIdentity(account);else{setIdentity(null);setLive([])}}catch{}finally{checking=false}};window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);const timer=window.setInterval(refresh,60000);return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer)}},[]);
  useEffect(()=>{if(identity&&tab!=='home'&&!((identity.isAdmin&&tab==='users'||(identity.isAdmin||identity.profileReview)&&tab==='role-testing'))&&!visibleSections.some(s=>s.key===tab)){setTab('home');setWorkTarget('');setAssistantWorkspace(null)}},[identity,tab]);
  useEffect(()=>{
-  const activeProfileId=principal.current?.profileReview?.id;
+  const account=principal.current;
+  const activeProfileId=account?.profileReview?.id;
   setTab(activeProfileId?'role-testing':'home');
   setWorkTarget(activeProfileId||'');
   setEmployeeWorkspace(null);
   navigationHistory.current=[];
   warehouseHistory.current=[];
+  setRestoredRoute(null);
+  if(!account||restorationAttempted.current)return;
+  restorationAttempted.current=true;
+  if(!account.isAdmin||account.mustChangePassword||activeProfileId||account.rolePreview)return;
+  const url=new URL(window.location.href);
+  if(url.searchParams.has('incomingQc')||url.searchParams.has('batch'))return;
+  const reload=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming|undefined;
+  let saved;
+  try{saved=JSON.parse(sessionStorage.getItem('hamnafas-admin-reload')||'null');sessionStorage.removeItem('hamnafas-admin-reload');}catch{}
+  if(reload?.type==='reload'&&saved?.account===account.userId&&typeof saved.section==='string'&&typeof saved.target==='string'&&
+   (['home','users','role-testing'].includes(saved.section)||visibleSections.some(s=>s.key===saved.section))){
+   setTab(saved.section);setWorkTarget(saved.target);setRestoredRoute(saved);
+  }else if(!saved&&url.hash==='#warehouse-settings'&&visibleSections.some(s=>s.key==='warehouse')){
+   setTab('warehouse');setWorkTarget(warehouseTarget('flow','','warehouses'));
+  }
  },[identity?.userId]);
  useEffect(()=>{setEmployeeWorkspace(current=>current&&current.accountId===identity?.userId&&(current.id==='personal'||identity?.assignedWorkspaces?.some(w=>w.id===current.id))?current:null)},[identity?.userId,accessVersion]);
  useEffect(()=>{setSelected(null);setForm(null);setAssistantWorkspace(null)},[accessVersion]);
@@ -221,6 +231,24 @@ function Workspace(){
  const devices=of("device"),batches=of("batch"),services=of("service"),actions=of("action");const delivered=devices.filter(d=>events(d.id).some(e=>e.data.stage==="تحویل"));
  const openServices=services.filter(s=>!["بسته‌شده","تعمیرشده"].includes(s.data.status));const openActions=actions.filter(a=>a.data.status!=="بسته‌شده");
  const [workTarget,setWorkTarget]=useState("");
+ const restorationAttempted=useRef(false);
+ const [restoredRoute,setRestoredRoute]=useState<{section:string;target:string;menus:Record<string,string>}|null>(null);
+ useEffect(()=>{
+  if(restoredRoute&&(restoredRoute.section!==tab||restoredRoute.target!==workTarget))setRestoredRoute(null);
+ },[tab,workTarget,restoredRoute]);
+ useEffect(()=>{
+  if(!identity?.isAdmin||identity.profileReview||identity.rolePreview||identity.mustChangePassword)return;
+  function remember(){
+   const menus:Record<string,string>={};
+   document.querySelectorAll<HTMLElement>('[data-reload-menu]').forEach(el=>{
+    if(el.dataset.reloadMenu&&el.dataset.reloadChoice&&!el.closest('[hidden]')&&el.getClientRects().length)
+     menus[el.dataset.reloadMenu]=el.dataset.reloadChoice;
+   });
+   try{sessionStorage.setItem('hamnafas-admin-reload',JSON.stringify({account:identity!.userId,section:tab,target:workTarget,menus}));}catch{}
+  }
+  window.addEventListener('pagehide',remember);
+  return ()=>window.removeEventListener('pagehide',remember);
+ },[identity,tab,workTarget]);
  const [batchScanPage,setBatchScanPage]=useState<{section:string;target:string;account:string;context:BatchScanContext}|null>(null);
  const scanAccount=JSON.stringify([identity?.userId,identity?.profileReview,identity?.permissions,scanWorkspace]);
  const navigationHistory=useRef<{section:string;target:string}[]>([]);
@@ -293,7 +321,7 @@ function Workspace(){
  const scanInHeader=!demo&&(!!scanWorkspace||!identity.isAdmin&&internalWarehouseUser(identity)&&
   (identity.permissions.flowRoles?.includes('inventory')||identity.permissions.warehouseResponsibilities?.some(r=>r.role==='inventory')));
  const lineStoreHome=lineStoreWorkspace&&(tab==='home'||tab==='role-testing'&&workTarget===lineStoreScanWorkspace);
- return <BatchScanProvider value={activeBatchScan}><LayoutAccountProvider onBack={goBack} preferRootBack={warehouseRolePage} onOpenTasks={visibleSections.some(s=>s.key==="tasks")?()=>navigate("tasks"):undefined} key={identity.userId+accessVersion} accountId={identity.userId} activeSection={tab}><>{!identity.permissions.hospitalCenterId&&!isUnscopedRepresentative(identity)&&<AssistantChat launcherContainer={assistantLauncherContainer} panelContainer={assistantPanelContainer} onOpenChange={setAssistantDockOpen} workspace={assistantWorkspace?.accountId===identity.userId?assistantWorkspace:null} onWorkspace={form=>setAssistantWorkspace(form?{...form,section:sectionDestination(identity,form.section).section,accountId:identity.userId}:null)} onNavigate={section=>{if(section==="users"?identity.isAdmin:visibleSections.some(s=>s.key===sectionDestination(identity,section).section)){navigate(section)}}} onMutation={()=>{setAssistantRevision(n=>n+1);void reload()}} key={identity.userId} accountId={identity.userId} accountName={identity.username||identity.name} onAccountChanged={()=>{setIdentity(null);setLive([]);void reload()}} admin={identity.isAdmin} onSettings={()=>navigate("llm")}/>}<Tabs key={String(assistantRevision)+':'+(identity.profileReview?.id||'account')} value={tab} onValueChange={navigate} dir="rtl" orientation="vertical" className="workspace-tabs"><div className={"workspace-body"+(warehouseCompactAppearance(identity,tab)?" warehouse-compact-pilot":"")+(assistantDockOpen?" assistant-is-open":"")+(technicalWorkspace?" technical-design":"")}><header className="workspace-topbar"><nav className="workspace-breadcrumb" aria-label="مسیر صفحه"><>{foreignWorkspace&&<img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب" width={84} height={44} style={{objectFit:"contain"}}/>}{!foreignWorkspace&&(centralWorkspace||domesticWorkspace||technicalWorkspace||scanWorkspace)&&<span className="role-brand-lockup"><img src="/brand/nafasyar-icon.svg" alt="" width={36} height={36}/><strong>نفس‌یار طب</strong></span>}<WorkspaceBackButton visible={tab!=="home"||centralWorkspace&&!!warehouseMenu||foreignWorkspace&&(identity.assignedWorkspaces?.length||0)>1}/></><button type="button" className="workspace-crumb-link" onClick={goHome}>خانه</button>{tab!=="home"&&(representativePartsPage?<><ChevronLeft size={14} aria-hidden="true"/><button type="button" className="workspace-crumb-link" onClick={()=>navigate(identity.profileReview?"role-testing":"home",identity.profileReview?.id||"")}>نماینده خدمات پس از فروش خانگی</button><ChevronLeft size={14} aria-hidden="true"/><strong aria-current="page">سفارش قطعه</strong></>:<><ChevronLeft size={14} aria-hidden="true"/><button type="button" className="workspace-crumb-link" onClick={()=>navigate(tab)}>{pageTitle}</button>{breadcrumbPath.map((segment,index)=><span className="workspace-crumb-part" key={index}><ChevronLeft size={14} aria-hidden="true"/><strong aria-current={index===breadcrumbPath.length-1?"page":undefined}>{segment}</strong></span>)}</>)}{identity.isAdmin && <small style={{whiteSpace:"nowrap"}}>نسخهٔ سامانه {releaseNumber.toLocaleString("fa-IR",{useGrouping:false})}</small>}</nav>{scanInHeader&&!lineStoreHome&&<WorkflowScanButton/>}<button className="btn workspace-exit" onClick={identity.rolePreview?()=>void exitRolePreview():async()=>{if(identity.authType==="password"){const r=await fetch("/api/auth/logout",{method:"POST"});if(!r.ok){setMessage("خروج انجام نشد؛ دوباره تلاش کنید.");return;}notifyAccountChange();sessionRequest.current++;setIdentity(null);setLive([]);}setLoginScreen(true)}}><LogOut size={18} aria-hidden="true"/>{identity.rolePreview?"پایان آزمایش نقش":identity.authType==="password"?"خروج از حساب":"ورود با حساب دیگر"}</button><div className="workspace-assistant-slot" ref={setAssistantLauncherContainer}/>{!identity.permissions.hospitalCenterId&&<UserProfile key={"profile:"+identity.userId} accountId={identity.userId} name={identity.name} onAssets={()=>window.dispatchEvent(new Event("nafasyar-assets"))} onPersonnel={visibleSections.some(s=>s.key==="personnel")?()=>{navigate("personnel")}:undefined}/>}{!identity.permissions.hospitalCenterId&&<DevelopmentNotifier key={"development:"+identity.userId} accountId={identity.userId} onOpen={()=>{navigate("development")}}/>}</header><aside className="workspace-assistant-panel" ref={setAssistantPanelContainer} aria-label="دستیار"/>
+ return <AdminReloadMenus.Provider value={restoredRoute?.menus||null}><BatchScanProvider value={activeBatchScan}><LayoutAccountProvider onBack={goBack} preferRootBack={warehouseRolePage} onOpenTasks={visibleSections.some(s=>s.key==="tasks")?()=>navigate("tasks"):undefined} key={identity.userId+accessVersion} accountId={identity.userId} activeSection={tab}><>{!identity.permissions.hospitalCenterId&&!isUnscopedRepresentative(identity)&&<AssistantChat launcherContainer={assistantLauncherContainer} panelContainer={assistantPanelContainer} onOpenChange={setAssistantDockOpen} workspace={assistantWorkspace?.accountId===identity.userId?assistantWorkspace:null} onWorkspace={form=>setAssistantWorkspace(form?{...form,section:sectionDestination(identity,form.section).section,accountId:identity.userId}:null)} onNavigate={section=>{if(section==="users"?identity.isAdmin:visibleSections.some(s=>s.key===sectionDestination(identity,section).section)){navigate(section)}}} onMutation={()=>{setAssistantRevision(n=>n+1);void reload()}} key={identity.userId} accountId={identity.userId} accountName={identity.username||identity.name} onAccountChanged={()=>{setIdentity(null);setLive([]);void reload()}} admin={identity.isAdmin} onSettings={()=>navigate("llm")}/>}<Tabs key={String(assistantRevision)+':'+(identity.profileReview?.id||'account')} value={tab} onValueChange={navigate} dir="rtl" orientation="vertical" className="workspace-tabs"><div className={"workspace-body"+(warehouseCompactAppearance(identity,tab)?" warehouse-compact-pilot":"")+(assistantDockOpen?" assistant-is-open":"")+(technicalWorkspace?" technical-design":"")}><header className="workspace-topbar"><nav className="workspace-breadcrumb" aria-label="مسیر صفحه"><>{foreignWorkspace&&<img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب" width={84} height={44} style={{objectFit:"contain"}}/>}{!foreignWorkspace&&(centralWorkspace||domesticWorkspace||technicalWorkspace||scanWorkspace)&&<span className="role-brand-lockup"><img src="/brand/nafasyar-icon.svg" alt="" width={36} height={36}/><strong>نفس‌یار طب</strong></span>}<WorkspaceBackButton visible={tab!=="home"||centralWorkspace&&!!warehouseMenu||foreignWorkspace&&(identity.assignedWorkspaces?.length||0)>1}/></><button type="button" className="workspace-crumb-link" onClick={goHome}>خانه</button>{tab!=="home"&&(representativePartsPage?<><ChevronLeft size={14} aria-hidden="true"/><button type="button" className="workspace-crumb-link" onClick={()=>navigate(identity.profileReview?"role-testing":"home",identity.profileReview?.id||"")}>نماینده خدمات پس از فروش خانگی</button><ChevronLeft size={14} aria-hidden="true"/><strong aria-current="page">سفارش قطعه</strong></>:<><ChevronLeft size={14} aria-hidden="true"/><button type="button" className="workspace-crumb-link" onClick={()=>navigate(tab)}>{pageTitle}</button>{breadcrumbPath.map((segment,index)=><span className="workspace-crumb-part" key={index}><ChevronLeft size={14} aria-hidden="true"/><strong aria-current={index===breadcrumbPath.length-1?"page":undefined}>{segment}</strong></span>)}</>)}{identity.isAdmin && <small style={{whiteSpace:"nowrap"}}>نسخهٔ سامانه {releaseNumber.toLocaleString("fa-IR",{useGrouping:false})}</small>}</nav>{scanInHeader&&!lineStoreHome&&<WorkflowScanButton/>}<button className="btn workspace-exit" onClick={identity.rolePreview?()=>void exitRolePreview():async()=>{if(identity.authType==="password"){const r=await fetch("/api/auth/logout",{method:"POST"});if(!r.ok){setMessage("خروج انجام نشد؛ دوباره تلاش کنید.");return;}notifyAccountChange();sessionRequest.current++;setIdentity(null);setLive([]);}setLoginScreen(true)}}><LogOut size={18} aria-hidden="true"/>{identity.rolePreview?"پایان آزمایش نقش":identity.authType==="password"?"خروج از حساب":"ورود با حساب دیگر"}</button><div className="workspace-assistant-slot" ref={setAssistantLauncherContainer}/>{!identity.permissions.hospitalCenterId&&<UserProfile key={"profile:"+identity.userId} accountId={identity.userId} name={identity.name} onAssets={()=>window.dispatchEvent(new Event("nafasyar-assets"))} onPersonnel={visibleSections.some(s=>s.key==="personnel")?()=>{navigate("personnel")}:undefined}/>}{!identity.permissions.hospitalCenterId&&<DevelopmentNotifier key={"development:"+identity.userId} accountId={identity.userId} onOpen={()=>{navigate("development")}}/>}</header><aside className="workspace-assistant-panel" ref={setAssistantPanelContainer} aria-label="دستیار"/>
 
   <main className={"shell"+(tab==="home"?" personal-home-shell":"")}>{reviewProfile&&tab!=="role-testing"&&<div className="notice" role="status" style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between"}}><span>بررسی پروفایل نقش: <strong>{reviewProfile.title}</strong>{isUnscopedRepresentative(identity)&&" · داده‌های آزمایشی"} · عملیات با حساب مدیر</span><button className="btn" onClick={goHome}>بازگشت به پروفایل و کارتابل</button></div>}{identity.rolePreview&&<div className="notice" role="status" style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}><span>آزمایش نقش: <strong>{identity.name}</strong> · داده‌های مشترک سامانه</span><button className="btn" onClick={()=>void exitRolePreview()}>پایان آزمایش نقش</button></div>}{!identity.permissions.hospitalCenterId&&<ResetNotice key={identity.userId} accountId={identity.userId} admin={identity.isAdmin} onOpen={()=>navigate("system-reset")}/>}
  {!demo&&error&&<div className="notice error" role="alert" style={{marginTop:12}}>{error}<button className="link" onClick={reload}>تلاش مجدد</button></div>}{message&&<div className="notice" role="status" style={{marginTop:12}}>{message}<button onClick={()=>setMessage("")} aria-label="بستن پیام">×</button></div>}
@@ -343,5 +371,5 @@ function Workspace(){
  {detail.kind==="service"&&canWrite("action")&&<button className="btn primary" onClick={()=>start("action",{device:detail.data.device,batch:detail.data.batch||"",title:detail.data.complaint})}>ایجاد اقدام اصلاحی</button>}
  {!detail.data.serviceCase&&editable[detail.kind]&&canWrite(detail.kind)&&<button className="btn primary" onClick={()=>editRecord(detail)}>{detail.kind==="product"?"ویرایش شناسنامه":detail.kind==="action"?"ثبت پیشرفت و بررسی اثربخشی":detail.kind==="batch"?(identity.isAdmin?"ویرایش بچ / کالا":"ویرایش توضیحات و کنترل ورودی"):"به‌روزرسانی وضعیت خدمات"}</button>}
  {canDeleteRecord(detail.kind)&&<button className="btn" style={{marginInlineStart:10}} disabled={busy||demo} onClick={()=>void deleteRecord(detail)}>حذف {detail.kind==="batch"?"بچ":"محصول"}</button>}{deleteError?.id===detail.id&&<p className="notice error" role="alert" style={{marginTop:12}}>{deleteError.message}</p>}
- </>}</DialogContent></Dialog>}</></LayoutAccountProvider></BatchScanProvider>;
+ </>}</DialogContent></Dialog>}</></LayoutAccountProvider></BatchScanProvider></AdminReloadMenus.Provider>;
 }

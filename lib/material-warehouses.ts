@@ -17,9 +17,18 @@ export function warehouseProfilePermissions(member:any,warehouses:any[]){const p
 export async function warehouseDirectory(warehouses?:any[],members?:any[]){
  const ws=warehouses||await materialWarehouses(),ms=members||(await storage().prepare("SELECT id,name,subject,permissions FROM app_members WHERE status='active'").all()).results as any[];
  const directory=ws.map(w=>({...w,...Object.fromEntries((['qc','inventory'] as const).map(role=>[role+'Members',ms.filter(m=>warehouseResponsibilities(m,ws).some(r=>r.warehouseId===w.id&&r.role===role)).map(m=>({id:m.id,name:m.name,subject:m.subject||''}))]))}));
- // Only a linked internal quarantine area shares its receiving warehouse's staff.
- // Ordinary parent/child warehouses still have independent custody.
- const internal=directory.map(w=>{const parent=directory.find(p=>p.id===w.data.quarantineFor&&w.data.internalQuarantine===true&&w.data.warehouseType==='quarantine'&&w.data.parentId===p.id);if(!parent)return w;return {...w,inventoryMembers:[...new Map([...parent.inventoryMembers,...w.inventoryMembers].map((m:any)=>[m.id,m])).values()],qcMembers:w.qcMembers.length?w.qcMembers:parent.qcMembers};});
+ const internal=directory.map(w=>{
+  const keepers=new Map<string,any>(w.inventoryMembers.map((m:any)=>[m.id,m]));
+  const seen=new Set([w.id]);
+  let parent=directory.find(p=>p.id===w.data.parentId);
+  while(parent&&parent.data.active&&!parent.data.deletedAt&&!seen.has(parent.id)){
+   seen.add(parent.id);
+   for(const m of parent.inventoryMembers)keepers.set(m.id,m);
+   parent=directory.find(p=>p.id===parent.data.parentId);
+  }
+  const receiving=w.data.internalQuarantine&&directory.find(p=>p.id===w.data.parentId&&p.id===w.data.quarantineFor);
+  return {...w,inventoryMembers:[...keepers.values()],qcMembers:w.qcMembers.length?w.qcMembers:receiving?receiving.qcMembers:[]};
+ });
  return internal.map(w=>{const q=receiptQuarantine(w,internal);return {...w,receiptQuarantine:q?{id:q.id,name:q.data.name,revision:q.revision,active:true}:null,receiptQcMembers:q?.qcMembers||[]};});
 }
 export function warehouseMember(u:Session,w:any,role:'inventory'|'qc'){return u.isAdmin||!!u.profileReview&&u.profileReview.warehouseIds.includes(w?.id)&&!!u.permissions.warehouseResponsibilities?.some(r=>r.warehouseId===w?.id&&r.role===role)||!!w?.[role+'Members']?.some((m:any)=>[m.id,'local:'+m.id,m.subject].filter(Boolean).includes(u.userId));}

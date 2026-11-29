@@ -1,3 +1,4 @@
+import {warehouseDescendants,keeperRoot} from './warehouse-tree';
 import {storage} from './storage';
 import {memberId} from './duties';
 import {AccessError} from './authorization';
@@ -19,22 +20,23 @@ export async function assignedInventoryWarehouses(user:Session,bindings:MemberBi
  const grants=accessPermissions(user.permissions).warehouseResponsibilities||[];
  const directory=(await materialWarehouses()).filter(w=>w.data.active&&!w.data.deletedAt);
  const warehouses=keeperBindings.flatMap(binding=>directory
-  .filter(w=>binding.warehouseIds?.includes(w.id)&&grants.some(r=>r.role==='inventory'&&r.warehouseId===w.id))
+  .filter(w=>keeperRoot(w)&&binding.warehouseIds?.includes(w.id)&&grants.some(r=>r.role==='inventory'&&r.warehouseId===w.id))
   .map(w=>({id:w.id,name:String(w.data.name),profileId:binding.profileId})));
  return {directory,warehouses};
 }
 function warehouseScope(result:Awaited<ReturnType<typeof assignedInventoryWarehouses>>,scope:string){
  const warehouses=result.warehouses.filter(w=>scope===warehouseRoleWorkspace(w.id)||scope===w.profileId||!scope);
  const ids=new Set(warehouses.map(w=>w.id));
- for(const w of result.directory){
-  if(w.data.internalQuarantine!==true||w.data.warehouseType!=='quarantine'||w.data.parentId!==w.data.quarantineFor||!ids.has(w.data.parentId))continue;
-  if(!isWarehouseRoleWorkspace(scope)||!result.warehouses.some(assigned=>assigned.id===w.id))ids.add(w.id);
- }
+ for(const w of warehouses)for(const id of warehouseDescendants(result.directory,w.id))ids.add(id);
  const profileId=warehouses[0]?.profileId;
  const lines=result.directory.filter(w=>w.data.warehouseType==='production_line');
  return {ids,warehouses,profileId,singleLineWarehouseId:lines.length===1?lines[0].id:undefined};
 }
 export async function inventoryWorkspaceScope(user:Session,request?:Request|string){
+ if(user.profileReview?.id==='central-store'&&user.profileReview.warehouseId){
+  const {warehouseId,warehouseIds,title}=user.profileReview;
+  return {ids:new Set(warehouseIds),profileId:'central-store',warehouses:[{id:warehouseId,name:title.replace(/^مسئول /,''),profileId:'central-store'}],singleLineWarehouseId:undefined};
+ }
  if(user.isAdmin||user.profileReview)return null;
  const requested=typeof request==='string'?request:request&&new URL(request.url).searchParams.get('workspace')||'';
  const explicit=isWarehouseRoleWorkspace(requested)||isWarehouseKeeperProfile(requested);

@@ -5,6 +5,7 @@ import {PersonalHome} from './personal-home';
 import {createPortal} from 'react-dom';
 import {currentWorkspaceBack,type WorkspaceBackEntry} from '@/lib/workspace-back';
 
+export const AdminReloadMenus=createContext<Record<string,string>|null>(null);
 const AccountContext=createContext<string|null>(null);
 const ActiveSectionContext=createContext('');
 const TaskNavigationContext=createContext<(()=>void)|null>(null);
@@ -97,13 +98,20 @@ export function ProgramWorkspace({programId,title,direct=false,children,status}:
  const breadcrumb=useCallback((items?:[string,string][],key?:string)=>{const parent=parentNavigation?.breadcrumb()||[];const label=items?.find(([id])=>id===key)?.[1];return [...parent,title,...(label?[label]:[])].filter((part,index,list)=>!!part&&(index===0||part!==list[index-1]));},[parentNavigation,title]);
  const selectedFromMenu=useRef(false);
  const select=useCallback((key:string)=>{if(!menu?.items.some(([id])=>id===key))return;if(menu.onChange(key)!==false){selectedFromMenu.current=true;setShowHome(false);publishWorkspaceBreadcrumb(accountId,activeSection,breadcrumb(menu.items,key));}},[menu,accountId,activeSection,breadcrumb]);
+ const restoredMenus=useContext(AdminReloadMenus);
+ useEffect(()=>{
+  const key=restoredMenus?.[path];
+  if(typeof key!=='string'||!menu?.items.some(([id])=>id===key))return;
+  delete restoredMenus![path];
+  select(key);
+ },[path,restoredMenus,menu,select]);
  const open=useCallback(()=>{if(menu?.items.length)setShowHome(true);else if(parentNavigation)parentNavigation.open();else rootBack?.();},[menu?.items.length,parentNavigation?.open,rootBack]);
  const reveal=useCallback(()=>setShowHome(false),[]);
  useEffect(()=>{if(direct)setShowHome(false)},[direct]);
  const navigation=useMemo(()=>accountId?({register,showHome,open,reveal,select,breadcrumb}):null,[accountId,register,showHome,open,reveal,select,breadcrumb]);
  const canLaunch=!!accountId&&!!menu?.items.length;
  const backRef=useWorkspaceBack(()=>{selectedFromMenu.current=false;setShowHome(true);publishWorkspaceBreadcrumb(accountId,activeSection,breadcrumb());},canLaunch&&!showHome&&selectedFromMenu.current);
- return <NavigationContext.Provider value={navigation}><div className="program-workspace" ref={backRef}>
+ return <NavigationContext.Provider value={navigation}><div className="program-workspace" data-reload-menu={path} data-reload-choice={showHome?undefined:menu?.value} ref={backRef}>
  {status}
  {canLaunch&&showHome&&<PersonalHome key={accountId+path} accountId={accountId} name="" scope={path} title={title} greeting={false} shortTitles={false} apps={[...menu!.items.map(([key,label])=>({key,title:label,icon:subprogramIcon(key,label)})),...(openTasks?[{key:'__role_inbox',title:'کارتابل',icon:Inbox,control:<button type="button" onClick={openTasks}/> }]:[])]} onNavigate={select}/>}
  <ProgramPathContext.Provider value={path+(menu?.value?'/'+menu.value:'')}><div className="program-workspace-content" hidden={canLaunch&&showHome}>{children}</div></ProgramPathContext.Provider>
