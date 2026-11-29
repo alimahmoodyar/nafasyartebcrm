@@ -2,7 +2,8 @@ import {AccessError} from './authorization';
 import {storage} from './storage';
 import type {Session} from './permissions';
 import {agencyAccess,agencyStatus} from './home-service-agency-access';
-import {representativeDigits} from './representative-account';
+import {automaticRepresentativeAccount,representativeDigits,representativeMobile,representativeNationalId} from './representative-account';
+import {digest} from './password-auth';
 import {servicePartText} from './service-parts';
 import {contractWarning,serviceContractRows} from './service-contracts';
 import {decode,date,req,txt} from './after-sales';
@@ -11,6 +12,13 @@ import {normalizeIranLocation} from './iran-locations';
 
 const agencyFilter="type='as_agent' AND json_extract(data,'$.domain')='home'";
 const sequenceId='home-service-agency-sequence';
+const memberScope="(json_extract(m.permissions,'$.serviceAgentId')=? OR json_extract(m.permissions,'$.roleAssignment.serviceAgentId')=?)";
+
+async function scopedLogin(db:D1Database,agentId:string) {
+ return db.prepare(`SELECT m.status,a.username FROM app_members m LEFT JOIN password_accounts a ON a.member_id=m.id
+  WHERE ${memberScope} ORDER BY m.status='active' DESC,a.username IS NOT NULL DESC,m.id LIMIT 1`).bind(agentId,agentId)
+  .first<{status:string;username:string|null}>();
+}
 
 async function agencyRow(id: string) {
  const row=await storage().prepare('SELECT * FROM flow_entities WHERE id=? AND '+agencyFilter).bind(id).first();
@@ -18,12 +26,22 @@ async function agencyRow(id: string) {
  return decode(row);
 }
 
-function project(row: any) {
+function agencyListItem(row: any) {
  const {data:d}=row;
  return {
   id:row.id,revision:row.revision,code:d.code,name:d.name||'',mobile:d.mobile||d.phone||'',
-  city:d.city||'',province:d.province||'',address:d.address||'',coverage:d.coverage||[],
-  status:agencyStatus(d),reason:d.onboarding?.reason||'',history:d.onboarding?.history||[],
+  city:d.city||'',province:d.province||'',status:agencyStatus(d)
+ };
+}
+
+async function project(row: any) {
+ const {data:d}=row,login=await scopedLogin(storage(),row.id);
+ return {
+  ...agencyListItem(row),active:d.active===true,address:d.address||'',coverage:d.coverage||[],
+  nationalId:d.nationalId||'',contactName:d.contactName||d.contact||'',
+  loginStatus:!login?'missing':login.status==='active'&&login.username?'ready':'needs_review',
+  canEnroll:!login&&!d.serviceTermination,terminated:!!d.serviceTermination,
+  reason:d.onboarding?.reason||'',history:d.onboarding?.history||[],
   training:d.agencyTraining||[],evaluations:d.agencyEvaluations||[]
  };
 }
@@ -31,11 +49,11 @@ function project(row: any) {
 export async function homeAgencyWorkspace(u: Session, q: URLSearchParams) {
  const rights=agencyAccess(u);
  if(!rights.edit)throw new AccessError('دسترسی پروندهٔ نمایندگی خدمات خانگی لازم است.',403);
- if(q.has('id'))return {rights,agency:project(await agencyRow(req(q.get('id'))))};
+ if(q.has('id'))return {rights,agency:await project(await agencyRow(req(q.get('id'))))};
  if(q.has('contract')) {
   const c=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='as_service_contract' AND json_extract(data,'$.domain')='home'").bind(req(q.get('contract'))).first();
   if(!c)throw new AccessError('قرارداد پیدا نشد.',404);
-  return {rights,agency:project(await agencyRow(JSON.parse(String(c.data)).agentId))};
+  return {rights,agency:await project(await agencyRow(JSON.parse(String(c.data)).agentId))};
  }
  if(q.has('summary')) {
   const rows=await serviceContractRows();
@@ -55,7 +73,7 @@ export async function homeAgencyWorkspace(u: Session, q: URLSearchParams) {
  const db=storage(),count=await db.prepare('SELECT count(*) AS n FROM flow_entities WHERE '+condition).bind(...args).first<{n:number}>();
  const total=count?.n||0;
  const rows=(await db.prepare('SELECT * FROM flow_entities WHERE '+condition+' ORDER BY CASE WHEN json_extract(data,\'$.onboarding.state\')=\'pending\' THEN 0 ELSE 1 END, updated DESC,id LIMIT 24 OFFSET ?').bind(...args,(page-1)*24).all()).results;
- return {rights,agencies:rows.map(decode).map(row=>{const {history,reason,training,evaluations,coverage,address,...item}=project(row);return item;}),page,pages:Math.max(1,Math.ceil(total/24)),total};
+ return {rights,agencies:rows.map(decode).map(agencyListItem),page,pages:Math.max(1,Math.ceil(total/24)),total};
 }
 
 export async function applyHomeAgency(u: Session,b: any) {
@@ -65,13 +83,13 @@ export async function applyHomeAgency(u: Session,b: any) {
  if(!['save','submit','approve','return','training','evaluation'].includes(mode)||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(operationId)||b.confirmed!==true)
   throw new AccessError('عملیات و تأیید ثبت معتبر نیست.',400);
  if((mode==='approve'||mode==='return')&&!rights.manager)throw new AccessError('تعیین تکلیف پرونده با مدیر خدمات خانگی است.',403);
- const db=storage(),signature=JSON.stringify(b),now=new Date().toISOString(),agentId=b.agentId?req(b.agentId):operationId;
+ const db=storage(),request=JSON.stringify(b),signature='sha256:'+await digest(request),now=new Date().toISOString(),agentId=b.agentId?req(b.agentId):operationId;
  async function repeated() {
   const op=await db.prepare('SELECT kind,payload,actor FROM inventory_operations WHERE id=?').bind(operationId).first();
   if(!op)return null;
-  if(op.kind!=='home_service_agency_'+mode||op.actor!==u.userId||op.payload!==signature)
+  if(op.kind!=='home_service_agency_'+mode||op.actor!==u.userId||(op.payload!==signature&&op.payload!==request))
    throw new AccessError('شناسهٔ عملیات برای درخواست دیگری استفاده شده است.',409);
-  return {saved:true,repeated:true,agency:project(await agencyRow(agentId))};
+  return {saved:true,repeated:true,agency:await project(await agencyRow(agentId))};
  }
  const prior=await repeated();
  if(prior)return prior;
@@ -97,29 +115,48 @@ export async function applyHomeAgency(u: Session,b: any) {
   const key=mode==='training'?'agencyTraining':'agencyEvaluations';
   next[key]=[...(previous[key]||[]),{id:operationId,...actor,title:mode==='training'?req(b.title,200):'',productId:model,day:date(b.day),status:b.status,notes:txt(b.notes,2000)}];
  }else{
-  let target=state,reason='';
+  const login=old?await scopedLogin(db,agentId):null;
+  let target=state,reason='',creatingLogin=false;
   if(mode==='approve'||mode==='return') {
    if(state!=='pending')throw new AccessError('پرونده در انتظار تأیید مدیر نیست.',409);
    if(mode==='approve'&&previous.onboarding?.submittedBy===u.userId&&!u.profileReview)
     throw new AccessError('تأیید باید با حساب مدیر دیگری انجام شود.',403);
    target=mode==='approve'?'active':'returned';
+   creatingLogin=mode==='approve';
    if(mode==='return')reason=req(b.notes,2000);
   }else{
    if(state==='pending')throw new AccessError('پرونده در نوبت بررسی مدیر است.',409);
-   const mobile=representativeDigits(b.mobile).replace(/[\s()-]/g,'').replace(/^(\+98|0098)/,'0');
-   if(!/^09\d{9}$/.test(mobile))throw new AccessError('شمارهٔ همراه باید ۱۱ رقم و با ۰۹ شروع شود.',400);
+   if(mode==='submit'&&login)throw new AccessError('این نمایندگی از قبل حساب دارد. حساب موجود را بررسی کنید.',409);
+   if(mode==='submit'&&previous.serviceTermination)throw new AccessError('برای نمایندگی دارای قطع همکاری، ابتدا وضعیت قرارداد را تعیین تکلیف کنید.',409);
+   const mobile=representativeMobile(b.mobile);
    const name=txt(b.name,200);
    if((mode==='submit'||state==='active'||state==='inactive')&&!name)throw new AccessError('نام نمایندگی لازم است.',400);
    let location,coverage;
    try{location=normalizeIranLocation(b.province,b.city,previous);coverage=coverageRows(b.coverage??previous.coverage);}catch(error){throw new AccessError((error as Error).message,400);}
-   Object.assign(next,{name,mobile,phone:previous.phone&&previous.phone!==previous.mobile?previous.phone:mobile,city:location.city,
+   const national=representativeDigits(b.nationalId??previous.nationalId);
+   if(login&&national!==representativeDigits(previous.nationalId))throw new AccessError('برای تغییر هویت حساب موجود، مدیر سامانه باید حساب را بررسی کند.',409);
+   const nationalId=mode==='submit'||national&&!login?representativeNationalId(national):previous.nationalId||'';
+   Object.assign(next,{name,mobile,nationalId,contactName:txt(b.contactName??previous.contactName??previous.contact,100),
+    phone:previous.phone&&previous.phone!==previous.mobile?previous.phone:mobile,city:location.city,
     province:location.province,address:txt(b.address,1000),coverage});
    if(mode==='submit'){
-    if(!['draft','returned'].includes(state))throw new AccessError('این پرونده قابل ارسال دوباره نیست.',409);
-    target=rights.manager&&(!old||previous.onboarding?.history?.[0]?.by===u.userId)?'active':'pending';
+    creatingLogin=rights.manager&&(!old||state==='draft'&&previous.onboarding?.history?.[0]?.by===u.userId);
+    target=creatingLogin?'active':'pending';
    }
   }
-  next.active=target==='active';
+  // A legacy agency can keep operating while its first login is being reviewed.
+  next.active=creatingLogin||previous.active===true;
+  if(mode==='submit'||creatingLogin){
+   guardSql+=" AND NOT EXISTS(SELECT 1 FROM app_members m WHERE "+memberScope+")";
+   guardArgs.push(agentId,agentId);
+  }
+  if(creatingLogin){
+   if(login)throw new AccessError('این نمایندگی از قبل حساب دارد. حساب موجود را بررسی کنید.',409);
+   if(previous.serviceTermination)throw new AccessError('پرونده دارای قطع همکاری است.',409);
+   if(!next.nationalId)throw new AccessError('کد ملی ثبت نشده است. پرونده را برای تکمیل برگردانید.',400);
+   const account=await automaticRepresentativeAccount(db,{agentId,name:next.contactName||req(next.name,200),nationalId:next.nationalId,mobile:next.mobile,kind:'service',domain:'home',active:true},u.userId,now);
+   writes.push(...account.statements);
+  }
   if(!old||previous.onboarding||mode!=='save')next.onboarding={...previous.onboarding,state:target,reason:reason||(target==='returned'?previous.onboarding?.reason:'')||'',
    submittedBy:mode==='submit'?u.userId:previous.onboarding?.submittedBy,
    history:[...(previous.onboarding?.history||[]),{...actor,mode,state:target,...(reason?{reason}:{})}]};
@@ -146,5 +183,5 @@ export async function applyHomeAgency(u: Session,b: any) {
   if(result)return result;
   throw error;
  }
- return {saved:true,agency:project(await agencyRow(agentId))};
+ return {saved:true,agency:await project(await agencyRow(agentId))};
 }

@@ -2,11 +2,18 @@ import {AccessError} from './authorization';
 import {hashPassword} from './password-auth';
 import {validatePermissions} from './permissions';
 export const representativeDigits=(v:unknown)=>String(v??'').trim().replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)));
-export function representativeIdentity(national:unknown,mobile:unknown){
- const nationalId=representativeDigits(national),phone=representativeDigits(mobile).replace(/[\s()-]/g,'').replace(/^\+98/,'0').replace(/^0098/,'0');
+export function representativeNationalId(national:unknown){
+ const nationalId=representativeDigits(national);
  if(!/^\d{10}$/.test(nationalId)||/^(\d)\1{9}$/.test(nationalId))throw new AccessError('کد ملی مسئول نمایندگی باید ۱۰ رقم باشد و همه ارقام یکسان نباشند.',400);
+ return nationalId;
+}
+export function representativeMobile(mobile:unknown){
+ const phone=representativeDigits(mobile).replace(/[\s()-]/g,'').replace(/^(\+98|0098)/,'0');
  if(!/^09\d{9}$/.test(phone))throw new AccessError('شماره موبایل مسئول نمایندگی باید ۱۱ رقم و با ۰۹ شروع شود.',400);
- return {nationalId,mobile:phone};
+ return phone;
+}
+export function representativeIdentity(national:unknown,mobile:unknown){
+ return {nationalId:representativeNationalId(national),mobile:representativeMobile(mobile)};
 }
 // Appended to the caller's business transaction: failure leaves neither an orphan account nor an orphan representative.
 export async function automaticRepresentativeAccount(db:D1Database,args:{agentId:string;name:string;nationalId:unknown;mobile:unknown;kind:'sales'|'service';domain?:string;active:boolean},actor:string,now:string){

@@ -9,7 +9,9 @@ export function agencyAccess(u: Session) {
 }
 
 export function agencyStatus(data: {active?: boolean; onboarding?: {state?: string}}) {
- return data.active?'active':data.onboarding?.state==='active'?'inactive':data.onboarding?.state||'inactive';
+ const state=data.onboarding?.state;
+ if(state==='pending'||state==='returned')return state;
+ return data.active?'active':state==='draft'?'draft':'inactive';
 }
 
 export const agencyStatuses: Record<string,string>={

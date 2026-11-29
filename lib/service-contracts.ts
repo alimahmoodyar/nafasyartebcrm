@@ -46,7 +46,9 @@ export async function applyServiceContract(u:Session,b:any,attachment?:Omit<Cont
   if(c)put(c.id,'as_service_contract',{...c.data,state:'renewed',successorContractId:id,resolution:history,history:[...(c.data.history||[]),history]},c);
  }else{
   const day=past(b.day);target=c.id;put(c.id,'as_service_contract',{...c.data,state:'terminated',terminationDay:day,resolution:history,history:[...(c.data.history||[]),history]},c);
-  put(a.id,'as_agent',{...a.data,active:false,serviceTermination:{contractId:c.id,day,...history}},a);
+  const waiting=['pending','returned'].includes(a.data.onboarding?.state);
+  put(a.id,'as_agent',{...a.data,active:false,serviceTermination:{contractId:c.id,day,...history},...(waiting?{onboarding:{...a.data.onboarding,state:'inactive'}}:{})},a);
+  if(waiting)writes.push(db.prepare("UPDATE duty_runs SET state='completed',revision=revision+1,updated=? WHERE template_id=? AND state NOT IN ('completed','cancelled')").bind(now,'home-agency-approval:'+a.id));
  }
  // Both the representative and expert copies close in the same transaction as the actual decision.
  if(c)writes.push(db.prepare("UPDATE duty_runs SET state='completed',revision=revision+1,updated=?,data=json_set(data,'$.contractResolution',json(?)) WHERE template_id=? AND state NOT IN ('completed','cancelled')").bind(now,JSON.stringify({newContractId:newContract?id:'',...history}),'service-contract:'+c.id));

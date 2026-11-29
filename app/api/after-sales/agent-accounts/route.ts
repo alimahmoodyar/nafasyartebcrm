@@ -30,6 +30,7 @@ async function post(request:Request){try{
   const summary=JSON.stringify({name,username:login,agentId:b.agentId,domain:b.domain});
   const prior:any=await db.prepare('SELECT actor,action,after FROM access_audit WHERE id=?').bind('service-account:'+b.id).first();
   if(prior){if(prior.actor!==actor.userId||prior.action!=='create_service_agent_account'||prior.after!==summary)throw new AccessError('شناسه درخواست با اطلاعات دیگری ثبت شده است.',409);return Response.json({id:b.id,username:login,repeated:true});}
+  if(b.domain==='home'&&JSON.parse(agent.data).onboarding)throw new AccessError('حساب نمایندگی خانگی از مسیر تأیید و ساخت پروفایل در پرونده ثبت می‌شود.',409);
   if(agent.revision!==b.revision)throw new AccessError('نمایندگی تغییر کرده است؛ فهرست را تازه کنید.',409);
   const hashed=await hashPassword(password(b.password));
   const permissions=JSON.stringify(validatePermissions({read:[],write:[],eventStages:[],finance:'none',serviceRoles:['agent'],serviceDomains:[b.domain],serviceAgentId:b.agentId}));
