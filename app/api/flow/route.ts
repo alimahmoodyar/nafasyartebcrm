@@ -52,6 +52,15 @@ const json=(data:unknown)=>Response.json(data,{headers:{'Cache-Control':'no-stor
 async function previewGET(request?:Request){try{
  const purchaseMaterialId=request?new URL(request.url).searchParams.get('materialId')||'':'';if(purchaseMaterialId.length>200)fail('شناسه کالا معتبر نیست.');
  const u=await requireAccess();if(!['inventory','qc','production','procurement'].some(r=>flowRole(u,r))&&!materialCatalogEngineer(u)&&!u.isAdmin)fail('دسترسی گردش مواد ندارید.',403);const engineeringCatalogOnly=!u.isAdmin&&materialCatalogEngineer(u)&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r));const db=storage();if(!u.isAdmin&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r))){const ws=await materialWarehouses();if(!u.permissions.warehouseResponsibilities?.some(r=>ws.some(w=>w.id===r.warehouseId&&w.data.active))&&!engineeringCatalogOnly)fail('مسئولیت انبار فعالی ندارید.',403);}
+ if(request&&new URL(request.url).searchParams.get('view')==='warehouse-settings'){
+  if(!u.isAdmin)fail('تنظیمات انبار ویژه مدیر سامانه است.',403);
+  const [warehouses,agents,stock]=await Promise.all([
+   warehouseDirectory(),
+   db.prepare("SELECT id,json_extract(data,'$.name') name,json_extract(data,'$.domain') domain,json_extract(data,'$.active') active FROM flow_entities WHERE type='as_agent' AND json_extract(data,'$.active')=1").all(),
+   db.prepare("SELECT json_extract(r.data,'$.warehouseId') warehouseId,m.id materialId,json_extract(m.data,'$.name') name,json_extract(m.data,'$.code') code,json_extract(m.data,'$.unit') unit,SUM(s.quantity) quantity FROM flow_slots s JOIN flow_entities r ON r.id=s.batch_id AND r.type='receipt' JOIN flow_entities m ON m.id=json_extract(r.data,'$.materialId') AND m.type='material' WHERE s.quantity>0 GROUP BY warehouseId,m.id").all(),
+  ]);
+  return json({warehouses,serviceWarehouseOwners:agents.results,warehouseStock:stock.results,entities:[],roles:[],canManageWarehouses:true});
+ }
  const templateSync=await syncReceiptTemplates(u);if(templateSync.needsTaskSync)await syncMaterialTasks();
  const all=(await db.prepare("SELECT * FROM flow_entities WHERE type NOT GLOB 'qms_*' AND type<>'form_record' ORDER BY created DESC,id").all()).results.map(entity);
  const rows=(await db.prepare("SELECT * FROM records WHERE kind IN ('batch','product','device')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.payload),payload:undefined}));

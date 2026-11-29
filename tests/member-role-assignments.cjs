@@ -138,6 +138,7 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  seed('separate-q','material_warehouse',{name:'قرنطینه قطعات',warehouseType:'quarantine',active:true,parentId:'separate',quarantineFor:'separate',internalQuarantine:true});
  seed('second-store','material_warehouse',{name:'انبار بسته‌بندی',warehouseType:'storage',active:true});
  const availableWarehouseRoles=(await (await get(admin)).json()).warehouseRoles;
+ assert.ok(!availableWarehouseRoles.some(role=>role.warehouseId==='separate-q'));
  assert.ok(availableWarehouseRoles.some(role=>role.id==='warehouse-role:separate'&&role.title==='مسئول انبار قطعات یدکی'&&role.active));
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='second-store'&&role.profileId==='central-store'));
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='line'&&role.profileId==='line-store'));

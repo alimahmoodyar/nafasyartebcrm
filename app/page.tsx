@@ -149,6 +149,12 @@ function Workspace(){
  },[recoveryOwner]);
  const incomingQcOpened=useRef('');
  const productCreateRequest=useRef<{signature:string;id:string}|null>(null);
+ const restoredWarehouseSettings=useRef(false);
+ useEffect(()=>{
+  if(!identity||restoredWarehouseSettings.current)return;
+  restoredWarehouseSettings.current=true;
+  if(identity.isAdmin&&window.location.hash==='#warehouse-settings')navigate('warehouse',warehouseTarget('flow','','warehouses'));
+ },[identity]);
  useEffect(()=>{if(!identity)return;const q=new URLSearchParams(window.location.search),raw=q.get('incomingQc');if(!raw)return;const key=identity.userId+':'+(identity.profileReview?.id||'')+':'+raw;if(incomingQcOpened.current===key)return;incomingQcOpened.current=key;const code=incomingQcCode(raw,window.location.origin);if(code&&navigate('warehouse',warehouseTarget('flow','qc-scan:'+encodeURIComponent(code),'receipts'))){const url=new URL(window.location.href);url.searchParams.delete('incomingQc');window.history.replaceState(null,'',url.pathname+url.search+url.hash)}},[identity?.userId,identity?.profileReview?.id]);
  useEffect(()=>{
   if(!identity||identity.mustChangePassword)return;

@@ -21,7 +21,10 @@ export async function GET(request:Request){try{
  if(id&&!profile)throw new AccessError('پروفایل جایگاه پیدا نشد.',404);
  const json=(value:unknown)=>Response.json(value,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
  const active=(await session()).profileReview;
- if(!profile)return json({profiles:roleProfiles.map(visibleProfile),activeProfile:active?.id||''});
+ if(!profile){
+  const warehouseRoles=(await storage().prepare("SELECT id,json_extract(data,'$.name') name FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.active')=1 AND COALESCE(json_extract(data,'$.deletedAt'),'')='' AND COALESCE(json_extract(data,'$.internalQuarantine'),0)=0 ORDER BY name,id").all()).results;
+  return json({profiles:roleProfiles.map(visibleProfile),warehouseRoles,activeProfile:active?.id||''});
+ }
  if(!profile.operational)return json({profile:visibleProfile(profile),work:[],activeProfile:active?.id||'',unverified:[],personalPreview:!profile.pendingWorkflow});
  const buyerId=params.get('buyer')||(active?.id===profile.id?active.buyerId||active.missionId:'')||'';
  if(!await validProfileScope(profile.id,buyerId)&&buyerId)throw new AccessError('پرونده خریدار یا مأموریت معتبر برای این پروفایل لازم است.',400);

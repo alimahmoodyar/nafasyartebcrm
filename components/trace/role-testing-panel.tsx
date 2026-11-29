@@ -52,6 +52,7 @@ function BatchLookup(){
  </div>;
 }
 export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile,onAccessChanged,representativeDashboard,serviceRepresentativeDashboard,officeServiceDashboard,centralWarehouseTools}:{user:import('@/lib/permissions').Session;assigned?:{profile:RoleProfile;count:number;taskTitles?:string[];tasks?:CartableRow[];loading?:boolean;error?:string;limited?:boolean;exit:()=>void};targetId?:string;onNavigate:(section:string,target?:string)=>void;onProfile:(profile:{id:string;title:string}|null)=>void;onAccessChanged?:()=>Promise<void>;representativeDashboard?:React.ReactNode;serviceRepresentativeDashboard?:React.ReactNode;centralWarehouseTools?:React.ReactNode;officeServiceDashboard?:React.ReactNode}){
+ const [warehouseRoles,setWarehouseRoles]=useState<{id:string;name:string}[]>([]);
  const [profiles,setProfiles]=useState<RoleProfile[]>([]),[previewSnapshot,setSnapshot]=useState<Snapshot|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const snapshot:Snapshot|null=assigned?{profile:assigned.profile,work:[],unverified:[],personalPreview:false}:previewSnapshot;
  const [query,setQuery]=useState('');
@@ -59,13 +60,13 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
  const selection=useRef(false);const id=targetId;
  useEffect(()=>{if(assigned)return;let live=true;setLoading(true);setError('');setSnapshot(null);
   fetch('/api/role-profiles'+(id?'?profile='+encodeURIComponent(id):''),{cache:'no-store'}).then(async r=>{
-   const d=await readProfileResponse(r) as Snapshot&{profiles?:RoleProfile[];error?:string};
+   const d=await readProfileResponse(r) as Snapshot&{profiles?:RoleProfile[];warehouseRoles?:{id:string;name:string}[];error?:string};
    if(!r.ok)throw Error(d.error||'دریافت پروفایل انجام نشد.');
    if(!live)return;
    if(!id){
     // The layout back button can open the catalog without using the profile's exit button.
     if(d.activeProfile&&!await select(null))return;
-    if(live)setProfiles(d.profiles||[]);
+    if(live){setProfiles(d.profiles||[]);setWarehouseRoles(d.warehouseRoles||[]);}
     return;
    }
    if(d.activeProfile!==id){
@@ -82,6 +83,7 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   catch(error){setError((error as Error).message);}finally{setLoading(false);}
  }
  const searchWords=query.trim().split(/\s+/).map(roleSearchText).filter(Boolean),filteredProfiles=profiles.filter(p=>{const text=roleSearchText(p.title+' '+p.group);return searchWords.every(word=>text.includes(word));});
+ const filteredWarehouseRoles=warehouseRoles.filter(w=>searchWords.every(word=>roleSearchText('مسئول '+w.name+' انبار').includes(word)));
  const salesScope=snapshot?.profile.id==='home-sales'||snapshot?.profile.id==='sales-representative';
  const scopedBuyer=snapshot?.buyerChoices?.find(choice=>choice.id===snapshot.buyerId)?.name;
  if(snapshot&&['home-service-customer-support','home-service-technician'].includes(snapshot.profile.id)&&officeServiceDashboard&&!choosing)return <>{officeServiceDashboard}</>;
@@ -120,7 +122,7 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
  {!assigned&&<p className="notice">انتخاب پروفایل، مجوزهای سمت سرور و فرم‌ها را به همین جایگاه محدود می‌کند؛ هویت ثبت‌کننده همچنان مدیر است و حساب شخصی ساخته نمی‌شود. آزمون انتساب به فرد و مسئولیت‌های شخصی جداگانه انجام می‌شود.</p>}
  {error&&<p className="notice error" role="alert">{error}<button className="btn" onClick={()=>id?onNavigate('role-testing'):void select(null)}>بازگشت به نقش‌ها</button></p>}{loading&&<p role="status">دریافت پروفایل…</p>}
  {choosing&&!loading&&<section className="inside"><h3>{choosing.title}</h3><p>این انتخاب فقط محدودهٔ پروندهٔ آزمایشی را تعیین می‌کند و کسی را به نقش منتسب نمی‌کند.</p><label className="field">{choosing.missionScope?'مأموریت حمل':choosing.serviceScope?'نمایندگی خدمات خانگی':'پرونده خریدار'}<select value={buyer} onChange={e=>setBuyer(e.target.value)}><option value="">{choosing.missionScope?'مأموریت را انتخاب کنید':choosing.serviceScope?'نمایندگی را انتخاب کنید':'ورود بدون انتخاب پرونده'}</option>{choices.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label><div className="tools"><button className="btn primary" disabled={(!!choosing.missionScope||!!choosing.serviceScope&&choosing.buyerScope==='required')&&!buyer} onClick={()=>void select(choosing,buyer)}>{choosing.missionScope?'نمایش مأموریت':'ورود به پروفایل'}</button><button className="btn" onClick={()=>{setChoosing(null);if(id&&!snapshot)onNavigate('role-testing');}}>بازگشت</button></div></section>}
- {!id&&!choosing&&!loading&&<><div className="tools" role="search" aria-label="جست‌وجوی نقش‌های آزمایشی"><label className="field"><span><Search size={16} style={{display:'inline',marginLeft:6}}/>جست‌وجوی نقش</span><input type="search" value={query} placeholder="نام نقش یا گروه؛ مثلاً خدمات خانگی، مالی، انبار…" onChange={e=>setQuery(e.target.value)}/></label>{query&&<button type="button" className="btn" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجو</button>}<p className="subtle" role="status" aria-live="polite">{filteredProfiles.length.toLocaleString('fa-IR')} نقش از {profiles.length.toLocaleString('fa-IR')} نقش</p></div>{!filteredProfiles.length&&<p className="notice">نقشی با این نام یا گروه پیدا نشد؛ عبارت دیگری جست‌وجو کنید.</p>}<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))',gap:16}}>{filteredProfiles.map(p=><button key={p.id} disabled={loading} className="panel inside" style={{textAlign:'right',cursor:'pointer'}} onClick={()=>open(p)}><UserRound size={26}/><h3>پروفایل نقش {p.title}</h3><p className="subtle">{p.group} · {p.pendingWorkflow?'در انتظار تعریف فرایند':p.operational?'کارتابل و عملیات':'پروفایل شخصی'}</p><span>باز کردن پروفایل</span></button>)}</div></>}
+ {!id&&!choosing&&!loading&&<><div className="tools" role="search" aria-label="جست‌وجوی نقش‌های آزمایشی"><label className="field"><span><Search size={16} style={{display:'inline',marginLeft:6}}/>جست‌وجوی نقش</span><input type="search" value={query} placeholder="نام نقش یا گروه؛ مثلاً خدمات خانگی، مالی، انبار…" onChange={e=>setQuery(e.target.value)}/></label>{query&&<button type="button" className="btn" onClick={()=>setQuery('')}>پاک‌کردن جست‌وجو</button>}<p className="subtle" role="status" aria-live="polite">{(filteredProfiles.length+filteredWarehouseRoles.length).toLocaleString('fa-IR')} نقش از {(profiles.length+warehouseRoles.length).toLocaleString('fa-IR')} نقش</p></div>{!filteredProfiles.length&&!filteredWarehouseRoles.length&&<p className="notice">نقشی با این نام یا گروه پیدا نشد؛ عبارت دیگری جست‌وجو کنید.</p>}<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))',gap:16}}>{filteredWarehouseRoles.map(w=><button key={w.id} className="panel inside" onClick={()=>onNavigate('users')}><strong>مسئول {w.name}</strong><span> · تخصیص در افراد و نقش‌ها</span></button>)}{filteredProfiles.map(p=><button key={p.id} disabled={loading} className="panel inside" style={{textAlign:'right',cursor:'pointer'}} onClick={()=>open(p)}><UserRound size={26}/><h3>پروفایل نقش {p.title}</h3><p className="subtle">{p.group} · {p.pendingWorkflow?'در انتظار تعریف فرایند':p.operational?'کارتابل و عملیات':'پروفایل شخصی'}</p><span>باز کردن پروفایل</span></button>)}</div></>}
  {snapshot&&!choosing&&<>
   {!assigned&&salesScope&&<div className="tools">{scopedBuyer&&<span>پروندهٔ آزمون: {scopedBuyer}</span>}<button type="button" className="btn" disabled={loading} onClick={()=>void open(snapshot.profile,true)}>{scopedBuyer?'تغییر پروندهٔ آزمون':'انتخاب پرونده برای آزمون'}</button></div>}
   {snapshot.workHasMore&&<p className="notice">۱۰۰ کار نخست نمایش داده می‌شود؛ پس از انجام کارها و تازه‌سازی، موارد بعدی در دسترس‌اند. همه اموال از پنل اموال قابل بررسی‌اند.</p>}{snapshot.sample&&<p className="subtle">داده‌های نمونهٔ نقش نماینده فروش</p>}

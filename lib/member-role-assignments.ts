@@ -53,7 +53,7 @@ function normalizeBindings(input:any,warehouses:any[],agents:any[]):ProfileBindi
   if(scope==='warehouses'){
    if(!Array.isArray(b.warehouseIds)||!b.warehouseIds.length||b.warehouseIds.length>200||b.warehouseIds.some((id:any)=>typeof id!=='string'))fail('انبارهای تحت مسئولیت نقش را انتخاب کنید.');
    out.warehouseIds=[...new Set(b.warehouseIds as string[])].sort();
-   for(const id of out.warehouseIds){const w=warehouses.find(w=>w.id===id);if(!w?.data.active||w.data.deletedAt||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&w.data.warehouseType==='production_line')fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
+   for(const id of out.warehouseIds){const w=warehouses.find(w=>w.id===id);if(!w?.data.active||w.data.deletedAt||isWarehouseKeeperProfile(b.profileId)&&w.data.internalQuarantine||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&w.data.warehouseType==='production_line')fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
   }else if(b.warehouseIds?.length)fail('این نقش محدودهٔ انبار ندارد.');
   if(scope==='salesAgent'||scope==='serviceAgent'){
    const a=agents.find(a=>a.id===b.agentId&&a.type===(scope==='salesAgent'?'sales_agent':'as_agent'));
@@ -94,7 +94,7 @@ export function memberRoleCatalog(ctx:Context){
   const profile=ctx.entities.find(r=>r.type==='hr_employee'&&r.data.memberId===m.id),assignment=ctx.entities.find(r=>r.id===entityId(m.id)),isProtected=protectedMember(ctx,m),internal=personnelStaff(m);
   return {id:m.id,name:m.name,status:m.status,ready:valid&&!isProtected&&m.status==='active'&&(internal?!!profile&&personnelBaseApproved(profile.data):!JSON.parse(m.permissions).hospitalCenterId),reason:!valid?'دسترسی‌های قبلی معتبر نیستند؛ ابتدا حساب بررسی شود.':isProtected?'حساب مدیر جاری یا مدیر اصلی محافظت‌شده است.':m.status!=='active'?'ابتدا حساب فعال شود.':internal&&(!profile||!personnelBaseApproved(profile.data))?'ابتدا اطلاعات پایه پرونده در اداری تأیید شود.':'',code:profile?.data.code||'',profileId:profile?.id||'',internal,bindings:assignment?.data.bindings||[],hasPreviousAccess:tokens(priorPermissions).some(t=>!t.startsWith('program:')),revision:assignment?.revision||0};
  });
- const warehouseRoles=warehouses.map(w=>({
+ const warehouseRoles=warehouses.filter(w=>!w.data.internalQuarantine).map(w=>({
   id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:warehouseKeeperProfile(w.data.warehouseType),
   title:warehouseKeeperTitle([{id:w.id,name:w.data.name}]),active:!!w.data.active&&!w.data.deletedAt,
  }));

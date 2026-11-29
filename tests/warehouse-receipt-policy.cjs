@@ -32,6 +32,10 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  await op(admin,'warehouse',config('No direct entry'));const disabled=entities('material_warehouse').find(w=>w.data.name==='No direct entry');
  for(const wid of [line.id,disabled.id]){const snapshot=before();await op(admin,'receipt',receipt(wid),400);assert.equal(before(),snapshot);}
  const saved=await op(admin,'warehouse',config('Receiving store','storage',true));const parent=entities('material_warehouse').find(w=>w.data.name==='Receiving store'),child=byId(parent.data.quarantineWarehouseId);
+ const settingsResponse=await context.run(admin,()=>flow.GET(new Request('https://test.local/api/flow?view=warehouse-settings')));
+ const settings=await settingsResponse.json();assert.equal(settingsResponse.status,200,JSON.stringify(settings));
+ assert.ok(settings.warehouses.some(w=>w.id===parent.id&&w.receiptQuarantine?.id===child.id));assert.equal(settings.entities.length,0);
+
  assert.ok(child);assert.equal(child.data.parentId,parent.id);assert.equal(child.data.warehouseType,'quarantine');assert.equal(child.data.directReceiptEnabled,false);assert.equal(child.data.quarantineFor,parent.id);assert.equal(sql.prepare('SELECT count(*) n FROM inventory_balances').get().n,0,'Warehouse definition creates no stock');
  const count=entities('material_warehouse').length;const replay=await context.run(admin,()=>flow.POST(request('/api/flow','POST',saved.body)));assert.equal(replay.status,200);assert.equal((await replay.json()).repeated,true);assert.equal(entities('material_warehouse').length,count);
  const actor=(id,assignments,stages=['raw','quarantine'])=>{const permissions={read:['batch'],write:['batch'],eventStages:[],warehouses:stages,warehouseResponsibilities:assignments};sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES(?,?,?,'test','active',?,?,?)").run(id,id+'@test',id,JSON.stringify(permissions),now,now);return {userId:'local:'+id,name:id,isAdmin:false,permissions};};

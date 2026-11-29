@@ -31,6 +31,11 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
   if(match){setGroup(match.group);setLeaf(match.item.key);setFocus(target.target);if(target.source==='batch'&&target.target){const row=records.find(row=>row.id===target.target&&row.kind==='batch');if(row)onOpen(row);}}else{setGroup('');setLeaf('');}
  },[targetId]);
  const choices=groups[group]||[],active=choices.find(item=>item.key===leaf),taskOverview=group==='tasks'&&!leaf;
+ useEffect(()=>{
+  if(!user.isAdmin||active?.key!=='warehouses'||window.location.hash&&window.location.hash!=='#warehouse-settings')return;
+  window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search+'#warehouse-settings');
+  return ()=>{if(window.location.hash==='#warehouse-settings')window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);};
+ },[active?.key,user.isAdmin]);
  const openGroup=(key:string)=>{if(!groups[key]?.length)return false;setGroup(key);setFocus('');setLeaf(key!=='tasks'&&groups[key].length===1?groups[key][0].key:'');};
  function render(item:WarehouseEntry,receiptLaunch?:number){
   const key=item.key+focus;
