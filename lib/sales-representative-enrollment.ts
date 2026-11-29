@@ -5,7 +5,7 @@ import {normalizeIranLocation} from './iran-locations';
 import {memberId} from './duties';
 import {homeSalesStaff,salesManager,salesStaff} from './sales-access';
 import {salesDecode,salesScope,salesFail,sreq,stxt} from './sales';
-import {automaticRepresentativeAccount,representativeIdentity} from './representative-account';
+import {automaticRepresentativeAccount,otherRepresentativeDossier,representativeParty,representativeIdentity} from './representative-account';
 
 export const enrollmentActions={rep_application_create:'ایجاد پیش‌نویس نماینده فروش',rep_enrollment_save:'ذخیره پیش‌نویس پرونده',rep_enrollment_submit:'ارسال پرونده نماینده برای ساخت حساب',rep_enrollment_approve:'تأیید و ساخت حساب نماینده',rep_enrollment_return:'برگشت پرونده نماینده برای اصلاح'};
 export const salesAccountScope="status!='deleted' AND (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?)";
@@ -40,17 +40,19 @@ async function enrollmentSnapshot(db:D1Database,u:Session,a:any){
  const matches=await db.prepare("SELECT m.id,m.status,m.name,m.subject,m.email,m.permissions,m.revision,EXISTS(SELECT 1 FROM app_identity i WHERE i.id IN ('owner','local_admin') AND i.subject IN (m.id,m.subject)) AS protected FROM app_members m WHERE "+salesAccountScope+" ORDER BY m.id LIMIT 2").bind(a.id,a.id).all<PreviousMember>();
  const linked=matches.results[0],p=linked&&storedAccessPermissions(linked.permissions);
  if(matches.results.length>1)salesFail('چند حساب به این نمایندگی وصل است. مدیر کاربران باید حساب قبلی را مشخص کند.',409);
+ const shared=p?.roleAssignment?.roles.includes('service_agent')&&p.roleAssignment.roles.includes('sales_agent')&&p.serviceAgentId;
  if(linked&&(linked.protected||linked.email===env.TRACE_OWNER_EMAIL?.trim().toLowerCase()||linked.id===access.mid||p.salesAgentId!==a.id||p.salesRoles?.length!==1||!p.salesRoles.includes('agent')||
-  Object.entries(p).some(([key,value])=>key!=='salesRoles'&&Array.isArray(value)&&value.length>0)||p.serviceAgentId||p.hospitalCenterId||p.finance&&p.finance!=='none')){
+  Object.entries(p).some(([key,value])=>key!=='salesRoles'&&!(shared&&(key==='serviceRoles'||key==='serviceDomains'))&&Array.isArray(value)&&value.length>0)||p.serviceAgentId&&!shared||p.hospitalCenterId||p.finance&&p.finance!=='none')){
   salesFail('حساب متصل، حساب اختصاصی نماینده فروش نیست. اتصال را در مدیریت کاربران بررسی کنید.',409);
  }
  const draft=await pendingFields(db,a.id);
  const flow=a.data.profileEnrollment;
- const done=!!linked&&flow?.accountId===linked.id;
+ const done=!!linked&&(!!shared||flow?.accountId===linked.id);
  const view={state:['pending','returned'].includes(flow?.state)?flow.state:linked?'linked':'available',accountStatus:linked?.status,canEditDetails:!!access.expert&&done&&flow?.state!=='pending',detailsOnly:done,previousAccount:linked&&!done?linked.name:null,revision:a.revision,
   canSubmit:access.expert&&!done&&flow?.state!=='pending',canReview:access.reviewer&&flow?.state==='pending'&&flow.submittedBy!==u.userId&&(!access.mid||flow.submitterMember!==access.mid),
-  reason:flow?.reason||'',fields:{kind:a.data.kind||'representative',...(draft||{province:a.data.province||'',city:a.data.city||'',name:a.data.name||'',contact:a.data.contact||'',mobile:linked?'':a.data.mobile||(/^09/.test(a.data.phone||'')?a.data.phone:''),nationalId:linked?'':a.data.nationalId||'',address:a.data.address||''})}};
- return {view,linked};
+  reason:flow?.reason||'',fields:{partyType:a.data.partyType,partyNumber:a.data.partyNumber,kind:a.data.kind||'representative',...(draft||{province:a.data.province||'',city:a.data.city||'',name:a.data.name||'',contact:a.data.contact||'',mobile:linked?'':a.data.mobile||(/^09/.test(a.data.phone||'')?a.data.phone:''),nationalId:linked?'':a.data.nationalId||'',address:a.data.address||''})}};
+ const counterpart=await otherRepresentativeDossier(db,view.fields,'sales');
+ return {view:{...view,hasServiceDossier:!!counterpart},linked};
 }
 export async function readSalesEnrollment(db:D1Database,u:Session,a:any){
  return (await enrollmentSnapshot(db,u,a)).view;
@@ -81,7 +83,9 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
  if(!Object.hasOwn(partnerKinds,kind))salesFail('نوع خریدار معتبر نیست.',400);
  if(b.mode==='rep_enrollment_save'){
   if(!view.canSubmit&&!view.canEditDetails)salesFail('ویرایش این پرونده مجاز نیست.',403);
-  const fields={kind,...location(),name:sreq(b.name,200),contact:stxt(b.contact||'',200),...(view.detailsOnly?{}:{nationalId:stxt(b.nationalId||'',20),mobile:stxt(b.mobile||'',20)}),address:stxt(b.address||'',2000)};
+  const party=representativeParty(b,view.fields,b.mode==='rep_enrollment_save');
+  if(view.detailsOnly&&party&&(party.partyType!==a.data.partyType||party.partyNumber!==a.data.partyNumber))salesFail('هویت نمایندگی دارای حساب نیاز به بررسی مدیر دارد.',409);
+  const fields={...party,kind,...location(),name:sreq(b.name,200),contact:stxt(b.contact||'',200),...(view.detailsOnly?{}:{nationalId:stxt(b.nationalId||'',20),mobile:stxt(b.mobile||'',20)}),address:stxt(b.address||'',2000)};
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'rep_sales_enrollment',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated WHERE flow_entities.type='rep_sales_enrollment'").bind(draftKey(a.id),JSON.stringify(fields),now,now));
   if(a.type==='sales_rep_application')Object.assign(next,{name:fields.name,kind});
  }else if(b.mode==='rep_enrollment_submit'){
@@ -89,7 +93,9 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
   const submitterMember=await memberId(u);
   const hasReviewer=members.some(m=>m.status==='active'&&m.id!==submitterMember&&(!a.data.managerId||m.id===a.data.managerId)&&salesManager({isAdmin:false,permissions:storedAccessPermissions(m.permissions)} as Session));
   if(!hasReviewer)salesFail('مدیر فروش فعال برای بررسی این پرونده پیدا نشد. مدیر مسئول نماینده را در تخصیص خریداران بررسی کنید.',409);
-  const fields={kind,...location(),name:sreq(b.name,200),contact:sreq(b.contact,200),...(view.detailsOnly?{}:representativeIdentity(b.nationalId,b.mobile)),address:stxt(b.address??a.data.address??'',2000)};
+  const party=representativeParty(b,view.fields,b.mode==='rep_enrollment_save');
+  if(view.detailsOnly&&party&&(party.partyType!==a.data.partyType||party.partyNumber!==a.data.partyNumber))salesFail('هویت نمایندگی دارای حساب نیاز به بررسی مدیر دارد.',409);
+  const fields={...party,kind,...location(),name:sreq(b.name,200),contact:sreq(b.contact,200),...(view.detailsOnly?{}:representativeIdentity(b.nationalId,b.mobile)),address:stxt(b.address??a.data.address??'',2000)};
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'rep_sales_enrollment',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated,revision=flow_entities.revision+1 WHERE flow_entities.type='rep_sales_enrollment'").bind(draftKey(a.id),JSON.stringify(fields),now,now));
   next.profileEnrollment={...previous,state:'pending',submittedBy:u.userId,submitterMember,submittedAt:now,replaces:linked?.id||null};
  }else{
@@ -101,7 +107,7 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
    const fields=await pendingFields(db,a.id);
    if(!fields)salesFail('اطلاعات ارسالی پیدا نشد.',409);
    if(view.detailsOnly){accountId=linked!.id;}else{
-   const account=await automaticRepresentativeAccount(db,{agentId:a.id,name:fields.contact,nationalId:fields.nationalId,mobile:fields.mobile,kind:'sales',active:true},u.userId,now,linked?.id);
+   const account=await automaticRepresentativeAccount(db,{agentId:a.id,name:fields.contact,nationalId:fields.nationalId,mobile:fields.mobile,kind:'sales',active:true,party:representativeParty(fields)},u.userId,now,linked?.id);
    accountId=account.summary.memberId;
    if(linked)statements.push(...retireSalesLogin(db,linked,a.id,accountId,u.userId,now));
    statements.push(...account.statements);

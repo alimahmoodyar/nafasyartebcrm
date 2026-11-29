@@ -179,6 +179,94 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const net=load('app/api/sales/network/route.ts');
  const allocation=await post(net,'/api/sales/network',{id:crypto.randomUUID(),mode:'assign',agentId:intakeId,revision:2,confirmed:true,ownerId:'home-expert'},manager);
  assert.equal(allocation.status,200,JSON.stringify(allocation.data));assert.ok((await desk(homeExpert)).agents.some(a=>a.id===intakeId&&a.canOperate));
+ const serviceDesk=load('app/api/after-sales/agencies/route.ts');
+ async function approvePair(salesFirst,partyType,partyNumber,nationalId,secondResponsible=nationalId){
+  const salesId=crypto.randomUUID(),serviceId=crypto.randomUUID(),ids={partyType,partyNumber};
+  const prepareSale=async()=>{
+   const submitted=await post(sales,'/api/sales',{...direct,...ids,id:salesId,nationalId:salesFirst?nationalId:secondResponsible,mobile:'09121110901'},homeExpert);
+   assert.equal(submitted.status,200,JSON.stringify(submitted.data));
+  };
+  const approveSale=async()=>{
+   const approved=await post(sales,'/api/sales',{mode:'rep_enrollment_approve',agentId:salesId,revision:1,id:crypto.randomUUID(),confirmed:true},manager);
+   assert.equal(approved.status,200,JSON.stringify(approved.data));
+  };
+  const serve=async()=>{
+   const submitted=await post(serviceDesk,'/api/after-sales/agencies',{...ids,id:serviceId,mode:'submit',name:'Agency',nationalId:salesFirst?secondResponsible:nationalId,mobile:'09121110902',confirmed:true},admin);
+   assert.equal(submitted.status,200,JSON.stringify(submitted.data));
+  };
+  await prepareSale();
+  if(salesFirst==='concurrent'){await Promise.all([approveSale(),serve()]);}else if(salesFirst){await approveSale();await serve();}else{await serve();await approveSale();}
+  const person=sql.prepare('SELECT m.id,m.permissions FROM app_members m JOIN password_accounts a ON a.member_id=m.id WHERE a.username=?').get(nationalId);
+  const grants=JSON.parse(person.permissions);
+  if(secondResponsible===nationalId){
+   assert.equal(grants.salesAgentId,salesId);assert.equal(grants.serviceAgentId,serviceId);
+   const principal=await auth.localPrincipal(person.id);
+   assert.equal(load('lib/service-access.ts').domainWriteAccess(principal,'home'),true);
+   assert.equal(load('lib/service-access.ts').domainWriteAccess(principal,'hospital'),false);
+   const nav=load('lib/navigation-access.ts');
+   for(const section of ['sales','after-sales'])assert.equal(nav.canOpenSection(principal,section),true,section);
+   assert.equal(nav.canOpenSection(principal,'personnel'),false);
+   const wrong=await post(serviceDesk,'/api/after-sales/agencies',{...ids,partyNumber:partyType==='company'?'14000123000':'0019834000',id:crypto.randomUUID(),mode:'submit',name:'Unrelated',nationalId,mobile:'09121110901',confirmed:true},admin);
+   assert.notEqual(wrong.status,200,'A matching login alone cannot connect another organization.');
+   const first=sql.prepare("SELECT json_extract(after,'$.kind') kind FROM access_audit WHERE target=? AND action='automatic_representative_account'").get(person.id);
+   const signed=await login.POST(req('/api/auth/login',{username:nationalId,password:first.kind==='sales'?'09121110901':'09121110902'}));
+   assert.equal(signed.status,200);
+  }else{
+   assert.equal(grants.salesAgentId,salesId);assert.ok(!grants.serviceAgentId);
+   assert.equal(JSON.parse(sql.prepare('SELECT permissions FROM app_members m JOIN password_accounts a ON a.member_id=m.id WHERE a.username=?').get(secondResponsible).permissions).serviceAgentId,serviceId);
+  }
+ }
+ await approvePair(true,'person','۰۰۱۹۸۳۴۵۰۱','0019834501');
+ await approvePair(false,'person','0019834506','0019834506');
+ await approvePair(true,'company','14000123459','0019834507');
+ await approvePair(false,'company','۱۴۰۰۰۱۲۳۴۵۶','0019834502');
+ await approvePair('concurrent','company','14000123458','0019834505');
+ await approvePair(true,'company','14000123457','0019834503','0019834504');
+ const getBalance=load('lib/representative-balances.ts').representativeBalances;
+ const reportIds=(party,kind)=>sql.prepare("SELECT json_extract(data,'$.agentId') agent FROM flow_entities WHERE id=?").get('representative-party:company:'+party+':'+kind).agent;
+ const salesParty=reportIds('14000123457','sales'),serviceParty=reportIds('14000123457','service');
+ const different=reportIds('14000123459','service');
+ const paymentId=crypto.randomUUID(),invoiceId=crypto.randomUUID();
+ function saleRow(id,type,data){insert.run(id,type,JSON.stringify({agentId:salesParty,...data}),stamp,stamp);}
+ saleRow(invoiceId,'sales_invoice',{installments:[{id:'a',due:'2026-11-01',amount:'1500000'}]});
+ saleRow(paymentId,'sales_payment',{amount:'300000',state:'cleared'});
+ saleRow(crypto.randomUUID(),'sales_allocation',{creditId:paymentId,invoiceId,installmentId:'a',amount:'200000'});
+ saleRow(crypto.randomUUID(),'sales_payment',{amount:'70000',state:'pending'});
+ function serviceLine(agent,debit,credit){sql.prepare("INSERT INTO service_ledger(id,agent_id,domain,kind,source_id,debit,credit,data,created,actor) VALUES(?,?,'home','invoice',?,?,?,'{}',?,'test')").run(crypto.randomUUID(),agent,crypto.randomUUID(),debit,credit,stamp);}
+ serviceLine(serviceParty,'100000','0');serviceLine(serviceParty,'0','350000');serviceLine(different,'9999999','0');
+ for(const agent of [salesParty,serviceParty]){
+  const report=await getBalance(admin,new URLSearchParams({agent}));
+  assert.deepEqual(Object.fromEntries(report.rows.map(r=>[r.role,r.balance])),{sales:'1200000',service:'-250000'});
+  assert.equal(report.total,'950000');
+ }
+ await assert.rejects(()=>getBalance(homeExpert,new URLSearchParams({agent:salesParty})),/دسترسی/);
+ const single=await getBalance(admin,new URLSearchParams({agent:legacy}));
+ assert.equal(single.rows.length,1);assert.equal(single.rows[0].role,'sales');
+ const dualName='0019834507',dualParty='14000123459',dualSales=reportIds(dualParty,'sales');
+ const signDual=async password=>login.POST(req('/api/auth/login',{username:dualName,password}));
+ const initialLogin=await signDual('09121110901');
+ cookie=initialLogin.headers.get('set-cookie').split(';')[0].split('=')[1];
+ const initialUser=await auth.localSession(),nextPassword='Both-roles-test-97';
+ const changed=await post(credentials,'/api/auth/credentials',{username:dualName,currentPassword:'09121110901',newPassword:nextPassword,confirmed:true},initialUser,{'x-profile-account':initialUser.userId});
+ assert.equal(changed.status,200,JSON.stringify(changed.data));
+ const secondLogin=await signDual(nextPassword);
+ assert.equal(secondLogin.status,200);cookie=secondLogin.headers.get('set-cookie').split(';')[0].split('=')[1];
+ const workspaceSales=await sales.GET(new Request(origin+'/api/sales'));
+ assert.equal(workspaceSales.status,200);
+ assert.deepEqual((await workspaceSales.json()).agents.map(a=>a.id),[dualSales]);
+ const workspaceService=await service.GET(new Request(origin+'/api/after-sales?domain=home'));
+ assert.equal(workspaceService.status,200,await workspaceService.clone().text());
+ const viewService=await workspaceService.json();assert.deepEqual(viewService.agents.map(a=>a.id),[different]);
+ assert.equal(viewService.account.reduce((n,r)=>n+BigInt(r.debit)-BigInt(r.credit),0n),9999999n);
+ const financial=load('app/api/accounting/route.ts');
+ const reportUrl=new Request(origin+'/api/accounting?view=representative-balances&agent='+dualSales);
+ assert.equal((await financial.GET(reportUrl)).status,403);
+ const financeResult=await ctx.run(admin,()=>financial.GET(reportUrl));
+ assert.equal(financeResult.status,200);
+ const dualReport=await financeResult.json();assert.deepEqual(Object.fromEntries(dualReport.rows.map(r=>[r.role,r.balance])),{sales:'0',service:'9999999'});assert.equal(dualReport.total,'9999999');
+ console.log('PASS: one signed-in external account opens both scoped workspaces; accounting can read its separate and consolidated balances.');
+ console.log('PASS separate role balances, confirmed-party consolidated net, allocated and pending payments, unrelated entity exclusion, single-role legacy and finance-only access.');
+ console.log('PASS both approval orders for individuals and companies, concurrent approvals, distinct contacts, unrelated organization denial and original passwords retained.');
  console.log('PASS registration before assignment, directory-only visibility and later manager assignment.');
  console.log('PASS: direct buyer submission, validated type, approved type change and stable login.');
  console.log('PASS atomic replacement of existing sales login, username reuse, separate approval, rollback, account disablement, session revocation and first login.');

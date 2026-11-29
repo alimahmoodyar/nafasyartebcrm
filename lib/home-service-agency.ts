@@ -2,7 +2,7 @@ import {AccessError} from './authorization';
 import {storage} from './storage';
 import type {Session} from './permissions';
 import {agencyAccess,agencyStatus} from './home-service-agency-access';
-import {automaticRepresentativeAccount,representativeDigits,representativeMobile,representativeNationalId} from './representative-account';
+import {automaticRepresentativeAccount,identifyExistingRepresentative,otherRepresentativeDossier,representativeParty,representativeDigits,representativeMobile,representativeNationalId} from './representative-account';
 import {digest} from './password-auth';
 import {servicePartText} from './service-parts';
 import {contractWarning,serviceContractRows} from './service-contracts';
@@ -37,8 +37,8 @@ function agencyListItem(row: any) {
 async function project(row: any) {
  const {data:d}=row,login=await scopedLogin(storage(),row.id);
  return {
-  ...agencyListItem(row),active:d.active===true,address:d.address||'',coverage:d.coverage||[],
-  nationalId:d.nationalId||'',contactName:d.contactName||d.contact||'',
+  ...agencyListItem(row),hasSalesDossier:!!await otherRepresentativeDossier(storage(),d,'service'),active:d.active===true,address:d.address||'',coverage:d.coverage||[],
+  partyType:d.partyType,partyNumber:d.partyNumber,nationalId:d.nationalId||'',contactName:d.contactName||d.contact||'',
   loginStatus:!login?'missing':login.status==='active'&&login.username?'ready':'needs_review',
   canEnroll:!login&&!d.serviceTermination,terminated:!!d.serviceTermination,
   reason:d.onboarding?.reason||'',history:d.onboarding?.history||[],
@@ -76,7 +76,7 @@ export async function homeAgencyWorkspace(u: Session, q: URLSearchParams) {
  return {rights,agencies:rows.map(decode).map(agencyListItem),page,pages:Math.max(1,Math.ceil(total/24)),total};
 }
 
-export async function applyHomeAgency(u: Session,b: any) {
+export async function applyHomeAgency(u: Session,b: any,retry=true):Promise<any> {
  const rights=agencyAccess(u);
  if(!rights.edit)throw new AccessError('دسترسی ویرایش پروندهٔ نمایندگی لازم است.',403);
  const mode=req(b.mode),operationId=req(b.id);
@@ -136,7 +136,10 @@ export async function applyHomeAgency(u: Session,b: any) {
    const national=representativeDigits(b.nationalId??previous.nationalId);
    if(login&&national!==representativeDigits(previous.nationalId))throw new AccessError('برای تغییر هویت حساب موجود، مدیر سامانه باید حساب را بررسی کند.',409);
    const nationalId=mode==='submit'||national&&!login?representativeNationalId(national):previous.nationalId||'';
-   Object.assign(next,{name,mobile,nationalId,contactName:txt(b.contactName??previous.contactName??previous.contact,100),
+   const party=representativeParty(b,previous,mode==='save');
+   if(login&&party&&!previous.partyType&&rights.manager)writes.push(await identifyExistingRepresentative(db,'service',agentId,party,previous.nationalId,now));
+   else if(login&&party&&(party.partyType!==previous.partyType||party.partyNumber!==previous.partyNumber))throw new AccessError('هویت نمایندگی دارای حساب نیاز به بررسی مدیر دارد.',409);
+   Object.assign(next,party,{name,mobile,nationalId,contactName:txt(b.contactName??previous.contactName??previous.contact,100),
     phone:previous.phone&&previous.phone!==previous.mobile?previous.phone:mobile,city:location.city,
     province:location.province,address:txt(b.address,1000),coverage});
    if(mode==='submit'){
@@ -154,7 +157,7 @@ export async function applyHomeAgency(u: Session,b: any) {
    if(login)throw new AccessError('این نمایندگی از قبل حساب دارد. حساب موجود را بررسی کنید.',409);
    if(previous.serviceTermination)throw new AccessError('پرونده دارای قطع همکاری است.',409);
    if(!next.nationalId)throw new AccessError('کد ملی ثبت نشده است. پرونده را برای تکمیل برگردانید.',400);
-   const account=await automaticRepresentativeAccount(db,{agentId,name:next.contactName||req(next.name,200),nationalId:next.nationalId,mobile:next.mobile,kind:'service',domain:'home',active:true},u.userId,now);
+   const account=await automaticRepresentativeAccount(db,{agentId,name:next.contactName||req(next.name,200),nationalId:next.nationalId,mobile:next.mobile,kind:'service',domain:'home',active:true,party:representativeParty(next)},u.userId,now);
    writes.push(...account.statements);
   }
   if(!old||previous.onboarding||mode!=='save')next.onboarding={...previous.onboarding,state:target,reason:reason||(target==='returned'?previous.onboarding?.reason:'')||'',
@@ -181,6 +184,7 @@ export async function applyHomeAgency(u: Session,b: any) {
  }catch(error){
   const result=await repeated();
   if(result)return result;
+  if(retry&&next.partyNumber&&/unique.*password_accounts.username/i.test(String(error)))return applyHomeAgency(u,b,false);
   throw error;
  }
  return {saved:true,agency:await project(await agencyRow(agentId))};

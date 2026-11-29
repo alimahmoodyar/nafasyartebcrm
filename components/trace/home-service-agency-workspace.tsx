@@ -6,6 +6,7 @@ import type {Session} from '@/lib/permissions';
 import {agencyStatuses} from '@/lib/home-service-agency-access';
 import {formatDate,localDay} from '@/lib/persian-date';
 import {serviceProvinces,type Coverage} from '@/lib/service-coverage';
+import {RepresentativePartyFields} from './representative-party-fields';
 import {ProvinceCityFields} from './province-city-fields';
 import {ServiceFields} from './service-fields';
 import {AfterSalesPanel} from './after-sales-panel';
@@ -21,7 +22,7 @@ const tabs={profile:'شناسنامه',contract:'قرارداد',training:'آم�
 type AgencyTab=keyof typeof tabs;
 type Log={by:string;name:string;at:string;mode:string;state:string;reason?:string};
 type Qualification={id:string;title:string;productId:string;day:string;status:string;notes:string;name:string};
-type Agency={id:string;revision:number;code:string;name:string;mobile:string;nationalId:string;contactName:string;province:string;city:string;address:string;coverage:Coverage[];status:string;active:boolean;loginStatus:'missing'|'ready'|'needs_review';canEnroll:boolean;terminated:boolean;reason:string;history:Log[];training:Qualification[];evaluations:Qualification[]};
+type Agency={hasSalesDossier?:boolean;partyType?:string;partyNumber?:string;id:string;revision:number;code:string;name:string;mobile:string;nationalId:string;contactName:string;province:string;city:string;address:string;coverage:Coverage[];status:string;active:boolean;loginStatus:'missing'|'ready'|'needs_review';canEnroll:boolean;terminated:boolean;reason:string;history:Log[];training:Qualification[];evaluations:Qualification[]};
 type Directory={rights:{manager:boolean};agencies:Pick<Agency,'id'|'code'|'name'|'mobile'|'province'|'city'|'status'>[];page:number;pages:number};
 type Props={user:Session;target?:string;onBack:()=>void;onNavigate:(section:string,target?:string)=>void};
 
@@ -85,7 +86,7 @@ export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Pr
  }
  function start(mode:string,current=agency){
   setError('');setMessage('');setForm(mode);operation.current=null;
-  setValues(mode==='profile'?{name:current?.name||'',mobile:current?.mobile||'',nationalId:current?.nationalId||'',contactName:current?.contactName||'',province:current?.province||'',city:current?.city||'',address:current?.address||'',coverage:current?.coverage||[]}:mode==='return'?{notes:''}:{day:localDay(),title:'',productId:'',status:mode==='training'?'planned':'pending',notes:''});
+  setValues(mode==='profile'?{partyType:current?.partyType||'',partyNumber:current?.partyNumber||'',name:current?.name||'',mobile:current?.mobile||'',nationalId:current?.nationalId||'',contactName:current?.contactName||'',province:current?.province||'',city:current?.city||'',address:current?.address||'',coverage:current?.coverage||[]}:mode==='return'?{notes:''}:{day:localDay(),title:'',productId:'',status:mode==='training'?'planned':'pending',notes:''});
  }
  async function save(mode:string,fields:Record<string,unknown>){
   if(busy)return;
@@ -95,7 +96,7 @@ export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Pr
   try{
    const data=await readAgency<{agency:Agency}>({}, {...payload,id:operation.current.id});
    setAgency(data.agency);setForm('');operation.current=null;
-   setMessage(mode==='submit'&&data.agency.status==='pending'?'پرونده برای تأیید و ساخت پروفایل به کارتابل مدیر رفت.':mode==='approve'||mode==='submit'&&data.agency.loginStatus==='ready'?'پروفایل ورود نماینده ساخته شد.':mode==='return'?'پرونده برای تکمیل برگشت داده شد.':'اطلاعات ثبت شد.');
+   setMessage(mode==='submit'&&data.agency.status==='pending'?'پرونده برای تأیید و ساخت پروفایل به کارتابل مدیر رفت.':mode==='approve'||mode==='submit'&&data.agency.loginStatus==='ready'?'دسترسی خدمات نماینده فعال شد.':mode==='return'?'پرونده برای تکمیل برگشت داده شد.':'اطلاعات ثبت شد.');
    window.dispatchEvent(new Event('nafasyar-tasks-changed'));
   }catch(e){setError((e as Error).message);}
   finally{setBusy(false);}
@@ -141,17 +142,17 @@ export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Pr
     <div className="formgrid">
      <label className="field">شمارهٔ همراه <input autoFocus={isNew} type="tel" dir="ltr" required maxLength={25} value={values.mobile||''} onChange={e=>setField('mobile',e.target.value)}/></label>
      <label className="field">نام نمایندگی<input maxLength={200} value={values.name||''} onChange={e=>setField('name',e.target.value)}/></label>
-     <label className="field">نام مسئول نمایندگی (اختیاری)<input maxLength={100} value={values.contactName||''} onChange={e=>setField('contactName',e.target.value)}/></label>
+     <RepresentativePartyFields value={values} optional disabled={!!agency&&!agency.canEnroll&&(!manager||!!agency.partyType)} onChange={(partyType,partyNumber)=>setValues(v=>({...v,partyType,partyNumber}))}/><label className="field">نام مسئول نمایندگی (اختیاری)<input maxLength={100} value={values.contactName||''} onChange={e=>setField('contactName',e.target.value)}/></label>
      <label className="field">کد ملی مسئول نمایندگی<input inputMode="numeric" autoComplete="off" dir="ltr" maxLength={10} readOnly={!!agency&&!agency.canEnroll} value={values.nationalId||''} onChange={e=>setField('nationalId',e.target.value)}/>{canSubmit&&<small>برای ساخت پروفایل لازم است.</small>}</label>
      <ProvinceCityFields province={values.province} city={values.city} onChange={(province,city)=>setValues(v=>({...v,province,city}))}/>
      <label className="field">نشانی<textarea maxLength={1000} value={values.address||''} onChange={e=>setField('address',e.target.value)}/></label>
     </div>
     <details><summary>محدودهٔ خدمت‌دهی</summary><ServiceFields fields={coverageFields} value={values} onChange={setValues} options={()=>[]} disabled={busy}/></details>
     <div className="tools"><button type="submit" value="save" className="btn" disabled={busy}>{active||agency?.status==='inactive'?'ذخیرهٔ تغییرات':'ذخیرهٔ پیش‌نویس'}</button>
-     {canSubmit&&<button type="submit" value="submit" className="btn primary" disabled={busy}>{directApproval?'تأیید و ساخت پروفایل':'ارسال برای تأیید مدیر'}</button>}
+     {canSubmit&&<button type="submit" value="submit" className="btn primary" disabled={busy||!values.partyType||!values.partyNumber}>{directApproval?'تأیید و ساخت پروفایل':'ارسال برای تأیید مدیر'}</button>}
      <button type="button" className="btn" disabled={busy} onClick={()=>isNew?route(''):setForm('')}>انصراف</button></div>
    </form>:agency&&<>
-    <dl className="agency-facts">{[['همراه',agency.mobile],['مسئول نمایندگی',agency.contactName],['کد ملی مسئول',agency.nationalId],['استان و شهر',[agency.province,agency.city].filter(Boolean).join('، ')],['نشانی',agency.address],['محدودهٔ خدمت‌دهی',agency.coverage.map(c=>c.province+(c.allCities?' · تمام شهرها':' · '+c.cities)).join(' / ')]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'ثبت نشده'}</dd></div>)}</dl>
+    {agency.hasSalesDossier&&<p>این نمایندگی پروندهٔ فروش هم دارد.</p>}<dl className="agency-facts">{[[agency.partyType==='company'?'شناسه ملی شرکت':'کد ملی صاحب نمایندگی',agency.partyNumber],['همراه',agency.mobile],['مسئول نمایندگی',agency.contactName],['کد ملی مسئول',agency.nationalId],['استان و شهر',[agency.province,agency.city].filter(Boolean).join('، ')],['نشانی',agency.address],['محدودهٔ خدمت‌دهی',agency.coverage.map(c=>c.province+(c.allCities?' · تمام شهرها':' · '+c.cities)).join(' / ')]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'ثبت نشده'}</dd></div>)}</dl>
     <p className="notice">{agency.loginStatus==='ready'?'پروفایل ورود این نمایندگی آماده است.':agency.loginStatus==='needs_review'?'پروفایل موجود برای ورود نیاز به بررسی مدیر سامانه دارد.':agency.status==='pending'?'ساخت پروفایل ورود در انتظار تأیید مدیر است.':agency.terminated?'همکاری این نمایندگی پایان یافته است.':'برای این نمایندگی هنوز پروفایل ورود ساخته نشده است.'}</p>
     <div className="tools">{agency.status!=='pending'&&<button type="button" className="btn" onClick={()=>start('profile')}>{agency.canEnroll?'ویرایش و تکمیل برای ساخت پروفایل':'ویرایش و تکمیل'}</button>}
      {active&&<RepresentativeIdentityPanel buttonLabel="مدارک و مشخصات تکمیلی" kind="service" agentId={agency.id} accountKey={user.userId}/>}
