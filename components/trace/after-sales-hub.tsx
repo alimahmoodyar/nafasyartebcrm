@@ -53,6 +53,9 @@ export function AfterSalesHub({demo,user,onNavigate,transportAvailable,target=''
  }
  if(!demo&&!target&&!user.isAdmin&&agencyAccess(user).edit&&user.permissions.serviceRoles?.includes('coordinator'))return <ServiceExpertDashboard key={scope} headerScan={agencyWorkspace} user={user} phoneActivation onNavigate={onNavigate}/>;
  if(target==='service-finance:')return <ServiceFinanceWorkspace key={scope+':finance'} agentId={user.permissions.serviceAgentId||''}/>;
+ if(target==='hospital-office'&&domains.includes('hospital')&&!isAgent(user))return <AfterSalesPanel
+  key={scope+':hospital-office'} domain="hospital" demo={demo} user={user} initialTab="cases" embedded
+  onNavigate={onNavigate} transportAvailable={transportAvailable}/>;
  if(target.startsWith('service-payments:'))return <ServicePaymentsPanel key={scope+':'+target} agentId={user.permissions.serviceAgentId||(target==='service-payments:new'?'':target.slice('service-payments:'.length))} initialAction={target==='service-payments:new'?'new':'list'}/>;
  return <ProgramWorkspace direct={!!target||roleEntry} programId="after-sales-hub" title="خدمات پس از فروش">
   <SubprogramNavigation showLabel={!representativeParts} items={domains.map(d=>[d,serviceBranchTitles[d]] as [string,string])} value={domain} onChange={setDomain}/>

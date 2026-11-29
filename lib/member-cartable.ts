@@ -3,16 +3,18 @@ import {storage} from './storage';
 import {memberId} from './duties';
 import {AccessError} from './authorization';
 import {materialWarehouses} from './material-warehouses';
-import {employeeWorkspaces,isWarehouseKeeperProfile,isWarehouseRoleWorkspace,warehouseRoleWorkspace,warehouseKeeperTitle,type AssignedWarehouseRole} from './employee-workspaces';
+import {employeeWorkspaces,isCentralWarehouseRole,isWarehouseKeeperProfile,isWarehouseRoleWorkspace,warehouseRoleWorkspace,warehouseKeeperTitle,type AssignedWarehouseRole} from './employee-workspaces';
 import {roleProfiles,type RoleProfile} from './role-profiles';
 import {accessPermissions,type Session} from './permissions';
+import {hospitalRegistrySpecialist} from './hospital-registry-policy';
 
 type MemberBinding={profileId:string;warehouseIds?:string[]};
 export async function memberBindings(user:Session):Promise<MemberBinding[]>{
  if(user.isAdmin||user.profileReview||user.mustChangePassword)return [];
  const mid=await memberId(user);
  const assignment=await storage().prepare("SELECT data FROM flow_entities WHERE type='member_role_assignment' AND id=?").bind('member-role-assignment:'+mid).first<{data:string}>();
- return assignment?JSON.parse(assignment.data).bindings:[];
+ return assignment?JSON.parse(assignment.data).bindings:
+  hospitalRegistrySpecialist(user)?[{profileId:'hospital-service'}]:[];
 }
 export async function assignedInventoryWarehouses(user:Session,bindings:MemberBinding[]){
  const keeperBindings=bindings.filter(b=>isWarehouseKeeperProfile(b.profileId));
@@ -25,7 +27,9 @@ export async function assignedInventoryWarehouses(user:Session,bindings:MemberBi
  return {directory,warehouses};
 }
 function warehouseScope(result:Awaited<ReturnType<typeof assignedInventoryWarehouses>>,scope:string){
- const warehouses=result.warehouses.filter(w=>scope===warehouseRoleWorkspace(w.id)||scope===w.profileId||!scope);
+ const selected=result.warehouses.find(w=>scope===warehouseRoleWorkspace(w.id));
+ const central=selected&&isCentralWarehouseRole(selected);
+ const warehouses=result.warehouses.filter(w=>!scope||scope===w.profileId||w===selected||central&&isCentralWarehouseRole(w));
  const ids=new Set(warehouses.map(w=>w.id));
  for(const w of warehouses)for(const id of warehouseDescendants(result.directory,w.id))ids.add(id);
  const profileId=warehouses[0]?.profileId;
@@ -71,6 +75,7 @@ export function taskRoles(data:any,roles:RoleProfile[],bindings:{profileId:strin
   const store=bindings.find(b=>['line-store','central-store'].includes(b.profileId)&&b.warehouseIds?.includes(data.warehouseId));
   if(store)return [store.profileId];
  }
+ if(data.hospitalWorkflow&&['quote','tech'].includes(data.workflowRole)&&roles.some(p=>p.id==='hospital-service'))return ['hospital-service'];
  if(data.serviceWorkflow&&data.serviceRole){
   const key=data.serviceRole,domain=data.serviceDomain;
   const preferred:Record<string,string>={support:'home-service-customer-support',technician:'home-service-technician',manager:'home-service-manager',intake:domain==='hospital'?'hospital-service-intake':'home-service-intake',inventory:'central-store',agent:'home-service-representative'};

@@ -18,6 +18,7 @@ export function warehouseKeeperTitle(warehouses:Pick<AssignedWarehouse,'name'>[]
  return 'مسئول '+([...new Set(names)].join('، ')||'انبار');
 }
 export type AssignedWarehouseRole=AssignedWarehouse&{profileId:string};
+export const isCentralWarehouseRole=(warehouse:AssignedWarehouseRole)=>warehouse.profileId==='central-store'&&isCentralWarehouseName(warehouse.name);
 export type EmployeeWorkspace={
  id:string;
  profileId?:string;
@@ -48,7 +49,9 @@ export function employeeWorkspaces(user:Session,assignedIds:string[],warehouses?
    links:profile.links.filter(link=>!link.taskOnly&&canAccessSection(scoped,link.section)),
   };
   if(!warehouses||!isWarehouseKeeperProfile(profile.id))return [base];
-  return warehouses.filter(w=>w.profileId===profile.id).map(warehouse=>({
+  const assigned=warehouses.filter(w=>w.profileId===profile.id);
+  const central=assigned.find(isCentralWarehouseRole);
+  return assigned.filter(w=>w===central||!isCentralWarehouseRole(w)).map(warehouse=>({
    ...base,id:warehouseRoleWorkspace(warehouse.id),profileId:profile.id,warehouse,
    title:warehouseKeeperTitle([warehouse]),
   }));

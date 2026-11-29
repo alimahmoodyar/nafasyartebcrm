@@ -15,7 +15,8 @@ export const serviceRolePreview=(u:Session)=>!!u.profileReview&&profiles.has(u.p
 export async function runServiceRolePreview<T>(u:Session,work:(position:Session)=>Promise<T>):Promise<T>{
  if(!serviceRolePreview(u))return work(u);
  const db=storage();let position=u;
- if(['central-store','technical','quality','logistics'].includes(u.profileReview!.id)){
+ // A selected warehouse already has its validated scope from profileSession.
+ if(!u.profileReview!.warehouseId&&['central-store','technical','quality','logistics'].includes(u.profileReview!.id)){
   const warehouses=(await db.prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse'").all()).results.map((w:any)=>({...w,data:JSON.parse(w.data)}));
   position=profileSession({...u,isAdmin:true},u.profileReview!.id,warehouses);
  }

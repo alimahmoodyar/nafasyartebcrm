@@ -95,11 +95,14 @@ export function memberRoleCatalog(ctx:Context){
   const profile=ctx.entities.find(r=>r.type==='hr_employee'&&r.data.memberId===m.id),assignment=ctx.entities.find(r=>r.id===entityId(m.id)),isProtected=protectedMember(ctx,m),internal=personnelStaff(m);
   return {id:m.id,name:m.name,status:m.status,ready:valid&&!isProtected&&m.status==='active'&&(internal?!!profile&&personnelBaseApproved(profile.data):!JSON.parse(m.permissions).hospitalCenterId),reason:!valid?'دسترسی‌های قبلی معتبر نیستند؛ ابتدا حساب بررسی شود.':isProtected?'حساب مدیر جاری یا مدیر اصلی محافظت‌شده است.':m.status!=='active'?'ابتدا حساب فعال شود.':internal&&(!profile||!personnelBaseApproved(profile.data))?'ابتدا اطلاعات پایه پرونده در اداری تأیید شود.':'',code:profile?.data.code||'',profileId:profile?.id||'',internal,bindings:assignment?.data.bindings||[],hasPreviousAccess:tokens(priorPermissions).some(t=>!t.startsWith('program:')),revision:assignment?.revision||0};
  });
- const centralWarehouse=centralKeeperRoot(warehouses);
- const warehouseRoles=warehouses.filter(keeperRoot).map(w=>({
+ const roots=warehouses.filter(keeperRoot);
+ const centralAliases=roots.filter(w=>w.data.warehouseType==='storage'&&isCentralWarehouseName(w.data.name));
+ const centralWarehouse=centralKeeperRoot(centralAliases)||centralAliases[0];
+ const warehouseRoles=roots.filter(w=>w===centralWarehouse||!centralAliases.includes(w)).map(w=>({
   id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:warehouseKeeperProfile(w.data.warehouseType),
   title:warehouseKeeperTitle([{name:w.data.name}]),
-  active:!!w.data.active&&(!centralWarehouse||!isCentralWarehouseName(w.data.name)||w.id===centralWarehouse.id),
+  active:!!w.data.active,
+  ...(w===centralWarehouse?{aliasWarehouseIds:centralAliases.filter(alias=>alias!==w).map(alias=>alias.id)}:{}),
  }));
  return {warehouseRoles,accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
 }

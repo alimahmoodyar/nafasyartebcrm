@@ -5,8 +5,9 @@ export function normalizedWarehouseName(name:string){
  return name.trim().replace(/ك/g,'ک').replace(/[يى]/g,'ی').replace(/[\s\u200c]+/g,' ');
 }
 export function isCentralWarehouseName(name:string){
- const label=normalizedWarehouseName(name).replace(/^انبار(?: |$)/,'');
- return ['مرکزی','پرند','مرکزی پرند','مرکزی (پرند)'].includes(label);
+ const label=normalizedWarehouseName(name).replace(/[()[\]{}\-–—/،,]/g,' ')
+  .split(/\s+/).filter(word=>word&&word!=='انبار').join(' ');
+ return ['مرکزی','پرند','مرکزی پرند','پرند مرکزی'].includes(label);
 }
 export function centralKeeperRoot<T extends {id:string;data:{name:string}}>(warehouses:T[]):T|undefined{
  const central=warehouses.filter(w=>namedKeeperRoot(w)&&isCentralWarehouseName(w.data.name));

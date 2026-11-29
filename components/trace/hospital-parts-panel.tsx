@@ -4,7 +4,7 @@ import {IconDisclosure,IconActions} from "./program-workspace";
 import {useState} from 'react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {formatDateTime} from '@/lib/persian-date';
-const states:Record<string,string>={requested:'منتظر بررسی دفتر خدمات',approved:'تأییدشده؛ منتظر حواله انبار',rejected:'ردشده',issued:'حواله صادرشده؛ منتظر ارسال',shipped:'ارسال‌شده؛ منتظر تأیید تکنسین',received:'تحویل تکنسین شد'};
+import {hospitalPartStates as states} from '@/lib/hospital-parts-labels';
 const modes:Record<string,string>={part_review:'بررسی درخواست قطعه',part_issue:'صدور حواله قطعه',part_ship:'ثبت ارسال قطعه',part_receive:'تأیید تحویل قطعه'};
 export function HospitalPartsPanel({data,jobId,targetId,onSaved}:{data:any;jobId:string;targetId:string;onSaved:()=>Promise<void>}){
  const [draft,setDraft]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');

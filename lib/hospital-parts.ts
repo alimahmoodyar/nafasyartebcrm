@@ -6,7 +6,7 @@ import {memberId,dayAt} from './duties';
 import {integer} from './sales';
 import type {Session} from './permissions';
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
-export const hospitalPartStates:Record<string,string>={requested:'منتظر بررسی دفتر خدمات',approved:'تأییدشده؛ منتظر حواله انبار',rejected:'ردشده',issued:'حواله صادرشده؛ منتظر ارسال',shipped:'ارسال‌شده؛ منتظر تأیید تکنسین',received:'تحویل تکنسین شد'};
+export {hospitalPartStates} from './hospital-parts-labels';
 // Quantities in the inventory ledger are thousandths; request quantities are whole units.
 export async function hospitalPartStock(u:Session){
  if(!hospitalInventory(u)||!u.isAdmin&&!u.permissions.warehouses?.includes('raw'))return [];
@@ -19,6 +19,17 @@ export async function hospitalPartStock(u:Session){
  WHERE r.kind='batch' AND i.quantity>0 AND json_extract(r.payload,'$.status')='تأیید'
  AND (COALESCE(json_extract(r.payload,'$.expiry'),'')='' OR json_extract(r.payload,'$.expiry')>=?)
  ORDER BY r.created,r.id,s.location`).bind(dayAt()).all()).results.map((r:any)=>{const p=JSON.parse(r.payload);return {batchId:r.id,code:p.code,partCode:p.partCode,unit:p.unit,expiry:p.expiry||'',location:r.location||'',available:Math.max(0,Math.min(r.quantity,r.locationQuantity??r.quantity,r.total-r.held))};});
+}
+export async function hospitalTechnicianStock(u:Session,member:string){
+ if(!member||!hospitalTech(u))return [];
+ const rows=await storage().prepare(`SELECT r.id,r.payload,i.quantity
+  FROM inventory_balances i JOIN records r ON r.id=i.item_id
+  WHERE i.warehouse=? AND i.quantity>0 AND r.kind='batch'
+  ORDER BY r.created,r.id`).bind('hospital:technician:'+member).all<{id:string;payload:string;quantity:number}>();
+ return rows.results.map(row=>{
+  const item=JSON.parse(row.payload);
+  return {batchId:row.id,code:item.code,partCode:item.partCode,name:item.part,quantity:row.quantity};
+ });
 }
 type Context={u:Session;b:any;id:string;mode:string;db:D1Database;now:string;today:string;stmts:D1PreparedStatement[];touched:string[];guard:(sql:string,...args:any[])=>any;get:(id:string,type:string,revision?:boolean)=>Promise<any>;put:(id:string,type:string,data:any,old?:any)=>void};
 export async function hospitalPartAction(c:Context){

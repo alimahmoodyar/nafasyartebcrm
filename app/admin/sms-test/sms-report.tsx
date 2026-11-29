@@ -109,7 +109,7 @@ function DeliveryLookup({entryId}:{entryId:string}){
    if(!data||(data.deliveryState!==null&&!Number.isInteger(data.deliveryState)))throw new Error('پاسخ وضعیت تحویل قابل خواندن نبود.');
    setState(data.deliveryState);
   }catch(e){
-   setError(e instanceof Error&&!(e instanceof SyntaxError)?e.message:'ارتباط با پنل برقرار نشد.');
+   setError(e instanceof Error&&!(e instanceof SyntaxError)?e.message:'هم‌نفس نتوانست وضعیت تحویل را دریافت کند.');
   }finally{
    setBusy(false);
   }

@@ -13,6 +13,7 @@ type Props = {
   error?:string;
   limited?:boolean;
   onExit?:()=>void;
+  exitLabel?:string;
   onNavigate:(section:string,target?:string)=>void;
 };
 
@@ -54,14 +55,14 @@ export function LineWarehouseHome(props:Props){
   </OperationalRoleHome>;
 }
 
-export function OperationalRoleHome({profile,work,loading,error,limited,onExit,onNavigate,children,headerActions,groupLabel=profile.group}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string}){
+export function OperationalRoleHome({profile,work,loading,error,limited,onExit,exitLabel='بازگشت به خانهٔ من',onNavigate,children,headerActions,groupLabel=profile.group}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string}){
   const titleId=useId(),cartableId=useId();
   return <section className="line-manager-home" dir="rtl" aria-labelledby={titleId}>
     <header className="line-manager-hero">
       <div><p>خانهٔ نقش · {groupLabel}</p><h1 id={titleId}>{profile.title}</h1></div>
       {(headerActions||onExit)&&<div className="line-manager-hero-actions">
         {headerActions}
-        {onExit&&<button type="button" className="btn role-home-exit" onClick={onExit}>بازگشت به خانهٔ من</button>}
+        {onExit&&<button type="button" className="btn role-home-exit" onClick={onExit}>{exitLabel}</button>}
       </div>}
     </header>
     {children}

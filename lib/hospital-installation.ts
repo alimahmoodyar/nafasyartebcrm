@@ -11,8 +11,11 @@ const fail=(m:string,status=400):never=>{throw new AccessError(m,status)};
 const contractWarranty=(v:unknown)=>{try{return agreedWarrantyMonths(v);}catch(e){return fail((e as Error).message);}};
 const planCount=(v:unknown,min:number,max:number)=>{if(typeof v!=='string'&&typeof v!=='number')return fail('عدد معتبر وارد کنید.');return integer(Number(v),min,max);};
 const serialSql=[...'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'].reduce((q,d,i)=>"replace("+q+",'"+d+"','"+(i%10)+"')","upper(trim(json_extract(data,'$.serial')))");
+export const hospitalProjectProductIds=(project:any)=>[...new Set<string>(
+ [...(project.units||[]),...(project.customerRequirements?.items||[])].map(item=>item.productId).filter(Boolean),
+)];
 /** Installed legacy equipment only; no fabricated manufacturing record or stock movement. */
-export async function prepareHospitalInstallation(input:any,old:any,today:string,guard:(sql:string,...args:any[])=>unknown){
+export async function prepareHospitalInstallation(input:any,old:any,today:string,guard:(sql:string,...args:any[])=>unknown,requireProjectProduct=false){
  if(!input||typeof input!=='object'||Array.isArray(input))fail('مشخصات دستگاه لازم است.');
  if(input.warrantyStatus!==undefined&&!Array.isArray(input.services))fail('بازه سرویس و قطعات مصرفی دستگاه را در همین فرم تعریف کنید.');
  const db=storage(),productId=hreq(input.productId),record:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(productId).first();
@@ -24,7 +27,8 @@ export async function prepareHospitalInstallation(input:any,old:any,today:string
   if(p.specificationPending)fail('شرایط این پروژه در حال بازنگری است؛ ابتدا تأیید شود.',409);
   if(p.warranty?.months===null||p.warranty?.months===undefined||p.warranty.months==='')fail('مدت گارانتی قرارداد این پروژه هنوز تعیین نشده است.');
   warrantyMonths=integer(p.warranty.months,0,120);const supplied=contractWarranty(input.warrantyMonths);if(supplied!==null&&supplied!==warrantyMonths)fail('گارانتی دستگاه باید مطابق قرارداد پروژه انتخاب‌شده باشد.',409);
-  const productIds=[...(p.units||[]).map((u:any)=>u.productId),...(p.customerRequirements?.items||[]).map((i:any)=>i.productId)].filter(Boolean);if(productIds.length&&!productIds.includes(productId))fail('این محصول در پروژه انتخاب‌شده نیست.');
+  const productIds=hospitalProjectProductIds(p);
+  if((productIds.length||requireProjectProduct&&old?.data.projectId!==projectId)&&!productIds.includes(productId))fail('این محصول در پروژه انتخاب‌شده نیست.');
   guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',project.id,project.revision);
   warrantyBasis={kind:'project_contract',projectId:project.id,projectRevision:project.revision,contractId:p.warranty.contractId||p.contractId||'',contractNumber:p.warranty.contractNumber||p.contract||'',months:warrantyMonths};
  }else{const agreed=contractWarranty(Array.isArray(input.services)&&input.warrantyStatus==='no'?0:input.warrantyMonths);warrantyMonths=agreed??fail('مدت گارانتی توافق‌شده برای همین بیمارستان لازم است؛ از محصول گرفته نمی‌شود.');warrantyBasis={kind:'manual_contract',months:warrantyMonths};}

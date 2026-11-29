@@ -13,6 +13,7 @@ import type {CartableRow} from '@/lib/cartable-view';
 import {DomesticSupplyHome} from './domestic-supply-home';
 import {ForeignCommerceHome} from './foreign-commerce-home';
 import {LineManagerHome,LineWarehouseHome,OperationalRoleHome} from './line-manager-home';
+import {HospitalSpecialistHome} from './hospital-specialist-home';
 import './technical-role.css';
 import type {RoleProfile,ProfileWork} from '@/lib/role-profiles';
 
@@ -105,14 +106,18 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   onNavigate={onNavigate} onExit={assigned?.exit}
   firstTask={assigned?.tasks?.[0]?.title??snapshot.work[0]?.title}
   loading={assigned?!!assigned.loading:loading} error={assigned?assigned.error:error}/>;
- if(['line-manager','central-store','line-store'].includes(id)&&snapshot?.profile.id===id&&!choosing){
+ if(['line-manager','central-store','line-store','hospital-service'].includes(id)&&snapshot?.profile.id===id&&!choosing){
   const work=assigned?(assigned.tasks||[]).map(row=>({
    id:row.id,title:row.title,context:row.context,reference:row.subtitle,
-   section:row.kind==='position'?row.source.section:'tasks',target:row.kind==='position'?row.source.target:undefined,
+   section:row.kind==='position'?row.source.section:
+    id==='hospital-service'&&row.source.data?.hospitalWorkflow?'hospital':'tasks',
+   target:row.kind==='position'?row.source.target:
+    id==='hospital-service'&&row.source.data?.hospitalWorkflow?row.source.data.sourceId:undefined,
   })):snapshot.work.map(row=>({...row,reference:row.sourceId}));
   const selectedWarehouseTitle=!assigned&&id==='central-store'&&user.profileReview?.warehouseId?user.profileReview.title:null;
   const home={profile:selectedWarehouseTitle?{...snapshot.profile,title:selectedWarehouseTitle}:snapshot.profile,work,loading:assigned?!!assigned.loading:loading,error:assigned?assigned.error:error,
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};
+  if(id==='hospital-service')return <HospitalSpecialistHome {...home} onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}/>;
   if(id==='line-store')return <LineWarehouseHome {...home}/>;
   return id==='line-manager'?<LineManagerHome {...home}/>:<OperationalRoleHome {...home} groupLabel="انبار">
    {centralWarehouseTools||<p>ابزارهای انبار برای دسترسی فعلی در دسترس نیستند.</p>}

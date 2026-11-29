@@ -1,0 +1,1 @@
+export const hospitalPartStates:Record<string,string>={requested:'منتظر بررسی دفتر خدمات',approved:'تأییدشده؛ منتظر حواله انبار',rejected:'ردشده',issued:'حواله صادرشده؛ منتظر ارسال',shipped:'ارسال‌شده؛ منتظر تأیید تکنسین',received:'تحویل تکنسین شد'};

@@ -1,11 +1,14 @@
+import {hospitalRegistrySpecialist} from '@/lib/hospital-registry-policy';
+import {memberBindings} from '@/lib/member-cartable';
+import type {Session} from '@/lib/permissions';
 import {hospitalContractFollowup} from '@/lib/hospital-coverage';
 import {hospitalPlanList,hospitalServicePlanSnapshot} from '@/lib/hospital-service-plans';
-import {prepareHospitalInstallation} from '@/lib/hospital-installation';
+import {hospitalProjectProductIds,prepareHospitalInstallation} from '@/lib/hospital-installation';
 import {productProductionMode} from '@/lib/model';
 import {hospitalServiceCatalog,publicHospitalCatalog,hospitalModelKey,hospitalProfileFields,hospitalTechnicalSnapshot,hospitalComponents,hospitalPeriodicDraft,guardHospitalPeriodicDraft} from '@/lib/hospital-service-catalog';
 import {hospitalRequestKinds} from '@/lib/hospital-request-kinds';
 import {storedAccessPermissions} from '@/lib/permissions';
-import {hospitalPartAction,hospitalPartStock} from '@/lib/hospital-parts';
+import {hospitalPartAction,hospitalPartStock,hospitalTechnicianStock} from '@/lib/hospital-parts';
 import {holdChecks,supplyLock} from '@/lib/sourcing';
 import {maintenanceForecast,scanHospitalMaintenance,dayDiff} from '@/lib/hospital-maintenance';
 import {syncHospitalTasks} from '@/lib/hospital-tasks';
@@ -18,35 +21,45 @@ import {money,integer,sday,salesLock} from '@/lib/sales';
 import {dayAt,memberId,tickDuties} from '@/lib/duties';
 const json=(d:unknown,status=200)=>Response.json(d,{status,headers:{'Cache-Control':'private, no-store'}});
 const fail=(m:string,s=400):never=>{throw new AccessError(m,s)};
+async function canRegisterHospital(u:Session){
+ if(hospitalManager(u))return true;
+ if(!hospitalRegistrySpecialist(u))return false;
+ const assignedProfileIds=(await memberBindings(u)).map(binding=>binding.profileId);
+ return hospitalRegistrySpecialist({...u,assignedProfileIds});
+}
+function installationResult(mode:string,body:{centerId?:string;assetId?:string},id:string){
+ return mode==='register_installation'?{centerId:body.centerId||'hospital-center:'+id,assetId:body.assetId||id}:{};
+}
 export async function GET(request:Request){try{const u=await hospitalUser(),q=new URL(request.url).searchParams,own=u.permissions.hospitalCenterId||'',centerId=own||q.get('center')||'',all=await hospitalRows();if(q.get('quotePreview')){if(!hospitalQuoteWriter(u))fail('مجوز آماده‌سازی پیش‌فاکتور خدمات لازم است.',403);const job=await hrow(q.get('quotePreview')!,'hospital_job'),asset=await hospitalAsset(u,job.data.assetId);return json(await hospitalPeriodicDraft(job,asset,await hospitalServiceCatalog()));}if(own&&q.get('center')&&q.get('center')!==own)fail('مرکز پیدا نشد.',404);if(centerId)await hospitalCenter(u,centerId);const centers=all.filter(r=>r.type==='hospital_center'&&(!centerId||r.id===centerId));const ids=new Set(centers.map(c=>c.id));
  const rows=all.filter(r=>ids.has(r.data.centerId)&&!['hospital_chat','hospital_lock'].includes(r.type)&&(!own||r.type!=='hospital_part_request')&&(!own||r.type!=='hospital_file'||r.data.purpose!=='report'||all.some(j=>j.type==='hospital_job'&&j.data.report?.fileIds?.includes(r.id)))&&(!own||r.type!=='hospital_manual'||r.data.state==='published')&&(!own||r.type!=='hospital_form'||r.data.state==='published'&&r.data.audience!=='technician'));
  const staff=!own?(await storage().prepare("SELECT id,name,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({...m,p:storedAccessPermissions(m.permissions)})).filter(m=>hospitalTech({isAdmin:false,permissions:m.p} as any)).map(m=>({id:m.id,name:m.name})):[];
+ const manager=!!hospitalManager(u),registry=await canRegisterHospital(u);
  const devices=hospitalManager(u)?(await storage().prepare("SELECT id,payload FROM records WHERE kind='device'").all()).results.map((r:any)=>({id:r.id,...JSON.parse(r.payload)})):[];
- const products=hospitalManager(u)?(await storage().prepare("SELECT id,payload FROM records WHERE kind='product'").all()).results.map((r:any)=>({id:r.id,...JSON.parse(r.payload)})).filter(p=>productProductionMode(p)==='project').map(p=>({id:p.id,name:p.name,model:p.model,group:p.group})):[];
- const projects=hospitalManager(u)?(await storage().prepare("SELECT id,revision,data FROM flow_entities WHERE type='build_project'").all()).results.map((r:any)=>{const d=JSON.parse(r.data);return {id:r.id,revision:r.revision,title:d.title,customer:d.customer,contractNumber:d.warranty?.contractNumber||d.contract||'',warrantyMonths:d.specificationPending?null:d.warranty?.months??null,productIds:[...new Set([...(d.units||[]).map((x:any)=>x.productId),...(d.customerRequirements?.items||[]).map((x:any)=>x.productId)].filter(Boolean))]};}):[];
+ const products=registry?(await storage().prepare("SELECT id,payload FROM records WHERE kind='product'").all()).results.map((r:any)=>({id:r.id,...JSON.parse(r.payload)})).filter(p=>productProductionMode(p)==='project').map(p=>({id:p.id,name:p.name,model:p.model,group:p.group})):[];
+ const projects=registry?(await storage().prepare("SELECT id,revision,data FROM flow_entities WHERE type='build_project'").all()).results.map((r:any)=>{const d=JSON.parse(r.data);return {id:r.id,revision:r.revision,title:d.title,customer:d.customer,contractNumber:d.warranty?.contractNumber||d.contract||'',warrantyMonths:d.specificationPending?null:d.warranty?.months??null,productIds:hospitalProjectProductIds(d)};}).filter(project=>manager||project.productIds.some(id=>products.some(product=>product.id===id))||rows.some(row=>row.type==='hospital_asset'&&row.data.projectId===project.id)):[];
  const mid=await memberId(u);const myTasks=own&&mid?(await storage().prepare("SELECT id,due,state,data FROM duty_runs WHERE assignee=? AND template_id LIKE 'hospital:%' AND state='open'").bind(mid).all()).results.map((r:any)=>({id:r.id,due:r.due,state:r.state,...JSON.parse(r.data)})).filter((t:any)=>rows.some(r=>r.id===t.sourceId)):[];
- const partStock=hospitalInventory(u)?await hospitalPartStock(u):[];const materials=!own?(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material'").all()).results.map((m:any)=>{const d=JSON.parse(m.data);return {id:m.id,code:d.code,name:d.name,unit:d.unit}}):[];
+ const [partStock,technicianStock]=await Promise.all([hospitalPartStock(u),hospitalTechnicianStock(u,mid)]);const materials=!own?(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material'").all()).results.map((m:any)=>{const d=JSON.parse(m.data);return {id:m.id,code:d.code,name:d.name,unit:d.unit}}):[];
  const catalog=!own&&(hospitalQuoteWriter(u)||hospitalManager(u))?await hospitalServiceCatalog():null;const periodicDrafts=catalog?await Promise.all(rows.filter(r=>r.type==='hospital_job'&&r.data.quotePreparation==='periodic'&&['requested','declined'].includes(r.data.state)).slice(0,200).map(async job=>{const asset=rows.find(a=>a.type==='hospital_asset'&&a.id===job.data.assetId);return asset?hospitalPeriodicDraft(job,asset,catalog):null;})):[];
- return json({contractFollowups:!own?rows.filter(r=>r.type==='hospital_asset').map(a=>hospitalContractFollowup(a,dayAt())).filter(Boolean):[],serviceCatalog:catalog?{...publicHospitalCatalog(catalog),devicePlans:hospitalManager(u)?all.filter(a=>a.type==='hospital_asset'&&hospitalPlanList(a.data).length).map(a=>({productId:a.data.productId,model:a.data.model,compressorQuantity:a.data.components?.find((c:any)=>c.kind==='compressor')?.quantity||1,compressorModel:a.data.equipment?.compressorModel||'',services:a.data.servicePlans})):[]}:null,periodicDrafts:periodicDrafts.filter(Boolean),requestKinds:hospitalRequestKinds,readOnly:!hospitalOperationAccess(u),partStock,materials,memberId:mid,myTasks,accountId:u.userId,own:!!own,roles:{quote:!!hospitalQuoteWriter(u),request:!!hospitalOperationAccess(u),inventory:!!hospitalInventory(u),logistics:!!hospitalLogistics(u),manager:!!hospitalManager(u),finance:!!hospitalFinance(u),tech:!!hospitalTech(u)},centers:own?centers.map(hospitalPublic):centers,rows:own?rows.map(hospitalPublic):rows,balances:centers.map(c=>({centerId:c.id,...hospitalBalance(all,c.id)})),staff,devices,products,projects,profiles:[],maintenance:rows.filter(r=>r.type==='hospital_asset').map(a=>({assetId:a.id,...maintenanceForecast(a,all)})),monitorHealth:!own?all.find(r=>r.id==='hospital-monitor-health')?.data:null,states:hospitalStates});
+ return json({contractFollowups:!own?rows.filter(r=>r.type==='hospital_asset').map(a=>hospitalContractFollowup(a,dayAt())).filter(Boolean):[],serviceCatalog:catalog?{...publicHospitalCatalog(catalog),devicePlans:registry?all.filter(a=>a.type==='hospital_asset'&&hospitalPlanList(a.data).length).map(a=>({productId:a.data.productId,model:a.data.model,compressorQuantity:a.data.components?.find((c:any)=>c.kind==='compressor')?.quantity||1,compressorModel:a.data.equipment?.compressorModel||'',services:a.data.servicePlans})):[]}:null,periodicDrafts:periodicDrafts.filter(Boolean),requestKinds:hospitalRequestKinds,readOnly:!hospitalOperationAccess(u),partStock,technicianStock,materials,memberId:mid,myTasks,accountId:u.userId,own:!!own,roles:{registry,quote:!!hospitalQuoteWriter(u),request:!!hospitalOperationAccess(u),inventory:!!hospitalInventory(u),logistics:!!hospitalLogistics(u),manager:!!hospitalManager(u),finance:!!hospitalFinance(u),tech:!!hospitalTech(u)},centers:own?centers.map(hospitalPublic):centers,rows:own?rows.map(hospitalPublic):rows,balances:centers.map(c=>({centerId:c.id,...hospitalBalance(all,c.id)})),staff,devices,products,projects,profiles:[],maintenance:rows.filter(r=>r.type==='hospital_asset').map(a=>({assetId:a.id,...maintenanceForecast(a,all)})),monitorHealth:!own?all.find(r=>r.id==='hospital-monitor-health')?.data:null,states:hospitalStates});
  }catch(e){return accessResponse(e)||json({error:'دریافت پنل بیمارستانی انجام نشد.'},503)}}
 export async function POST(request:Request){try{checkOrigin(request);const u=await hospitalUser();if(!hospitalOperationAccess(u))fail('مجوز عملیاتی خدمات بیمارستانی ندارید.',403);const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,180000))),id=hreq(b.id),mode=hreq(b.mode),db=storage(),now=new Date().toISOString(),today=dayAt();if(!/^[a-f0-9-]{36}$/i.test(id)||b.confirmed!==true)fail('شناسه و تأیید عملیات لازم است.');
- const own=!!u.permissions.hospitalCenterId,manager=!!hospitalManager(u),finance=!!hospitalFinance(u),tech=!!hospitalTech(u),signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه درخواست تکراری متفاوت است.',409);return json({saved:true,repeated:true});}
+ const own=!!u.permissions.hospitalCenterId,manager=!!hospitalManager(u),finance=!!hospitalFinance(u),tech=!!hospitalTech(u),signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه درخواست تکراری متفاوت است.',409);return json({saved:true,repeated:true,...installationResult(mode,b,id)});}
  const stmts:D1PreparedStatement[]=[],checks=[...await salesLock(db,id),...await supplyLock(db,id)],touched:string[]=[],guard=(sql:string,...args:any[])=>checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id));
  const put=(eid:string,type:string,data:any,old?:any)=>{const v={...data,history:[...(old?.data.history||[]),{mode,actor:u.userId,name:u.name,at:now}]};stmts.push(old?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=?').bind(JSON.stringify(v),now,eid):db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(eid,type,JSON.stringify(v),now,now));};
  const get=async(eid:string,type:string,revision=false)=>{const r=await hrow(eid,type);const c=type==='hospital_center'&&mode==='center'&&manager?r:await hospitalCenter(u,type==='hospital_center'?r.id:r.data.centerId);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',c.id,c.revision);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',r.id,r.revision);if(revision&&r.revision!==b.revision)fail('پرونده تغییر کرده؛ تازه‌سازی کنید.',409);return r;};
  const need=(ok:boolean)=>{if(!ok)fail('مجوز این عملیات را ندارید.',403)};
  if(mode==='register_installation'){
-  need(manager);const old=b.assetId?await get(hreq(b.assetId),'hospital_asset',true):null,center=b.centerId?await get(hreq(b.centerId),'hospital_center'):null;
+  need(await canRegisterHospital(u));const old=b.assetId?await get(hreq(b.assetId),'hospital_asset',true):null,center=b.centerId?await get(hreq(b.centerId),'hospital_center'):null;
   if(old&&(!center||old.data.centerId!==center.id))fail('دستگاه متعلق به همین مرکز باشد.');
   const centerId=center?.id||'hospital-center:'+id;
   const installations=b.installations??[b.installation];if(!Array.isArray(installations)||!installations.length||installations.length>20||old&&installations.length!==1)fail('بین ۱ تا ۲۰ دستگاه؛ ویرایش فقط همان دستگاه ثبت‌شده است.');
   const serials=new Set<string>();
   for(let index=0;index<installations.length;index++){
-   const prepared=await prepareHospitalInstallation(installations[index],old,today,guard);if(serials.has(prepared.data.serial))fail('سریال دستگاه‌های این فرم تکراری است.');serials.add(prepared.data.serial);
+   const prepared=await prepareHospitalInstallation(installations[index],old,today,guard,!manager);if(serials.has(prepared.data.serial))fail('سریال دستگاه‌های این فرم تکراری است.');serials.add(prepared.data.serial);
    const planChanged=old&&JSON.stringify(old.data.servicePlans||[])!==JSON.stringify(prepared.data.servicePlans||[]),baseChanged=old&&JSON.stringify(old.data.maintenance)!==JSON.stringify(prepared.data.maintenance);
    if(old&&(planChanged||baseChanged)&&(await hospitalRows()).some(r=>r.type==='hospital_job'&&r.data.assetId===old.id&&(r.data.pm||r.data.kind==='service')&&r.data.state!=='confirmed'))fail('ابتدا پرونده سرویس دوره‌ای باز را تعیین تکلیف کنید.');
    if(prepared.data.maintenance?.enabled){const m=prepared.data.maintenance;if((await hospitalRows()).some(r=>r.type==='hospital_reading'&&r.data.assetId===old?.id&&!r.data.voided&&r.data.day>=m.baselineDay&&r.data.hours<m.baselineHours))fail('مبنای برنامه سرویس با ساعت کارکرد ثبت‌شده ناسازگار است.');}
-   if(prepared.kitData)put(prepared.kit?.id||'hospital-kit:'+id,'hospital_service_kit',prepared.kitData,prepared.kit);
+   if(prepared.kitData){need(manager);put(prepared.kit?.id||'hospital-kit:'+id,'hospital_service_kit',prepared.kitData,prepared.kit);}
    put(old?.id||(index===0?id:id+':device:'+index),'hospital_asset',{...prepared.data,centerId,installationRevision:(old?.data.installationRevision||0)+1},old);
   }
   if(!center){const c=b.center;if(!c||typeof c!=='object')fail('اطلاعات مرکز لازم است.');put(centerId,'hospital_center',{name:hreq(c.name),phone:hreq(c.phone,50),address:hreq(c.address,2000),active:true,profileId:'',contacts:[]});}
@@ -70,12 +83,12 @@ export async function POST(request:Request){try{checkOrigin(request);const u=awa
    put(old?.id||id,type,{componentModel,modelKey,intervalHours,lines,active:b.active},old);
   }
  }else if(mode==='technical_profile'){
-  need(manager);const asset=await get(hreq(b.assetId),'hospital_asset',true),template=await hrow(hreq(b.templateId),'hospital_profile_template');guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',template.id,template.revision);
+  need(await canRegisterHospital(u));const asset=await get(hreq(b.assetId),'hospital_asset',true),template=await hrow(hreq(b.templateId),'hospital_profile_template');guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',template.id,template.revision);
   const technicalProfile=hospitalTechnicalSnapshot(template,asset,b.values);put(asset.id,'hospital_asset',{...asset.data,technicalProfile},asset);
  }else if(mode==='center'){
-  need(manager);const old=b.centerId?await get(hreq(b.centerId),'hospital_center',true):null;const profileId=old?.data.profileId||'';if(typeof b.active!=='boolean')fail('وضعیت مرکز لازم است.');put(old?.id||id,'hospital_center',{name:hreq(b.name),phone:hreq(b.phone,50),address:hreq(b.address,2000),active:b.active,profileId,contacts:old?.data.contacts||[]},old);
+  need(manager||b.active===true&&await canRegisterHospital(u));const old=b.centerId?await get(hreq(b.centerId),'hospital_center',true):null;const profileId=old?.data.profileId||'';if(typeof b.active!=='boolean')fail('وضعیت مرکز لازم است.');put(old?.id||id,'hospital_center',{name:hreq(b.name),phone:hreq(b.phone,50),address:hreq(b.address,2000),active:b.active,profileId,contacts:old?.data.contacts||[]},old);
  }else if(mode==='contacts'){
-  need(manager);const c=await get(hreq(b.centerId),'hospital_center',true);
+  need(await canRegisterHospital(u));const c=await get(hreq(b.centerId),'hospital_center',true);
   if(!Array.isArray(b.contacts)||b.contacts.length>50)fail('حداکثر ۵۰ فرد تماس وارد کنید.');
   const contacts=[];const seen=new Set();
   for(const v of b.contacts){const contactId=hreq(v.id,100);if(seen.has(contactId))fail('شناسه فرد تماس تکراری است.');seen.add(contactId);
@@ -146,5 +159,5 @@ export async function POST(request:Request){try{checkOrigin(request);const u=awa
  }else fail('عملیات ناشناخته است.');
  await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'hospital_action',?,?,?,1)").bind(id,signature,u.userId,now),...checks,...stmts,...holdChecks(db,id,touched),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,b.requestId||b.jobId||b.assetId||b.centerId||id,'hospital_'+mode,signature,now)]);
  try{await scanHospitalMaintenance(mode==='pm_scan'?'requested':'interactive');await syncHospitalTasks();if(mode==='pm_scan')await tickDuties(new Date(),'hospital-monitor');}catch{return json({saved:true,id,followupPending:true});}
- return json({saved:true,id,...(mode==='register_installation'?{centerId:b.centerId||'hospital-center:'+id}: {})});
+ return json({saved:true,id,...installationResult(mode,b,id)});
  }catch(e){return accessResponse(e)||json({error:/constraint|SQLITE/i.test(String(e))?'اطلاعات هم‌زمان تغییر کرده یا قبلاً ثبت شده؛ تازه‌سازی کنید.':e instanceof Error?e.message:'ثبت انجام نشد.'},409)}}

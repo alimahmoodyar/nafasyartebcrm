@@ -2,6 +2,7 @@ import {panelConfig,validLine,type PanelConfig} from './sms-panel';
 import {AccessError} from './authorization';
 import {mirrorBaleSms} from './bale-safir';
 import {withSmsReport,type SmsReportUpdate,type SmsPurpose} from './sms-report';
+import {smsPanelNetworkFailure,smsPanelTimeoutMs} from './sms-panel-network';
 // SMS.ir official API: https://github.com/IPeCompany/SmsPanelV2.nodejs (SendBulk).
 // Fixed destination: credentials can never be redirected to a client-supplied host.
 export async function assetSmsReady(){const config=await panelConfig();return !!config.apiKey&&validLine(config.line);}
@@ -17,20 +18,16 @@ async function send(mobile:string,message:string,config:PanelConfig|undefined,ot
  const body=message.trimEnd();
  const messageText=body.endsWith('\nلغو11')?body:body+'\nلغو11';
  const controller=new AbortController();
- const timer=setTimeout(()=>controller.abort(),20000);
+ const timer=setTimeout(()=>controller.abort(),smsPanelTimeoutMs);
  type SendReply={status?:unknown;data?:{messageIds?:unknown}};
  let r:Response,reply:SendReply|null=null;
  try{
   r=await fetch('https://api.sms.ir/v1/send/bulk',{method:'POST',redirect:'manual',headers:{'X-API-KEY':apiKey,'Content-Type':'application/json; charset=utf-8',Accept:'application/json'},body:JSON.stringify({lineNumber:Number(line),MessageText:messageText,Mobiles:[mobile],SendDateTime:null}),signal:controller.signal});
   try{reply=await r.json() as SendReply|null;}catch(error){if(controller.signal.aborted)throw error;}
  }catch(error){
-  const failure=error instanceof Error?error:null;
-  const nested=failure?.cause as {code?:unknown;message?:unknown}|undefined;
-  const cause=[failure?.message,nested?.code,nested?.message].filter(value=>typeof value==='string').join(' ');
-  const reason=controller.signal.aborted?'network_timeout':/certificate|TLS|SSL/i.test(cause)?'network_tls':/DNS|ENOTFOUND|EAI_AGAIN/i.test(cause)?'network_dns':'network_error';
+  const {reason,message}=smsPanelNetworkFailure(error,controller.signal);
   report(reason);
-  const detail={network_timeout:'مهلت ۲۰ ثانیه‌ای اتصال پایان یافت.',network_tls:'اتصال امن TLS برقرار نشد.',network_dns:'نشانی پنل از سرور پیدا نشد.',network_error:'سرور پاسخی از api.sms.ir دریافت نکرد.'}[reason];
-  throw new AccessError(detail+' وضعیت ارسال نامشخص است.',503);
+  throw new AccessError(message+' وضعیت ارسال نامشخص است.',503);
  }finally{clearTimeout(timer);}
  const panelCode=typeof reply?.status==='number'&&Number.isSafeInteger(reply.status)?reply.status:undefined;
  const ids=reply?.data?.messageIds,messageId=Array.isArray(ids)&&ids.length===1&&Number.isSafeInteger(ids[0])&&ids[0]>0?Number(ids[0]):undefined;

@@ -8,7 +8,7 @@ import type {Session} from '@/lib/permissions';
 import './role-assignment.css';
 
 type Binding={profileId:string;warehouseIds?:string[];agentId?:string};
-type WarehouseRole={id:string;warehouseId:string;profileId:string;title:string;active:boolean};
+type WarehouseRole={id:string;warehouseId:string;profileId:string;title:string;active:boolean;aliasWarehouseIds?:string[]};
 type Catalog={warehouseRoles:WarehouseRole[];accountId:string;people:any[];profiles:any[];warehouses:any[];agents:any[];total?:number;page?:number;selected?:any};
 const categories:Record<string,string>={read:'مشاهده',write:'ثبت و ویرایش',eventStages:'مرحله تولید',financialRead:'مشاهده مالی',financialWrite:'عملیات مالی',treasuryWorkflowRoles:'خزانه‌داری',assetRoles:'اموال',qmsRoles:'کیفیت',personnelRoles:'اداری و پرسنلی',salesRoles:'فروش',transportRoles:'حمل‌ونقل',serviceRoles:'خدمات',serviceDomains:'حوزه خدمات',supplyRoles:'تأمین',warehouses:'نوع انبار',flowRoles:'گردش مواد',program:'برنامه',warehouse:'مسئولیت انبار',finance:'مالی قدیمی',salesAgentId:'نمایندگی فروش',serviceAgentId:'نمایندگی خدمات',hospitalCenterId:'مرکز درمانی'};
 const terms:Record<string,string>={personnel:'پرسنلی',inventory:'انبار',qc:'کنترل کیفیت',custodian:'اموال‌دار',disposal:'اسقاط',hr:'اداری',payroll:'حقوق و دستمزد',approver:'تأییدکننده',finance:'مالی',treasury:'خزانه',executive_viewer:'گزارش مدیریت',reporter:'گزارش',manager:'مدیر',staff:'کارشناس',viewer:'مشاهده',report_viewer:'گزارش فروش',agent:'نماینده',driver:'راننده',support:'پشتیبانی',intake:'پذیرش',technician:'سرویسکار',coordinator:'هماهنگی',logistics:'تدارکات',sales:'فروش',production_planning:'برنامه‌ریزی تولید',ceo:'مدیرعامل',engineering:'فنی',domestic:'بازرگانی داخلی',foreign:'بازرگانی خارجی',commerce_manager:'مدیریت بازرگانی',raw:'مواد اولیه',semi:'نیمه‌ساخته',line:'خط تولید',quarantine:'قرنطینه',nonconforming:'نامنطبق',finished:'محصول نهایی',production:'تولید',procurement:'تأمین',home:'خانگی',hospital:'بیمارستانی',product:'محصول',batch:'بچ',device:'دستگاه',event:'رویداد',service:'خدمت',action:'اقدام',distribution:'توزیع',firmware:'نرم‌افزار دستگاه',read:'مشاهده',write:'ویرایش',flow:'گردش مواد',assets:'اموال',sourcing:'استعلام و تأمین',fulfillment:'تحویل خرید',pricing:'قیمت‌گذاری',costing:'بهای تمام‌شده',overview:'نمای کلی',analytics:'گزارش‌ها',serials:'سریال‌ها',guarantees:'ضمانت‌نامه‌ها','finance-control':'کنترل مالی','after-sales':'خدمات پس از فروش','routine-production':'تولید جاری','build-intake':'سفارش ساخت','build-projects':'پروژه ساخت','sales-bank':'بانک فروش','activation-code':'کد فعال‌سازی'};
@@ -37,7 +37,8 @@ export function RoleAssignmentWorkspace({owner,onSaved}:{owner:Session;onSaved:(
   setBindings(current=>{
    const existing=current.find(binding=>binding.profileId===role.profileId);
    const ids=existing?.warehouseIds||[];
-   const warehouseIds=ids.includes(role.warehouseId)?ids.filter(id=>id!==role.warehouseId):[...ids,role.warehouseId];
+   const roleIds=[role.warehouseId,...(role.aliasWarehouseIds||[])];
+   const warehouseIds=ids.some(id=>roleIds.includes(id))?ids.filter(id=>!roleIds.includes(id)):[...ids,role.warehouseId];
    return [...current.filter(binding=>binding.profileId!==role.profileId),...(warehouseIds.length?[{profileId:role.profileId,warehouseIds}]:[])];
   });
  }
@@ -45,13 +46,14 @@ export function RoleAssignmentWorkspace({owner,onSaved}:{owner:Session;onSaved:(
  const title=(id:string)=>data?.profiles.find(p=>p.id===id)?.title||id;
  const warehouseRoles=data?.warehouseRoles||[];
  function bindingOptions(values:Binding[]){
-  return values.flatMap(binding=>{
+  const options=values.flatMap(binding=>{
    if(!isWarehouseKeeperProfile(binding.profileId))return [{key:binding.profileId,label:title(binding.profileId),remove:()=>toggle(binding.profileId)}];
    return (binding.warehouseIds||[]).map(warehouseId=>{
-    const role=warehouseRoles.find(w=>w.warehouseId===warehouseId)||{id:warehouseRoleWorkspace(warehouseId),warehouseId,profileId:binding.profileId,title:warehouseId,active:false};
+    const role=warehouseRoles.find(w=>w.profileId===binding.profileId&&(w.warehouseId===warehouseId||w.aliasWarehouseIds?.includes(warehouseId)))||{id:warehouseRoleWorkspace(warehouseId),warehouseId,profileId:binding.profileId,title:warehouseId,active:false};
     return {key:role.id,label:role.title,remove:()=>toggleWarehouse(role)};
    });
   });
+  return [...new Map(options.map(option=>[option.key,option])).values()];
  }
  const picked=bindingOptions(bindings);
  function permissionLabel(token:string){const [key,value,...rest]=token.split(':');if(key==='warehouse'){const id=token.slice(('warehouse:'+value+':').length);return (terms[value]||value)+' · '+(data?.warehouses.find(w=>w.id===id)?.name||'انبار قبلی: '+id)}return (categories[key]||key)+' · '+(data?.agents.find(a=>a.id===[value,...rest].join(':'))?.name||terms[value]||value);}

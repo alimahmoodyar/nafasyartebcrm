@@ -7,7 +7,7 @@ const cookieValues={};
 const env={DB:db,TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64')},cache={};
 function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;
  const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='next/headers')return {cookies:async()=>({get:key=>cookieValues[key]?{value:cookieValues[key]}:undefined})};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>null};if(n.startsWith('@/')||n.startsWith('.')){const next=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(next+(path.extname(next)?'':'.ts'));}return require(n);},structuredClone,Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,FormData,Blob,File,btoa,atob,setTimeout,clearTimeout,console:{...console,error(){}}},{filename:file});return exports;
+ vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='next/headers')return {cookies:async()=>({get:key=>cookieValues[key]?{value:cookieValues[key]}:undefined})};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>null};if(n.startsWith('@/')||n.startsWith('.')){const next=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(next+(path.extname(next)?'':'.ts'));}return require(n);},structuredClone,Response,Request,Headers,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,FormData,Blob,File,btoa,atob,setTimeout,clearTimeout,console:{...console,error(){}}},{filename:file});return exports;
 }
 const permissions=load('lib/permissions.ts'),ctx=load('lib/mcp/context.ts').mcpActor,roles=load('app/api/users/roles/route.ts'),users=load('app/api/users/route.ts'),tools=load('lib/mcp/tools.ts');
 const now=new Date().toISOString(),base='https://test.local',empty={read:[],write:[],eventStages:[]};
@@ -143,7 +143,7 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='second-store'&&role.profileId==='central-store'));
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='line'&&role.profileId==='line-store'));
  seed('central-old-name','material_warehouse',{name:'انبار مرکزی',warehouseType:'storage',active:true});
- seed('central-parand','material_warehouse',{name:'پرند',warehouseType:'storage',active:true,assignmentVersion:2});
+ seed('central-parand','material_warehouse',{name:'انبار مرکزی - پرند',warehouseType:'storage',active:true,assignmentVersion:2});
  seed('new-short-name','material_warehouse',{name:'بسته‌بندی غرب',warehouseType:'storage',active:true,assignmentVersion:2});
  seed('separate-child','material_warehouse',{name:'انبار مستقل زیرمجموعه',warehouseType:'storage',active:true,parentId:'separate'});
  b=await draft([{profileId:'central-store',warehouseIds:['separate','second-store']}],'replace');
@@ -157,7 +157,13 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.ok(!profileList.warehouseRoles.some(w=>['central-parand','central-old-name'].includes(w.id)));
  assert.equal(profileList.warehouseRoles.find(w=>w.id==='new-short-name').title,'مسئول انبار بسته‌بندی غرب');
  const rolesWithAliases=(await (await get(admin)).json()).warehouseRoles;
- assert.deepEqual(rolesWithAliases.filter(role=>role.active&&role.title==='مسئول انبار مرکزی').map(role=>role.warehouseId),['central-parand']);
+ const centralRoles=rolesWithAliases.filter(role=>role.title==='مسئول انبار مرکزی');
+ assert.deepEqual(centralRoles.map(role=>role.warehouseId),['central-parand']);
+ assert.deepEqual(centralRoles[0].aliasWarehouseIds,['central-old-name']);
+ assert.ok(centralRoles[0].active);
+ const names=load('lib/warehouse-tree.ts');
+ for(const alias of ['پرند','انبار پرند','انبار مرکزی - پرند','انبار پرند (مرکزی)','انبار مرکزی / انبار پرند'])assert.ok(names.isCentralWarehouseName(alias),alias);
+ for(const name of ['انبار سازمان پژوهش‌ها','انبار قطعات پرند','انبار خط تولید پرند'])assert.ok(!names.isCentralWarehouseName(name),name);
  assert.ok(!profileList.warehouseRoles.some(w=>['separate-child','separate-q'].includes(w.id)));
  const scopePolicy=load('lib/profile-review.ts'),directory=await load('lib/material-warehouses.ts').materialWarehouses();
  assert.ok(await scopePolicy.validProfileScope('central-store','separate'));
@@ -208,11 +214,54 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.equal(secondTasks.workspaceTitle,'مسئول انبار بسته‌بندی');
  assert.deepEqual(secondTasks.tasks.map(t=>t.id),['second-work']);
  assert.deepEqual(secondTasks.positionWork.map(w=>w.sourceId),['handoff-packing']);
+ // The administrator opens a named role from the catalog and gets the same scope through the real routes.
+ await ctx.run(admin,async()=>{
+  const cookieName=scopePolicy.profileReviewCookie;
+  try{
+   for(const [warehouseId,title] of [['separate','مسئول انبار قطعات یدکی'],['new-short-name','مسئول انبار بسته‌بندی غرب'],['central-parand','مسئول انبار مرکزی']]){
+    const selected=await profileApi.POST(request('POST','/api/role-profiles',{id:crypto.randomUUID(),mode:'select_profile',profileId:'central-store',buyerId:warehouseId,confirmed:true}));
+    assert.equal(selected.status,200,await selected.clone().text());
+    const cookie=selected.headers.getSetCookie().find(value=>value.startsWith(cookieName+'='));
+    assert.ok(cookie);
+    cookieValues[cookieName]=cookie.slice(cookieName.length+1).split(';')[0];
+    const session=await (await sessionRoute.GET()).json();
+    assert.equal(session.userId,admin.userId);
+    assert.equal(session.profileReview?.title,title);
+    assert.equal(session.profileReview?.warehouseId,warehouseId);
+    assert.ok(session.profileReview.warehouseIds.includes(warehouseId));
+    assert.ok(!session.profileReview.warehouseIds.includes('central'));
+    const profile=await readScoped('app/api/role-profiles/route.ts','/api/role-profiles?profile=central-store');
+    assert.equal(profile.profile.title,title);
+    if(warehouseId==='separate'){
+     assert.ok(profile.work.some(work=>work.sourceId==='handoff-spares'));
+     assert.ok(!profile.work.some(work=>work.sourceId==='handoff-packing'));
+     const flow=await readScoped('app/api/flow/route.ts','/api/flow');
+     assert.deepEqual(flow.entities.filter(e=>e.type==='receipt').map(e=>e.id).sort(),['child-batch','own-batch']);
+    }
+   }
+  }finally{delete cookieValues[cookieName];}
+ });
  for(const [file,url] of [['app/api/warehouse/stock/route.ts','/api/warehouse/stock'],['app/api/tasks/route.ts','/api/tasks']]){
   assert.equal((await load(file).GET(new Request(base+url+'?workspace=warehouse-role:central'))).status,403);
  }
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.name','انبار تجهیزات یدکی') WHERE id='separate'").run();
  assert.equal((await (await sessionRoute.GET()).json()).assignedWorkspaces.find(w=>w.id==='warehouse-role:separate').title,'مسئول انبار تجهیزات یدکی');
+ b=await draft([{profileId:'central-store',warehouseIds:['central-old-name','central-parand','separate','second-store']}],'replace');
+ p=await preview(b);saved=await save(b,p,{reviewedRemovals:true});
+ assert.equal(saved.r.status,200,await saved.r.clone().text());
+ const aliasedSession=await (await sessionRoute.GET()).json();
+ const centralHomes=aliasedSession.assignedWorkspaces.filter(workspace=>workspace.title==='مسئول انبار مرکزی');
+ assert.equal(centralHomes.length,1,'Existing assignments under both names show one role');
+ assert.equal(aliasedSession.assignedWorkspaces.length,3,'Independent warehouses keep their own role');
+ const cartable=load('lib/member-cartable.ts');
+ for(const id of ['central-old-name','central-parand']){
+  const scope=await cartable.inventoryWorkspaceScope(aliasedSession,'warehouse-role:'+id);
+  assert.deepEqual(Array.from(scope.ids).sort(),['central-old-name','central-parand'],'Both old routes retain only the authorized central scopes');
+ }
+ const unchanged=await readScoped('app/api/warehouse/stock/route.ts','/api/warehouse/stock?workspace=warehouse-role:separate');
+ assert.deepEqual(unchanged.entries.map(e=>e.item_id).sort(),['child-batch','moved-batch','own-batch']);
+ const centralRecords=sql.prepare("SELECT json_extract(data,'$.parentId') AS parent FROM flow_entities WHERE id IN ('central-old-name','central-parand')").all();
+ assert.deepEqual(centralRecords.map(record=>record.parent),[null,null],'Role deduplication does not create a warehouse hierarchy');
  console.log('PASS automatic named roles, two isolated warehouse homes, separate stock and cartables, rename, warehouse scope validation, managed quarantine and transferred stock.');
  assert.deepEqual(sql.prepare('SELECT * FROM password_accounts WHERE member_id=?').get('worker'),credential,'role updates preserve login credentials');cookieValues[passwordAuth.cookieName]='';
  const reset=load('lib/reset-contract.ts');assert.ok(reset.resetFlowPreserved.includes('member_role_assignment'));

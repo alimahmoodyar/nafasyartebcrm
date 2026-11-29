@@ -1,6 +1,7 @@
 import {warehouseKeeperTitle} from '@/lib/employee-workspaces';
 import {centralKeeperRoot,isCentralWarehouseName,namedKeeperRoot} from '@/lib/warehouse-tree';
 import {mcpActor} from '@/lib/mcp/context';
+import {materialWarehouses} from '@/lib/material-warehouses';
 import {staffMissionProfileWork} from '@/lib/staff-mission-tasks';
 import {runServiceRolePreview,serviceRolePreview} from '@/lib/service-role-preview';
 import {runRepresentativeSample} from '@/lib/representative-sample';
@@ -38,13 +39,14 @@ export async function GET(request:Request){try{
   const work=active?.id===profile.id?await runRepresentativeSample(profileSession(admin,profile.id,[]),async position=>(await profileWork(position)).work):[];
   return json({profile:visibleProfile(profile),work,activeProfile:active?.id||'',buyerChoices:await profileScopeChoices(profile.id),sample:true,unverified:[],personalPreview:false});
  }
- const previewPosition=profileSession(admin,profile.id,[],profile.id==='central-store'?'':buyerId);
+ const previewWarehouses=profile.id==='central-store'&&buyerId?await materialWarehouses():[];
+ const previewPosition=profileSession(admin,profile.id,previewWarehouses,buyerId);
  if(serviceRolePreview(previewPosition)){
   return await runServiceRolePreview(previewPosition,async position=>{
    // Mission preview verifies the administrator separately from the role whose queue it reads.
    const missions=await mcpActor.run(admin,()=>staffMissionProfileWork(position));
    const {work,workHasMore}=await profileWork(position,missions);
-   return json({profile:visibleProfile(profile),work,workHasMore:!!workHasMore,activeProfile:active?.id||'',buyerId:position.profileReview?.buyerId||'',buyerChoices:[],unverified:[],personalPreview:false,sharedApplicationData:true});
+   return json({profile:{...visibleProfile(profile),title:position.profileReview?.title||profile.title},work,workHasMore:!!workHasMore,activeProfile:active?.id||'',buyerId:position.profileReview?.buyerId||'',buyerChoices:[],unverified:[],personalPreview:false,sharedApplicationData:true});
   });
  }
  const templateSync=await syncReceiptTemplates(admin);if(templateSync.needsTaskSync)await syncMaterialTasks();await syncInventoryCounts();

@@ -21,6 +21,7 @@ import {warehouseAccess,flowRole} from './material-flow';
 import {serviceReadDomains} from './service-access';
 import {warehouseLegacySections,warehouseTarget,type WarehouseEntry} from './warehouse-workspace';
 import {shortageRoles} from './handoff-shortage';
+import {hospitalRegistrySpecialist} from './hospital-registry-policy';
 
 const can=(u:Session,kind:Kind,operation:'read'|'write'='read')=>u.isAdmin||u.permissions[operation].includes(kind);
 
@@ -33,6 +34,7 @@ export function canOpenSection(user:Session,s:string):boolean{
  // The inbox is a shared workspace. Showing its entry does not grant access
  // to any task or conversation; the corresponding APIs scope each record.
  if(s==='tasks')return true;
+ if(s==='hospital'&&hospitalRegistrySpecialist(u))return true;
  if(s==='phone-activation'||s==='activation-history')return canOpenPhoneActivation(u);
  if(s==='oxygen-capacity'){
   const roles=buildIntakeRoles(u);

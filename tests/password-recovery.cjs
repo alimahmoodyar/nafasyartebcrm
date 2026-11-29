@@ -220,11 +220,36 @@ const request=(path,method='GET',body,headers={})=>new Request(base+path,{
  smsFetch=async(url,options)=>{
   assert.equal(url,'https://api.sms.ir/v1/send/321');
   assert.equal(options.headers['X-API-KEY'],env.SMSIR_API_KEY);
-  assert.equal(options.redirect,'error');
+  assert.equal(options.method,'GET');
+  assert.equal(options.redirect,'manual');
   return Response.json({status:1,data:{messageId:321,deliveryState:2,mobile:workerMobile,messageText:workerCode}});
  };
  const delivered=await listReport('?entry='+accepted.id);
  assert.deepEqual(await delivered.json(),{deliveryState:2});
+ const deliveryResponse=()=>listReport('?entry='+accepted.id);
+ smsFetch=async()=>Response.json({status:1,data:{messageId:321,deliveryState:null}});
+ assert.deepEqual(await (await deliveryResponse()).json(),{deliveryState:null});
+ smsFetch=async()=>Response.json({status:12,message:workerMobile},{status:403});
+ const denied=await deliveryResponse();
+ assert.equal(denied.status,502);
+ const deniedBody=await denied.json();
+ assert.match(deniedBody.error,/IP.*HTTP 403.*12/);
+ assert.ok(!JSON.stringify(deniedBody).includes(workerMobile));
+ smsFetch=async()=>new Response(null,{status:302,headers:{Location:'https://example.invalid/private'}});
+ const redirect=await deliveryResponse();
+ assert.equal(redirect.status,502);
+ const redirectedBody=await redirect.json();
+ assert.match(redirectedBody.error,/HTTP 302/);
+ assert.ok(!redirectedBody.error.includes('example.invalid'));
+ for(const [code,message] of [['ENOTFOUND',/نشانی پنل/],['CERT_HAS_EXPIRED',/اتصال امن/],['UND_ERR_CONNECT_TIMEOUT',/مهلت پاسخ/]]){
+  smsFetch=async()=>{throw new Error('fetch failed',{cause:{code,message:env.SMSIR_API_KEY}});};
+  const failure=await deliveryResponse();
+  assert.equal(failure.status,503);
+  const failureBody=await failure.json();
+  assert.match(failureBody.error,message);
+  assert.match(failureBody.error,/وضعیت تحویل نامشخص است/);
+  assert.ok(!JSON.stringify(failureBody).includes(env.SMSIR_API_KEY));
+ }
  const storedReports=sql.prepare("SELECT data FROM flow_entities WHERE type='sms_attempt_report'").all().map(row=>JSON.parse(row.data));
  const rawReports=JSON.stringify(storedReports);
  for(const secret of [adminSetup.backupCode,workerMobile,adminMobile,workerProof.token,workerPassword,env.SMSIR_API_KEY])assert.ok(!rawReports.includes(secret));
