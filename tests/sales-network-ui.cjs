@@ -53,6 +53,21 @@ async function run(){
  reset('staff');assert.ok(!button(cards()[0],'تخصیص خریدار به کارشناس'));reset('manager');button(cards()[0],'تخصیص خریدار به کارشناس').props.onClick();assert.deepEqual(assignedIds,['representative']);assert.equal(requests.filter(r=>r.method==='POST').length,0,'Assignment shortcut only navigates to existing buyer');assert.ok(!button(cards()[1],'تخصیص خریدار به کارشناس'),'Referrer is not a buyer for sale');currentFixture.agents[0].data.active=false;assert.ok(!button(cards()[0],'تخصیص خریدار به کارشناس'),'Inactive buyer cannot be assigned');
  reset('manager',true);let merged=render('representative',false,{embedded:true,profileContent:jsx('div',{children:'IDENTITY_FILE_TOOLS'})});assert.ok(text(merged).includes('IDENTITY_FILE_TOOLS'));assert.ok(!text(merged).includes('شرایط عمومی فروش و نسخه‌ها'));assert.ok(!button(merged,'تعریف نسخه جدید الگوی فروش'),'General templates are in their own workspace');
  reset('staff',true);merged=render('representative',false,{embedded:true,readOnly:true});for(const label of ['ثبت تماس یا بازدید','درخواست همکاری یا پشتیبانی','پیگیری درخواست'])assert.ok(!button(merged,label),'Report-only dossier hides '+label);assert.ok(text(merged).includes('ارتباط قبلی با نماینده'));assert.ok(text(merged).includes('خرید ۱۰۰۱'));
+ reset('staff',true);
+ const sections=Object.fromEntries(['identity','contract','guarantees','credit','sales','payments'].map(key=>[key,jsx('div',{children:'PANEL_'+key})]));
+ const unified=()=>render('representative',false,{embedded:true,sections});
+ for(const [label,content] of [['شناسنامه و حساب ورود','PANEL_identity'],['قرارداد نمایندگی','PANEL_contract'],['ضمانت‌ها','PANEL_guarantees'],['اعتبار خرید','PANEL_credit'],['فروش و مرجوعی','PANEL_sales'],['حساب و پرداخت‌ها','PANEL_payments'],['تماس و پیگیری','ثبت تماس یا بازدید'],['سابقه پرونده','ارتباط قبلی با نماینده']]){
+  button(unified(),label).props.onClick();assert.ok(text(unified()).includes(content));assert.equal(button(unified(),label).props['aria-pressed'],true);
+ }
+ assert.equal(requests.filter(r=>r.method==='POST').length,0);
+ const home={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/home-sales-dashboard.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports:home,require:requireModule});
+ const links=[['نمایندگان','sales','sales-view:profiles'],['سفارش جدید','sales','sales-view:new_order'],['سفارش‌ها','sales','sales-view:orders'],['مرجوعی','sales-returns',''],['سرنخ','sales','sales-view:leads'],['گزارش','sales','sales-view:home'],['فایل فروش','sales','sales-view:resources'],['مأموریت','personnel','missions:']].map(([title,section,target])=>({title,section,target}));
+ let dest;slots=[];const dashboard=()=>{cursor=0;return home.HomeSalesDashboard({links,work:[{id:'1',title:'بررسی درخواست',section:'sales',target:'sales-view:profiles:123'}],count:1,onNavigate:(...args)=>{dest=args}})};
+ const initialHome=text(dashboard());assert.ok(initialHome.indexOf('مأموریت‌های کاری')<initialHome.indexOf('کارتابل'));assert.ok(initialHome.indexOf('کارتابل')<initialHome.indexOf('کارهای فرایندی باز'));
+ button(dashboard(),'نمایندگان فروش خانگی').props.onClick();assert.deepEqual(dest,['sales','sales-view:profiles']);
+ button(dashboard(),'فروش و سفارش‌ها').props.onClick();button(dashboard(),'مرجوعی').props.onClick();assert.deepEqual(dest,['sales-returns','']);
+ button(dashboard(),'بررسی درخواست').props.onClick();assert.deepEqual(dest,['sales','sales-view:profiles:123']);
+ console.log('PASS five grouped role entries, scoped navigation, cartable after shortcuts, active-work deep link and eight independently selectable dossier panels.');
  reset('viewer');assert.ok(text(render('',true)).includes('فقط در دسترسی مدیر فروش'));assert.ok(!nodes('',true).some(n=>n.type==='form'));
  console.log('PASS sales dossier UI: readable three-section cards, empty history/invoices, representative versus referral commission, exact BigInt balances and debt aging, record-specific history, role-specific existing actions/drafts, no writes on opening, one contact submit and selected-buyer filtering.');
 }

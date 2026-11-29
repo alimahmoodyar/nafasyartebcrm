@@ -3,6 +3,7 @@ import {PersonnelAdminPanel} from './personnel-admin-panel';
 import {AssetsPanel} from './assets-panel';
 import {IncomingQcScanner} from './incoming-qc-scanner';
 import {warehouseTarget} from '@/lib/warehouse-workspace';
+import {HomeSalesDashboard} from './home-sales-dashboard';
 import {ServiceExpertDashboard} from './service-expert-dashboard';
 import {DriverDashboard} from './driver-dashboard';
 import {useEffect,useRef,useState} from 'react';
@@ -84,6 +85,10 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
  const salesScope=snapshot?.profile.id==='home-sales'||snapshot?.profile.id==='sales-representative';
  const scopedBuyer=snapshot?.buyerChoices?.find(choice=>choice.id===snapshot.buyerId)?.name;
  if(snapshot&&['home-service-customer-support','home-service-technician'].includes(snapshot.profile.id)&&officeServiceDashboard&&!choosing)return <>{officeServiceDashboard}</>;
+ if(snapshot?.profile.id==='home-sales'&&!choosing){
+  const work=assigned?(assigned.tasks||[]).map(row=>({id:row.id,title:row.title,section:row.kind==='position'?row.source.section||'tasks':row.source.data?.sourceSection||'tasks',target:row.kind==='position'?row.source.target:row.source.data?.sourceId})):snapshot.work;
+  return <>{!assigned&&<div className="tools"><button className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button><button className="btn" onClick={()=>void open(snapshot.profile,true)}>{scopedBuyer||'انتخاب پرونده برای آزمون'}</button></div>}<HomeSalesDashboard links={snapshot.profile.links} work={work} count={assigned?.count??work.length} error={assigned?.error||error} loading={assigned?.loading} onNavigate={onNavigate}/></>;
+ }
  if(snapshot?.profile.id==='home-service'&&!choosing)return <ServiceExpertDashboard headerScan phoneActivation={snapshot.profile.links.some(link=>link.section==='phone-activation')} taskCount={assigned?.count??snapshot.work.length} user={user} onNavigate={onNavigate}/>;
  if(id==='home-service'&&!snapshot&&!error&&!choosing)return <section className="panel inside" role="status">در حال دریافت پنل کارشناس…</section>;
  if(snapshot?.profile.id==='personnel-hr'&&!choosing)return <PersonnelAdminPanel onNavigate={onNavigate}/>;

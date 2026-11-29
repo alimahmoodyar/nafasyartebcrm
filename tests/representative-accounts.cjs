@@ -89,6 +89,40 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const logins=sql.prepare("SELECT a.must_change FROM password_accounts a JOIN app_members m ON m.id=a.member_id WHERE json_extract(m.permissions,'$.salesAgentId')=?").all(legacy);assert.equal(logins.length,1);assert.equal(logins[0].must_change,1);
  assert.equal((await login.POST(req('/api/auth/login',{username:legacyNational,password:legacyMobile}))).status,200);
  assert.ok(!JSON.stringify(sql.prepare("SELECT payload FROM inventory_operations WHERE kind LIKE 'sales_rep_enrollment_%'").all()).includes(legacyMobile));
+ const applicationId=crypto.randomUUID();
+ const application=(mode,revision,actor,extra={})=>post(sales,'/api/sales',{id:crypto.randomUUID(),confirmed:true,agentId:applicationId,mode,revision,...extra},actor);
+ const createApplication={mode:'rep_application_create',id:applicationId,confirmed:true,name:'New outlet'};
+ assert.equal((await post(sales,'/api/sales',createApplication,reader)).status,403);
+ assert.equal((await post(sales,'/api/sales',createApplication,homeExpert)).status,200);
+ assert.equal((await post(sales,'/api/sales',createApplication,homeExpert)).data.id,applicationId);
+ const desk=async(actor)=>(await ctx.run(actor,()=>sales.GET(new Request(origin+'/api/sales')))).json();
+ const before=await desk(homeExpert);assert.ok(before.applications.some(a=>a.id===applicationId));assert.ok(!before.agents.some(a=>a.id===applicationId));
+ assert.ok(!(await desk(reader)).applications.some(a=>a.id===applicationId));
+ assert.equal((await application('rep_enrollment_save',1,homeExpert,{name:'Partial outlet',contact:'Contact'})).status,200);
+ const newFields={...fields,nationalId:'0018834567',mobile:'09121110047',name:'Complete outlet',province:'تهران',city:'تهران'};
+ assert.equal((await application('rep_enrollment_submit',2,homeExpert,newFields)).status,200);
+ assert.ok(sql.prepare("SELECT 1 FROM duty_runs WHERE json_extract(data,'$.sourceId')=? AND state='open'").get('sales-view:profiles:'+applicationId));
+ assert.equal(sql.prepare("SELECT 1 FROM password_accounts WHERE username=?").get(newFields.nationalId),undefined);
+ assert.equal((await application('rep_enrollment_approve',3,manager)).status,200);
+ const after=await desk(homeExpert);assert.ok(!after.applications.some(a=>a.id===applicationId));assert.ok(after.agents.some(a=>a.id===applicationId&&a.data.active&&a.data.city==='تهران'));
+ assert.equal((await login.POST(req('/api/auth/login',{username:newFields.nationalId,password:newFields.mobile}))).status,200);
+ const docs=load('app/api/sales/files/route.ts');
+ async function uploadContract(actor,previousId='',overrides={}){
+  const form=new FormData(),id=crypto.randomUUID();
+  form.set('file',new File(['contract body'],'contract.pdf'));
+  form.set('metadata',JSON.stringify({confirmed:true,id,agentId:applicationId,title:'Agreement',agencyContract:{number:'C-1',start:'2026-01-01',end:'2026-12-31',previousId,...overrides}}));
+  const response=await ctx.run(actor,()=>docs.POST(new Request(origin+'/api/sales/files',{method:'POST',headers:{origin},body:form})));
+  return {status:response.status,data:await response.json(),id};
+ }
+ const initial=await uploadContract(homeExpert);assert.equal(initial.status,201,JSON.stringify(initial));
+ assert.notEqual((await uploadContract(reader,initial.id)).status,201);
+ assert.notEqual((await uploadContract(homeExpert,'')).status,201);
+ assert.notEqual((await uploadContract(homeExpert,initial.id,{end:'2025-01-01'})).status,201);
+ const renewal=await uploadContract(homeExpert,initial.id,{number:'C-2',start:'2027-01-01',end:'2027-12-31'});assert.equal(renewal.status,201,JSON.stringify(renewal));
+ const contractFiles=(await desk(homeExpert)).files.filter(f=>f.data.agentId===applicationId);assert.equal(contractFiles.length,2);assert.equal(contractFiles.find(f=>f.id===renewal.id).data.agencyContract.previousId,initial.id);
+ const download=actor=>ctx.run(actor,()=>docs.GET(new Request(origin+'/api/sales/files?id='+renewal.id)));
+ assert.equal(await (await download(homeExpert)).text(),'contract body');assert.notEqual((await download(reader)).status,200);
+ console.log('PASS new dossier drafts outside operational buyers, manager task, activation, first login, private contract registration and renewal with stale renewal rejection.');
  console.log('PASS legacy sales enrollment, approval cartable, return, conflicting ID rollback, existing history, scoped first login and replay.');
  // Replace an attached login only at approval, including when both accounts use the same national ID.
  const agency='existing-login-dossier',oldId='original-sales-login',replacementNational='0078123456',oldPassword='Previous-password-82';

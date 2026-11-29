@@ -1,11 +1,12 @@
 import {storedAccessPermissions,type Session} from './permissions';
 import {env} from 'cloudflare:workers';
+import {normalizeIranLocation} from './iran-locations';
 import {memberId} from './duties';
 import {homeSalesStaff,salesManager,salesStaff} from './sales-access';
-import {salesFail,sreq,stxt} from './sales';
+import {salesDecode,salesScope,salesFail,sreq,stxt} from './sales';
 import {automaticRepresentativeAccount,representativeIdentity} from './representative-account';
 
-export const enrollmentActions={rep_enrollment_submit:'ارسال پرونده نماینده برای ساخت حساب',rep_enrollment_approve:'تأیید و ساخت حساب نماینده',rep_enrollment_return:'برگشت پرونده نماینده برای اصلاح'};
+export const enrollmentActions={rep_application_create:'ایجاد پیش‌نویس نماینده فروش',rep_enrollment_save:'ذخیره پیش‌نویس پرونده',rep_enrollment_submit:'ارسال پرونده نماینده برای ساخت حساب',rep_enrollment_approve:'تأیید و ساخت حساب نماینده',rep_enrollment_return:'برگشت پرونده نماینده برای اصلاح'};
 export const salesAccountScope="status!='deleted' AND (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?)";
 const draftKey=(id:string)=>'rep-sales-enrollment:'+id;
 
@@ -16,11 +17,16 @@ export async function enrollmentExpert(db:D1Database,u:Session){
  const mid=await memberId(u);
  return !!mid&&!!await db.prepare("SELECT 1 FROM flow_entities f,json_each(f.data,'$.bindings') b WHERE f.id=? AND f.type='member_role_assignment' AND json_extract(b.value,'$.profileId')='home-sales'").bind('member-role-assignment:'+mid).first();
 }
+export async function enrollmentRecord(db:D1Database,u:Session,id:string){
+ const row=await db.prepare("SELECT * FROM flow_entities WHERE type='sales_rep_application' AND id=?").bind(id).first();
+ if(!row)return salesScope(u,id);
+ const a=salesDecode(row);if(u.profileReview?.buyerId&&u.profileReview.buyerId!==id)salesFail('پرونده در دسترسی شما نیست.',404);await rights(db,u,a);return a;
+}
 async function rights(db:D1Database,u:Session,a:any){
  const mid=await memberId(u), manager=salesManager(u);
  const expert=!!mid&&mid===a.data.ownerId&&await enrollmentExpert(db,u);
  const reviewer=manager&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid);
- if(!['representative','reseller'].includes(a.data.kind||'representative')||!a.data.active||(!expert&&!reviewer))salesFail('دسترسی به تکمیل این پرونده ندارید.',403);
+ if(!['representative','reseller'].includes(a.data.kind||'representative')||(!a.data.active&&a.type!=='sales_rep_application')||(!expert&&!reviewer))salesFail('دسترسی به تکمیل این پرونده ندارید.',403);
  return {expert,reviewer,mid};
 }
 async function pendingFields(db:D1Database,id:string){
@@ -42,7 +48,7 @@ async function enrollmentSnapshot(db:D1Database,u:Session,a:any){
  const done=linked&&flow?.state==='approved'&&flow.accountId===linked.id;
  const view={state:['pending','returned'].includes(flow?.state)?flow.state:linked?'linked':'available',accountStatus:linked?.status,previousAccount:linked&&!done?linked.name:null,revision:a.revision,
   canSubmit:access.expert&&!done&&flow?.state!=='pending',canReview:access.reviewer&&flow?.state==='pending'&&flow.submittedBy!==u.userId&&(!access.mid||flow.submitterMember!==access.mid),
-  reason:flow?.reason||'',fields:done?null:draft||{name:a.data.name||'',contact:a.data.contact||'',mobile:linked?'':a.data.mobile||(/^09/.test(a.data.phone||'')?a.data.phone:''),nationalId:linked?'':a.data.nationalId||'',address:a.data.address||''}};
+  reason:flow?.reason||'',fields:done?null:draft||{province:a.data.province||'',city:a.data.city||'',name:a.data.name||'',contact:a.data.contact||'',mobile:linked?'':a.data.mobile||(/^09/.test(a.data.phone||'')?a.data.phone:''),nationalId:linked?'':a.data.nationalId||'',address:a.data.address||''}};
  return {view,linked};
 }
 export async function readSalesEnrollment(db:D1Database,u:Session,a:any){
@@ -67,12 +73,20 @@ function retireSalesLogin(db:D1Database,old:PreviousMember,agentId:string,newId:
 export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any,now:string,members:{id:string;status:string;permissions:string}[]){
  const {view,linked}=await enrollmentSnapshot(db,u,a),previous=a.data.profileEnrollment||{};
  const statements:D1PreparedStatement[]=[],next={...a.data};
- if(b.mode==='rep_enrollment_submit'){
+ function location(){
+  try{return normalizeIranLocation(b.province,b.city,a.data)}catch(e){return salesFail((e as Error).message,400)}
+ }
+ if(b.mode==='rep_enrollment_save'){
+  if(!view.canSubmit)salesFail('ویرایش این پرونده مجاز نیست.',403);
+  const fields={...location(),name:sreq(b.name,200),contact:stxt(b.contact||'',200),nationalId:stxt(b.nationalId||'',20),mobile:stxt(b.mobile||'',20),address:stxt(b.address||'',2000)};
+  statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'rep_sales_enrollment',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated WHERE flow_entities.type='rep_sales_enrollment'").bind(draftKey(a.id),JSON.stringify(fields),now,now));
+  if(a.type==='sales_rep_application')next.name=fields.name;
+ }else if(b.mode==='rep_enrollment_submit'){
   if(!view.canSubmit)salesFail('پرونده در انتظار بررسی است.',409);
   const submitterMember=await memberId(u);
   const hasReviewer=members.some(m=>m.status==='active'&&m.id!==submitterMember&&(!a.data.managerId||m.id===a.data.managerId)&&salesManager({isAdmin:false,permissions:storedAccessPermissions(m.permissions)} as Session));
   if(!hasReviewer)salesFail('مدیر فروش فعال برای بررسی این پرونده پیدا نشد. مدیر مسئول نماینده را در تخصیص خریداران بررسی کنید.',409);
-  const fields={name:sreq(b.name,200),contact:sreq(b.contact,200),...representativeIdentity(b.nationalId,b.mobile),address:stxt(b.address??a.data.address??'',2000)};
+  const fields={...location(),name:sreq(b.name,200),contact:sreq(b.contact,200),...representativeIdentity(b.nationalId,b.mobile),address:stxt(b.address??a.data.address??'',2000)};
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'rep_sales_enrollment',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated,revision=flow_entities.revision+1 WHERE flow_entities.type='rep_sales_enrollment'").bind(draftKey(a.id),JSON.stringify(fields),now,now));
   next.profileEnrollment={state:'pending',submittedBy:u.userId,submitterMember,submittedAt:now,replaces:linked?.id||null};
  }else{
@@ -86,7 +100,7 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
    const account=await automaticRepresentativeAccount(db,{agentId:a.id,name:fields.contact,nationalId:fields.nationalId,mobile:fields.mobile,kind:'sales',active:true},u.userId,now,linked?.id);
    accountId=account.summary.memberId;
    if(linked)statements.push(...retireSalesLogin(db,linked,a.id,accountId,u.userId,now));
-   Object.assign(next,fields);
+   Object.assign(next,fields,{active:true});
    statements.push(...account.statements,db.prepare("DELETE FROM flow_entities WHERE id=? AND type='rep_sales_enrollment'").bind(draftKey(a.id)));
   }
   next.profileEnrollment={...previous,state:approved?'approved':'returned',...(approved?{accountId}:{}),reviewedBy:u.userId,reviewedAt:now,reason:approved?'':sreq(b.notes,1000)};

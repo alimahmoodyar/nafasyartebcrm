@@ -29,7 +29,7 @@ export function SalesBuyerDirectory({agents,members,initialBuyerId='',createActi
    </form>
    <p role="status">{rows.length.toLocaleString('fa-IR')} پرونده از {agents.length.toLocaleString('fa-IR')}</p>
    <div className="sales-buyer-directory-list">{rows.map(a=><article data-pair-row={JSON.stringify(a.id)} className="sales-buyer-directory-card" key={a.id}>
-    <div className="sales-partner-heading"><h4>{a.data.name}</h4><span className="badge">{a.data.active?'فعال':'غیرفعال'}</span></div>
+    <div className="sales-partner-heading"><h4>{a.data.name}</h4><span className="badge">{a.type==='sales_rep_application'?({pending:'در انتظار مدیر',returned:'برگشت برای اصلاح'}[a.data.profileEnrollment?.state as 'pending'|'returned']||'پیش‌نویس'):a.data.active?'فعال':'غیرفعال'}</span></div>
     <p>{partnerKinds[a.data.kind||'representative']||'خریدار'}{a.data.province&&' · '+a.data.province}{a.data.city&&' / '+a.data.city}</p>
     {(a.data.contact||a.data.mobile||a.data.phone)&&<p>{a.data.contact} · <bdi>{a.data.mobile||a.data.phone}</bdi></p>}
     <p className="subtle">کارشناس: {owner(a)}</p>

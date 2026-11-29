@@ -28,7 +28,7 @@ export async function syncSalesTasks(){
  const collisions=bankAmbiguities(bankRows).filter(({assessment})=>assessment.candidates.some(candidate=>bankReviews.has(candidate.id)));
  const competing=new Set(collisions.flatMap(({assessment})=>assessment.candidates.filter(candidate=>bankReviews.has(candidate.id)).map(candidate=>candidate.id)));
  for(const {row,assessment} of collisions)task(null,'bank-conflict:'+row.id,'مغایرت واریز بانکی',today,'finance',assessment.reason,salesBankRowTarget+row.id,'','','sales-bank');
- for(const a of rows.filter(r=>r.type==='sales_agent'&&r.data.active)){
+ for(const a of rows.filter(r=>r.type==='sales_agent'&&r.data.active||r.type==='sales_rep_application')){
   const enrollment=a.data.profileEnrollment;
   if(enrollment?.state==='pending'){
    for(const m of members.filter(m=>m.id!==enrollment.submitterMember&&(!a.data.managerId||m.id===a.data.managerId)&&salesManager({isAdmin:false,permissions:m.permissions} as any))){
@@ -36,6 +36,7 @@ export async function syncSalesTasks(){
    }
   }
   if(enrollment?.state==='returned'&&a.data.ownerId)task(a,'rep-correction:'+a.id,'اصلاح پرونده نماینده',enrollment.reviewedAt.slice(0,10),'staff',enrollment.reason,'sales-view:profiles:'+a.id,'',a.data.ownerId);
+  if(a.type==='sales_rep_application')continue;
   const own=rows.filter(r=>r.data.agentId===a.id),account=salesAccounts(rows,a.id,today);
   if(a.data.custodyRecall?.state==='open'){
    const held=heldSalesCustody(rows,a.id),target='sales-view:custody:'+a.id,due=a.data.custodyRecall.requestedDay;

@@ -139,7 +139,7 @@ async function post(request:Request){try{checkOrigin(request);const u=await requ
 const getWithSample=withRepresentativeSample(get);
 export async function GET(request?:Request){try{
  const u=await session();
- if(u.profileReview?.id==='technical'){
+ if(u.profileReview&&['technical','finance-director'].includes(u.profileReview.id)){
   // Mission lookup verifies the signed-in administrator before entering the narrowed preview scope.
   const missions=await staffMissionProfileWork(u);
   return runServiceRolePreview(u,()=>get(request,missions));
