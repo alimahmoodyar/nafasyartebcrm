@@ -1,3 +1,8 @@
+## 2026-11-29 — Central warehouse receiving and outbound checks
+
+- Reproduced a lost receive response on release 91. Replaying the same operation acknowledged the write but omitted the receipt, leaving the warehouse user without the just-created label. The existing receipt report now resolves the original receipt on an exact same-account retry within its warehouse scope. Receipt, stock and QC writes remain once-only. HTTP and MCP use the same handler. No new migration.
+- Verified synthetic receipt replay in API and form, partial QC and shelving, opening counts and concurrent rollback, purchase returns, stock and inter-warehouse transfers, line custody, finished-goods receipt, dispatch and package receipts. The legacy `production` test still stops at its old product-activation fixture. Company warehouse assignments, actual quantities and first real transactions remain for on-site confirmation.
+
 ## 2026-11-24 — Single account control in the top bar
 
 The account profile and development-request controls have distinct React keys scoped to the same account. The regression check counts visible controls after loading the profile photo and switching between the administrator home and role previews.

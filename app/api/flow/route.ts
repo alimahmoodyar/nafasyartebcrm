@@ -40,6 +40,7 @@ import {materialAccountingCode,materialAccountingKey,materialAccountingSql,nextM
 import {normalizePartCode,receiptDay,suggestBatchNumber} from '@/lib/batch-number';
 import {tehranDay,serialPrefix,nextSerials} from '@/lib/serials';
 import {boundedBody} from '@/lib/firmware-storage';
+const registeredBatchLabel='شماره بچ ثبت‌شده';
 function placementNote(value:unknown){if(value===undefined)return '';if(typeof value!=='string'||value.length>500)throw new AccessError('یادداشت محل حداکثر ۵۰۰ نویسه است.',400);return value.trim()}
 const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
 const text=(s:unknown,max=4000)=>{if(typeof s!=='string'||s.length>max)fail('متن معتبر نیست.');return (s as string).trim()};
@@ -78,6 +79,25 @@ async function previewPOST(request:Request){try{
   if(mode==='material'){
    const audit=await db.prepare("SELECT json_extract(after,'$.materialId') AS materialId FROM access_audit WHERE target=? AND actor=? AND action='flow_material'").bind(id,u.userId).first<{materialId:string|null}>();
    return json({saved:true,repeated:true,materialId:audit?.materialId||'material:'+normalizePartCode(b.code)});
+  }
+  if(mode==='receipt'){
+   // The receipt form keeps the original batch code even if its printed label is later corrected.
+   const saved=await db.prepare(`SELECT receipt.id AS receiptId,
+    json_extract(receipt.data,'$.warehouseId') AS warehouseId,
+    note.id AS observationId, review.id AS quantityObservationId
+    FROM flow_entities form JOIN json_each(form.data,'$.rows') AS row
+    JOIN flow_entities receipt ON receipt.id='batch:'||json_extract(row.value,'$.value') AND receipt.type='receipt'
+    LEFT JOIN flow_entities note ON note.id=? AND note.type='receipt_observation'
+    LEFT JOIN flow_entities review ON review.id=? AND review.type='receipt_observation'
+    WHERE form.id=? AND form.type='form_record' AND json_extract(form.data,'$.target')='flow.receipt'
+    AND json_extract(row.value,'$.label')=?`)
+    .bind('receipt-observation:'+id,'receipt-observation:'+id+':quantity','form-report:'+id,registeredBatchLabel)
+    .first<{receiptId:string;warehouseId:string;observationId:string|null;quantityObservationId:string|null}>();
+   if(saved&&(u.isAdmin||warehouseMember(u,(await warehouseDirectory()).find(w=>w.id===saved.warehouseId),'inventory'))){
+    return json({saved:true,repeated:true,receiptId:saved.receiptId,reportId:id,...(b.receiptVersion===2?{
+     observationId:saved.observationId||'',quantityObservationId:saved.quantityObservationId||'',quantityReview:!!saved.quantityObservationId
+    }:{})});
+   }
   }
   return json({saved:true,repeated:true});}
  let materialResult:Record<string,unknown>={};const stmts:D1PreparedStatement[]=[],guards:string[]=[],params:any[]=[],checks:D1PreparedStatement[]=await supplyLock(db,id);
@@ -227,7 +247,8 @@ async function previewPOST(request:Request){try{
  const subcontract=b.subcontractId?await prepareSubcontractReceipt(b,m,quantity,batchId,id,now):null;if(subcontract){checks.push(...subcontract.checks);stmts.push(...subcontract.writes);}
  const data={partCode:m.data.code,part:m.data.name,date:day,code,quantity:String(quantity/1000),unit:m.data.unit,status:'قرنطینه',supplier:purchaseOrder?needed(purchaseOrder.data.supplier):simplified?'':needed(b.supplier),maker:text(b.maker||'',200),manufacturerLot:text(b.manufacturerLot||'',200),purchase:text(b.purchase||'',200),notes:simplified?'':text(b.notes||''),specs:text(simplified?m.data.specs||'':b.specs??m.data.specs),batchScheme:'part-jalali-v1',expiry};
  stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").bind(batchId,JSON.stringify(data),now),db.prepare('INSERT INTO inventory_batches(batch_id,part_code,unit,created) VALUES(?,?,?,?)').bind(batchId,m.data.code,m.data.unit,now));entry(batchId,'quarantine',quantity);
- reportBody={...b,supplier:data.supplier,specs:data.specs,warehouseId:placement.warehouseId||'',quarantineWarehouseId:placement.quarantineWarehouseId,quarantineWarehouseName:placement.quarantineWarehouseName,qcOwner:placement.qcOwner};reportExtra=[{label:'شماره بچ ثبت‌شده',value:code},{label:'واحد کالا',value:m.data.unit},{label:'نسخه معیارهای کالا',value:String(m.revision)}];
+ reportBody={...b,supplier:data.supplier,specs:data.specs,warehouseId:placement.warehouseId||'',quarantineWarehouseId:placement.quarantineWarehouseId,quarantineWarehouseName:placement.quarantineWarehouseName,qcOwner:placement.qcOwner};reportExtra=[{label:registeredBatchLabel,value:code},{label:'واحد کالا',value:m.data.unit},{label:'نسخه معیارهای کالا',value:String(m.revision)}];
+ materialResult={receiptId:batchId};
  const purchaseHold=!exchange&&purchaseOrder&&(!replacementFor&&orderExcess>0||purchaseOrder.data.materialId!==m.id||purchaseOrder.data.unit!==m.data.unit)?{reason:purchaseOrder.data.materialId!==m.id?'کالای متفاوت با سفارش':'اضافه‌دریافت یا مغایرت واحد',at:now,orderId:purchaseOrder.id}:null;
  if(purchaseOrderId&&!purchaseHold&&!exchange)stmts.push(...await allocatePurchaseReceipt(purchaseOrderId,batchId,quantity));
  let observationId='',quantityObservationId='',deliveryClue:any=null,receiptComparison:any=null;
