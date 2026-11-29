@@ -1,7 +1,7 @@
 import {accessResponse,checkOrigin,requireAdmin,AccessError} from '@/lib/authorization';
 import {panelConfig,publicFields,savePanel} from '@/lib/sms-panel';
 import {boundedBody} from '@/lib/firmware-storage';
-import {confirmPublicWarranty,publicWarrantyReady,requestPublicWarranty,publicWarrantySmsTestReady,sendPublicWarrantyTestSms} from '@/lib/public-warranty';
+import {publicWarrantyReady,requestPublicWarranty,publicWarrantySmsTestReady,sendPublicWarrantyTestSms} from '@/lib/public-warranty';
 
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 async function smsTestAdmin(){
@@ -20,7 +20,6 @@ export async function POST(request:Request){
   const body=JSON.parse(new TextDecoder().decode(await boundedBody(request,4000)));
   const client=(request.headers.get('cf-connecting-ip')||request.headers.get('x-real-ip')||'shared').slice(0,64);
   if(body?.mode==='request'){stage='send';return reply(await requestPublicWarranty(body.details,client));}
-  if(body?.mode==='confirm'){stage='confirm';return reply(await confirmPublicWarranty(body.details,body.token,body.code,client));}
   if(body?.mode==='panel-settings'||body?.mode==='save-panel'){
    await smsTestAdmin();
    return reply(body.mode==='save-panel'?await savePanel(body):publicFields(await panelConfig()));

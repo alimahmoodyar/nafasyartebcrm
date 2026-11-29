@@ -10,7 +10,16 @@ async function handle(request?:Request){
   if(request)checkOrigin(request);
   const user=await requireAdmin();
   if(user.rolePreview||user.profileReview)throw new AccessError('با حساب مدیر وارد شوید.',403);
-  if(request?.method==='POST')return reply(await sendPublicWarrantyTestSms());
+  if(request?.method==='POST'){
+   const test=new URL(request.url).searchParams.get('test');
+   if(test===null)return reply(await sendPublicWarrantyTestSms());
+   if(test!=='warranty-link')return reply({error:'نوع تست پیامک معتبر نیست.'},400);
+   // checkOrigin above already matched this browser origin to the site or its reverse proxy.
+   const origin=new URL(request.headers.get('origin')!);
+   if(origin.protocol!=='https:')return reply({error:'برای تست لینک، بخش پیامک را با آدرس امن سایت باز کنید.'},400);
+   const warrantyLink=new URL('/warranty/activate',origin).href;
+   return reply({...await sendPublicWarrantyTestSms(warrantyLink),warrantyLink});
+  }
   if(!request)return reply(publicFields(await panelConfig()));
   const body=JSON.parse(new TextDecoder().decode(await boundedBody(request,4000)));
   if(!body||typeof body!=='object'||Array.isArray(body))return reply({error:'اطلاعات تنظیمات معتبر نیست.'},400);

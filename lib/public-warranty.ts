@@ -12,12 +12,11 @@ import {WARRANTY_CODE_ISSUED} from './warranty';
 
 const channel='public-warranty';
 const label='فعال‌سازی از سایت نفس‌یار';
-const ticketType='public_warranty_challenge';
+const issuanceType='public_warranty_issuance';
 const settings=()=>env as typeof env & {PUBLIC_WARRANTY_ACTIVATION?:string;PUBLIC_WARRANTY_TEST_MOBILE?:string;PUBLIC_WARRANTY_TEST_SERIAL?:string};
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status);};
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 const contactSupport=()=>fail('این دستگاه برای فعال‌سازی اینترنتی آماده نیست. با پشتیبانی نفس‌یار تماس بگیرید.',409);
-const validTicket=(token:unknown)=>typeof token==='string'&&/^[a-f0-9]{64}$/.test(token);
 const localizedDate=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'});
 
 export async function publicWarrantyReady(){
@@ -55,9 +54,22 @@ async function candidate(serial:string){
  const savedProduct=row?product(row.id,row.payload):null,months=found.result.months??savedProduct?.months;
  if(months===undefined||months<1)return contactSupport();
  const selected={id:found.productId,name:found.result.productName||savedProduct?.name||'',model:found.result.model||savedProduct?.model||'',code:savedProduct?.code||'',months};
- return {found,device:found.device,row,selected,snapshot:await hash(JSON.stringify([found.snapshot,row?.payload]))};
+ return {found,device:found.device,row,selected};
 }
-type Ticket={state:'sending'|'sent'|'complete';expires:string;fingerprint:string;snapshot:string;result?:{activatedDay:string;activationCode:string;welcomeStatus:'pending'|'sent'|'unconfirmed'}};
+type SmsStatus='pending'|'sent'|'unconfirmed';
+type Issuance={
+ fingerprint:string;
+ activatedDay:string;
+ codeStatus:SmsStatus;
+ welcomeStatus:SmsStatus;
+ sendingAt?:string;
+};
+const result=(issuance:Issuance,mobile:string)=>({
+ activatedDay:issuance.activatedDay,
+ mobileLast4:mobile.slice(-4),
+ codeStatus:issuance.codeStatus,
+ welcomeStatus:issuance.welcomeStatus,
+});
 
 async function preparePilotDevice(serial:string){
  const {PUBLIC_WARRANTY_TEST_MOBILE:mobile,PUBLIC_WARRANTY_TEST_SERIAL:testSerial}=settings();
@@ -70,67 +82,92 @@ async function preparePilotDevice(serial:string){
  ]);
 }
 
-export async function requestPublicWarranty(raw:unknown,client:string){
- if(!await publicWarrantyReady())fail('ارسال پیامک فعال‌سازی فعلاً در دسترس نیست.',503);
- const details=input(raw);
- await rate('client',client,10,600000);
- await preparePilotDevice(details.serial);
- const target=await candidate(details.serial);
- await rate('serial',details.serial,3,3600000);
- await rate('mobile',details.customer.mobile,4,3600000);
- await rate('send','global',80,3600000);
- const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
- const id=ticketType+':'+await hash(token),now=new Date().toISOString();
- const ticket:Ticket={state:'sending',expires:new Date(Date.now()+10*60000).toISOString(),fingerprint:await hash(token+JSON.stringify(details)),snapshot:target.snapshot};
+async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:string){
  const db=storage();
- // Expired challenges remain unusable even if this bounded cleanup is unavailable.
- await db.prepare("DELETE FROM flow_entities WHERE id IN (SELECT id FROM flow_entities WHERE type=? AND json_extract(data,'$.expires')<? LIMIT 20)").bind(ticketType,now).run().catch(()=>{});
- await db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(id,ticketType,JSON.stringify(ticket),now,now).run();
- const code=generateActivationCode(details.deviceCode);
- await sendNafasyarSms(details.customer.mobile,`نفس‌یار طب\nکد فعال‌سازی: ${code}\nکد را روی دستگاه وارد کنید.`,undefined,undefined,'warranty_activation');
- await db.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','sent'),revision=revision+1,updated=? WHERE id=? AND revision=1").bind(now,id).run();
- return {token,mobileLast4:details.customer.mobile.slice(-4)};
+ const sendingAt=issuance.sendingAt;
+ if(!sendingAt)throw Error('Missing warranty SMS claim');
+ const update=async()=>{
+  const saved=await db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND json_extract(data,'$.sendingAt')=?")
+   .bind(JSON.stringify(issuance),new Date().toISOString(),id,issuanceType,sendingAt).run();
+  if(saved.meta.changes!==1)fail('ارسال پیامک در حال پیگیری است. کمی بعد دوباره تلاش کنید.',409);
+ };
+ if(issuance.codeStatus!=='sent'){
+  try{
+   await sendNafasyarSms(mobile,`نفس‌یار طب\nکد فعال‌سازی: ${code}\nکد را روی دستگاه وارد کنید.`,undefined,undefined,'warranty_activation');
+   issuance.codeStatus='sent';
+  }catch{issuance.codeStatus='unconfirmed';}
+  await update();
+ }
+ if(issuance.codeStatus==='sent'&&issuance.welcomeStatus!=='sent'){
+  try{
+   await sendNafasyarSms(mobile,'به خانوادهٔ نفس‌یار خوش آمدید!\nشروع گارانتی دستگاه: '+localizedDate.format(new Date(issuance.activatedDay+'T12:00:00Z')),undefined,undefined,'warranty_welcome');
+   issuance.welcomeStatus='sent';
+  }catch{issuance.welcomeStatus='unconfirmed';}
+ }
+ delete issuance.sendingAt;
+ await update();
+ return result(issuance,mobile);
 }
 
-export async function confirmPublicWarranty(raw:unknown,token:unknown,entered:unknown,client:string){
- if(!await publicWarrantyReady())fail('فعال‌سازی اینترنتی فعلاً در دسترس نیست.',503);
- if(typeof token!=='string'||!validTicket(token))return fail('درخواست منقضی شده است. کد تازه بگیرید.',410);
- const details=input(raw),{serial,customer}=details,db=storage(),id=ticketType+':'+await hash(token);
- await rate('confirm-client',client,30,600000);
- const row=await db.prepare('SELECT data,revision FROM flow_entities WHERE id=? AND type=?').bind(id,ticketType).first<{data:string;revision:number}>();
- const now=new Date().toISOString();
- if(!row)return fail('درخواست منقضی شده است. کد تازه بگیرید.',410);
- const ticket=JSON.parse(row.data) as Ticket;
- if(ticket.state==='sending'||ticket.expires<now||ticket.fingerprint!==await hash(token+JSON.stringify(details)))return fail('درخواست معتبر نیست یا منقضی شده است. کد تازه بگیرید.',410);
- await rate('confirm',id,5,600000);
- const code=typeof entered==='string'?normalizeSerial(entered):'';
- if(!/^\d{5}$/.test(code)||code!==generateActivationCode(details.deviceCode))fail('کد پنج‌رقمی واردشده صحیح نیست.',403);
- if(ticket.state==='complete')return ticket.result!;
- const {found,device,row:productRow,selected,snapshot}=await candidate(serial);
- if(snapshot!==ticket.snapshot)fail('شناسنامهٔ دستگاه تغییر کرده است. کد تازه بگیرید.',409);
- const op=crypto.randomUUID(),day=dayAt(new Date(now)),result:NonNullable<Ticket['result']>={activatedDay:day,activationCode:code,welcomeStatus:'pending'};
+export async function requestPublicWarranty(raw:unknown,client:string){
+ if(!await publicWarrantyReady())fail('ارسال پیامک فعال‌سازی فعلاً در دسترس نیست.',503);
+ const details=input(raw),{serial,customer,deviceCode}=details,mobile=customer.mobile;
+ await rate('client',client,10,600000);
+ const db=storage();
+ const id=issuanceType+':'+await hash(serial);
+ const fingerprint=await hash(JSON.stringify(details));
+ const findIssuance=()=>db.prepare('SELECT data,revision FROM flow_entities WHERE id=? AND type=?').bind(id,issuanceType)
+  .first<{data:string;revision:number}>();
+ const sendLimits=async()=>{
+  await rate('serial',serial,3,3600000);
+  await rate('mobile',mobile,4,3600000);
+  await rate('send','global',80,3600000);
+ };
+ const existing=await findIssuance();
+ if(existing){
+  const saved=JSON.parse(existing.data) as Issuance;
+  if(saved.fingerprint!==fingerprint)return contactSupport();
+  if(saved.codeStatus==='sent'&&saved.welcomeStatus==='sent')return result(saved,mobile);
+  if(saved.sendingAt&&Date.now()-Date.parse(saved.sendingAt)<120000)
+   return result({...saved,codeStatus:saved.codeStatus==='sent'?'sent':'pending'},mobile);
+  await sendLimits();
+  saved.sendingAt=new Date().toISOString();
+  const claimed=await db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision')
+   .bind(JSON.stringify(saved),saved.sendingAt,id,issuanceType,existing.revision).first();
+  if(!claimed)return result({...saved,codeStatus:saved.codeStatus==='sent'?'sent':'pending'},mobile);
+  return sendIssuance(id,saved,mobile,generateActivationCode(deviceCode));
+ }
+
+ await preparePilotDevice(serial);
+ const {found,device,row:productRow,selected}=await candidate(serial);
+ await sendLimits();
+ const now=new Date().toISOString(),day=dayAt(new Date(now)),op=crypto.randomUUID();
+ const code=generateActivationCode(deviceCode);
+ const issuance:Issuance={fingerprint,activatedDay:day,codeStatus:'pending',welcomeStatus:'pending',sendingAt:now};
  const guard=(sql:string,...args:unknown[])=>db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,op);
  const profile={serial,customer,product:selected,actorId:channel,actorName:label,at:now};
- await db.batch([
-  db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'public_warranty_activation','{}',?,?,1)").bind(op,channel,now),
-  guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=? AND type=? AND json_extract(data,'$.expires')>=?)",id,row.revision,ticketType,now),
-  guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='device' AND payload=?)",device.id,device.payload),
-  guard("1=(SELECT COUNT(*) FROM records WHERE kind='device' AND json_extract(payload,'$.code')=?)",serial),
-  ...(productRow?[guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product' AND payload=?)",productRow.id,productRow.payload)]:[]),
-  guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+hospitalMatch+')',serial,serial,device.id,device.id),
-  guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+legacyMatch+')',serial,serial,serial),
-  guard('NOT EXISTS(SELECT 1 FROM access_audit WHERE target=? AND action=?)','warranty:'+device.id,WARRANTY_CODE_ISSUED),
-  db.prepare('INSERT INTO service_activations(serial,day,months,source,created,actor) VALUES(?,?,?,?,?,?)').bind(serial,day,selected.months,channel,now,channel),
-  db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_device',?,1,?,?)").bind(found.profileId,JSON.stringify(profile),now,now),
-  db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+op,JSON.stringify({purpose:'activate',serial,day,first:true,at:now,actorName:label,actorId:channel,dealer:found.result.dealer}),now,now),
-  db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),channel,'warranty:'+device.id,WARRANTY_CODE_ISSUED,JSON.stringify({operationId:op}),now),
-  db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify({...ticket,state:'complete',result}),now,id,row.revision),
- ]);
  try{
-  await sendNafasyarSms(customer.mobile,'به خانوادهٔ نفس‌یار خوش آمدید!\nشروع گارانتی دستگاه: '+localizedDate.format(new Date(now)),undefined,undefined,'warranty_welcome');
-  result.welcomeStatus='sent';
- }catch{result.welcomeStatus='unconfirmed';}
- await db.prepare("UPDATE flow_entities SET data=json_set(data,'$.result.welcomeStatus',?),revision=revision+1,updated=? WHERE id=? AND type=?")
-  .bind(result.welcomeStatus,new Date().toISOString(),id,ticketType).run().catch(()=>{});
- return result;
+  await db.batch([
+   db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'public_warranty_activation','{}',?,?,1)").bind(op,channel,now),
+   guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='device' AND payload=?)",device.id,device.payload),
+   guard("1=(SELECT COUNT(*) FROM records WHERE kind='device' AND json_extract(payload,'$.code')=?)",serial),
+   ...(productRow?[guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product' AND payload=?)",productRow.id,productRow.payload)]:[]),
+   guard("COALESCE((SELECT payload FROM records WHERE id=? AND kind='distribution'),'')=?",'distribution:'+device.id,found.dist?.payload||''),
+   guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+hospitalMatch+')',serial,serial,device.id,device.id),
+   guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+legacyMatch+')',serial,serial,serial),
+   guard('NOT EXISTS(SELECT 1 FROM access_audit WHERE target=? AND action=?)','warranty:'+device.id,WARRANTY_CODE_ISSUED),
+   db.prepare('INSERT INTO service_activations(serial,day,months,source,created,actor) VALUES(?,?,?,?,?,?)').bind(serial,day,selected.months,channel,now,channel),
+   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_device',?,1,?,?)").bind(found.profileId,JSON.stringify(profile),now,now),
+   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+op,JSON.stringify({purpose:'activate',serial,day,first:true,at:now,actorName:label,actorId:channel,dealer:found.result.dealer}),now,now),
+   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),channel,'warranty:'+device.id,WARRANTY_CODE_ISSUED,JSON.stringify({operationId:op}),now),
+   db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(id,issuanceType,JSON.stringify(issuance),now,now),
+  ]);
+ }catch(error){
+  const winner=await findIssuance();
+  if(!winner)throw error;
+  const saved=JSON.parse(winner.data) as Issuance;
+  if(saved.fingerprint!==fingerprint)return contactSupport();
+  return result(saved,mobile);
+ }
+ return sendIssuance(id,issuance,mobile,code);
 }

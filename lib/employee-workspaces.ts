@@ -1,3 +1,4 @@
+import {isCentralWarehouseName,normalizedWarehouseName} from './warehouse-tree';
 import {accessPermissions,type Session} from './permissions';
 import {centralWarehouseMenus,type WarehouseMenu} from './central-warehouse-menu';
 import {roleProfiles,type RoleLink} from './role-profiles';
@@ -8,7 +9,14 @@ export const warehouseRoleWorkspace=(warehouseId:string)=>'warehouse-role:'+ware
 export const isWarehouseRoleWorkspace=(scope:string)=>scope.startsWith('warehouse-role:');
 export const isWarehouseKeeperProfile=(profileId:string)=>profileId==='central-store'||profileId==='line-store';
 export const warehouseKeeperProfile=(kind:string)=>kind==='production_line'?'line-store':'central-store';
-export const warehouseKeeperTitle=(warehouses:AssignedWarehouse[])=>warehouses.length?'مسئول '+warehouses.map(w=>w.name).join('، '):'مسئول انبار';
+export function warehouseKeeperTitle(warehouses:Pick<AssignedWarehouse,'name'>[]){
+ const names=warehouses.map(({name})=>{
+  if(isCentralWarehouseName(name))return 'انبار مرکزی';
+  const label=name.trim();
+  return /^انبار(?: |$)/.test(normalizedWarehouseName(label))?label:'انبار '+label;
+ });
+ return 'مسئول '+([...new Set(names)].join('، ')||'انبار');
+}
 export type AssignedWarehouseRole=AssignedWarehouse&{profileId:string};
 export type EmployeeWorkspace={
  id:string;

@@ -1,9 +1,20 @@
 export function keeperRoot(w:any){
  return !!w&&!w.data.parentId&&!w.data.internalQuarantine&&!w.data.deletedAt&&w.data.warehouseType!=='quarantine';
 }
+export function normalizedWarehouseName(name:string){
+ return name.trim().replace(/ك/g,'ک').replace(/[يى]/g,'ی').replace(/[\s\u200c]+/g,' ');
+}
+export function isCentralWarehouseName(name:string){
+ const label=normalizedWarehouseName(name).replace(/^انبار(?: |$)/,'');
+ return ['مرکزی','پرند','مرکزی پرند','مرکزی (پرند)'].includes(label);
+}
+export function centralKeeperRoot<T extends {id:string;data:{name:string}}>(warehouses:T[]):T|undefined{
+ const central=warehouses.filter(w=>namedKeeperRoot(w)&&isCentralWarehouseName(w.data.name));
+ return central.find(w=>normalizedWarehouseName(w.data.name).includes('پرند'))||central[0];
+}
 export function namedKeeperRoot(w:any){
  return keeperRoot(w)&&w.data.active&&w.data.warehouseType==='storage'&&
-  (w.data.assignmentVersion===2||w.data.name==='انبار مرکزی');
+  (w.data.assignmentVersion===2||isCentralWarehouseName(w.data.name));
 }
 export function warehouseDisplayName(w:any,snapshotName=''){const name=snapshotName||w?.data.name||'انبار ثبت‌شده';return w?.data.deletedAt?name+' (حذف‌شده)':name;}
 export function warehouseDescendants(warehouses:any[],id:string){

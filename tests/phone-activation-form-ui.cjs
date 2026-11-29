@@ -14,6 +14,12 @@ const hooks={
   if(!(index in slots))slots[index]=initial;
   return [slots[index],next=>{slots[index]=typeof next==='function'?next(slots[index]):next;}];
  },
+ useCallback(callback,deps){
+  const index=cursor++,previous=slots[index];
+  if(previous&&deps.every((value,i)=>Object.is(value,previous.deps[i])))return previous.callback;
+  slots[index]={deps,callback};
+  return callback;
+ },
  useRef(initial){const index=cursor++;return slots[index]??={current:initial};},
  useEffect(effect,deps){
   const index=cursor++,previous=slots[index];
@@ -22,6 +28,7 @@ const hooks={
  },
 };
 const accountId='test';
+const reportPanel=()=>null;
 function lookup(serial,purpose){
  const known=serial==='55060108';
  return {accountId,snapshot:serial+purpose,today:'2026-11-24',linkedProductId:'',
@@ -48,12 +55,13 @@ function load(file){
  const source=fs.readFileSync(path.join(root,file),'utf8');
  const compilerOptions={jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022};
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions}).outputText,{
-  exports,AbortController,URLSearchParams,Intl,crypto:globalThis.crypto,fetch:fetchFixture,
+  exports,AbortController,URLSearchParams,Intl,crypto:globalThis.crypto,fetch:fetchFixture,requestAnimationFrame:fn=>fn(),
   setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn),
   require(name){
    if(name==='react')return hooks;
    if(name==='./solar-date')return {SolarDate:function SolarDate(){return null;}};
    if(name==='./activation-dossier')return {ActivationDossier:()=>null};
+   if(name==='./activation-report-panel')return {ActivationReportPanel:reportPanel};
    if(name.startsWith('@/'))return load(name.slice(2)+'.ts');
    if(name.startsWith('.'))return load(path.join(path.dirname(file),name)+'.ts');
    return require(name);
@@ -86,6 +94,17 @@ const send=()=>nodes().find(node=>node.type==='form').props.onSubmit({preventDef
 
 (async()=>{
  const initial=nodes();
+ const reportTrigger=initial.find(node=>node.type==='button'&&node.props.className?.includes('phone-activation-report-button'));
+ assert.ok(reportTrigger);
+ update(input('کد ۱۰رقمی'),'۰۰۱۰۱۲۳۴۵۶');
+ reportTrigger.props.onClick();
+ const report=nodes().find(node=>node.type===reportPanel);
+ assert.equal(report.props.active,true);
+ assert.ok(nodes().some(node=>node.type==='section'&&node.props.hidden===true));
+ report.props.onBack();
+ assert.equal(nodes().find(node=>node.type===reportPanel).props.active,false);
+ assert.equal(input('کد ۱۰رقمی').props.value,'0010123456');
+
  assert.equal(initial.find(node=>node.type==='input'),inputFrom(initial,'کد ۱۰رقمی نمایشگر'));
  assert.equal(initial.some(node=>node.type==='label'&&/علت صدور|پیگیری/.test(String(node.props.children))),false);
  update(input('کد ۱۰رقمی'),'۰۰۱۰۱۲۳۴۵۶');

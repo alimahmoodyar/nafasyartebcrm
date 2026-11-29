@@ -8,6 +8,7 @@ const purposes={
  recovery_enroll_confirm:'تأیید کد شمارهٔ بازیابی',
  recovery_reset:'بازیابی رمز عبور',
  admin_test:'تست پیامک',
+ warranty_link_test:'تست لینک فرم گارانتی',
  warranty_activation:'کد فعال‌سازی گارانتی',
  warranty_welcome:'خوش‌آمدگویی گارانتی',
  asset_otp:'کد تأیید اموال',

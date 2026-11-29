@@ -15,7 +15,7 @@ export default async function SmsTestPage(){
   <div className="public-warranty-body">
    <a className="link" href="/">بازگشت به خانهٔ مدیر</a>
    <h1>پیامک</h1>
-   <p>برای ارسال پیامک آزمایشی به شمارهٔ ذخیره‌شده، «تست پیامک» را بزنید.</p>
+   <p>پیامک آزمایشی و لینک فرم گارانتی به شمارهٔ تست ذخیره‌شده ارسال می‌شوند.</p>
    <SmsTestButton/>
    <SmsReport/>
   </div>

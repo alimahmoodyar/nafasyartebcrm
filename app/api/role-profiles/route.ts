@@ -1,4 +1,5 @@
-import {namedKeeperRoot} from '@/lib/warehouse-tree';
+import {warehouseKeeperTitle} from '@/lib/employee-workspaces';
+import {centralKeeperRoot,isCentralWarehouseName,namedKeeperRoot} from '@/lib/warehouse-tree';
 import {mcpActor} from '@/lib/mcp/context';
 import {staffMissionProfileWork} from '@/lib/staff-mission-tasks';
 import {runServiceRolePreview,serviceRolePreview} from '@/lib/service-role-preview';
@@ -24,8 +25,11 @@ export async function GET(request:Request){try{
  const active=(await session()).profileReview;
  if(!profile){
   const rows=await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse' ORDER BY json_extract(data,'$.name'),id").all<{id:string;data:string}>();
-  const warehouseRoles=rows.results.map(w=>({...w,data:JSON.parse(w.data)})).filter(namedKeeperRoot).map(w=>({id:w.id,name:w.data.name}));
-  return json({profiles:roleProfiles.map(visibleProfile),warehouseRoles,activeProfile:active?.id||''});
+  const warehouses=rows.results.map(w=>({...w,data:JSON.parse(w.data)})).filter(namedKeeperRoot);
+  const centralWarehouseId=centralKeeperRoot(warehouses)?.id||'';
+  const warehouseRoles=warehouses.filter(w=>!isCentralWarehouseName(w.data.name))
+   .map(w=>({id:w.id,title:warehouseKeeperTitle([{name:w.data.name}])}));
+  return json({profiles:roleProfiles.map(visibleProfile),warehouseRoles,centralWarehouseId,activeProfile:active?.id||''});
  }
  if(!profile.operational)return json({profile:visibleProfile(profile),work:[],activeProfile:active?.id||'',unverified:[],personalPreview:!profile.pendingWorkflow});
  const buyerId=params.get('buyer')||(active?.id===profile.id?active.warehouseId||active.buyerId||active.missionId:'')||'';

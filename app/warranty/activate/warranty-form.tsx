@@ -3,23 +3,25 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {formatDate} from '@/lib/persian-date';
 
-const fields=[
+const deviceFields=[
  ['serial','سریال بدنه',160,'text',true,'روی برچسب بدنهٔ دستگاه'],
  ['deviceCode','کد ۱۰رقمی نمایشگر',10,'numeric',true,'کدی که نمایشگر دستگاه نشان می‌دهد'],
+ ] as const;
+const buyerFields=[
  ['name','نام و نام خانوادگی',100,'text',true,''],
- ['mobile','شمارهٔ همراه',20,'tel',true,''],
+ ['mobile','شمارهٔ همراه',20,'tel',true,'کد به همین شماره فرستاده می‌شود.'],
  ['nationalId','کد ملی',10,'numeric',true,''],
  ['referrer','نام پزشک',120,'text',false,''],
  ['postalCode','کد پستی',10,'numeric',false,''],
 ] as const;
-type Result={activationCode:string;activatedDay:string;welcomeStatus:'pending'|'sent'|'unconfirmed'};
+type SmsStatus='pending'|'sent'|'unconfirmed';
+type Result={activatedDay:string;mobileLast4:string;codeStatus:SmsStatus;welcomeStatus:SmsStatus};
 
 export function PublicWarrantyForm(){
  const [details,setDetails]=useState<Record<string,string>>({});
- const [ticket,setTicket]=useState<{token:string;mobileLast4:string}|null>(null);
- const [code,setCode]=useState(''),[result,setResult]=useState<Result|null>(null);
+ const [result,setResult]=useState<Result|null>(null);
  const [available,setAvailable]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const pending=useRef(false),codeInput=useRef<HTMLInputElement>(null);
+ const pending=useRef(false);
  useEffect(()=>{
   const request=new AbortController();
   void fetch('/api/public-warranty',{cache:'no-store',signal:request.signal})
@@ -30,51 +32,59 @@ export function PublicWarrantyForm(){
    .catch(()=>{if(!request.signal.aborted)setAvailable(false);});
   return ()=>request.abort();
  },[]);
- useEffect(()=>{if(ticket)codeInput.current?.focus();},[ticket]);
- async function submit(event:FormEvent<HTMLFormElement>){
-  event.preventDefault();
+ async function submit(event?:FormEvent<HTMLFormElement>){
+  event?.preventDefault();
   if(pending.current||!available)return;
   pending.current=true;setBusy(true);setError('');
   try{
    const response=await fetch('/api/public-warranty',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(ticket?{mode:'confirm',token:ticket.token,code,details}:{mode:'request',details})});
-   const data=await response.json() as Result & {error?:string;token:string;mobileLast4:string};
-   if(!response.ok){
-    if(response.status===410){setTicket(null);setCode('');}
-    throw Error(data.error||'درخواست انجام نشد.');
-   }
-   if(ticket){setResult(data);setTicket(null);setDetails({});setCode('');}
-   else setTicket({token:data.token,mobileLast4:data.mobileLast4});
+    body:JSON.stringify({mode:'request',details})});
+   const data=await response.json() as Result & {error?:string};
+   if(!response.ok)throw Error(data.error||'درخواست انجام نشد.');
+   setResult(data);
   }catch(e){setError((e as Error).message||'ارتباط برقرار نشد. دوباره تلاش کنید.');}
   finally{pending.current=false;setBusy(false);}
  }
- if(result)return <div className="public-warranty-result" role="status">
-  <h2>گارانتی ثبت شد</h2>
-  <p>اگر هنوز کد را روی دستگاه وارد نکرده‌اید، از همین کد استفاده کنید.</p>
-  <output aria-label="کد فعال‌سازی" dir="ltr">{result.activationCode}</output>
-  <p>تاریخ شروع گارانتی {formatDate(result.activatedDay)}</p>
-  <p>{result.welcomeStatus==='sent'?'ارسال پیامک خوشامد توسط پنل پیامک پذیرفته شد.':'ارسال پیامک خوشامد هنوز تأیید نشده است.'}</p>
+ function renderFields(fields:typeof deviceFields|typeof buyerFields){
+  return fields.map(([key,title,length,mode,required,hint])=><label key={key} className={['name','referrer','postalCode'].includes(key)?'public-warranty-wide':undefined}>
+   {title} {!required&&<small>اختیاری</small>}
+   <input name={key} type={mode==='tel'?'tel':'text'} dir={mode==='text'&&key!=='serial'?'rtl':'ltr'} inputMode={mode}
+    value={details[key]||''} maxLength={length} required={required} onChange={e=>setDetails(old=>({...old,[key]:e.target.value}))}/>
+   {hint&&<small>{hint}</small>}
+  </label>);
+ }
+ if(result)return <div className="public-warranty-result">
+  <div role="status">
+   <h2>گارانتی ثبت شد</h2>
+   <p>تاریخ شروع گارانتی {formatDate(result.activatedDay)}</p>
+   {result.codeStatus==='sent'?<p>ارسال کد فعال‌سازی به شمارهٔ منتهی به <bdi>{result.mobileLast4}</bdi> در پنل پیامک تأیید شد. کد پیامک‌شده را روی دستگاه وارد کنید.</p>:
+    <p>{result.codeStatus==='pending'?'ارسال کد فعال‌سازی در حال پیگیری است.':'ارسال کد فعال‌سازی تأیید نشد.'} برای پیگیری ارسال به همان شماره دوباره تلاش کنید.</p>}
+   {result.codeStatus==='sent'&&result.welcomeStatus==='unconfirmed'&&<p>ارسال پیامک خوش‌آمدگویی تأیید نشد.</p>}
+  </div>
+  {error&&<p role="alert" className="public-warranty-error">{error}</p>}
+  {(result.codeStatus!=='sent'||result.welcomeStatus!=='sent')&&<div className="public-warranty-actions">
+   <button type="button" disabled={busy} onClick={()=>void submit()}>{busy?'در حال بررسی…':'تلاش دوباره برای پیامک'}</button>
+  </div>}
  </div>;
  return <form onSubmit={submit} autoComplete="off">
+  <p className="public-warranty-intro">اطلاعات را وارد کنید. کد فعال‌سازی برای ورود روی دستگاه به شمارهٔ همراه شما پیامک می‌شود.</p>
   {available!==true&&<p role="status">{available===null?'در حال بررسی دسترسی فرم…':'ارسال پیامک فعال‌سازی در این محیط فعلاً در دسترس نیست.'}</p>}
   <fieldset disabled={busy||available!==true}>
-   {ticket?<div className="public-warranty-step">
-    <h2>وارد کردن کد فعال‌سازی</h2>
-    <p>کد به شمارهٔ منتهی به <bdi>{ticket.mobileLast4}</bdi> ارسال شد. همان کد را در این فرم و روی دستگاه وارد کنید.</p>
-    <label>کد پنج‌رقمی پیامک‌شده<input ref={codeInput} dir="ltr" inputMode="numeric" autoComplete="one-time-code" required maxLength={5} value={code} onChange={e=>setCode(e.target.value)}/></label>
-   </div>:<div className="public-warranty-fields">
-    {fields.map(([key,title,length,mode,required,hint])=><label key={key}>{title} <small>{required?'الزامی':'اختیاری'}</small>
-     <input name={key} dir={mode==='text'&&key!=='serial'?'rtl':'ltr'} inputMode={mode} value={details[key]||''}
-      maxLength={length} required={required} onChange={e=>setDetails(old=>({...old,[key]:e.target.value}))}/>
-     {!!hint&&<small>{hint}</small>}
-    </label>)}
-    <label className="public-warranty-wide">آدرس <small>اختیاری</small><textarea rows={2} maxLength={400} value={details.address||''} onChange={e=>setDetails(old=>({...old,address:e.target.value}))}/></label>
-   </div>}
+   <legend>اطلاعات دستگاه</legend>
+   <div className="public-warranty-fields">{renderFields(deviceFields)}</div>
+  </fieldset>
+  <fieldset disabled={busy||available!==true}>
+   <legend>اطلاعات خریدار</legend>
+   <div className="public-warranty-fields">
+    {renderFields(buyerFields)}
+    <label className="public-warranty-wide">آدرس <small>اختیاری</small>
+     <textarea name="address" rows={2} maxLength={400} value={details.address||''} onChange={e=>setDetails(old=>({...old,address:e.target.value}))}/>
+    </label>
+   </div>
   </fieldset>
   {error&&<p role="alert" className="public-warranty-error">{error}</p>}
   <div className="public-warranty-actions">
-   <button type="submit" disabled={busy||available!==true}>{busy?'در حال انجام…':ticket?'تأیید کد و ثبت گارانتی':'ارسال کد پنج‌رقمی'}</button>
-   {ticket&&<button type="button" disabled={busy} onClick={()=>{setCode('');setError('');setTicket(null);}}>ویرایش اطلاعات یا دریافت دوبارهٔ کد</button>}
+   <button type="submit" disabled={busy||available!==true}>{busy?'در حال انجام…':'ثبت گارانتی و ارسال کد پنج‌رقمی'}</button>
   </div>
  </form>;
 }

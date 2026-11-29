@@ -2,6 +2,7 @@ import {AccessError,accessResponse,checkOrigin,realSession,requireAccess} from '
 import {generateActivationCode} from '@/lib/activation-code';
 import {normalizeSerial} from '@/lib/distribution';
 import {dayAt} from '@/lib/duties';
+import {warrantyActivationReport} from '@/lib/warranty-activation-report';
 import {boundedBody} from '@/lib/firmware-storage';
 import {legacyActivationType,legacyCustomerName,type LegacyActivation} from '@/lib/legacy-activation-import';
 import {phoneActivationHistory} from '@/lib/phone-activation-history';
@@ -144,6 +145,7 @@ export function customerInput(raw:unknown,existing:Partial<PhoneActivationCustom
 export async function GET(request:Request){
  try{
   const {user,db}=await actor(request),q=new URL(request.url).searchParams;
+  if(q.get('view')==='report')return json({accountId:user.userId,...await warrantyActivationReport(db,dayAt())});
   if(q.get('view')==='history'||q.get('view')==='history-agencies')return json({accountId:user.userId,...await phoneActivationHistory(q)});
   if(q.get('view')==='products'){
    const key=text(q.get('query'),80);
@@ -162,7 +164,7 @@ export async function GET(request:Request){
   const device=purpose==='board'?{...result,customer:{},legacy:boardLegacy}
    :purpose==='legacy-correction'?{...result,customer:correctionCustomer}:result;
   return json({accountId:user.userId,device,snapshot,today:dayAt(),linkedProductId:productId});
- }catch(error){return accessResponse(error)||jsonError('خواندن شناسنامهٔ دستگاه انجام نشد.',503);}
+ }catch(error){return accessResponse(error)||jsonError(new URL(request.url).searchParams.get('view')==='report'?'دریافت گزارش فعال‌سازی انجام نشد.':'خواندن شناسنامهٔ دستگاه انجام نشد.',503);}
 }
 
 const jsonError=(error:string,status:number)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});

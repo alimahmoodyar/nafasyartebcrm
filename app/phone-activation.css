@@ -132,3 +132,29 @@
   .phone-activation-purpose { max-inline-size: none; }
   .phone-activation-actions button { inline-size: 100%; }
 }
+
+.phone-activation-form[hidden] { display: none; }
+.phone-activation-heading { flex-wrap: wrap; }
+.phone-activation-report-button { margin-inline-start: auto; min-height: 44px; }
+.activation-report {
+  --activation-site: #3559a8;
+  --activation-staff: #167853;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.activation-report-heading,.activation-report-actions,.activation-report-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.activation-report-heading { justify-content: space-between; }
+.activation-report-section { display: grid; gap: 8px; min-width: 0; }
+.activation-report-section + .activation-report-section { border-top: 1px solid var(--border); padding-block-start: 16px; }
+.activation-report-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 156px),1fr)); gap: 8px; }
+.activation-report-totals strong { font-variant-numeric: tabular-nums; }
+.activation-report-chart { height: 260px; min-width: 0; }
+.activation-report-table { overflow-x: auto; }
+.activation-report-table table { width: 100%; border-collapse: collapse; }
+.activation-report-table :is(td,th) { padding: 8px; text-align: start; border-bottom: 1px solid var(--border); }

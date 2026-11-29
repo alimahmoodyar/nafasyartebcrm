@@ -1,9 +1,11 @@
 'use client';
 
-import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {KeyRound} from 'lucide-react';
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
+import {ChartNoAxesCombined,KeyRound} from 'lucide-react';
 import {formatDateTime,formatDate,isIsoDay,latinDigits} from '@/lib/persian-date';
 import {legacyCorrectionMonths,phoneCustomerFields,type PhoneActivationCustomer,type PhoneActivationDevice,type PhoneActivationProduct,type PhoneActivationPurpose,type PhoneActivationResult} from '@/lib/phone-activation-contract';
+import {ActivationReportPanel} from './activation-report-panel';
+import type {ActivationReport} from '@/lib/warranty-activation-report';
 import {ActivationDossier} from './activation-dossier';
 import {SolarDate} from './solar-date';
 
@@ -28,6 +30,13 @@ async function request<T>(accountId:string,query:string,options:RequestInit={}):
 }
 
 export function PhoneActivationPanel({accountId}:{accountId:string}){
+ const [reportOpen,setReportOpen]=useState(false);
+ const reportButton=useRef<HTMLButtonElement>(null);
+ const loadReport=useCallback((signal:AbortSignal)=>request<ActivationReport>(accountId,'?view=report',{signal}),[accountId]);
+ function closeReport(){
+  setReportOpen(false);
+  requestAnimationFrame(()=>reportButton.current?.focus());
+ }
  const [purpose,setPurpose]=useState<PhoneActivationPurpose>('activate');
  const [serial,setSerial]=useState(''),[code,setCode]=useState('');
  const [found,setFound]=useState<(Lookup&{purpose:PhoneActivationPurpose})|null>(null);
@@ -133,10 +142,13 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
   if(result)resultPanel.current?.scrollIntoView({block:'nearest'});
  },[result]);
 
- return <section dir="rtl" className="panel inside phone-activation-form" aria-label="صدور کد فعال‌سازی">
+ return <><section hidden={reportOpen} dir="rtl" className="panel inside phone-activation-form" aria-label="صدور کد فعال‌سازی">
   <header className="phone-activation-heading">
    <span className="phone-activation-icon"><KeyRound size={22} aria-hidden="true"/></span>
    <h2>صدور کد فعال‌سازی</h2>
+   <button ref={reportButton} type="button" className="btn phone-activation-report-button" onClick={()=>setReportOpen(true)}>
+    <ChartNoAxesCombined size={18} aria-hidden="true"/>گزارش فعال‌سازی
+   </button>
   </header>
   <form onSubmit={submit}>
    <fieldset disabled={busy}>
@@ -255,5 +267,7 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
     </div>)}
    </section>}
   </details>}
- </section>;
+ </section>
+ <ActivationReportPanel active={reportOpen} load={loadReport} onBack={closeReport}/>
+ </>;
 }
