@@ -1,3 +1,4 @@
+import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {AccessError,accessResponse,requireAccess} from '@/lib/authorization';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
 import {storage} from '@/lib/storage';
@@ -11,7 +12,8 @@ async function get(request:Request){
  try{
   const user=await requireAccess();
   if(!internalWarehouseUser(user)||!warehouseAccess(user,'raw'))throw new AccessError('دسترسی نقشهٔ موجودی انبار ندارید.',403);
-  const warehouses=(await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt&&warehouseMember(user,w,'inventory'))
+  const scope=await inventoryWorkspaceScope(user,request);
+  const warehouses=(await warehouseDirectory()).filter(w=>(!scope||scope.ids.has(w.id))&&w.data.active&&!w.data.deletedAt&&warehouseMember(user,w,'inventory'))
    .map(w=>({id:w.id,name:w.data.name}));
   const warehouseId=new URL(request.url).searchParams.get('warehouseId')||'';
   if(!warehouseId)return Response.json({warehouses,stock:[]},{headers});

@@ -5,16 +5,16 @@ import './employee-self-service.css';
 
 const icons:Record<string,LucideIcon>={stock:Boxes,operations:PackageOpen,supply:ShoppingCart,dispatch:Truck,returns:RotateCcw,counts:ClipboardCheck,locations:MapPin};
 
-export function CentralWarehouseMenu({menus,activeId,onSelect,onNavigate}:{menus:WarehouseMenu[];activeId:string;onSelect:(id:string)=>void;onNavigate:(section:string,target?:string)=>void}){
+export function CentralWarehouseMenu({menus,activeId,onSelect,onNavigate,assigned=false}:{assigned?:boolean;menus:WarehouseMenu[];activeId:string;onSelect:(id:string)=>void;onNavigate:(section:string,target?:string)=>void}){
  const active=menus.find(menu=>menu.id===activeId);
  function openMenu(menu:WarehouseMenu){
   if(menu.id==='locations'&&menu.links.length===1){const [link]=menu.links;onNavigate(link.section,link.target);return;}
   onSelect(menu.id);
  }
  if(!menus.length)return null;
- return <section className="employee-workspace-tools central-warehouse-menu" aria-label={active?.title||'ابزارهای انبار مرکزی'}>
+ return <section className="employee-workspace-tools central-warehouse-menu" aria-label={active?.title||(assigned?'ابزارهای انبار':'ابزارهای انبار مرکزی')}>
   <header className="central-warehouse-menu-heading">
-   <h2>{active?.title||'ابزارهای انبار مرکزی'}</h2>
+   <h2>{active?.title||(assigned?'ابزارهای انبار':'ابزارهای انبار مرکزی')}</h2>
    {active&&<button type="button" className="employee-workspace-back" onClick={()=>onSelect('')}><ArrowRight size={16} aria-hidden="true"/>بازگشت به ابزارها</button>}
   </header>
   <div className="employee-workspace-grid central-warehouse-grid">

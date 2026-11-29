@@ -134,6 +134,62 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  for(const [id,assignee,title,positionName] of [['shared-hr','worker','Review personnel','مسئول اداری'],['shared-assets','worker','Review custody','اموال‌دار'],['shared-personal','worker','Complete own documents','پرونده شخصی'],['not-mine','other','FOREIGN_PRIVATE_TASK','other']])sql.prepare('INSERT INTO duty_runs(id,template_id,period,assignee,due,state,data,created,updated) VALUES(?,?,?,?,?,?,?,?,?)').run(id,'template',id,assignee,'2099-01-01','open',JSON.stringify({title,positionName}),now,now);
  const taskResponse=await load('app/api/tasks/route.ts').GET(new Request(base+'/api/tasks')),taskData=await taskResponse.json();assert.equal(taskResponse.status,200,JSON.stringify(taskData));assert.equal(taskData.accountId,'local:worker');assert.ok(['shared-hr','shared-assets','shared-personal'].every(id=>taskData.tasks.some(t=>t.id===id)));assert.ok(!JSON.stringify(taskData).includes('FOREIGN_PRIVATE_TASK'));assert.equal(taskData.profileReview,null);
  sql.prepare("UPDATE duty_runs SET state='completed' WHERE id LIKE 'shared-%'").run();b=await draft([],'replace');p=await preview(b);saved=await save(b,p,{reviewedRemovals:true});assert.equal(saved.r.status,200);
+ seed('separate','material_warehouse',{name:'انبار قطعات یدکی',warehouseType:'storage',active:true,parentId:'central'});
+ seed('separate-q','material_warehouse',{name:'قرنطینه قطعات',warehouseType:'quarantine',active:true,parentId:'separate',quarantineFor:'separate',internalQuarantine:true});
+ seed('second-store','material_warehouse',{name:'انبار بسته‌بندی',warehouseType:'storage',active:true});
+ const availableWarehouseRoles=(await (await get(admin)).json()).warehouseRoles;
+ assert.ok(availableWarehouseRoles.some(role=>role.id==='warehouse-role:separate'&&role.title==='مسئول انبار قطعات یدکی'&&role.active));
+ assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='second-store'&&role.profileId==='central-store'));
+ assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='line'&&role.profileId==='line-store'));
+ seed('separate-child','material_warehouse',{name:'انبار مستقل زیرمجموعه',warehouseType:'storage',active:true,parentId:'separate'});
+ b=await draft([{profileId:'central-store',warehouseIds:['separate','second-store']}],'replace');
+ p=await preview(b);saved=await save(b,p,{reviewedRemovals:true});assert.equal(saved.r.status,200,await saved.r.clone().text());
+ const warehouseSession=await (await sessionRoute.GET()).json();
+ assert.equal(warehouseSession.assignedWorkspaces.find(w=>w.id==='warehouse-role:separate').title,'مسئول انبار قطعات یدکی');
+ assert.deepEqual(warehouseSession.assignedWorkspaces.map(w=>w.id).sort(),['warehouse-role:second-store','warehouse-role:separate']);
+ assert.deepEqual(warehouseSession.assignedWorkspaces.find(w=>w.id==='warehouse-role:separate').warehouse,{id:'separate',name:'انبار قطعات یدکی',profileId:'central-store'});
+ const employeeHome=load('components/trace/employee-home-policy.ts');
+ assert.equal(employeeHome.selectedEmployeeWorkspace(warehouseSession),undefined);
+ assert.equal(employeeHome.selectedEmployeeWorkspace(warehouseSession,{id:'warehouse-role:second-store',accountId:warehouseSession.userId}).title,'مسئول انبار بسته‌بندی');
+ const recordStock=sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)");
+ const stockBalance=sql.prepare('INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,?,?)');
+ const placeStock=sql.prepare('INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?)');
+ for(const [id,wid,amount] of [['own-batch','separate',3000],['second-batch','second-store',2000],['central-batch','central',9000],['child-batch','separate-child',6000],['moved-batch','central',5000]]){
+  recordStock.run(id,JSON.stringify({code:id,part:id,partCode:id,unit:'عدد'}),now);
+  seed(id,'receipt',{batchId:id,state:'stored',warehouseId:wid,quantity:amount});
+  stockBalance.run(id+'-raw',id,'raw',amount);
+  placeStock.run(wid+'|'+id,id,amount-(id==='moved-batch'?1000:0));
+  if(id==='moved-batch')placeStock.run('separate|B',id,1000);
+ }
+ const queueTask=sql.prepare("INSERT INTO duty_runs(id,template_id,period,assignee,due,state,data,created,updated) VALUES(?,?,?,?,?,'open',?,?,?)");
+ for(const [id,warehouseId] of [['own-work','separate'],['second-work','second-store'],['quarantine-work','separate-q'],['central-work','central'],['other-child-work','separate-child'],['generic-work','']]){
+  queueTask.run(id,'template',id,'worker','2099-01-01',JSON.stringify({title:id,cartableRole:'central-store',warehouseId}),now,now);
+ }
+ const readScoped=async(file,url)=>{const response=await load(file).GET(new Request(base+url));assert.equal(response.status,200,await response.clone().text());return response.json()};
+ seed('handoff-spares','handoff',{warehouseId:'separate',pending:['device:a'],state:'pending'});
+ seed('handoff-packing','handoff',{warehouseId:'second-store',pending:['device:b'],state:'pending'});
+ const warehouseTasks=await readScoped('app/api/tasks/route.ts','/api/tasks?workspace=warehouse-role:separate');
+ assert.equal(warehouseTasks.workspaceTitle,'مسئول انبار قطعات یدکی');
+ assert.deepEqual(warehouseTasks.tasks.map(t=>t.id).sort(),['own-work','quarantine-work']);
+ assert.deepEqual(warehouseTasks.positionWork.map(w=>w.sourceId),['handoff-spares']);
+ const warehouseStock=await readScoped('app/api/warehouse/stock/route.ts','/api/warehouse/stock?workspace=warehouse-role:separate');
+ assert.deepEqual(warehouseStock.entries.map(e=>[e.item_id,e.quantity]).sort(),[['moved-batch',1000],['own-batch',3000]]);
+ const foreignStock=await readScoped('app/api/warehouse/stock/route.ts','/api/warehouse/stock?warehouse=central&includeChildren=false&workspace=personal');
+ assert.equal(foreignStock.entries.length,0);
+ const warehouseFlow=await readScoped('app/api/flow/route.ts','/api/flow?workspace=warehouse-role:separate');
+ assert.deepEqual(warehouseFlow.entities.filter(e=>e.type==='receipt').map(e=>e.id),['own-batch']);
+ const secondStock=await readScoped('app/api/warehouse/stock/route.ts','/api/warehouse/stock?workspace=warehouse-role:second-store');
+ assert.deepEqual(secondStock.entries.map(e=>[e.item_id,e.quantity]),[['second-batch',2000]]);
+ const secondTasks=await readScoped('app/api/tasks/route.ts','/api/tasks?workspace=warehouse-role:second-store');
+ assert.equal(secondTasks.workspaceTitle,'مسئول انبار بسته‌بندی');
+ assert.deepEqual(secondTasks.tasks.map(t=>t.id),['second-work']);
+ assert.deepEqual(secondTasks.positionWork.map(w=>w.sourceId),['handoff-packing']);
+ for(const [file,url] of [['app/api/warehouse/stock/route.ts','/api/warehouse/stock'],['app/api/tasks/route.ts','/api/tasks']]){
+  assert.equal((await load(file).GET(new Request(base+url+'?workspace=warehouse-role:central'))).status,403);
+ }
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.name','انبار تجهیزات یدکی') WHERE id='separate'").run();
+ assert.equal((await (await sessionRoute.GET()).json()).assignedWorkspaces.find(w=>w.id==='warehouse-role:separate').title,'مسئول انبار تجهیزات یدکی');
+ console.log('PASS automatic named roles, two isolated warehouse homes, separate stock and cartables, rename, warehouse scope validation, managed quarantine and transferred stock.');
  assert.deepEqual(sql.prepare('SELECT * FROM password_accounts WHERE member_id=?').get('worker'),credential,'role updates preserve login credentials');cookieValues[passwordAuth.cookieName]='';
  const reset=load('lib/reset-contract.ts');assert.ok(reset.resetFlowPreserved.includes('member_role_assignment'));
  console.log('PASS role assignment: actual profiles, multi-role/scopes, legacy keep/reviewed replace/removal, protected admin, HTTP/MCP authorization/CSRF/CAS/idempotency/rollback, open work and dependencies, account-editor bypass, credentials and historical source preservation, reset metadata.');

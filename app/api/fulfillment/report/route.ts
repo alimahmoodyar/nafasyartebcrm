@@ -10,7 +10,7 @@ export async function GET(request:Request){try{
  const u=await requireAccess();if(!u.isAdmin&&!salesRep(u)&&!internalWarehouseUser(u))throw new AccessError('دسترسی گزارش ارسال ندارید.',403);
  const params=new URL(request.url).searchParams,filters={...defaultShippingFilters};for(const key of Object.keys(filters) as (keyof ShippingFilters)[])if(params.has(key))filters[key]=params.get(key)!;
  const invalid=shippingFilterError(filters);if(invalid)throw new AccessError(invalid,400);
- const response=await fulfillmentSnapshot();if(!response.ok)return response;const snapshot:any=await response.json(),db=storage();
+ const response=await fulfillmentSnapshot(request);if(!response.ok)return response;const snapshot:any=await response.json(),db=storage();
  const entities=(await db.prepare("SELECT * FROM flow_entities WHERE type IN ('sales_order','transport','build')").all()).results.map(entity),warehouses=await warehouseDirectory();
  const assigned=new Set((snapshot.sales||[]).filter((s:any)=>[s.data.carrierId,'local:'+s.data.carrierId,s.data.carrierSubject].filter(Boolean).includes(u.userId)).map((s:any)=>s.id));
  const own=new Set(warehouses.filter(w=>warehouseMember(u,w,'inventory')).map(w=>w.id));

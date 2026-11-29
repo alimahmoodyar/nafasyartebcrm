@@ -1,3 +1,4 @@
+import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
 import {annualCountMovementStatements,assertWarehouseNotCounting,type CountMovement} from '@/lib/stocktake-lock';
@@ -17,9 +18,10 @@ import {tehranDay} from '@/lib/serials';
 const fail=(m:string,s=400):never=>{throw new AccessError(m,s)};
 const text=(v:any,n=200)=>{if(typeof v!=='string'||!v.trim()||v.length>n)fail('اطلاعات الزامی معتبر نیست.');return v.trim();};
 const json=(v:any)=>Response.json(v,{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
-async function get(){try{
+async function get(request?:Request){try{
  const u=await requireAccess();if(!internalWarehouseUser(u)||!flowRole(u,'inventory'))fail('دسترسی عملیات انبار ندارید.',403);
- const db=storage(),ws=await warehouseDirectory(),own=ws.filter(w=>w.data.active&&warehouseMember(u,w,'inventory')),ownIds=new Set(own.map(w=>w.id));
+ const scope=await inventoryWorkspaceScope(u,request);
+ const db=storage(),ws=await warehouseDirectory(),own=ws.filter(w=>w.data.active&&(!scope||scope.ids.has(w.id))&&warehouseMember(u,w,'inventory')),ownIds=new Set(own.map(w=>w.id));
  const records=(await db.prepare("SELECT id,kind,payload FROM records WHERE kind IN ('batch','device','product')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.payload)}));
  const all=(await db.prepare("SELECT * FROM flow_entities WHERE type IN ('receipt','build','warehouse_transfer') ORDER BY created DESC,id").all()).results.map(entity);
  const balances=(await db.prepare('SELECT * FROM inventory_balances WHERE quantity>0').all()).results as any[],slots=(await db.prepare('SELECT * FROM flow_slots WHERE quantity>0').all()).results as any[],stock:any[]=[];
@@ -28,7 +30,7 @@ async function get(){try{
  stock.push({key:allocationSlotKey(s.location,r.id),itemId:r.id,kind:'batch',name:r.data.part,code:r.data.code,itemCode:r.data.partCode||'',unit:r.data.unit,warehouseId:wid,location:s.location,quantity:Math.min(s.quantity,Math.max(0,raw-(held?.n||0)))});
  }
  if(warehouseAccess(u,'finished'))for(const b of all.filter(r=>r.type==='build'&&r.data.state==='finished')){const r=records.find(r=>r.id===b.id&&r.kind==='device');if(!r||!balances.some(x=>x.item_id===r.id&&x.warehouse==='finished'&&x.quantity===1000)||!(ownIds.has(b.data.warehouseId)||u.isAdmin&&!b.data.warehouseId))continue;stock.push({key:r.id,itemId:r.id,kind:'device',name:r.data.productName||r.data.model,code:r.data.code,itemCode:r.data.productCode||records.find(p=>p.kind==='product'&&p.id===r.data.product)?.data.code||'',unit:'دستگاه',warehouseId:b.data.warehouseId||'',location:'',quantity:1000});}
- const historicalIds=new Set(ws.filter(w=>warehouseMember(u,w,'inventory')).map(w=>w.id));const transfers=all.filter(r=>r.type==='warehouse_transfer'&&(u.isAdmin||historicalIds.has(r.data.fromWarehouseId)||historicalIds.has(r.data.toWarehouseId))).map(r=>({...r,canReceive:r.data.state==='pending'&&ownIds.has(r.data.toWarehouseId)&&warehouseAccess(u,r.data.kind==='batch'?'raw':'finished'),canCancel:r.data.state==='pending'&&ownIds.has(r.data.fromWarehouseId)&&warehouseAccess(u,r.data.kind==='batch'?'raw':'finished')}));
+ const historicalIds=new Set(ws.filter(w=>(!scope||scope.ids.has(w.id))&&warehouseMember(u,w,'inventory')).map(w=>w.id));const transfers=all.filter(r=>r.type==='warehouse_transfer'&&(u.isAdmin||historicalIds.has(r.data.fromWarehouseId)||historicalIds.has(r.data.toWarehouseId))).map(r=>({...r,canReceive:r.data.state==='pending'&&ownIds.has(r.data.toWarehouseId)&&warehouseAccess(u,r.data.kind==='batch'?'raw':'finished'),canCancel:r.data.state==='pending'&&ownIds.has(r.data.fromWarehouseId)&&warehouseAccess(u,r.data.kind==='batch'?'raw':'finished')}));
  return json({historicalWarehouses:ws.filter(w=>w.data.deletedAt&&transfers.some(t=>[t.data.fromWarehouseId,t.data.toWarehouseId].includes(w.id))).map(w=>({id:w.id,name:warehouseDisplayName(w),deleted:true})),warehouses:ws.filter(w=>w.data.active).map(w=>({id:w.id,name:w.data.name,locations:ownIds.has(w.id)?w.data.locations:[],own:ownIds.has(w.id)})),stock:stock.filter(s=>s.quantity>0),transfers});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت عملیات انبار ممکن نشد.'},{status:503});}}
 async function post(request:Request){try{

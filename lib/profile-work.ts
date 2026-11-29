@@ -25,17 +25,29 @@ import {bankAmbiguities,readyBankRowForPayment} from './sales-bank-contract';
 import {runBankProfileTest} from './sales-bank-profile-test';
 import {custodianProfileWork} from './asset-profile-work';
 
-export async function handoffShortageWork(user:Session):Promise<ProfileWork[]>{
+export async function handoffShortageWork(user:Session,warehouseIds?:ReadonlySet<string>):Promise<ProfileWork[]>{
  const roles=shortageRoles(user);
  if(!Object.values(roles).some(Boolean))return [];
  const rows=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='handoff' AND json_type(data,'$.shortages')='object' AND json_extract(data,'$.state')='pending'").all()).results;
  return rows.flatMap(row=>{
   const id=String(row.id),data=JSON.parse(String(row.data));
+  if(warehouseIds&&!warehouseIds.has(data.warehouseId))return [];
   return Object.entries(data.shortages as Record<string,Shortage>).filter(([,item])=>canActOnShortage(roles,item.stage)).map(([deviceId,item])=>({
    id:id+':'+deviceId,title:shortageStages[item.stage]+' · '+deviceId.replace(/^device:/,''),section:'fulfillment',target:'handoff-shortage:'+id,sourceId:id,state:item.stage,
   }));
  });
 }
+export async function warehouseRoleWork(inventory:{profileId?:string;ids:ReadonlySet<string>;singleLineWarehouseId?:string}):Promise<ProfileWork[]>{
+ const {profileId,ids,singleLineWarehouseId}=inventory;
+ if(!profileId||!ids.size)return [];
+ const db=storage(),warehouseIds=JSON.stringify([...ids]);
+ const statement=profileId==='line-store'
+  ?db.prepare("SELECT id,type,data FROM flow_entities WHERE type IN ('request','build','line_return','worker_output','build_project') AND COALESCE(NULLIF(json_extract(data,'$.lineWarehouseId'),''),?) IN (SELECT value FROM json_each(?)) ORDER BY created,id").bind(singleLineWarehouseId||'',warehouseIds)
+  :db.prepare("SELECT id,type,data FROM flow_entities WHERE type IN ('request','receipt','handoff','inventory_count','build_project','scrap_transfer','line_return') AND json_extract(data,'$.warehouseId') IN (SELECT value FROM json_each(?)) ORDER BY created,id").bind(warehouseIds);
+ const rows=(await statement.all<{id:string;type:string;data:string}>()).results.map(row=>({...row,data:JSON.parse(row.data)}));
+ return materialProfileWork(profileId,rows);
+}
+
 /** Position queue from real domain stages, never fabricated assignees. */
 export async function profileWork(user:Session,missions?:Awaited<ReturnType<typeof staffMissionProfileWork>>):Promise<{work:ProfileWork[];pendingQuality:number;workHasMore?:boolean}>{
  const profile=roleProfiles.find(p=>p.id===user.profileReview?.id);if(!profile?.operational)return {work:[],pendingQuality:0};

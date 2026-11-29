@@ -1,3 +1,4 @@
+import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {productionStageStatements} from '@/lib/production-payment-stage';
 import {customSource} from '@/lib/custom-production';
 import {customPaymentProgress} from '@/lib/custom-production-contract';
@@ -26,28 +27,30 @@ const text=(v:unknown,max=200)=>{if(typeof v!=='string'||v.length>max)fail('مت
 const needed=(v:unknown,max=200)=>{const s=text(v,max);if(!s)fail('فیلد الزامی خالی است.');return s};
 const ids=(v:unknown)=>{if(!Array.isArray(v)||!v.length||v.length>100||new Set(v).size!==v.length)fail('بین ۱ تا ۱۰۰ سریال غیرتکراری انتخاب کنید.');return (v as unknown[]).map(x=>needed(x));};
 const json=(v:unknown)=>Response.json(v,{headers:{'Cache-Control':'no-store'}});
-async function get(){try{
+async function get(request?:Request){try{
  const u=await requireAccess(),production=flowRole(u,'production'),inventory=warehouseAccess(u,'finished'),sales=salesStaff(u)||salesRep(u),logistics=flowRole(u,'logistics');
+ const scope=await inventoryWorkspaceScope(u,request);
  const shortage=shortageRoles(u);
  if(!production&&!inventory&&!sales&&!logistics&&!Object.values(shortage).some(Boolean))fail('دسترسی محصول نهایی ندارید.',403);
  const db=storage(),physical=await warehouseDirectory(),ownIds=new Set(physical.filter(w=>w.data.active&&warehouseMember(u,w,'inventory')).map(w=>w.id)),all=(await db.prepare("SELECT * FROM flow_entities WHERE type IN ('build','handoff','sale','sales_order','print','finaltest') ORDER BY created DESC,id DESC").all()).results.map(entity);
  const records=(await db.prepare("SELECT id,kind,payload FROM records WHERE kind IN ('device','product')").all()).results.map((r:any)=>({id:r.id,kind:r.kind,data:JSON.parse(r.payload)}));
- const handoffs=all.filter(e=>e.type==='handoff'&&(production||inventory&&(!e.data.warehouseId||ownIds.has(e.data.warehouseId))||Object.values(e.data.shortages||{}).some(s=>canActOnShortage(shortage,(s as Shortage).stage))));
+ const handoffs=all.filter(e=>e.type==='handoff'&&(!scope||scope.ids.has(e.data.warehouseId))&&(production||inventory&&(!e.data.warehouseId||ownIds.has(e.data.warehouseId))||Object.values(e.data.shortages||{}).some(s=>canActOnShortage(shortage,(s as Shortage).stage))));
  if(!production&&!inventory&&!sales&&!logistics){
   const scoped=handoffs.map(h=>{const d=h.data,selected=Object.keys(d.shortages||{}).filter(id=>canActOnShortage(shortage,d.shortages[id].stage)),ids=new Set(selected);return {id:h.id,revision:h.revision,created:h.created,data:{by:d.by,notes:d.notes||'',state:d.state,deviceIds:selected,pending:(d.pending||[]).filter((id:string)=>ids.has(id)),received:(d.received||[]).filter((id:string)=>ids.has(id)),shortages:Object.fromEntries(selected.map(id=>[id,d.shortages[id]])),history:(d.history||[]).filter((x:any)=>x.deviceIds?.some((id:string)=>ids.has(id))).map((x:any)=>({...x,deviceIds:x.deviceIds.filter((id:string)=>ids.has(id))}))}}});
   const visible=new Set(scoped.flatMap(h=>h.data.deviceIds));
   return json({warehouses:[],builds:[],rows:records.filter((r:any)=>r.kind==='device'&&visible.has(r.id)).map((r:any)=>({id:r.id,kind:r.kind,data:{code:r.data.code,model:r.data.model}})),handoffs:scoped,sales:[],orders:[],carriers:[],roles:{production,inventory,sales,logistics,shortage}});
  }
  const shortageDeviceIds=new Set(handoffs.flatMap(h=>Object.keys(h.data.shortages||{})));
- const rows=records.filter((r:any)=>r.kind==='product'||production||inventory||sales||shortageDeviceIds.has(r.id)||all.some(e=>e.type==='sale'&&e.data.deviceIds?.includes(r.id)&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
+ const visibleDevices=new Set([...handoffs.flatMap(h=>h.data.deviceIds||[]),...all.filter(e=>e.type==='build'&&scope?.ids.has(e.data.warehouseId)).map(e=>e.id)]);
+ const rows=records.filter((r:any)=>(!scope||r.kind==='product'||visibleDevices.has(r.id))&&(r.kind==='product'||production||inventory||sales||shortageDeviceIds.has(r.id)||all.some(e=>e.type==='sale'&&e.data.deviceIds?.includes(r.id)&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId))));
  const prints=new Set(all.filter(e=>e.type==='print').map(e=>e.data.planId));
- const builds=all.filter(e=>e.type==='build').filter(e=>production||inventory&&(!e.data.warehouseId||ownIds.has(e.data.warehouseId))||sales&&['finished','reserved','in_transit','consigned','delivered'].includes(e.data.state)).map(e=>{
+ const builds=all.filter(e=>e.type==='build').filter(e=>(!scope||scope.ids.has(e.data.warehouseId))&&(production||inventory&&(!e.data.warehouseId||ownIds.has(e.data.warehouseId))||sales&&['finished','reserved','in_transit','consigned','delivered'].includes(e.data.state))).map(e=>{
  const legacy=all.find(t=>t.type==='finaltest'&&t.data.deviceId===e.id&&t.data.buildRevision===e.revision);
  return {id:e.id,revision:e.revision,created:e.created,data:{...e.data,latestQc:e.data.latestQc===undefined&&legacy?{verdict:legacy.data.verdict,by:legacy.data.by,reportId:legacy.data.reportId}:e.data.latestQc},printRecorded:prints.has(e.data.planId)};});
  const members=(await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({id:m.id,name:m.name,subject:m.subject,permissions:storedAccessPermissions(m.permissions)}));
- const salesVisible=all.filter(e=>e.type==='sale'&&(!e.data.replacementReturnId||e.data.replacementReady)&&(!inventory||!e.data.salesOrderId||!all.some(order=>order.id===e.data.salesOrderId&&order.data.securedPolicy&&order.data.state!=='approved'))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.salesAgentId===u.permissions.salesAgentId||logistics&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
- const orderVisible=all.filter(e=>e.type==='sales_order'&&e.data.state==='approved'&&(inventory||salesStaff(u)||salesRep(u)&&e.data.agentId===u.permissions.salesAgentId));
- return json({warehouses:physical.filter(w=>w.data.active&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
+ const salesVisible=all.filter(e=>e.type==='sale'&&(!scope||(e.data.deviceIds?.length>0&&e.data.deviceIds.every((id:string)=>visibleDevices.has(id))))&&(!e.data.replacementReturnId||e.data.replacementReady)&&(!inventory||!e.data.salesOrderId||!all.some(order=>order.id===e.data.salesOrderId&&order.data.securedPolicy&&order.data.state!=='approved'))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.salesAgentId===u.permissions.salesAgentId||logistics&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
+ const orderVisible=all.filter(e=>e.type==='sales_order'&&e.data.state==='approved'&&(!scope||salesVisible.some(sale=>sale.data.salesOrderId===e.id))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.agentId===u.permissions.salesAgentId));
+ return json({warehouses:physical.filter(w=>w.data.active&&(!scope||scope.ids.has(w.id))&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت کارتابل محصول نهایی انجام نشد.'},{status:503})}}
 async function post(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128000))),id=needed(b.id),mode=needed(b.mode),db=storage(),now=new Date().toISOString();

@@ -110,7 +110,7 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   const home={profile:snapshot.profile,work,loading:assigned?!!assigned.loading:loading,error:assigned?assigned.error:error,
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};
   if(id==='line-store')return <LineWarehouseHome {...home}/>;
-  return id==='line-manager'?<LineManagerHome {...home}/>:<OperationalRoleHome {...home} groupLabel="انبار مرکزی">
+  return id==='line-manager'?<LineManagerHome {...home}/>:<OperationalRoleHome {...home} groupLabel={assigned?'انبار':'انبار مرکزی'}>
    {centralWarehouseTools||<p>ابزارهای انبار برای دسترسی فعلی در دسترس نیستند.</p>}
   </OperationalRoleHome>;
  }

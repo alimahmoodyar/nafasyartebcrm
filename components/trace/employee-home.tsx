@@ -23,7 +23,7 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  const selectWorkspace=(id:string)=>{const next={accountId:user.userId,id:id||'personal'};if(onWorkspaceChange)onWorkspaceChange(next);else setLocalWorkspace(next)};
  const active=selectedEmployeeWorkspace(user,selection);
  const warehouseMenus=active?.menus;
- const warehouseTools=warehouseMenus?.length&&onWarehouseMenuChange?<CentralWarehouseMenu menus={warehouseMenus} activeId={warehouseMenu} onSelect={onWarehouseMenuChange} onNavigate={onNavigate}/>:null;
+ const warehouseTools=warehouseMenus?.length&&onWarehouseMenuChange?<CentralWarehouseMenu assigned={!!active?.warehouse} menus={warehouseMenus} activeId={warehouseMenu} onSelect={onWarehouseMenuChange} onNavigate={onNavigate}/>:null;
  const scope=active?.id||'personal';
  const query=workspaces.length?'?workspace='+encodeURIComponent(scope):'';
  const covered=new Set(workspaces.flatMap(w=>w.programs));
@@ -47,11 +47,11 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  const open=(_row:CartableRow)=>onNavigate('tasks');
  const roleTools=<>{workspaces.length>0&&!active&&<section className="employee-workspaces" aria-label="نقش‌های من"><h3>نقش‌های من</h3><div className="employee-workspace-grid">{workspaces.map(w=><button type="button" className="employee-workspace-tile" key={w.id} onClick={()=>selectWorkspace(w.id)}><span className="employee-service-icon"><BriefcaseBusiness size={20}/></span><span><strong>{w.title}</strong><small>{w.group}</small></span></button>)}</div></section>}
   </>;
- const profile=active&&roleProfiles.find(p=>p.id===active.id);
+ const profile=active&&roleProfiles.find(p=>p.id===(active.profileId||active.id));
  if(active?.id==='foreign'&&profile)return <ForeignCommerceHome profile={{...profile,links:active.links}} name={user.name} count={current?.tasks.length||0} limited={current?.limited} personnel={apps.some(app=>app.key==='personnel')} onNavigate={onNavigate}/>;
- if(active&&profile)return <section dir="rtl">
-  {!['line-manager','central-store','line-store','domestic'].includes(active.id)&&<button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>}
-  <RoleTestingPanel user={user} assigned={{profile:{...profile,links:active.links},count:current?.tasks.length||0,taskTitles:current?.tasks.map(row=>row.title),tasks:current?.tasks,loading:!current&&!error,error,limited:current?.limited,exit:()=>selectWorkspace('')}} targetId={active.id} onNavigate={onNavigate} onProfile={()=>{}} representativeDashboard={<SalesPanel demo={false} targetId="rep-dashboard" onNavigate={onNavigate}/>} serviceRepresentativeDashboard={<ServiceRepresentativeDashboard user={user} onNavigate={onNavigate}/>} centralWarehouseTools={warehouseTools} officeServiceDashboard={<ServiceOfficeWorkspace customerWorkspace={active.id==='home-service-customer-support'} taskTitles={current?.tasks.slice(0,2).map(row=>row.title)} user={user} onNavigate={onNavigate}/>}/>
+ if(active&&profile)return <section dir="rtl" key={active.id}>
+  {!['line-manager','central-store','line-store','domestic'].includes(profile.id)&&<button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>}
+  <RoleTestingPanel user={user} assigned={{profile:{...profile,title:active.title,links:active.links},count:current?.tasks.length||0,taskTitles:current?.tasks.map(row=>row.title),tasks:current?.tasks,loading:!current&&!error,error,limited:current?.limited,exit:()=>selectWorkspace('')}} targetId={profile.id} onNavigate={onNavigate} onProfile={()=>{}} representativeDashboard={<SalesPanel demo={false} targetId="rep-dashboard" onNavigate={onNavigate}/>} serviceRepresentativeDashboard={<ServiceRepresentativeDashboard user={user} onNavigate={onNavigate}/>} centralWarehouseTools={warehouseTools} officeServiceDashboard={<ServiceOfficeWorkspace customerWorkspace={active.id==='home-service-customer-support'} taskTitles={current?.tasks.slice(0,2).map(row=>row.title)} user={user} onNavigate={onNavigate}/>}/>
   {['personnel-hr','home-service-technician','driver','sales-representative','home-service-representative'].includes(active.id)&&<button className="btn primary" onClick={()=>onNavigate('tasks')}>کارتابل {active.title}</button>}
   <RoleTaskTools accountId={user.userId} workspace={active.id} onNavigate={onNavigate}/>
  </section>;

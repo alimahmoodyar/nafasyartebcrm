@@ -8,11 +8,11 @@ const columns=[2,4,5,7];
 type FloorWarehouse={id:string;name:string};
 type FloorData={warehouses:FloorWarehouse[];stock:FloorStock[]};
 
-function useFloorData(warehouseId:string,enabled=true){
+function useFloorData(warehouseId:string,enabled=true,workspace=''){
  const [result,setResult]=useState<{warehouseId:string;data?:FloorData;error?:string}|null>(null);
  useEffect(()=>{
   if(!enabled)return;
-  const controller=new AbortController(),query=warehouseId?'?'+new URLSearchParams({warehouseId}):'';
+  const controller=new AbortController(),params=new URLSearchParams();if(warehouseId)params.set('warehouseId',warehouseId);if(workspace)params.set('workspace',workspace);const query=params.size?'?'+params:'';
   void (async()=>{
    try{
     const response=await fetch('/api/warehouse/floor'+query,{cache:'no-store',signal:controller.signal});
@@ -24,7 +24,7 @@ function useFloorData(warehouseId:string,enabled=true){
    }
   })();
   return ()=>controller.abort();
- },[warehouseId,enabled]);
+ },[warehouseId,enabled,workspace]);
  return result?.warehouseId===warehouseId?result:null;
 }
 
@@ -81,11 +81,11 @@ export function WarehouseFloorAddress({warehouseId,value,onChange}:{warehouseId:
  </div>;
 }
 
-export function WarehouseFloorPanel(){
- const available=useFloorData('');
+export function WarehouseFloorPanel({workspace=''}:{workspace?:string}={}){
+ const available=useFloorData('',true,workspace);
  const [warehouse,setWarehouse]=useState(''),[selection,setSelection]=useState(''),[item,setItem]=useState(''),[batch,setBatch]=useState('');
  const warehouses=available?.data?.warehouses||[],warehouseId=warehouse||warehouses[0]?.id||'';
- const result=useFloorData(warehouseId,!!warehouseId),stock=result?.data?.stock||[];
+ const result=useFloorData(warehouseId,!!warehouseId,workspace),stock=result?.data?.stock||[];
  const itemKey=(r:FloorStock)=>r.materialCode||r.name;
  const itemChoices=[...new Map(stock.map(r=>[itemKey(r),{id:itemKey(r),code:r.materialCode,name:r.name}])).values()];
  const batchChoices=[...new Map(stock.filter(r=>!item||itemKey(r)===item).map(r=>[r.batch,{id:r.batch,code:r.batch,name:r.name}])).values()];

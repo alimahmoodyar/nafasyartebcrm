@@ -1,3 +1,5 @@
+import {isWarehouseRoleWorkspace} from './employee-workspaces';
+import {inventoryWorkspaceScope} from './member-cartable';
 import type {Session} from './permissions';
 import {AccessError} from './authorization';
 import {storage} from './storage';
@@ -145,11 +147,11 @@ async function resolveLineManagerScan(u:Session,label:ReturnType<typeof parseWor
   [nav('build-history','مشاهدهٔ وضعیت تولید دستگاه','warehouse',warehouseTarget('flow',device.id,'builds'))];
  return {kind:label.kind,message:'دستگاه در تولید شناسایی شد.',actions};
 }
-async function resolveLineStoreScan(u:Session,code:string):Promise<ScanResult>{
- const assignment=await assignedWorkspace(u,lineStoreScanWorkspace);
+async function resolveLineStoreScan(u:Session,code:string,warehouseIds?:string[]):Promise<ScanResult>{
+ const assignment=warehouseIds?{warehouseIds}:await assignedWorkspace(u,lineStoreScanWorkspace);
  if(external(u)||!assignment||!warehouseAccess(u,'line'))throw new AccessError('دسترسی نقش انبار خط تولید در این نشست فعال نیست.',403);
- const lines=(await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt&&w.data.warehouseType==='production_line'&&
-  assignment.warehouseIds?.includes(w.id)&&warehouseMember(u,w,'inventory'));
+ const activeLines=(await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt&&w.data.warehouseType==='production_line');
+ const lines=activeLines.filter(w=>assignment.warehouseIds?.includes(w.id)&&warehouseMember(u,w,'inventory'));
  if(!lines.length)throw new AccessError('انبار خط تولید در مسئولیت این نقش نیست.',403);
  const missing=()=>new AccessError('این لیبل در موجودی یا کارهای باز انبار خط پیدا نشد.',404);
  const db=storage(),matches=await db.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2")
@@ -165,15 +167,17 @@ async function resolveLineStoreScan(u:Session,code:string):Promise<ScanResult>{
    ORDER BY created,id LIMIT 21`).bind(batch.id,batch.id).all<{id:string;type:string;data:string}>(),
  ]);
  if(work.results.length>20)throw new AccessError('کارهای باز متعدد است. کار را از کارتابل انبار خط انتخاب کنید.',409);
- const actions=materialProfileWork(lineStoreScanWorkspace,work.results.map(row=>({...row,data:JSON.parse(row.data)})))
+ const lineIds=new Set(lines.map(w=>w.id));
+ const scopedRows=work.results.map(row=>({...row,data:JSON.parse(row.data)})).filter(row=>!warehouseIds||lineIds.has(row.data.lineWarehouseId||(activeLines.length===1?activeLines[0].id:'')));
+ const actions=materialProfileWork(lineStoreScanWorkspace,scopedRows)
   .map(row=>({...nav(row.id,row.title,row.section,row.target),sourceId:row.sourceId,warehouseId:'line'}));
- if(!balance&&!actions.length)throw missing();
+ if((!balance||warehouseIds&&activeLines.length!==1)&&!actions.length)throw missing();
  // The line ledger is shared. Its balance does not identify an individual physical line.
- const passport=await batchScanPassport(u,batch,[{id:'line',data:{name:'انبار خط تولید'}}],['line'],true);
+ const passport=await batchScanPassport(u,batch,[{id:'line',data:{name:'انبار خط تولید'}}],!warehouseIds||activeLines.length===1?['line']:[],true);
  return {kind:'batch',message:actions.length?'کار مرتبط با لیبل در انبار خط شناسایی شد.':'شناسنامهٔ کالای این بچ',actions,passport};
 }
-async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWorkflowLabel>):Promise<ScanResult>{
- const assignment=await assignedWorkspace(u,centralStoreScanWorkspace);
+async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWorkflowLabel>,warehouseIds?:string[]):Promise<ScanResult>{
+ const assignment=warehouseIds?{warehouseIds}:await assignedWorkspace(u,centralStoreScanWorkspace);
  if(external(u)||!flowRole(u,'inventory')||!assignment)throw new AccessError('نقش مسئول انبار مرکزی در این نشست فعال نیست.',403);
  const missing=()=>new AccessError('برای این کد در انبارهای این نقش کاری پیدا نشد.',404);
  const warehouses=(await warehouseDirectory()).filter(w=>assignment.warehouseIds?.includes(w.id)&&w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory'));
@@ -222,6 +226,12 @@ export async function resolveWorkflowScan(u:Session,raw:string,origin:string,wor
  if(workspace===agencyScanWorkspace)return resolveAgencyScan(u,label);
  if(workspace===customerScanWorkspace)return resolveCustomerScan(u,label);
  if(workspace===lineManagerScanWorkspace)return resolveLineManagerScan(u,label);
+ if(isWarehouseRoleWorkspace(workspace)){
+  const scope=await inventoryWorkspaceScope(u,workspace);
+  if(!scope)throw new AccessError('این انبار به حساب شما اختصاص ندارد.',403);
+  if(scope.profileId!=='line-store')return resolveCentralStoreScan(u,label,[...scope.ids]);
+  if(label.kind==='batch')return resolveLineStoreScan(u,label.code,[...scope.ids]);
+ }
  if(workspace===centralStoreScanWorkspace)return resolveCentralStoreScan(u,label);
  if(workspace===lineStoreScanWorkspace&&label.kind==='batch')return resolveLineStoreScan(u,label.code);
  const db=storage(),actions:ScanAction[]=[];

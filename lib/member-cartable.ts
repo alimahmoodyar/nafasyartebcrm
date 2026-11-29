@@ -1,20 +1,62 @@
 import {storage} from './storage';
 import {memberId} from './duties';
 import {AccessError} from './authorization';
-import {employeeWorkspaces} from './employee-workspaces';
+import {materialWarehouses} from './material-warehouses';
+import {employeeWorkspaces,isWarehouseKeeperProfile,isWarehouseRoleWorkspace,warehouseRoleWorkspace,warehouseKeeperTitle,type AssignedWarehouseRole} from './employee-workspaces';
 import {roleProfiles,type RoleProfile} from './role-profiles';
-import type {Session} from './permissions';
+import {accessPermissions,type Session} from './permissions';
 
+type MemberBinding={profileId:string;warehouseIds?:string[]};
+export async function memberBindings(user:Session):Promise<MemberBinding[]>{
+ if(user.isAdmin||user.profileReview||user.mustChangePassword)return [];
+ const mid=await memberId(user);
+ const assignment=await storage().prepare("SELECT data FROM flow_entities WHERE type='member_role_assignment' AND id=?").bind('member-role-assignment:'+mid).first<{data:string}>();
+ return assignment?JSON.parse(assignment.data).bindings:[];
+}
+export async function assignedInventoryWarehouses(user:Session,bindings:MemberBinding[]){
+ const keeperBindings=bindings.filter(b=>isWarehouseKeeperProfile(b.profileId));
+ if(!keeperBindings.length)return {directory:[],warehouses:[] as AssignedWarehouseRole[]};
+ const grants=accessPermissions(user.permissions).warehouseResponsibilities||[];
+ const directory=(await materialWarehouses()).filter(w=>w.data.active&&!w.data.deletedAt);
+ const warehouses=keeperBindings.flatMap(binding=>directory
+  .filter(w=>binding.warehouseIds?.includes(w.id)&&grants.some(r=>r.role==='inventory'&&r.warehouseId===w.id))
+  .map(w=>({id:w.id,name:String(w.data.name),profileId:binding.profileId})));
+ return {directory,warehouses};
+}
+function warehouseScope(result:Awaited<ReturnType<typeof assignedInventoryWarehouses>>,scope:string){
+ const warehouses=result.warehouses.filter(w=>scope===warehouseRoleWorkspace(w.id)||scope===w.profileId||!scope);
+ const ids=new Set(warehouses.map(w=>w.id));
+ for(const w of result.directory){
+  if(w.data.internalQuarantine!==true||w.data.warehouseType!=='quarantine'||w.data.parentId!==w.data.quarantineFor||!ids.has(w.data.parentId))continue;
+  if(!isWarehouseRoleWorkspace(scope)||!result.warehouses.some(assigned=>assigned.id===w.id))ids.add(w.id);
+ }
+ const profileId=warehouses[0]?.profileId;
+ const lines=result.directory.filter(w=>w.data.warehouseType==='production_line');
+ return {ids,warehouses,profileId,singleLineWarehouseId:lines.length===1?lines[0].id:undefined};
+}
+export async function inventoryWorkspaceScope(user:Session,request?:Request|string){
+ if(user.isAdmin||user.profileReview)return null;
+ const requested=typeof request==='string'?request:request&&new URL(request.url).searchParams.get('workspace')||'';
+ const explicit=isWarehouseRoleWorkspace(requested)||isWarehouseKeeperProfile(requested);
+ const bindings=await memberBindings(user);
+ if(!explicit&&(!bindings.length||bindings.some(b=>!isWarehouseKeeperProfile(b.profileId))))return null;
+ const inventory=warehouseScope(await assignedInventoryWarehouses(user,bindings),explicit?requested:'');
+ if(explicit&&!inventory.warehouses.length)throw new AccessError('این انبار به حساب شما اختصاص ندارد یا فعال نیست.',403);
+ return inventory;
+}
 export async function memberCartable(user:Session,request?:Request){
  const scope=request && new URL(request.url).searchParams.get('workspace');
  if(!scope)return null;
- const mid=await memberId(user);
- const assignment=await storage().prepare("SELECT data FROM flow_entities WHERE type='member_role_assignment' AND id=?").bind('member-role-assignment:'+mid).first<{data:string}>();
- const bindings:{profileId:string;warehouseIds?:string[]}[]=assignment?JSON.parse(assignment.data).bindings:[];
- const ids=bindings.map(b=>b.profileId);
- const allowed=employeeWorkspaces(user,ids);
- if(scope!=='personal'&&!allowed.some(w=>w.id===scope))throw new AccessError('این نقش به حساب شما اختصاص ندارد.',403);
- return {scope,bindings,roles:roleProfiles.filter(p=>allowed.some(w=>w.id===p.id))};
+ const bindings=await memberBindings(user),ids=bindings.map(b=>b.profileId);
+ const assigned=await assignedInventoryWarehouses(user,bindings);
+ const allowed=employeeWorkspaces(user,ids,assigned.warehouses);
+ const workspace=allowed.find(w=>w.id===scope);
+ const isKeeper=isWarehouseRoleWorkspace(scope)||isWarehouseKeeperProfile(scope);
+ const inventory=isKeeper?warehouseScope(assigned,scope):null;
+ if(scope!=='personal'&&!workspace&&!inventory?.warehouses.length)throw new AccessError('این نقش به حساب شما اختصاص ندارد.',403);
+ const roleId=workspace?.profileId||inventory?.profileId||scope;
+ const title=inventory?warehouseKeeperTitle(inventory.warehouses):workspace?.title;
+ return {scope,roleId,bindings,inventory,title,roles:roleProfiles.filter(p=>allowed.some(w=>(w.profileId||w.id)===p.id))};
 }
 
 export function taskRoles(data:any,roles:RoleProfile[],bindings:{profileId:string;warehouseIds?:string[]}[]=[]):string[]{

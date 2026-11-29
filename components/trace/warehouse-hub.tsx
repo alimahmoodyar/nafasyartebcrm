@@ -19,7 +19,7 @@ import {BuildProjectsPanel} from './build-projects-panel';
 import {WarehouseStockPanel} from './warehouse-stock-panel';
 import {WarehouseFloorPanel} from './warehouse-floor-map';
 
-export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,targetId='',scanInHeader=false,lineOnly=false}:{user:Session;records:Row[];demo:boolean;onSaved:()=>void;onOpen:(row:Row)=>void;onNavigate:(section:string,target?:string)=>void;targetId?:string;scanInHeader?:boolean;lineOnly?:boolean}){
+export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,targetId='',scanInHeader=false,lineOnly=false,workspace=''}:{workspace?:string;user:Session;records:Row[];demo:boolean;onSaved:()=>void;onOpen:(row:Row)=>void;onNavigate:(section:string,target?:string)=>void;targetId?:string;scanInHeader?:boolean;lineOnly?:boolean}){
  const groups=warehouseNavigation(user),[group,setGroup]=useState(''),[leaf,setLeaf]=useState(''),[focus,setFocus]=useState('');
  const available=Object.entries(groups).filter(([,items])=>items.length);
  useEffect(()=>{
@@ -34,13 +34,14 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
  const openGroup=(key:string)=>{if(!groups[key]?.length)return false;setGroup(key);setFocus('');setLeaf(key!=='tasks'&&groups[key].length===1?groups[key][0].key:'');};
  function render(item:WarehouseEntry,receiptLaunch?:number){
   const key=item.key+focus;
-  if(item.source==='warehouse'&&item.view==='floor-map')return <WarehouseFloorPanel/>;
+  if(item.source==='warehouse'&&item.view==='floor-map')return <WarehouseFloorPanel key={workspace} workspace={workspace}/>;
   if(item.source==='sourcing')return <WarehouseSupplyPanel key={key} demo={demo} initialId={focus.startsWith('warehouse-menu:')?'':focus} initialView={focus==='warehouse-menu:direct'?'direct':focus==='warehouse-menu:history'?'history':'open'} onNavigate={onNavigate}/>;
-  if((item.source==='flow'||item.source==='warehouse')&&item.view==='stock')return <WarehouseStockPanel key={key+String(lineOnly)} lineOnly={lineOnly} user={user} demo={demo} onOpen={onOpen} onHistory={g=>onNavigate('warehouse',stockHistoryTarget(g))}/>;
-  if(item.source==='flow')return <MaterialFlow key={key} hideHeading receiptLaunch={receiptLaunch} initialTab={item.view==='nonconforming'?'requests':item.view} initialAction={item.view==='nonconforming'?'reject':undefined} embedded catalogLocationsOnly={focus==='warehouse-menu:locations'} initialReceiptFilter={focus==='warehouse-menu:shelving'?'awaiting_warehouse':undefined} onWarehouseReceipt={item.view==='materials'?(mid=>onNavigate('warehouse',warehouseTarget('flow','new-receipt:'+mid,'receipts'))):undefined} targetId={focus.startsWith('warehouse-menu:')?'':focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>;
+  if((item.source==='flow'||item.source==='warehouse')&&item.view==='stock')return <WarehouseStockPanel key={key+String(lineOnly)+workspace} workspace={workspace} lineOnly={lineOnly} user={user} demo={demo} onOpen={onOpen} onHistory={g=>onNavigate('warehouse',stockHistoryTarget(g))}/>;
+  if(item.source==='flow')return <MaterialFlow key={key+workspace} workspace={workspace} hideHeading receiptLaunch={receiptLaunch} initialTab={item.view==='nonconforming'?'requests':item.view} initialAction={item.view==='nonconforming'?'reject':undefined} embedded catalogLocationsOnly={focus==='warehouse-menu:locations'} initialReceiptFilter={focus==='warehouse-menu:shelving'?'awaiting_warehouse':undefined} onWarehouseReceipt={item.view==='materials'?(mid=>onNavigate('warehouse',warehouseTarget('flow','new-receipt:'+mid,'receipts'))):undefined} targetId={focus.startsWith('warehouse-menu:')?'':focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>;
   if(item.source==='inventory')return <ProductionPanel key={key} embedded stockMode={item.view as 'report'|'transfer'|'opening'} view="stock" records={records} user={user} demo={demo} onSaved={onSaved}/>;
-  if(item.source==='fulfillment')return <FulfillmentPanel key={key} embedded initialTab={item.view} handoffId={item.view==='handoff-receive'&&!focus.startsWith('device-handoff:')?focus:''} handoffDeviceId={item.view==='handoff-receive'&&focus.startsWith('device-handoff:')?focus.slice('device-handoff:'.length):''} demo={demo} onSaved={onSaved}/>;
-  if(item.source==='batch')return <WarehouseHistoryPanel key={key} demo={demo} initial={parseStockHistory(focus)}/>;
+  if(workspace&&item.source==='fulfillment'&&item.view==='sales'&&!focus)return <WarehouseStockPanel key={key+workspace} workspace={workspace} finishedOnly user={user} demo={demo} onOpen={onOpen}/>;
+  if(item.source==='fulfillment')return <FulfillmentPanel key={key+workspace} workspace={workspace} embedded initialTab={item.view} handoffId={item.view==='handoff-receive'&&!focus.startsWith('device-handoff:')?focus:''} handoffDeviceId={item.view==='handoff-receive'&&focus.startsWith('device-handoff:')?focus.slice('device-handoff:'.length):''} demo={demo} onSaved={onSaved}/>;
+  if(item.source==='batch')return <WarehouseHistoryPanel key={key+workspace} workspace={workspace} demo={demo} initial={parseStockHistory(focus)}/>;
   if(item.source==='sales')return <WarehouseReturnsPanel key={key} demo={demo} onSaved={onSaved}/>;
   if(item.source==='after-sales'){const [domain,tab]=item.view.split(':');return <AfterSalesPanel key={key} embedded initialTab={tab} demo={demo} user={user} domain={domain} onNavigate={onNavigate}/>;}
   if(item.source==='build-projects')return <BuildProjectsPanel key={key} warehouseOnly initialTab="materials" onNavigate={onNavigate} demo={demo} targetId={focus}/>;
@@ -48,7 +49,7 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
  }
  if(active?.source==='flow'&&active.view==='requests'&&focus&&parseWarehouseTarget(targetId)?.target===focus){
   return <ProgramWorkspace programId="warehouse" title="انبار" direct>
-   <MaterialFlow key={'request:'+focus} initialTab="requests" embedded targetId={focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>
+   <MaterialFlow key={'request:'+focus+workspace} workspace={workspace} initialTab="requests" embedded targetId={focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>
   </ProgramWorkspace>;
  }
  return <ProgramWorkspace programId="warehouse" title="انبار" direct={!!active&&!!targetId}>
@@ -60,8 +61,8 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
     <button data-pair-open="warehouse-hub:98e4e07f015b" type="button" className="btn" onClick={()=>onNavigate('tasks','inbox')}>پیام‌های مستقیم کاربران</button>
    </div>}
    {taskOverview&&<>{choices.map(item=><div data-pair-row={JSON.stringify(item.key)} key={item.key}>{render(item)}</div>)}</>}
-   {group==='operations'&&<WarehouseOperations key={leaf+focus} entries={choices} initial={active} renderSource={render} demo={demo} onSaved={onSaved}/>}
-   {group==='dispatch'&&<WarehouseDispatchPanel key={focus} targetId={focus} demo={demo} user={user} onSaved={onSaved} onNavigate={onNavigate}/>}
+   {group==='operations'&&<WarehouseOperations key={leaf+focus+workspace} workspace={workspace} entries={choices} initial={active} renderSource={render} demo={demo} onSaved={onSaved}/>}
+   {group==='dispatch'&&<WarehouseDispatchPanel key={focus+workspace} workspace={workspace} targetId={focus} demo={demo} user={user} onSaved={onSaved} onNavigate={onNavigate}/>}
    {group!=='operations'&&group!=='dispatch'&&active&&render(active)}
   </ProgramWorkspace>}
   {!available.length&&<p className="notice">برای این حساب کار مجازی در انبار تعریف نشده است.</p>}

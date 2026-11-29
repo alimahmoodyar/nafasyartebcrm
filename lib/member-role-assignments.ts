@@ -3,6 +3,7 @@ import {ensurePersonnelCodes,projectPersonnelCodes} from './personnel-code-stora
 import {env} from 'cloudflare:workers';
 import {storage} from './storage';
 import {AccessError} from './authorization';
+import {warehouseKeeperProfile,warehouseKeeperTitle,warehouseRoleWorkspace,isWarehouseKeeperProfile} from './employee-workspaces';
 import {roleProfiles} from './role-profiles';
 import {profileSession,profileJobRoles} from './profile-review';
 import {servicePreviewAgent} from './service-role-preview';
@@ -52,7 +53,7 @@ function normalizeBindings(input:any,warehouses:any[],agents:any[]):ProfileBindi
   if(scope==='warehouses'){
    if(!Array.isArray(b.warehouseIds)||!b.warehouseIds.length||b.warehouseIds.length>200||b.warehouseIds.some((id:any)=>typeof id!=='string'))fail('انبارهای تحت مسئولیت نقش را انتخاب کنید.');
    out.warehouseIds=[...new Set(b.warehouseIds as string[])].sort();
-   for(const id of out.warehouseIds){const w=warehouses.find(w=>w.id===id);if(!w?.data.active||w.data.deletedAt||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&(w.data.serviceDomain||['production_line','quarantine'].includes(w.data.warehouseType)))fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
+   for(const id of out.warehouseIds){const w=warehouses.find(w=>w.id===id);if(!w?.data.active||w.data.deletedAt||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&w.data.warehouseType==='production_line')fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
   }else if(b.warehouseIds?.length)fail('این نقش محدودهٔ انبار ندارد.');
   if(scope==='salesAgent'||scope==='serviceAgent'){
    const a=agents.find(a=>a.id===b.agentId&&a.type===(scope==='salesAgent'?'sales_agent':'as_agent'));
@@ -93,7 +94,11 @@ export function memberRoleCatalog(ctx:Context){
   const profile=ctx.entities.find(r=>r.type==='hr_employee'&&r.data.memberId===m.id),assignment=ctx.entities.find(r=>r.id===entityId(m.id)),isProtected=protectedMember(ctx,m),internal=personnelStaff(m);
   return {id:m.id,name:m.name,status:m.status,ready:valid&&!isProtected&&m.status==='active'&&(internal?!!profile&&personnelBaseApproved(profile.data):!JSON.parse(m.permissions).hospitalCenterId),reason:!valid?'دسترسی‌های قبلی معتبر نیستند؛ ابتدا حساب بررسی شود.':isProtected?'حساب مدیر جاری یا مدیر اصلی محافظت‌شده است.':m.status!=='active'?'ابتدا حساب فعال شود.':internal&&(!profile||!personnelBaseApproved(profile.data))?'ابتدا اطلاعات پایه پرونده در اداری تأیید شود.':'',code:profile?.data.code||'',profileId:profile?.id||'',internal,bindings:assignment?.data.bindings||[],hasPreviousAccess:tokens(priorPermissions).some(t=>!t.startsWith('program:')),revision:assignment?.revision||0};
  });
- return {accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
+ const warehouseRoles=warehouses.map(w=>({
+  id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:warehouseKeeperProfile(w.data.warehouseType),
+  title:warehouseKeeperTitle([{id:w.id,name:w.data.name}]),active:!!w.data.active&&!w.data.deletedAt,
+ }));
+ return {warehouseRoles,accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
 }
 export async function previewMemberRoles(ctx:Context,b:any){
  if(Object.keys(b).some(k=>!['mode','memberId','revision','assignmentRevision','bindings','legacyMode','reason','confirmed','reviewedRemovals','previewToken','requestId'].includes(k)))fail('فرم تخصیص نقش فقط اطلاعات نقش را می‌پذیرد.');
@@ -118,7 +123,14 @@ export async function previewMemberRoles(ctx:Context,b:any){
  const retained=b.legacyMode==='keep'?manual(legacy):empty();
  // Freeze the legacy navigation ceiling before adding grants from new profiles.
  if(retained.manualPrograms===undefined)retained.manualPrograms=manualBusinessPrograms.filter(s=>canOpenSection({...ctx.actor,isAdmin:false,userId:'local:'+member.id,permissions:retained,productionParticipant:employee?.data.productionEligible===true,profileReview:undefined},s));
- const parts=bindings.map(binding=>{const grants=profileSession(ctx.actor,binding.profileId,warehouses.filter(w=>binding.warehouseIds?.includes(w.id)),binding.agentId||'').permissions;return manual({...grants,manualPrograms:grants.manualPrograms?.filter(id=>(manualBusinessPrograms as readonly string[]).includes(id))});});
+ const parts=bindings.map(binding=>{
+  const assignedWarehouses=warehouses.filter(w=>binding.warehouseIds?.includes(w.id));
+  const grants=profileSession(ctx.actor,binding.profileId,assignedWarehouses,binding.agentId||'').permissions;
+  return manual({...grants,
+   ...(isWarehouseKeeperProfile(binding.profileId)?{warehouseResponsibilities:assignedWarehouses.map(w=>({warehouseId:w.id,role:'inventory'}))}:{}),
+   manualPrograms:grants.manualPrograms?.filter(id=>(manualBusinessPrograms as readonly string[]).includes(id)),
+  });
+ });
  const after=merge([retained,...parts]),beforeTokens=tokens({...before,manualPrograms:before.manualPrograms??manualBusinessPrograms.filter(s=>canOpenSection({...ctx.actor,isAdmin:false,userId:'local:'+member.id,permissions:before,productionParticipant:employee?.data.productionEligible===true,profileReview:undefined},s))}),afterTokens=tokens(after);
  const removed=beforeTokens.filter(t=>!afterTokens.includes(t)),added=afterTokens.filter(t=>!beforeTokens.includes(t));
  if(ctx.runs.length>200)fail('تعداد کارهای باز بیش از سقف بررسی است؛ ابتدا کارها تعیین تکلیف شوند.',409);

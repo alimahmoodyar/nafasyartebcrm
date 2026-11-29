@@ -1,5 +1,7 @@
+import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {materialWarehouses} from '@/lib/material-warehouses';
 import {serviceWarehouseStock,stockServiceDomains} from '@/lib/service-warehouse-stock';
+import {stockQuality} from '@/lib/stock-quality';
 import {recordFields} from '@/lib/model';
 import {GET as flowSnapshot} from '@/app/api/flow/route';
 import {requireAccess,AccessError,accessResponse} from '@/lib/authorization';
@@ -13,13 +15,32 @@ export async function GET(request:Request){try{
  const params=new URL(request.url).searchParams,kind=params.get('kind')||'',query=params.get('query')||'',warehouse=params.get('warehouse')||'',stage=params.get('stage')||'';
  if(!['','material','product'].includes(kind)||query.length>200||warehouse.length>200||stage.length>200)throw new AccessError('فیلتر موجودی معتبر نیست.',400);
  const includeChildren=params.get('includeChildren')!=='false';if(params.has('includeChildren')&&!['true','false'].includes(params.get('includeChildren')!))throw new AccessError('فیلتر زیرانبار معتبر نیست.',400);
- const snapshot=await flowSnapshot();if(!snapshot.ok&&(snapshot.status!==403||!stockServiceDomains(u).length))return snapshot;
+ const inventory=await inventoryWorkspaceScope(u,request);
+ const snapshot=await flowSnapshot(request);if(!snapshot.ok&&(snapshot.status!==403||!inventory&&!stockServiceDomains(u).length))return snapshot;
  const data:any=snapshot.ok?await snapshot.json():{},allWarehouses=await materialWarehouses(),warehouses=(data.warehouses||[]).filter((w:any)=>u.isAdmin||warehouseMember(u,w,'inventory')),entries=materialStockEntries(data,u);
- const service=await serviceWarehouseStock(u,allWarehouses);entries.push(...service.entries);
- const visibleIds=new Set<string>([...warehouses.map((w:any)=>w.id),...service.warehouseIds]);
+ const service=await serviceWarehouseStock(u,allWarehouses,inventory?.ids);
+ entries.push(...service.entries);
+ const visibleIds=inventory?new Set(inventory.ids):new Set<string>([...warehouses.map((w:any)=>w.id),...service.warehouseIds]);
  // Add only ancestor labels for grouping; parent visibility grants no child stock.
  for(const id of [...visibleIds]){let w=allWarehouses.find(w=>w.id===id);const seen=new Set<string>();while(w?.data.parentId&&!seen.has(w.id)){seen.add(w.id);const parent=allWarehouses.find(v=>v.id===w.data.parentId);if(!parent)break;visibleIds.add(parent.id);w=parent;}}
  const directory=allWarehouses.filter(w=>visibleIds.has(w.id)).map(w=>({id:w.id,data:{name:w.data.name,parentId:w.data.parentId||'',active:w.data.active,deletedAt:w.data.deletedAt||''}}));
+ if(inventory){
+  const activeLines=allWarehouses.filter(w=>w.data.active&&!w.data.deletedAt&&w.data.warehouseType==='production_line');
+  const stages=new Map<string,{id:string;name:string}>();
+  for(const w of allWarehouses.filter(w=>inventory.ids.has(w.id))){
+   if(w.data.warehouseType==='scrap')stages.set('scrap:'+w.id,{id:w.id,name:w.data.name});
+   if(w.data.warehouseType==='production_line'&&activeLines.length===1)stages.set('line',{id:w.id,name:w.data.name});
+  }
+  if(stages.size){
+   const stocks=await storage().prepare("SELECT r.id,r.created,r.payload,b.quantity,b.warehouse FROM records r JOIN inventory_balances b ON b.item_id=r.id WHERE r.kind='batch' AND b.quantity>0 AND b.warehouse IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...stages.keys()])).all<{id:string;created:string;payload:string;quantity:number;warehouse:string}>();
+   for(const r of stocks.results){
+    const w=stages.get(r.warehouse)!;
+    const batch=JSON.parse(r.payload),row={id:r.id,kind:'batch',created:r.created,data:batch};
+    entries.push({item_id:r.id,warehouse:r.warehouse,warehouseId:w.id,warehouseName:w.name,locations:'',quantity:r.quantity,
+     row,quality:stockQuality(r.warehouse,r.quantity,undefined,row),kind:'material',name:batch.part||'',itemCode:batch.partCode||'',unit:batch.unit});
+   }
+  }
+ }
  if(warehouseAccess(u,'finished')){
   const db=storage(),builds=(await db.prepare("SELECT * FROM flow_entities WHERE type='build'").all()).results.map(entity),products=(data.rows||[]).filter((r:any)=>r.kind==='product');
   const finished=(await db.prepare("SELECT r.id,r.kind,r.payload,r.created,b.quantity FROM records r JOIN inventory_balances b ON b.item_id=r.id WHERE r.kind='device' AND b.warehouse='finished' AND b.quantity>0").all()).results;
@@ -32,6 +53,7 @@ export async function GET(request:Request){try{
    entries.push({passport,item_id:r.id,warehouse:'finished',quality:{usable:r.quantity,pending:0,rejected:0},quantity:r.quantity,row,kind:'product',name,itemCode,unit:'دستگاه',warehouseId:wid,warehouseName:w?.data.name||'سوابق بدون انبار فیزیکی',locations:''});
   }
  }
- const filtered=filterWarehouseStock(entries,{kind,query,warehouse,stage,includeChildren},directory);
- return Response.json({warehouses:directory,entries:filtered,groups:groupWarehouseStock(filtered)},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
+ const scopedEntries=inventory?entries.filter((entry:{warehouseId:string})=>inventory.ids.has(entry.warehouseId)):entries;
+ const filtered=filterWarehouseStock(scopedEntries,{kind,query,warehouse,stage,includeChildren},directory);
+ return Response.json({warehouses:directory,assignedWarehouses:inventory?.warehouses,unassignedLineStock:inventory?.profileId==='line-store'&&allWarehouses.filter(w=>w.data.warehouseType==='production_line'&&w.data.active&&!w.data.deletedAt).length>1,entries:filtered,groups:groupWarehouseStock(filtered)},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت موجودی ممکن نشد.'},{status:503});}}

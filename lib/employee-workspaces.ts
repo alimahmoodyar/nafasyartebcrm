@@ -3,17 +3,26 @@ import {centralWarehouseMenus,type WarehouseMenu} from './central-warehouse-menu
 import {roleProfiles,type RoleLink} from './role-profiles';
 import {canAccessSection,sectionDestination} from './navigation-access';
 
+export type AssignedWarehouse={id:string;name:string};
+export const warehouseRoleWorkspace=(warehouseId:string)=>'warehouse-role:'+warehouseId;
+export const isWarehouseRoleWorkspace=(scope:string)=>scope.startsWith('warehouse-role:');
+export const isWarehouseKeeperProfile=(profileId:string)=>profileId==='central-store'||profileId==='line-store';
+export const warehouseKeeperProfile=(kind:string)=>kind==='production_line'?'line-store':'central-store';
+export const warehouseKeeperTitle=(warehouses:AssignedWarehouse[])=>warehouses.length?'مسئول '+warehouses.map(w=>w.name).join('، '):'مسئول انبار';
+export type AssignedWarehouseRole=AssignedWarehouse&{profileId:string};
 export type EmployeeWorkspace={
  id:string;
+ profileId?:string;
  title:string;
  group:string;
  programs:string[];
  links:RoleLink[];
  menus?:WarehouseMenu[];
+ warehouse?:AssignedWarehouse;
 };
 
 /** Navigation only. Every form continues to enforce the account's current grants. */
-export function employeeWorkspaces(user:Session,assignedIds:string[]):EmployeeWorkspace[]{
+export function employeeWorkspaces(user:Session,assignedIds:string[],warehouses?:AssignedWarehouseRole[]):EmployeeWorkspace[]{
  if(user.isAdmin||user.profileReview||user.mustChangePassword)return [];
  const p=accessPermissions(user.permissions), scoped={...user,assignedProfileIds:assignedIds};
  if(p.hospitalCenterId)return [];
@@ -24,10 +33,16 @@ export function employeeWorkspaces(user:Session,assignedIds:string[]):EmployeeWo
   .filter(profile=>profile.id!=='personnel-hr'||p.personnelRoles?.includes('hr'))
   .filter(profile=>profile.id!=='custodian'||p.assetRoles?.includes('custodian'))
   .filter(profile=>profile.links.some(link=>canAccessSection(scoped,link.section)))
-  .map(profile=>({
+  .flatMap(profile=>{const base:EmployeeWorkspace={
    id:profile.id,title:profile.title,group:profile.group,
    programs:[...new Set(profile.links.filter(link=>canAccessSection(scoped,link.section)).map(link=>sectionDestination(user,link.section).section))],
    ...(profile.id==='central-store'?{menus:centralWarehouseMenus(user)}:{}),
    links:profile.links.filter(link=>!link.taskOnly&&canAccessSection(scoped,link.section)),
+  };
+  if(!warehouses||!isWarehouseKeeperProfile(profile.id))return [base];
+  return warehouses.filter(w=>w.profileId===profile.id).map(warehouse=>({
+   ...base,id:warehouseRoleWorkspace(warehouse.id),profileId:profile.id,warehouse,
+   title:warehouseKeeperTitle([warehouse]),
   }));
+ });
 }
