@@ -1,0 +1,183 @@
+'use client';
+
+import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {ArrowRight,Plus,Search} from 'lucide-react';
+import type {Session} from '@/lib/permissions';
+import {agencyStatuses} from '@/lib/home-service-agency-access';
+import {formatDate,localDay} from '@/lib/persian-date';
+import {serviceProvinces,type Coverage} from '@/lib/service-coverage';
+import {ProvinceCityFields} from './province-city-fields';
+import {ServiceFields} from './service-fields';
+import {AfterSalesPanel} from './after-sales-panel';
+import {ServicePartsPanel} from './service-parts-panel';
+import {ServiceContractsPanel} from './service-contracts-panel';
+import {ServiceCommercialPanel} from './service-commercial-panel';
+import {RepresentativeIdentityPanel} from './representative-identity-panel';
+import {ServiceAgentAccounts} from './service-agent-accounts';
+import {ServiceReturnParcelsPanel} from './service-return-parcels-panel';
+import './home-service-agency.css';
+
+const endpoint='/api/after-sales/agencies';
+const tabs={profile:'شناسنامه',contract:'قرارداد',training:'آموزش و ارزیابی',parts:'سفارش قطعه و داغی',account:'حساب و اعتبار',repairs:'تعمیرات و عملکرد'};
+type AgencyTab=keyof typeof tabs;
+type Log={by:string;name:string;at:string;mode:string;state:string;reason?:string};
+type Qualification={id:string;title:string;productId:string;day:string;status:string;notes:string;name:string};
+type Agency={id:string;revision:number;code:string;name:string;mobile:string;province:string;city:string;address:string;coverage:Coverage[];status:string;reason:string;history:Log[];training:Qualification[];evaluations:Qualification[]};
+type Directory={rights:{manager:boolean};agencies:Pick<Agency,'id'|'code'|'name'|'mobile'|'province'|'city'|'status'>[];page:number;pages:number};
+type Props={user:Session;target?:string;onBack:()=>void;onNavigate:(section:string,target?:string)=>void};
+
+export async function readAgency<T>(params:Record<string,string>,body?:Record<string,unknown>,signal?:AbortSignal):Promise<T>{
+ const response=await fetch(endpoint+'?'+new URLSearchParams(params),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal});
+ const result=(await response.json()) as T&{error?:string};
+ if(!response.ok)throw Error(result.error||'عملیات نمایندگی انجام نشد.');
+ return result as T;
+}
+
+export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Props){
+ const [agency,setAgency]=useState<Agency|null>(null),[directory,setDirectory]=useState<Directory|null>(null),[manager,setManager]=useState(false);
+ const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[page,setPage]=useState(1),[pendingOnly,setPendingOnly]=useState(false);
+ const [selection,setSelection]=useState(target),[tab,setTab]=useState<AgencyTab>('profile'),[form,setForm]=useState(''),[values,setValues]=useState<Record<string,any>>({});
+ const [subview,setSubview]=useState<'orders'|'dossier'>('dossier'),[carton,setCarton]=useState(''),[repairId,setRepairId]=useState('');
+ const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[reload,setReload]=useState(0);
+ const [products,setProducts]=useState<{id:string;name:string;model?:string}[]>([]);
+ const operation=useRef<{signature:string;id:string}|null>(null);
+ useEffect(()=>{
+  if(selection==='new')return;
+  const abort=new AbortController();
+  const request=async()=>{
+   setLoading(true);setError('');
+   try{
+    if(selection&&selection!=='pending'){
+     const [kind,key,extra]=selection.split('/');
+     const params:Record<string,string>=kind==='contract'?{contract:key}:{id:kind==='id'||kind==='carton'||kind==='repair'?key:selection};
+     const d=await readAgency<{rights:{manager:boolean};agency:Agency}>(params,undefined,abort.signal);
+     if(abort.signal.aborted)return;
+     setManager(d.rights.manager);setAgency(d.agency);
+     setTab(kind==='contract'||kind==='id'&&extra==='contract'?'contract':kind==='carton'?'parts':kind==='repair'?'repairs':'profile');
+     setCarton(kind==='carton'?decodeURIComponent(extra||''):'');setRepairId(kind==='repair'?extra||'':'');
+    }else{
+     const d=await readAgency<Directory>({page:String(page),q:search,...(selection==='pending'||pendingOnly?{status:'pending'}:{})},undefined,abort.signal);
+     if(abort.signal.aborted)return;
+     setDirectory(d);setManager(d.rights.manager);setAgency(null);
+    }
+   }catch(e){if(!abort.signal.aborted)setError((e as Error).message);}
+   finally{if(!abort.signal.aborted)setLoading(false);}
+  };
+  void request();
+  return ()=>abort.abort();
+ },[selection,page,search,pendingOnly,reload]);
+ useEffect(()=>{
+  if(tab!=='training'||!agency||agency.status!=='active')return;
+  const abort=new AbortController();
+  const q=new URLSearchParams({agent:agency.id,catalog:'products'});
+  void fetch('/api/after-sales/parts?'+q,{signal:abort.signal,cache:'no-store'}).then(async r=>{
+   const d=(await r.json()) as {products?:{id:string;name:string;model?:string}[];error?:string};
+   if(!r.ok)throw Error(d.error);
+   if(!abort.signal.aborted)setProducts(d.products||[]);
+  }).catch(e=>{if(!abort.signal.aborted)setError(e.message);});
+  return ()=>abort.abort();
+ },[tab,agency]);
+
+ function route(next:string){
+  if(busy)return;
+  setAgency(null);setCarton('');setRepairId('');setError('');setMessage('');setForm('');setSubview('dossier');
+  setSelection(next);setLoading(next!=='new');
+  if(next==='new')start('profile',null);
+ }
+ function start(mode:string,current=agency){
+  setError('');setMessage('');setForm(mode);operation.current=null;
+  setValues(mode==='profile'?{name:current?.name||'',mobile:current?.mobile||'',province:current?.province||'',city:current?.city||'',address:current?.address||'',coverage:current?.coverage||[]}:mode==='return'?{notes:''}:{day:localDay(),title:'',productId:'',status:mode==='training'?'planned':'pending',notes:''});
+ }
+ async function save(mode:string,fields:Record<string,unknown>){
+  if(busy)return;
+  const payload={...fields,mode,confirmed:true,...(agency?{agentId:agency.id,revision:agency.revision}:{})},signature=JSON.stringify(payload);
+  if(operation.current?.signature!==signature)operation.current={signature,id:crypto.randomUUID()};
+  setBusy(true);setError('');setMessage('');
+  try{
+   const data=await readAgency<{agency:Agency}>({}, {...payload,id:operation.current.id});
+   setAgency(data.agency);setForm('');operation.current=null;
+   setMessage(mode==='submit'&&data.agency.status==='pending'?'پرونده برای تأیید به کارتابل مدیر رفت.':mode==='approve'?'نمایندگی فعال شد.':mode==='return'?'پرونده برای تکمیل برگشت داده شد.':'اطلاعات ثبت شد.');
+   window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+  }catch(e){setError((e as Error).message);}
+  finally{setBusy(false);}
+ }
+ const isNew=selection==='new'&&!agency,active=agency?.status==='active',isDirectory=!agency&&!isNew&&!loading;
+ const notice=error&&<div className="notice error" role="alert">{error}{!form&&<button type="button" className="btn" onClick={()=>setReload(n=>n+1)}>تلاش دوباره</button>}</div>;
+ const showProfile=(!isNew&&agency&&tab==='profile')||isNew;
+ const setField=(key:string,value:unknown)=>setValues(prior=>({...prior,[key]:value}));
+ const coverage=values.coverage as Coverage[]|undefined;
+ const coverageFields=[
+  {key:'coverage',label:'محدودهٔ خدمت‌دهی',type:'rows',fields:[
+   {key:'province',label:'استان تحت پوشش',type:'select',options:serviceProvinces.map(p=>[p,p] as [string,string])},
+   {key:'allCities',label:'تمام شهرهای استان',type:'boolean'},{key:'cities',label:'شهرها (با ویرگول جدا شوند)',type:'text',optional:true}
+  ]}
+ ];
+ const scoped=(which:string)=>agency&&<AfterSalesPanel key={which+':'+agency.id} demo={false} user={user} domain="home" embedded agencyId={agency.id} initialTab={which} agencyActive={active} workTarget={which==='cases'?repairId:''} transportAvailable={false} onNavigate={onNavigate}/>;
+ return <section dir="rtl" className="home-service-agency" aria-label="پروندهٔ یکپارچهٔ نمایندگی">
+  <header className="agency-top">
+   <button type="button" className="btn" disabled={busy} onClick={()=>{if(selection&&selection!=='pending'){route('');setPage(1);}else onBack();}}><ArrowRight size={17}/>{selection&&selection!=='pending'?'فهرست نمایندگی‌ها':'بازگشت به خانه'}</button>
+   <h2>{agency?agency.name||'پروندهٔ بدون نام':isNew?'پروندهٔ جدید':'نمایندگی‌های خدمات خانگی'}</h2>
+  </header>
+  {notice}{message&&<p className="notice" role="status">{message}</p>}
+  {loading&&<p className="notice" role="status">در حال دریافت نمایندگی‌ها…</p>}
+  {isDirectory&&directory&&<section className="panel agency-directory">
+   <div className="tools"><button type="button" className="btn primary" onClick={()=>route('new')}><Plus size={18}/>پروندهٔ جدید</button>
+   {manager&&<button type="button" className="btn" aria-pressed={pendingOnly||selection==='pending'} onClick={()=>{setPage(1);if(selection==='pending'){setSelection('');setPendingOnly(false);}else setPendingOnly(v=>!v);}}>منتظر تأیید مدیر</button>}</div>
+   <form className="tools" onSubmit={e=>{e.preventDefault();setPage(1);setSearch(query.trim());}}><label className="field">نام، کد یا شمارهٔ همراه<input type="search" value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></label><button type="submit" className="btn"><Search size={18}/>جست‌وجو</button></form>
+   {!directory.agencies.length&&<p>نمایندگی‌ای با این مشخصات پیدا نشد.</p>}
+   <div className="agency-directory-rows">{directory.agencies.map(row=><button type="button" className="agency-directory-row" key={row.id} onClick={()=>route('id/'+row.id)}>
+    <span><strong>{row.name||'پروندهٔ بدون نام'}</strong><small>{[row.city,row.province].filter(Boolean).join('، ')}</small></span>
+    <bdi>{row.code}</bdi><span className="as-badge">{agencyStatuses[row.status]}</span>
+   </button>)}</div>
+   {directory.pages>1&&<div className="tools"><button className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>قبلی</button><span>{page.toLocaleString('fa-IR')} از {directory.pages.toLocaleString('fa-IR')}</span><button className="btn" disabled={page>=directory.pages} onClick={()=>setPage(page+1)}>بعدی</button></div>}
+  </section>}
+  {agency&&<><div className="tools"><bdi>{agency.code}</bdi><span className="as-badge">{agencyStatuses[agency.status]}</span></div>
+   <nav className="agency-tabs" aria-label="بخش‌های پرونده">{Object.entries(tabs).map(([key,title])=><button key={key} type="button" disabled={busy} className="btn" aria-pressed={tab===key} onClick={()=>{setTab(key as AgencyTab);setForm('');setError('');setMessage('');setCarton('');}}>{title}</button>)}</nav>
+  </>}
+  {showProfile&&<section className="panel">
+   {agency?.reason&&<p className="notice">دلیل برگشت برای تکمیل · {agency.reason}</p>}
+   {form==='profile'?<form onSubmit={e=>{e.preventDefault();const intent=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')||'save';void save(intent,{...values,coverage});}}>
+    <div className="formgrid">
+     <label className="field">شمارهٔ همراه <input autoFocus={isNew} type="tel" dir="ltr" required maxLength={25} value={values.mobile||''} onChange={e=>setField('mobile',e.target.value)}/></label>
+     <label className="field">نام نمایندگی<input maxLength={200} value={values.name||''} onChange={e=>setField('name',e.target.value)}/></label>
+     <ProvinceCityFields province={values.province} city={values.city} onChange={(province,city)=>setValues(v=>({...v,province,city}))}/>
+     <label className="field">نشانی<textarea maxLength={1000} value={values.address||''} onChange={e=>setField('address',e.target.value)}/></label>
+    </div>
+    <details><summary>محدودهٔ خدمت‌دهی</summary><ServiceFields fields={coverageFields} value={values} onChange={setValues} options={()=>[]} disabled={busy}/></details>
+    <div className="tools"><button type="submit" value="save" className="btn" disabled={busy}>{active||agency?.status==='inactive'?'ذخیرهٔ تغییرات':'ذخیرهٔ پیش‌نویس'}</button>
+     {(!agency||['draft','returned'].includes(agency.status))&&<button type="submit" value="submit" className="btn primary" disabled={busy}>{manager&&(!agency||agency.history[0]?.by===user.userId)?'ثبت و فعال‌سازی':'ارسال برای تأیید مدیر'}</button>}
+     <button type="button" className="btn" disabled={busy} onClick={()=>isNew?route(''):setForm('')}>انصراف</button></div>
+   </form>:agency&&<>
+    <dl className="agency-facts">{[['همراه',agency.mobile],['استان و شهر',[agency.province,agency.city].filter(Boolean).join('، ')],['نشانی',agency.address],['محدودهٔ خدمت‌دهی',agency.coverage.map(c=>c.province+(c.allCities?' · تمام شهرها':' · '+c.cities)).join(' / ')]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value||'ثبت نشده'}</dd></div>)}</dl>
+    <div className="tools">{agency.status!=='pending'&&<button type="button" className="btn" onClick={()=>start('profile')}>ویرایش و تکمیل</button>}
+     {active&&<RepresentativeIdentityPanel buttonLabel="مدارک و مشخصات تکمیلی" kind="service" agentId={agency.id} accountKey={user.userId}/>}
+     {manager&&agency.status==='pending'&&<><button type="button" className="btn primary" disabled={busy} onClick={()=>void save('approve',{})}>تأیید و فعال‌سازی</button><button type="button" className="btn" disabled={busy} onClick={()=>start('return')}>برگشت برای تکمیل</button></>}</div>
+    {form==='return'&&<form onSubmit={e=>{e.preventDefault();void save('return',{notes:values.notes});}}><label className="field">دلیل برگشت<textarea required value={values.notes} onChange={e=>setField('notes',e.target.value)}/></label><button className="btn primary" disabled={busy}>ثبت و برگشت</button></form>}
+    {agency.history.length>0&&<details><summary>سوابق ثبت و تأیید</summary>{[...agency.history].reverse().map((item,index)=><p key={item.at+index}>{formatDate(item.at.slice(0,10))} · {item.name} · {agencyStatuses[item.state]}{item.reason?' · '+item.reason:''}</p>)}</details>}
+    {manager&&active&&<ServiceAgentAccounts domain="home" accountId={user.userId} agencyId={agency.id} agents={[{id:agency.id,revision:agency.revision,data:{name:agency.name,mobile:agency.mobile,active:true}}]}/>}
+   </>}
+  </section>}
+  {agency&&tab==='contract'&&<ServiceContractsPanel key={agency.id} agencyId={agency.id}/>}
+  {agency&&tab==='training'&&<>{active&&<ServicePartsPanel key={agency.id} agencyId={agency.id} qualificationOnly/>}
+   <section className="panel"><div className="tools">{active&&<><button type="button" className="btn" onClick={()=>start('training')}>ثبت آموزش</button><button type="button" className="btn" onClick={()=>start('evaluation')}>ثبت ارزیابی</button></>}</div>
+    {['training','evaluation'].includes(form)&&<form onSubmit={(e:FormEvent)=>{e.preventDefault();void save(form,values);}}>
+      <div className="formgrid"><ServiceFields fields={[
+       ...(form==='training'?[{key:'title',label:'عنوان آموزش',type:'text'}]:[]),{key:'productId',label:'محصول',type:'select',source:'products',optional:form==='training'},
+       {key:'day',label:'تاریخ',type:'date'},
+       {key:'status',label:'وضعیت',type:'select',options:form==='training'?[['planned','برنامه‌ریزی‌شده'],['completed','انجام‌شده']]:[['pending','در انتظار نتیجه'],['passed','قبول'],['retrain','نیازمند آموزش مجدد']]},
+       {key:'notes',label:'توضیحات',type:'textarea',optional:true}
+      ]} value={values} onChange={setValues} options={s=>s==='products'?products.map(p=>[p.id,p.name]):[]} disabled={busy}/></div>
+      <div className="tools"><button className="btn primary" disabled={busy}>ذخیره</button><button type="button" className="btn" disabled={busy} onClick={()=>setForm('')}>انصراف</button></div>
+    </form>}
+    {[['سوابق آموزش',agency.training],['سوابق ارزیابی',agency.evaluations]].map(([title,value])=><section key={String(title)}><h3>{title as string}</h3>{!(value as Qualification[]).length&&<p>سابقه‌ای ثبت نشده است.</p>}{[...(value as Qualification[])].reverse().map(r=><article className="flow-card" key={r.id}><strong>{r.title||products.find(p=>p.id===r.productId)?.name||r.productId}</strong><p>{formatDate(r.day)} · {r.name} · {({planned:'برنامه‌ریزی‌شده',completed:'انجام‌شده',pending:'در انتظار نتیجه',passed:'قبول',retrain:'نیازمند آموزش مجدد'} as Record<string,string>)[r.status]}</p>{r.notes&&<p>{r.notes}</p>}</article>)}</section>)}
+   </section></>}
+  {agency&&tab==='parts'&&<>
+    {carton?<ServiceReturnParcelsPanel expert scopeAgent={agency.id} agentId={agency.id} accountKey={user.userId} initialCode={carton} onClose={()=>setCarton('')} onOpenCase={id=>{setRepairId(id);setTab('repairs');setCarton('');}}/>:<>
+    <div className="tools" aria-label="عملیات قطعه">{active&&<button type="button" className="btn primary" aria-pressed={subview==='orders'} onClick={()=>setSubview(v=>v==='orders'?'dossier':'orders')}>{subview==='orders'?'پیگیری سفارش‌ها و داغی':'ثبت سفارش قطعه'}</button>}</div>
+    {subview==='orders'?<ServicePartsPanel key={agency.id} agencyId={agency.id}/>:scoped('orders')}
+    </>}
+   </>}
+  {agency&&tab==='account'&&<><ServiceCommercialPanel key={agency.id} agencyId={agency.id}/>{scoped('accounts')}</>}
+  {agency&&tab==='repairs'&&scoped('cases')}
+ </section>;
+}

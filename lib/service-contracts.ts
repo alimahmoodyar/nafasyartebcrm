@@ -13,18 +13,20 @@ export function contractWarning(c:any,agents:any[],today=dayAt()){
  const status=serviceContractStatus(c,today,monthsAfter(c.data.endsOn,-1));
  return status.warning?{contract:c,agent:a,...status,title:'تمدید قرارداد · '+a.data.name+' · '+status.remainingText}:null;
 }
-export async function serviceContractWorkspace(u:Session){
+export async function serviceContractWorkspace(u:Session,agentId=''){
  const rights=serviceContractRights(u);if(!rights.read)throw new AccessError('دسترسی قرارداد خدمات خانگی ندارید.',403);
- const rows=await serviceContractRows(),agents=rows.filter(r=>r.type==='as_agent'&&r.data.domain==='home'&&(!rights.ownAgent||r.id===rights.ownAgent));
+ const rows=await serviceContractRows(),agents=rows.filter(r=>r.type==='as_agent'&&r.data.domain==='home'&&(!rights.ownAgent||r.id===rights.ownAgent)&&(!agentId||r.id===agentId));
  if(rights.ownAgent&&!agents.length&&!isUnassignedServiceProfile(u))throw new AccessError('نماینده خدمات خانگی پیدا نشد.',404);
  const ids=new Set(agents.map(a=>a.id)),today=dayAt(),contracts=rows.filter(r=>r.type==='as_service_contract'&&r.data.domain==='home'&&ids.has(r.data.agentId)).map(c=>({...c,status:serviceContractStatus(c,today,monthsAfter(c.data.endsOn,-1))}));
  return {rights,today,agents:agents.map(a=>({id:a.id,revision:a.revision,name:a.data.name,active:a.data.active,currentContractId:a.data.currentServiceContractId||''})),contracts};
 }
-export async function applyServiceContract(u:Session,b:any){
+export type ContractAttachment={filename:string;size:number;sha256:string;objectKey:string};
+export async function applyServiceContract(u:Session,b:any,attachment?:Omit<ContractAttachment,'objectKey'>,storeFile?:()=>Promise<string>){
  const rights=serviceContractRights(u);if(!rights.manage)throw new AccessError('فقط کارشناس یا مدیر خدمات خانگی می‌تواند قرارداد را تعیین تکلیف کند.',403);
  const mode=req(b.mode),id=req(b.id),db=storage(),now=new Date().toISOString(),today=dayAt();
  if(!['register','renew','terminate'].includes(mode)||b.domain!=='home'||b.confirmed!==true||!/^[a-f0-9-]{36}$/i.test(id))throw new AccessError('عملیات، تأیید و شناسه ثبت قرارداد معتبر نیست.',400);
- const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload,kind FROM inventory_operations WHERE id=?').bind(id).first();
+ if(attachment&&!['register','renew'].includes(mode))throw new AccessError('فایل فقط هنگام ثبت یا تمدید قرارداد پذیرفته می‌شود.',400);
+ const signature=JSON.stringify(attachment?{...b,attachment}:b),prior:any=await db.prepare('SELECT actor,payload,kind FROM inventory_operations WHERE id=?').bind(id).first();
  if(prior){if(prior.actor!==u.userId||prior.payload!==signature||prior.kind!=='service_contract_'+mode)throw new AccessError('شناسه عملیات برای درخواست دیگری استفاده شده است.',409);const audit:any=await db.prepare("SELECT target FROM access_audit WHERE actor=? AND action=? AND json_extract(after,'$.operationId')=?").bind(u.userId,'service_contract_'+mode,id).first();if(!audit)throw new AccessError('نتیجه ثبت قبلی در دسترس نیست.',409);return {saved:true,repeated:true,id:audit.target};}
  const checks:D1PreparedStatement[]=[],writes:D1PreparedStatement[]=[];
  const guard=(sql:string,...values:any[])=>checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...values,id));
@@ -39,6 +41,7 @@ export async function applyServiceContract(u:Session,b:any){
   const startsOn=date(b.startsOn),endsOn=date(b.endsOn);if(startsOn>endsOn)throw new AccessError('پایان اعتبار پیش از شروع قرارداد است.',400);
   if(mode==='renew'&&(endsOn<=c.data.endsOn||endsOn<today))throw new AccessError('تمدید باید پایان قرارداد را جلو ببرد و اعتبار جدید منقضی نباشد.',400);
   newContract={domain:'home',agentId:a.id,agentName:a.data.name,number:req(b.number,200),startsOn,endsOn,reference:txt(b.reference,1000),state:'active',previousContractId:c?.id||'',createdBy:actor,history:[history]};
+  if(attachment&&storeFile)newContract.attachment={...attachment,objectKey:await storeFile()};
   put(id,'as_service_contract',newContract);put(a.id,'as_agent',{...a.data,currentServiceContractId:id},a);
   if(c)put(c.id,'as_service_contract',{...c.data,state:'renewed',successorContractId:id,resolution:history,history:[...(c.data.history||[]),history]},c);
  }else{

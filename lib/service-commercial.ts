@@ -8,18 +8,24 @@ import {req,txt,amount,qty,date,ledger,decode,list} from './after-sales';
 import type {Session} from './permissions';
 import {dayAt} from './duties';
 
-export async function serviceCommercialWorkspace(u:Session){
+export async function serviceCommercialWorkspace(u:Session,agencyId='',ratesOnly=false){
  const rights=serviceCommercialPermissions(u),own=u.permissions.serviceAgentId;
  if(own&&(!u.permissions.serviceDomains?.includes('home')||!u.permissions.serviceRoles?.includes('agent')))throw new AccessError('دسترسی نماینده خدمات خانگی لازم است.',403);
  if(!Object.values(rights).some(Boolean)&&!own&&!(u.permissions.serviceDomains?.includes('home')&&u.permissions.serviceRoles?.length))throw new AccessError('دسترسی اعتبار و تعرفه خدمات ندارید.',403);
- const agents=(await list('as_agent')).filter(a=>a.data.domain==='home'&&(!own||a.id===own));
+ if(ratesOnly){
+  const tariffs=(await list('as_tariff')).filter(t=>t.data.domain==='home'&&t.data.active&&t.data.validFrom<=dayAt());
+  const current=new Map<string,any>();
+  for(const t of tariffs){const key=t.data.kind+':'+(t.data.partCode||t.data.workId||t.data.name),old=current.get(key);if(!old||[t.data.validFrom,t.created,t.id].join('|')>[old.data.validFrom,old.created,old.id].join('|'))current.set(key,t);}
+  return {tariffs:[...current.values()].map(t=>({...t,data:{...t.data,costRial:undefined}}))};
+ }
+ const agents=(await list('as_agent')).filter(a=>a.data.domain==='home'&&(!own||a.id===own)&&(!agencyId||a.id===agencyId));
  if(own&&!agents.some(a=>a.id===own&&a.data.active)&&!isUnassignedServiceProfile(u))throw new AccessError('نماینده فعال خدمات خانگی لازم است.',403);
- const requests=(await list('as_commercial_request')).filter(r=>r.data.domain==='home'&&(!own||r.data.agentId===own));
- const works=(await list('as_service_work')).filter(r=>r.data.domain==='home');
- const policies=(await list('as_service_labor_policy')).filter(r=>r.data.domain==='home');
- const tariffs=(await list('as_tariff')).filter(r=>r.data.domain==='home');
+ const requests=(await list('as_commercial_request')).filter(r=>r.data.domain==='home'&&(!own||r.data.agentId===own)&&(!agencyId||r.data.kind==='credit'&&r.data.agentId===agencyId));
+ const works=agencyId?[]:(await list('as_service_work')).filter(r=>r.data.domain==='home');
+ const policies=agencyId?[]:(await list('as_service_labor_policy')).filter(r=>r.data.domain==='home');
+ const tariffs=agencyId?[]:(await list('as_tariff')).filter(r=>r.data.domain==='home');
  const accounts=await Promise.all(agents.map(async a=>{const rows=await ledger(a.id);const exposure=rows.reduce((n:bigint,r:any)=>n+BigInt(r.debit||0)-BigInt(r.credit||0),BigInt(0));return {agentId:a.id,outstandingRial:(exposure>BigInt(0)?exposure:BigInt(0)).toString(),limitRial:a.data.creditLimitRial??null,...await serviceCollection(a.id)};}));
- return {rights,agents:agents.map(a=>({id:a.id,revision:a.revision,data:{name:a.data.name,active:a.data.active,creditLimitRial:a.data.creditLimitRial??null}})),requests,works,policy:policies[0]||null,tariffs:own?tariffs.map(t=>({...t,data:{...t.data,costRial:undefined}})):tariffs,accounts,materials:own?[]:(await list('material')).map(m=>({code:m.data.code,name:m.data.name}))};
+ return {rights,agents:agents.map(a=>({id:a.id,revision:a.revision,data:{name:a.data.name,active:a.data.active,creditLimitRial:a.data.creditLimitRial??null}})),requests,works,policy:policies[0]||null,tariffs:own?tariffs.map(t=>({...t,data:{...t.data,costRial:undefined}})):tariffs,accounts,materials:own||agencyId?[]:(await list('material')).map(m=>({code:m.data.code,name:m.data.name}))};
 }
 
 export async function applyServiceCommercial(u:Session,b:any){

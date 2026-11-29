@@ -12,8 +12,8 @@ async function scope(domain:string) {
 }
 function failure(e:unknown){return accessResponse(e)||Response.json({error:/UNIQUE/.test(String(e))?'این نام کاربری قبلاً استفاده شده است.':'ثبت حساب انجام نشد؛ ورودی‌ها را بررسی و دوباره تلاش کنید.'},{status:/UNIQUE/.test(String(e))?409:400});}
 async function get(request:Request){try{
-  const domain=new URL(request.url).searchParams.get('domain')||'';await scope(domain);
-  const rows=await storage().prepare("SELECT m.id,m.name,m.status,a.username,a.must_change AS mustChangePassword,EXISTS(SELECT 1 FROM access_audit x WHERE x.target=m.id AND x.action='automatic_representative_account') AS automaticAccount,json_extract(m.permissions,'$.serviceAgentId') AS agentId FROM app_members m JOIN password_accounts a ON a.member_id=m.id JOIN flow_entities f ON f.id=json_extract(m.permissions,'$.serviceAgentId') AND f.type='as_agent' WHERE m.status!='deleted' AND json_extract(f.data,'$.domain')=? AND json_extract(m.permissions,'$.serviceRoles')='[\"agent\"]' AND json_extract(m.permissions,'$.serviceDomains')=? ORDER BY m.created DESC").bind(domain,JSON.stringify([domain])).all();
+  const q=new URL(request.url).searchParams,domain=q.get('domain')||'',agency=q.get('agency')||'';await scope(domain);
+  const rows=await storage().prepare("SELECT m.id,m.name,m.status,a.username,a.must_change AS mustChangePassword,EXISTS(SELECT 1 FROM access_audit x WHERE x.target=m.id AND x.action='automatic_representative_account') AS automaticAccount,json_extract(m.permissions,'$.serviceAgentId') AS agentId FROM app_members m JOIN password_accounts a ON a.member_id=m.id JOIN flow_entities f ON f.id=json_extract(m.permissions,'$.serviceAgentId') AND f.type='as_agent' WHERE m.status!='deleted' AND json_extract(f.data,'$.domain')=? AND json_extract(m.permissions,'$.serviceRoles')='[\"agent\"]' AND json_extract(m.permissions,'$.serviceDomains')=? AND (?='' OR f.id=?) ORDER BY m.created DESC").bind(domain,JSON.stringify([domain]),agency,agency).all();
   return Response.json({accounts:rows.results},{headers:{'Cache-Control':'no-store'}});
 }catch(e){return failure(e)}}
 async function post(request:Request){try{

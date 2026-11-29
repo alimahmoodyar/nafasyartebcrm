@@ -1,6 +1,35 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript'),React=require('react');
-let sharedScans=0;let slots=[],cursor=0,effects=[],requests=[],navigation=[];const leaves={},leaf=n=>leaves[n]||(leaves[n]=function Leaf(){}),react={...React,useState(init){const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef(init){const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect(fn,deps){const i=cursor++;if(!slots[i]||deps.some((v,j)=>v!==slots[i][j]))effects.push(fn);slots[i]=deps}};
-const contract={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/service-return-parcel-contract.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:contract});
-const parcel=crypto.randomUUID(),carton=crypto.randomUUID(),qr=contract.returnCartonQr(parcel,carton),out={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('components/trace/service-expert-dashboard.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports:out,require:n=>n==='./workflow-scan-button'?{openWorkflowScan:()=>sharedScans++}:n==='react'?react:n==='react/jsx-runtime'?require(n):n==='@/lib/service-return-parcel-contract'?contract:new Proxy({},{get:(_,k)=>leaf(k)}),URLSearchParams,Error,console,fetch:async(url,options)=>{requests.push({url,options});return{ok:true,json:async()=>({counts:{waiting:2,progress:1,history:3},rows:[{parcelId:parcel,cartonId:carton,number:1,code:'RET-1',sender:'Representative',bucket:'waiting',items:2,reviewed:0}],page:1,pages:2})}}});
-const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[],text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);function render(){cursor=0;return out.ServiceExpertDashboard({accountKey:'expert',onNavigate:(...a)=>navigation.push(a)})}async function flush(){for(let i=0;i<5;i++){render();for(const f of effects.splice(0))f();await new Promise(r=>setImmediate(r))}return render()}const button=label=>nodes(render()).find(n=>n.type==='button'&&text(n)===label);
-(async()=>{await flush();assert.ok(!nodes(render()).some(n=>n.type===leaves.CameraCodeScanner),'Home never requests camera');nodes(render()).find(n=>n.type==='button'&&n.props.className==='driver-dashboard-scan'&&nodes(n).some(c=>c.type==='span'&&text(c)==='اسکن')).props.onClick();await flush();assert.equal(sharedScans,1,'Main scan uses role-aware shared resolver');assert.ok(!nodes(render()).some(n=>n.type===leaves.CameraCodeScanner));nodes(render()).find(n=>n.type==='button'&&text(n).startsWith('کارتن‌های داغی')).props.onClick();await flush();nodes(render()).find(n=>n.type==='input').props.onChange({target:{value:'SERIAL-1'}});nodes(render()).find(n=>n.type==='form').props.onSubmit({preventDefault(){}});await flush();assert.ok(requests.at(-1).url.includes('q=SERIAL-1'));nodes(render()).find(n=>n.type==='button'&&text(n).startsWith('Representative')).props.onClick();await flush();assert.equal(nodes(render()).find(n=>n.type===leaves.ServiceReturnParcelsPanel).props.initialCode,qr);assert.ok(requests.every(r=>!r.options?.method),'Scan/search/navigation never write');console.log('PASS service expert UI: scan-first home, no home camera, shared scanner delegation, exact list carton route, existing per-item review panel, case navigation and server search; no scan writes.');})().catch(e=>{console.error(e);process.exitCode=1});
+let scans=0,cursor=0;
+const slots=[],effects=[],requests=[],navigation=[];
+function Workspace(){}
+const react={...React,useState(init){const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useEffect(fn,deps){const i=cursor++;if(!slots[i]||deps.some((v,j)=>v!==slots[i][j]))effects.push(fn);slots[i]=deps}};
+const contract={};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/service-return-parcel-contract.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:contract});
+const parcel=crypto.randomUUID(),carton=crypto.randomUUID(),agency='agency-A',qr=contract.returnCartonQr(parcel,carton),out={};
+const readAgency=async params=>{requests.push({params});return {warnings:[{id:'contract-A',agentId:agency,title:'تمدید قرارداد'}]};};
+const fetch=async (url,options)=>{requests.push({url,options});return {ok:true,json:async()=>({rows:[{parcelId:parcel,cartonId:carton,agentId:agency,number:1,code:'RET-1',sender:'Representative'}]})};};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('components/trace/service-expert-dashboard.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports:out,
+ require:n=>n==='./workflow-scan-button'?{openWorkflowScan:()=>scans++}:n==='react'?react:n==='react/jsx-runtime'?require(n):n==='@/lib/service-return-parcel-contract'?contract:n==='./home-service-agency-workspace'?{HomeServiceAgencyWorkspace:Workspace,readAgency}:new Proxy({},{get:()=>()=>null}),
+ AbortController,Error,console,fetch});
+const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[];
+const text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
+function render(){cursor=0;return out.ServiceExpertDashboard({user:{userId:'expert'},phoneActivation:true,onNavigate:(...a)=>navigation.push(a)});}
+async function flush(){for(let i=0;i<4;i++){render();for(const f of effects.splice(0))f();await new Promise(r=>setImmediate(r));}return render();}
+const buttons=()=>nodes(render()).filter(n=>n.type==='button');
+const click=label=>buttons().find(n=>text(n).includes(label)).props.onClick();
+(async()=>{
+ await flush();
+ assert.equal(buttons().filter(n=>text(n).includes('نمایندگی‌های خدمات خانگی')).length,1);
+ assert.equal(nodes(render()).find(n=>n.type==='img').props.src,'/brand/nafasyar-logo.png');
+ click('اسکن');assert.equal(scans,1);
+ click('نمایندگی‌های خدمات خانگی');assert.equal(render().type,Workspace);assert.equal(render().props.target,'');
+ render().props.onBack();await flush();
+ click('بررسی قرارداد');assert.equal(render().props.target,'id/'+agency+'/contract');
+ render().props.onBack();await flush();
+ click('بررسی کارتن داغی');assert.equal(render().props.target,'carton/'+agency+'/'+encodeURIComponent(qr));
+ render().props.onBack();await flush();
+ click('فعال‌سازی دستگاه');click('سوابق فعال‌سازی');assert.deepEqual(navigation.at(-1),['activation-history']);
+ click('کارتابل نقش');assert.deepEqual(navigation.at(-1),['tasks']);
+ assert.ok(requests.every(r=>!r.options?.method),'The home reads the real tasks without writing');
+ console.log('PASS service expert home: one agency entry, original logo, shared scanner, grouped activation, exact contract/carton paths and cartable.');
+})().catch(e=>{console.error(e);process.exitCode=1});

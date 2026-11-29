@@ -27,7 +27,7 @@ let evidencePurpose='before';
 async function evidence(cid,user,id=crypto.randomUUID(),contents=new Uint8Array([137,80,78,71,13,10,26,10,1]),status=201){const form=new FormData();form.set('file',new Blob([contents]),'serial.png');const r=await context.run(user,()=>fileApi.POST(new Request(base+'/api/after-sales/files?case='+cid+'&purpose='+evidencePurpose+'&requestId='+id,{method:'POST',headers:{origin:base},body:form})));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return {id,d};}
 (async()=>{
  identity=owner;await auth.session();const today=load('lib/duties.ts').dayAt(),now=new Date().toISOString();
- for(const role of ['support','intake','technician','coordinator','inventory','logistics','finance']){const a=actor(role);sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,revision,created,updated) VALUES(?,?,?,'خدمات','active',?,?,1,?,?)").run(a.userId,a.email,a.name,a.userId,JSON.stringify(a.permissions),now,now);}
+ for(const role of ['support','intake','technician','coordinator','manager','inventory','logistics','finance']){const a=actor(role);sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,revision,created,updated) VALUES(?,?,?,'خدمات','active',?,?,1,?,?)").run(a.userId,a.email,a.name,a.userId,JSON.stringify(a.permissions),now,now);}
  seedEntity('material:01','material',{code:'01',name:'Compressor',unit:'عدد'});
  const raw='batch:TEST';sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").run(raw,JSON.stringify({code:'B01',partCode:'01',part:'Compressor',unit:'عدد',status:'تأیید',supplier:'private supplier',quantity:'20'}),now);sql.prepare('INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,?,?)').run(raw+'@raw',raw,'raw',20000);
  const a=(await op('agent',{name:'Agent A',code:'A',province:'فارس',city:'شیراز',phone:'0912',address:'A',active:true})).id,b=(await op('agent',{name:'Agent B',code:'B',province:'بوشهر',city:'بوشهر',phone:'0913',address:'B',active:true})).id,agent=actor('agent',a),other=actor('agent',b);
@@ -59,7 +59,68 @@ async function evidence(cid,user,id=crypto.randomUUID(),contents=new Uint8Array(
  const proposedCatalog=await partsAction('catalog_propose',{productId:'product:NF5',parts:[{partCode:'01'}],catalogRevision:0,notes:'Central catalog'});
  await partsAction('catalog_decide',{requestId:proposedCatalog.id,revision:1,approved:true,notes:'CEO reviewed'});
  for(const agentId of [a,b])await partsAction('eligibility',{agentId,revision:entity(agentId).revision,products:[{productId:'product:NF5'}],notes:'Training verified'});
- const part=entity(proposedPart.id).data.tariffId;await commercialAction('work_define',{name:'Replacement',minutes:'10',active:true,notes:'Time study'});await commercialAction('labor_publish',{ratePerMinuteRial:'5',customerMultiplier:'1',policyRevision:0,notes:'CEO approved'});const labor=entities('as_tariff').find(t=>t.data.kind==='labor').id;
+ const part=entity(proposedPart.id).data.tariffId;
+ const agencyApi=load('app/api/after-sales/agencies/route.ts'),contractsApi=load('app/api/after-sales/contracts/route.ts');
+ const expert=actor('coordinator'),serviceManager=actor('manager');
+ async function agencyRead(q,user,status=200){const r=await context.run(user,()=>agencyApi.GET(request('/api/after-sales/agencies?'+q))),d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d;}
+ async function agencyWrite(mode,fields,user,status=200){
+  const payload={id:crypto.randomUUID(),confirmed:true,mode,...fields};
+  const r=await context.run(user,()=>agencyApi.POST(request('/api/after-sales/agencies','POST',payload))),d=await r.json();
+  assert.equal(r.status,status,JSON.stringify(d));return {...d,payload};
+ }
+ const draft=await agencyWrite('save',{mobile:'۰۹۱۲۱۲۳۴۵۶۷'},expert),agencyId=draft.agency.id;
+ assert.equal(draft.agency.status,'draft');assert.match(draft.agency.code,/^KH-\d{5,}$/);
+ const replay=await agencyWrite('save',draft.payload,expert);assert.equal(replay.repeated,true);assert.equal(replay.agency.id,agencyId);
+ assert.equal((await agencyRead('q=09121234567',expert)).agencies[0].id,agencyId);
+ await agencyRead('id='+agencyId,agent,403);
+ await agencyWrite('submit',{agentId:agencyId,revision:1,mobile:'09121234567'},expert,400);
+ const filed=await agencyWrite('submit',{agentId:agencyId,revision:1,mobile:'09121234567',name:'Unified test service agency'},expert);
+ assert.equal(filed.agency.status,'pending');assert.equal(filed.agency.code,draft.agency.code);
+ await agencyWrite('approve',{agentId:agencyId,revision:2},expert,403);
+ await op('agent',{...entity(agencyId).data,agentId:agencyId,active:true},409,serviceManager);
+ await op('order',{agentId:agencyId,lines:[{tariffId:part,quantity:'1'}]},403,expert);
+ await service.syncServiceTasks();
+ const approval=sql.prepare("SELECT * FROM duty_runs WHERE template_id=?").get('home-agency-approval:'+agencyId);
+ assert.equal(approval.assignee,serviceManager.userId);assert.equal(JSON.parse(approval.data).sourceId,'service-agency:id/'+agencyId);
+ assert.equal((await agencyRead('status=pending',serviceManager)).agencies[0].id,agencyId);
+ const returned=await agencyWrite('return',{agentId:agencyId,revision:2,notes:'Confirm current contact'},serviceManager);
+ assert.equal(returned.agency.reason,'Confirm current contact');
+ await agencyWrite('approve',{agentId:agencyId,revision:2},serviceManager,409);
+ const again=await agencyWrite('submit',{agentId:agencyId,revision:3,mobile:'09121234567',name:'Unified test service agency'},expert);
+ await service.syncServiceTasks();
+ const approved=await agencyWrite('approve',{agentId:agencyId,revision:again.agency.revision},serviceManager);
+ assert.equal(approved.agency.status,'active');assert.equal(approved.agency.code,draft.agency.code);
+ assert.equal(sql.prepare("SELECT state FROM duty_runs WHERE id=?").get(approval.id).state,'completed');
+ assert.equal((await agencyRead('status=pending',serviceManager)).agencies.length,0);
+ const training=await agencyWrite('training',{agentId:agencyId,revision:approved.agency.revision,title:'Product training',productId:'product:NF5',day:today,status:'completed'},expert);
+ const evaluation=await agencyWrite('evaluation',{agentId:agencyId,revision:training.agency.revision,productId:'product:NF5',day:today,status:'passed'},expert);
+ assert.equal(evaluation.agency.training[0].title,'Product training');assert.equal(evaluation.agency.evaluations[0].status,'passed');
+ await partsAction('eligibility',{agentId:agencyId,revision:entity(agencyId).revision,products:[{productId:'product:NF5'}],notes:'Training verified'},expert);
+ await op('order',{agentId:agencyId,lines:[{tariffId:part,quantity:'1'}]},409,expert);
+ const proposal=await commercialAction('credit_propose',{agentId:agencyId,limitRial:'1000',notes:'Test credit'});
+ await commercialAction('credit_decide',{requestId:proposal.id,revision:1,approved:true,notes:'Test approved credit'});
+ const ws=await context.run(expert,()=>partsApi.GET(request('/api/after-sales/parts?agent='+agencyId)));
+ const agencyPart=(await ws.json()).items[0];assert.equal(agencyPart.tariffId,part);
+ const staffOrder=await op('order',{agentId:agencyId,lines:[{tariffId:part,quantity:'2',expectedTariffRevision:agencyPart.tariffRevision}]},200,expert);
+ assert.equal(entity(staffOrder.id).data.agentId,agencyId);assert.equal((await service.ledger(agencyId))[0].debit,'200');
+ const isolated=await get('&scopeAgent='+agencyId+'&agent='+agencyId,expert);
+ assert.deepEqual(isolated.agents.map(g=>g.id),[agencyId]);assert.deepEqual(isolated.orders.map(o=>o.id),[staffOrder.id]);
+ await get('&scopeAgent='+agencyId,agent,403);
+ // The agency can use the same commercial order path with its own scoped account.
+ await op('order',{lines:[{tariffId:part,quantity:'1'}]},200,actor('agent',agencyId));
+ const contractId=crypto.randomUUID(),metadata={id:contractId,domain:'home',mode:'register',confirmed:true,agentId:agencyId,agentRevision:entity(agencyId).revision,number:'KH-TEST-CONTRACT',startsOn:today,endsOn:load('lib/duties.ts').addDay(today,30),notes:'Signed test term'};
+ const form=new FormData();form.set('metadata',JSON.stringify(metadata));form.set('file',new Blob(['%PDF-1.4 test']),'contract.pdf');
+ const contract=await context.run(expert,()=>contractsApi.POST(new Request(base+'/api/after-sales/contracts',{method:'POST',headers:{origin:base},body:form})));
+ assert.equal(contract.status,200,JSON.stringify(await contract.json()));
+ const scopedContract=await context.run(expert,()=>contractsApi.GET(request('/api/after-sales/contracts?agency='+agencyId))),terms=await scopedContract.json();
+ assert.equal(terms.agents.length,1);assert.equal(terms.contracts[0].data.attachment.filename,'contract.pdf');assert.equal(terms.contracts[0].data.attachment.objectKey,undefined);
+ const file=await context.run(expert,()=>contractsApi.GET(request('/api/after-sales/contracts?file='+contractId)));
+ assert.equal(file.status,200);assert.equal(await file.text(),'%PDF-1.4 test');
+ const hiddenFile=await context.run(agent,()=>contractsApi.GET(request('/api/after-sales/contracts?file='+contractId)));assert.equal(hiddenFile.status,404);
+ const managerDraft=await agencyWrite('submit',{name:'Manager-created agency',mobile:'09121234568'},serviceManager);
+ assert.equal(managerDraft.agency.status,'active');assert.notEqual(managerDraft.agency.code,draft.agency.code);
+ console.log('PASS unified home-service agency: mobile-only draft, approvals and return, stable codes, scoped training, contract file, expert and agent orders, ledger.');
+ await commercialAction('work_define',{name:'Replacement',minutes:'10',active:true,notes:'Time study'});await commercialAction('labor_publish',{ratePerMinuteRial:'5',customerMultiplier:'1',policyRevision:0,notes:'CEO approved'});const labor=entities('as_tariff').find(t=>t.data.kind==='labor').id;
  await op('order',{agentId:b,lines:[{tariffId:part,quantity:'1'}]},403,agent);
  const order=(await op('order',{agentId:a,lines:[{tariffId:part,quantity:'3'}],notes:'stock'},200,agent)).id;assert.equal((await service.ledger(a))[0].debit,'300');assert.equal(entity(order).data.due,null);assert.equal(entity(order).data.deadlineBasis,'warehouse_exit');
  await op('approve_order',{orderId:order,approved:true,notes:'ok'},403,agent);await op('approve_order',{orderId:order,approved:true,notes:'ok'},200,actor('coordinator'));

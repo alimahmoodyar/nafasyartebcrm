@@ -1,0 +1,150 @@
+import {AccessError} from './authorization';
+import {storage} from './storage';
+import type {Session} from './permissions';
+import {agencyAccess,agencyStatus} from './home-service-agency-access';
+import {representativeDigits} from './representative-account';
+import {servicePartText} from './service-parts';
+import {contractWarning,serviceContractRows} from './service-contracts';
+import {decode,date,req,txt} from './after-sales';
+import {coverageRows} from './service-coverage';
+import {normalizeIranLocation} from './iran-locations';
+
+const agencyFilter="type='as_agent' AND json_extract(data,'$.domain')='home'";
+const sequenceId='home-service-agency-sequence';
+
+async function agencyRow(id: string) {
+ const row=await storage().prepare('SELECT * FROM flow_entities WHERE id=? AND '+agencyFilter).bind(id).first();
+ if(!row)throw new AccessError('پروندهٔ نمایندگی پیدا نشد.',404);
+ return decode(row);
+}
+
+function project(row: any) {
+ const {data:d}=row;
+ return {
+  id:row.id,revision:row.revision,code:d.code,name:d.name||'',mobile:d.mobile||d.phone||'',
+  city:d.city||'',province:d.province||'',address:d.address||'',coverage:d.coverage||[],
+  status:agencyStatus(d),reason:d.onboarding?.reason||'',history:d.onboarding?.history||[],
+  training:d.agencyTraining||[],evaluations:d.agencyEvaluations||[]
+ };
+}
+
+export async function homeAgencyWorkspace(u: Session, q: URLSearchParams) {
+ const rights=agencyAccess(u);
+ if(!rights.edit)throw new AccessError('دسترسی پروندهٔ نمایندگی خدمات خانگی لازم است.',403);
+ if(q.has('id'))return {rights,agency:project(await agencyRow(req(q.get('id'))))};
+ if(q.has('contract')) {
+  const c=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='as_service_contract' AND json_extract(data,'$.domain')='home'").bind(req(q.get('contract'))).first();
+  if(!c)throw new AccessError('قرارداد پیدا نشد.',404);
+  return {rights,agency:project(await agencyRow(JSON.parse(String(c.data)).agentId))};
+ }
+ if(q.has('summary')) {
+  const rows=await serviceContractRows();
+  const warnings=rows.filter(row=>row.type==='as_service_contract').flatMap(c=>{
+   const warning=contractWarning(c,rows);
+   return warning?[{id:c.id,agentId:warning.agent.id,title:warning.title,daysRemaining:warning.daysRemaining}]:[];
+  }).sort((a,b)=>a.daysRemaining-b.daysRemaining);
+  return {rights,warnings:warnings.slice(0,2)};
+ }
+ const page=Number(q.get('page')||1),search=servicePartText(representativeDigits(txt(q.get('q')||'',100)));
+ if(!Number.isSafeInteger(page)||page<1||page>1000000)throw new AccessError('شمارهٔ صفحه معتبر نیست.',400);
+ const status=q.get('status')||'';
+ if(status&&(!rights.manager||status!=='pending'))throw new AccessError('دسترسی بررسی پرونده لازم است.',403);
+ const condition=agencyFilter+(status?" AND json_extract(data,'$.onboarding.state')='pending'":'')+
+  (search?" AND instr(lower(replace(replace(replace(COALESCE(json_extract(data,'$.name'),'')||' '||COALESCE(json_extract(data,'$.code'),'')||' '||COALESCE(json_extract(data,'$.mobile'),'')||' '||COALESCE(json_extract(data,'$.phone'),''),'ي','ی'),'ك','ک'),char(8204),' ')),?)>0":'');
+ const args=search?[search]:[];
+ const db=storage(),count=await db.prepare('SELECT count(*) AS n FROM flow_entities WHERE '+condition).bind(...args).first<{n:number}>();
+ const total=count?.n||0;
+ const rows=(await db.prepare('SELECT * FROM flow_entities WHERE '+condition+' ORDER BY CASE WHEN json_extract(data,\'$.onboarding.state\')=\'pending\' THEN 0 ELSE 1 END, updated DESC,id LIMIT 24 OFFSET ?').bind(...args,(page-1)*24).all()).results;
+ return {rights,agencies:rows.map(decode).map(row=>{const {history,reason,training,evaluations,coverage,address,...item}=project(row);return item;}),page,pages:Math.max(1,Math.ceil(total/24)),total};
+}
+
+export async function applyHomeAgency(u: Session,b: any) {
+ const rights=agencyAccess(u);
+ if(!rights.edit)throw new AccessError('دسترسی ویرایش پروندهٔ نمایندگی لازم است.',403);
+ const mode=req(b.mode),operationId=req(b.id);
+ if(!['save','submit','approve','return','training','evaluation'].includes(mode)||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(operationId)||b.confirmed!==true)
+  throw new AccessError('عملیات و تأیید ثبت معتبر نیست.',400);
+ if((mode==='approve'||mode==='return')&&!rights.manager)throw new AccessError('تعیین تکلیف پرونده با مدیر خدمات خانگی است.',403);
+ const db=storage(),signature=JSON.stringify(b),now=new Date().toISOString(),agentId=b.agentId?req(b.agentId):operationId;
+ async function repeated() {
+  const op=await db.prepare('SELECT kind,payload,actor FROM inventory_operations WHERE id=?').bind(operationId).first();
+  if(!op)return null;
+  if(op.kind!=='home_service_agency_'+mode||op.actor!==u.userId||op.payload!==signature)
+   throw new AccessError('شناسهٔ عملیات برای درخواست دیگری استفاده شده است.',409);
+  return {saved:true,repeated:true,agency:project(await agencyRow(agentId))};
+ }
+ const prior=await repeated();
+ if(prior)return prior;
+ const old=b.agentId?await agencyRow(agentId):null;
+ if(old&&b.revision!==old.revision)throw new AccessError('پرونده تغییر کرده است. آن را تازه کنید.',409);
+ if(!old&&!['save','submit'].includes(mode))throw new AccessError('پرونده را ابتدا ثبت کنید.',400);
+ const state=old?agencyStatus(old.data):'draft';
+ const actor={by:u.userId,name:u.name,at:now,profile:u.profileReview?.id||''};
+ const previous=old?.data||{domain:'home',agentId,active:false};
+ let next={...previous},guardSql=old?'EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)':'NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)';
+ const guardArgs: (string|number)[]=old?[agentId,old.revision]:[agentId];
+ const writes:D1PreparedStatement[]=[];
+ if(mode==='training'||mode==='evaluation') {
+  if(!old?.data.active)throw new AccessError('نمایندگی باید فعال باشد.',409);
+  const model=txt(b.productId,200),statuses=mode==='training'?['planned','completed']:['pending','passed','retrain'];
+  if((mode==='evaluation'&&!model)||!statuses.includes(b.status))throw new AccessError('نتیجه یا محصول معتبر را انتخاب کنید.',400);
+  if(model) {
+   if(!await db.prepare("SELECT id FROM records WHERE id=? AND kind='product'").bind(model).first())
+    throw new AccessError('محصول پیدا نشد.',404);
+   guardSql+=" AND EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product')";
+   guardArgs.push(model);
+  }
+  const key=mode==='training'?'agencyTraining':'agencyEvaluations';
+  next[key]=[...(previous[key]||[]),{id:operationId,...actor,title:mode==='training'?req(b.title,200):'',productId:model,day:date(b.day),status:b.status,notes:txt(b.notes,2000)}];
+ }else{
+  let target=state,reason='';
+  if(mode==='approve'||mode==='return') {
+   if(state!=='pending')throw new AccessError('پرونده در انتظار تأیید مدیر نیست.',409);
+   if(mode==='approve'&&previous.onboarding?.submittedBy===u.userId&&!u.profileReview)
+    throw new AccessError('تأیید باید با حساب مدیر دیگری انجام شود.',403);
+   target=mode==='approve'?'active':'returned';
+   if(mode==='return')reason=req(b.notes,2000);
+  }else{
+   if(state==='pending')throw new AccessError('پرونده در نوبت بررسی مدیر است.',409);
+   const mobile=representativeDigits(b.mobile).replace(/[\s()-]/g,'').replace(/^(\+98|0098)/,'0');
+   if(!/^09\d{9}$/.test(mobile))throw new AccessError('شمارهٔ همراه باید ۱۱ رقم و با ۰۹ شروع شود.',400);
+   const name=txt(b.name,200);
+   if((mode==='submit'||state==='active'||state==='inactive')&&!name)throw new AccessError('نام نمایندگی لازم است.',400);
+   let location,coverage;
+   try{location=normalizeIranLocation(b.province,b.city,previous);coverage=coverageRows(b.coverage??previous.coverage);}catch(error){throw new AccessError((error as Error).message,400);}
+   Object.assign(next,{name,mobile,phone:previous.phone&&previous.phone!==previous.mobile?previous.phone:mobile,city:location.city,
+    province:location.province,address:txt(b.address,1000),coverage});
+   if(mode==='submit'){
+    if(!['draft','returned'].includes(state))throw new AccessError('این پرونده قابل ارسال دوباره نیست.',409);
+    target=rights.manager&&(!old||previous.onboarding?.history?.[0]?.by===u.userId)?'active':'pending';
+   }
+  }
+  next.active=target==='active';
+  if(!old||previous.onboarding||mode!=='save')next.onboarding={...previous.onboarding,state:target,reason:reason||(target==='returned'?previous.onboarding?.reason:'')||'',
+   submittedBy:mode==='submit'?u.userId:previous.onboarding?.submittedBy,
+   history:[...(previous.onboarding?.history||[]),{...actor,mode,state:target,...(reason?{reason}:{})}]};
+ }
+ if(!old){
+  const seq=await db.prepare('SELECT revision,data FROM flow_entities WHERE id=?').bind(sequenceId).first();
+  const highest=await db.prepare("SELECT MAX(CAST(substr(json_extract(data,'$.code'),4) AS INTEGER)) n FROM flow_entities WHERE type='as_agent' AND json_extract(data,'$.code') GLOB 'KH-[0-9]*'").first<{n:number|null}>();
+  const number=Math.max(Number(seq?JSON.parse(String(seq.data)).number:0),highest?.n||0)+1;
+  next.code='KH-'+String(number).padStart(5,'0');
+  guardSql+=" AND COALESCE((SELECT revision FROM flow_entities WHERE id=?),0)=? AND NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='as_agent' AND json_extract(data,'$.code')=?)";
+  guardArgs.push(sequenceId,Number(seq?.revision||0),next.code);
+  writes.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'as_agency_sequence',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated").bind(sequenceId,JSON.stringify({number}),now,now));
+ }
+ writes.push(old?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(next),now,agentId,old.revision):
+  db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'as_agent',?,1,?,?)").bind(agentId,JSON.stringify(next),now,now));
+ if(['approve','return'].includes(mode))writes.push(db.prepare("UPDATE duty_runs SET state='completed',revision=revision+1,updated=? WHERE template_id=? AND state NOT IN ('completed','cancelled')").bind(now,'home-agency-approval:'+agentId));
+ writes.push(db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,agentId,'home_service_agency_'+mode,
+  JSON.stringify({operationId,state:agencyStatus(next),code:next.code,...actor}),now));
+ try{
+  await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,CASE WHEN '+guardSql+' THEN 1 ELSE 0 END)')
+   .bind(operationId,'home_service_agency_'+mode,signature,u.userId,now,...guardArgs),...writes]);
+ }catch(error){
+  const result=await repeated();
+  if(result)return result;
+  throw error;
+ }
+ return {saved:true,agency:project(await agencyRow(agentId))};
+}
