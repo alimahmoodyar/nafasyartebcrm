@@ -26,13 +26,14 @@ export async function POST(request:Request){try{
   const summary=JSON.stringify({name,username:login,agentId:b.agentId});
   const prior:any=await db.prepare('SELECT actor,action,after FROM access_audit WHERE id=?').bind('sales-account:'+b.id).first();
   if(prior){if(prior.actor!==actor.userId||prior.action!=='create_sales_agent_account'||prior.after!==summary)throw new AccessError('شناسه درخواست با اطلاعات دیگری ثبت شده است.',409);return Response.json({id:b.id,username:login,repeated:true});}
+  if(JSON.parse(agent.data).profileEnrollment)throw new AccessError('حساب این نماینده از مسیر تأیید پرونده در کارتابل مدیر فروش ایجاد می‌شود.',409);
   if(agent.revision!==b.revision)throw new AccessError('نمایندگی تغییر کرده است؛ فهرست را تازه کنید.',409);
   const hashed=await hashPassword(password(b.password));
   const permissions=JSON.stringify(validatePermissions({read:[],write:[],eventStages:[],finance:'none',salesRoles:['agent'],salesAgentId:b.agentId}));
   const now=new Date().toISOString();
   // Revision/active guard and FK constraints make account, credential and audit atomic.
   await db.batch([
-    db.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) SELECT ?,?,?,?,'active',?,1,?,? FROM flow_entities WHERE id=? AND type='sales_agent' AND revision=? AND json_extract(data,'$.active')=1").bind(b.id,b.id+'@local.invalid',name,'نماینده فروش',permissions,now,now,b.agentId,b.revision),
+    db.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) SELECT ?,?,?,?,'active',?,1,?,? FROM flow_entities WHERE id=? AND type='sales_agent' AND revision=? AND json_extract(data,'$.active')=1 AND json_type(data,'$.profileEnrollment') IS NULL").bind(b.id,b.id+'@local.invalid',name,'نماینده فروش',permissions,now,now,b.agentId,b.revision),
     db.prepare('INSERT INTO password_accounts(member_id,username,password_hash,version) VALUES(?,?,?,1)').bind(b.id,login,hashed),
     db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind('sales-account:'+b.id,actor.userId,b.id,'create_sales_agent_account',summary,now),
   ]);

@@ -38,7 +38,7 @@ export function TaskNotifier({workspace='',accountId,profile,onOpen}:{workspace?
     const actionable=positionWork.filter(row=>row.state!=='awaiting_other_reviewer');
     setWork(profileId?actionable:[...actionable,...personal
      .filter(task=>!!memberId&&task.assignee===memberId&&['open','blocked'].includes(task.state))
-     .map(task=>({title:task.data.title,hint:task.guidance?.steps?.[0],...(task.data.sourceId&&(task.data.sourceSection==='sales'&&['sales-view:calls:','sales-view:custody:'].some(prefix=>task.data.sourceId!.startsWith(prefix))||task.data.sourceSection==='sales-bank'&&task.data.sourceId.startsWith('sales-bank-gap:'))?{section:task.data.sourceSection,target:task.data.sourceId}:{})}))]);
+     .map(task=>({title:task.data.title,hint:task.guidance?.steps?.[0],...(task.data.sourceId&&(task.data.sourceSection==='sales'&&['sales-view:calls:','sales-view:custody:','sales-view:profiles:'].some(prefix=>task.data.sourceId!.startsWith(prefix))||task.data.sourceSection==='sales-bank'&&task.data.sourceId.startsWith('sales-bank-gap:'))?{section:task.data.sourceSection,target:task.data.sourceId}:{})}))]);
    }else setWork([]);
    if(inbox.status==='fulfilled'&&inbox.value.data.accountId===accountId&&
     (profileId?inbox.value.data.me==='@profile:'+profileId:!/^@(profile|role):/.test(inbox.value.data.me))){
