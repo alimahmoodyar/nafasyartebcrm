@@ -88,30 +88,26 @@ async function call(name,path,body){const role=roles.find(r=>r.name===name);cons
  assert.equal(entity(standalone.id).data.city,'Test city');
  await post(specialist,{...standalone,id:crypto.randomUUID(),centerId:standalone.id,revision:1,coordinates:null});
  assert.equal(entity(standalone.id).data.coordinates,null);
- const coordinatesLink='https://www.google.com/maps/place/Hospital/@35.1,51.1,17z/data=!3d35.713421!4d51.39421';
- const lookup={mode:'location_link',link:coordinatesLink};
- await post(registryCenterUser,lookup,403);
- assert.deepEqual((await post(specialist,lookup)).point,coordinates);
- await post(specialist,{...lookup,link:'https://www.google.com.evil.invalid/maps?q=35,51'},400);
- await post(specialist,{mode:'location_search',query:'Facility'},503);
- env.NESHAN_API_KEY='synthetic-map-key';
+ const shortLink='https://maps.app.goo.gl/Example';
+ const areaEdit={...standalone,id:crypto.randomUUID(),centerId:standalone.id,revision:2,province:'البرز',city:'كرج',mapLink:shortLink};
  let networkCalls=0;
- mapFetch=(url,options)=>{
-  networkCalls++;
-  if(url.hostname==='maps.app.goo.gl'){
-   assert.equal(options.redirect,'manual');
-   return Response.redirect(url.pathname==='/Unsafe'?'https://evil.invalid/maps?q=35,51':coordinatesLink);
-  }
-  assert.equal(url.origin,'https://api.neshan.org');
-  assert.equal(url.pathname,'/v1/search');
-  assert.equal(options.headers['Api-Key'],'synthetic-map-key');
-  assert.equal(url.searchParams.get('term'),'Facility');
-  return Response.json({items:[{title:'Facility',address:'Entrance',location:{x:coordinates.longitude,y:coordinates.latitude}},{title:'Invalid',location:{x:333,y:2}}]});
- };
- assert.deepEqual((await post(specialist,{mode:'location_search',query:'Facility',around:coordinates})).results,[{title:'Facility',address:'Entrance',point:coordinates}]);
- assert.deepEqual((await post(specialist,{...lookup,link:'https://maps.app.goo.gl/Example'})).point,coordinates);
- await post(specialist,{...lookup,link:'https://maps.app.goo.gl/Unsafe'},400);
- assert.equal(networkCalls,3);
+ mapFetch=()=>{networkCalls++;throw Error('Saving a map link must not contact a map service');};
+ await post(registryCenterUser,areaEdit,403);
+ await post(specialist,{...areaEdit,city:'شیراز'},400);
+ for(const mapLink of ['https://www.google.com.evil.invalid/maps?q=35,51','javascript:alert(1)','https://maps.google.com/url?q=https://evil.invalid']){
+  await post(specialist,{...areaEdit,mapLink},400);
+ }
+ await post(specialist,areaEdit);
+ assert.equal((await post(specialist,areaEdit)).repeated,true);
+ const savedCenter=(await get(specialist)).centers.find(center=>center.id===standalone.id);
+ assert.deepEqual([savedCenter.data.province,savedCenter.data.city,savedCenter.data.mapLink],['البرز','کرج',shortLink]);
+ const namedLink='https://www.google.com/maps/search/?api=1&query=Hospital';
+ await post(specialist,{...areaEdit,id:crypto.randomUUID(),revision:3,mapLink:namedLink});
+ assert.equal(entity(standalone.id).data.mapLink,namedLink);
+ await post(specialist,{...areaEdit,id:crypto.randomUUID(),revision:4,mapLink:''});
+ assert.equal(entity(standalone.id).data.mapLink,'');
+ assert.equal(entity(standalone.id).data.city,'کرج');
+ assert.equal(networkCalls,0);
  mapFetch=undefined;
  assert.ok(!(await get(specialist)).rows.some(r=>r.type==='hospital_asset'&&r.data.centerId===standalone.id));
  const fromCenter={id:crypto.randomUUID(),mode:'request',confirmed:true,assetId:admission.assetId,kind:'fault',urgency:'normal',description:'Fixture fault',contact:'Contact 1'};

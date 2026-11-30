@@ -1,8 +1,8 @@
 import {hospitalRegistrySpecialist} from '@/lib/hospital-registry-policy';
 import {memberBindings} from '@/lib/member-cartable';
 import type {Session} from '@/lib/permissions';
-import {hospitalPoint} from '@/lib/hospital-location';
-import {resolveHospitalMapLink,searchHospitalLocations} from '@/lib/hospital-location-provider';
+import {googleMapLocationLink,hospitalPoint} from '@/lib/hospital-location';
+import {normalizeIranLocation} from '@/lib/iran-locations';
 import {hospitalContractFollowup,installationMilestones,warrantyEnd} from '@/lib/hospital-coverage';
 import {hospitalPlanList,hospitalServicePlanSnapshot} from '@/lib/hospital-service-plans';
 import {hospitalProjectProductIds,prepareHospitalInstallation} from '@/lib/hospital-installation';
@@ -34,11 +34,19 @@ function savedLocation(mode:string,body:{centerId?:string;assetId?:string},id:st
  if(mode==='center')return {centerId:body.centerId||id};
  return {};
 }
-function centerLocationFields(body:{coordinates?:unknown;locationNote?:unknown}){
+function centerLocationFields(body:{province?:unknown;city?:unknown;coordinates?:unknown;mapLink?:unknown;locationNote?:unknown},previous?:{province?:string;city?:string}){
+ const mapLink=body.mapLink===undefined?undefined:htext(body.mapLink,2048);
+ const validatedLink=mapLink&&googleMapLocationLink(mapLink);
+ if(mapLink&&!validatedLink)fail('لینک اشتراک‌گذاری گوگل‌مپ را وارد کنید.');
  const point=body.coordinates==null?null:hospitalPoint(body.coordinates);
  if(body.coordinates!=null&&!point)fail('مختصات روی نقشه معتبر نیست.');
+ let area:{province?:string;city:string};
+ if(body.province===undefined&&!previous?.province)area={city:htext(body.city??previous?.city??'',160)};
+ else try{area=normalizeIranLocation(body.province,body.city,previous);}
+ catch(e){return fail((e as Error).message);}
  return {
-  ...(body.coordinates!==undefined?{coordinates:point}:{}),
+  ...area,
+  ...(mapLink!==undefined?{mapLink:validatedLink||'',coordinates:null}:body.coordinates!==undefined?{coordinates:point}:{}),
   ...(body.locationNote!==undefined?{locationNote:htext(body.locationNote,400)}:{})
  };
 }
@@ -74,12 +82,6 @@ export async function GET(request:Request){try{const u=await hospitalUser(),q=ne
 export async function POST(request:Request){try{
  checkOrigin(request);const u=await hospitalUser();if(!hospitalOperationAccess(u))fail('مجوز عملیاتی خدمات بیمارستانی ندارید.',403);
  const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,180000))),mode=hreq(b.mode);
- if(mode==='location_search'||mode==='location_link'){
-  if(!await canRegisterHospital(u))fail('مجوز ثبت موقعیت مرکز ندارید.',403);
-  try{
-   return mode==='location_search'?json({results:await searchHospitalLocations(b.query,b.around)}):json({point:await resolveHospitalMapLink(b.link)});
-  }catch(e){return accessResponse(e)||json({error:'ارتباط با سرویس نقشه برقرار نشد؛ دوباره تلاش کنید.'},503);}
- }
  const id=hreq(b.id),db=storage(),now=new Date().toISOString(),today=dayAt();if(!/^[a-f0-9-]{36}$/i.test(id)||b.confirmed!==true)fail('شناسه و تأیید عملیات لازم است.');
  const own=!!u.permissions.hospitalCenterId,manager=!!hospitalManager(u),finance=!!hospitalFinance(u),tech=!!hospitalTech(u),signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه درخواست تکراری متفاوت است.',409);return json({saved:true,repeated:true,...savedLocation(mode,b,id)});}
  const stmts:D1PreparedStatement[]=[],checks=[...await salesLock(db,id),...await supplyLock(db,id)],touched:string[]=[],guard=(sql:string,...args:any[])=>checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id));
@@ -100,7 +102,7 @@ export async function POST(request:Request){try{
    if(prepared.kitData){need(manager);put(prepared.kit?.id||'hospital-kit:'+id,'hospital_service_kit',prepared.kitData,prepared.kit);}
    put(old?.id||(index===0?id:id+':device:'+index),'hospital_asset',{...prepared.data,centerId,installationRevision:(old?.data.installationRevision||0)+1},old);
   }
-  if(!center){const c=b.center;if(!c||typeof c!=='object')fail('اطلاعات مرکز لازم است.');put(centerId,'hospital_center',{name:hreq(c.name),phone:hreq(c.phone,50),address:hreq(c.address,2000),city:htext(c.city||'',160),active:true,profileId:'',contacts:[],...centerLocationFields(c)});}
+  if(!center){const c=b.center;if(!c||typeof c!=='object')fail('اطلاعات مرکز لازم است.');put(centerId,'hospital_center',{name:hreq(c.name),phone:hreq(c.phone,50),address:hreq(c.address,2000),active:true,profileId:'',contacts:[],...centerLocationFields(c)});}
  }else if(mode==='installation_dates'){
   need(await canRegisterHospital(u));
   const a=await get(hreq(b.assetId),'hospital_asset',true);
@@ -147,7 +149,7 @@ export async function POST(request:Request){try{
   need(await canRegisterHospital(u));const asset=await get(hreq(b.assetId),'hospital_asset',true),template=await hrow(hreq(b.templateId),'hospital_profile_template');guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',template.id,template.revision);
   const technicalProfile=hospitalTechnicalSnapshot(template,asset,b.values);put(asset.id,'hospital_asset',{...asset.data,technicalProfile},asset);
  }else if(mode==='center'){
-  need(manager||b.active===true&&await canRegisterHospital(u));const old=b.centerId?await get(hreq(b.centerId),'hospital_center',true):null;const profileId=old?.data.profileId||'';if(typeof b.active!=='boolean')fail('وضعیت مرکز لازم است.');put(old?.id||id,'hospital_center',{...old?.data,name:hreq(b.name),phone:hreq(b.phone,50),address:hreq(b.address,2000),city:htext(b.city??old?.data.city??'',160),active:b.active,profileId,contacts:old?.data.contacts||[],...centerLocationFields(b)},old);
+  need(manager||b.active===true&&await canRegisterHospital(u));const old=b.centerId?await get(hreq(b.centerId),'hospital_center',true):null;const profileId=old?.data.profileId||'';if(typeof b.active!=='boolean')fail('وضعیت مرکز لازم است.');put(old?.id||id,'hospital_center',{...old?.data,name:hreq(b.name),phone:hreq(b.phone,50),address:hreq(b.address,2000),active:b.active,profileId,contacts:old?.data.contacts||[],...centerLocationFields(b,old?.data)},old);
  }else if(mode==='contacts'){
   need(await canRegisterHospital(u));const c=await get(hreq(b.centerId),'hospital_center',true);
   if(!Array.isArray(b.contacts)||b.contacts.length>50)fail('حداکثر ۵۰ فرد تماس وارد کنید.');

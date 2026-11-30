@@ -40,11 +40,9 @@ window.fetch=async(input:any,init?:RequestInit)=>{
  if(input!=='/api/hospital')throw Error('Unexpected request '+input);
  if(init?.method!=='POST')return Response.json(snapshot());
  const b=JSON.parse(String(init.body));
- if(b.mode==='location_search')return Response.json({results:[{title:'مرکز نمونه فاطمی',address:'تهران، خیابان فاطمی',point:{latitude:35.713421,longitude:51.39421}}]});
- if(b.mode==='location_link')return Response.json({point:{latitude:35.716111,longitude:51.394123}});
  submissions.push(b);
  if(b.mode==='center'){
-  centers.push({id:b.id,revision:1,type:'hospital_center',data:{name:b.name,phone:b.phone,address:b.address,city:b.city,active:b.active,contacts:[],coordinates:b.coordinates,locationNote:b.locationNote}});
+  centers.push({id:b.id,revision:1,type:'hospital_center',data:{name:b.name,phone:b.phone,address:b.address,province:b.province,city:b.city,active:b.active,contacts:[],mapLink:b.mapLink,locationNote:b.locationNote}});
   return Response.json({saved:true,centerId:b.id});
  }
  const centerId=b.centerId;
@@ -68,7 +66,12 @@ const check=(value:unknown,message:string)=>{if(!value)throw Error(message)};
 const poll=async<T,>(read:()=>T)=>{for(let i=0;i<160;i++){const found=read();if(found)return found;await new Promise(r=>setTimeout(r,25));}throw Error('Timed out: '+read.toString());};
 const text=(label:string)=>[...document.querySelectorAll('button')].find(b=>!b.closest('[hidden]')&&b.textContent?.replace(/\s+/g,' ').trim()===label);
 const tile=(label:string)=>[...document.querySelectorAll('.line-manager-tile')].find(b=>b.querySelector('strong')?.textContent===label) as HTMLButtonElement;
-const field=(label:string)=>[...document.querySelectorAll('label')].find(el=>el.textContent?.trim().startsWith(label))?.querySelector<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('input,select,textarea');
+const field=(label:string)=>{
+ const scope=document.querySelector('[role=dialog]')||document;
+ const el=[...scope.querySelectorAll('label')].find(el=>el.textContent?.trim().startsWith(label));
+ return el?.querySelector<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('input,select,textarea')||
+  (el?.htmlFor?document.getElementById(el.htmlFor) as HTMLInputElement:undefined);
+};
 const fill=async(el:HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|undefined,value:string)=>{
  check(el,'Field was not visible for '+value);
  const select=el instanceof HTMLSelectElement;
@@ -90,24 +93,29 @@ async function verify(){
  await set('نام بیمارستان / مرکز','بیمارستان آزمایشی');
  await set('تلفن مرکز','02112345678');
  await set('نشانی مرکز','تهران');
- await click('موقعیت روی نقشه (اختیاری)');
- await set('نام مرکز یا نشانی','فاطمی');
- await click('جست‌وجو');
- (await poll(()=>document.querySelector<HTMLButtonElement>('.hospital-location-results button'))).click();
- await poll(()=>document.querySelector('.hospital-location-pin'));
- check(document.querySelector('[aria-label="مختصات موقعیت مرکز"]')?.textContent?.includes('35.713421'),'Search result places an actual pin');
- await click('لینک گوگل‌مپ');
- await set('لینک اشتراک‌گذاری گوگل‌مپ','https://maps.app.goo.gl/Example');
- await click('نمایش پین');
- await poll(()=>document.querySelector('[aria-label="مختصات موقعیت مرکز"]')?.textContent?.includes('35.716111'));
+ const choose=async(label:string,query:string,name:string)=>{
+  field(label)!.focus();
+  await set(label,query);
+  (await poll(()=>[...document.querySelectorAll<HTMLButtonElement>('[role=option]')].find(button=>button.textContent?.trim()===name))).click();
+ };
+ check(field('شهر')?.disabled,'City waits for province');
+ await choose('استان','تهر','تهران');
+ await choose('شهر','تهر','تهران');
+ await choose('استان','البر','البرز');
+ check(field('شهر')?.value==='','Changing province clears the previous city');
+ await choose('شهر','كر','کرج');
+ const mapLink='https://maps.app.goo.gl/Example';
+ await set('لینک گوگل‌مپ (اختیاری)',mapLink);
+ check(!document.querySelector('.leaflet-container'),'Embedded map is removed');
  await set('راهنمای ورود (اختیاری)','نگهبانی سمت حیاط');
  await click('تأیید و ثبت');
  await poll(()=>submissions[0]?.mode==='center'&&text('افزودن دستگاه مرکز')&&!document.querySelector('[role=dialog]'));
- check(submissions[0].coordinates.latitude===35.716111&&submissions[0].locationNote==='نگهبانی سمت حیاط','Location and entrance note are submitted with the center');
- check(document.querySelector('a[href*="destination=35.716111"]'),'Saved location is available from the real center dossier');
+ check(submissions[0].province==='البرز'&&submissions[0].city==='کرج'&&submissions[0].mapLink===mapLink&&submissions[0].locationNote==='نگهبانی سمت حیاط','Province, city, Google Maps link and entrance note are submitted with the center');
+ check(document.querySelector('a[href="'+mapLink+'"]'),'Saved link is available from the center dossier');
  await click('ویرایش موقعیت');
  await poll(()=>field('راهنمای ورود (اختیاری)'));
  check(field('راهنمای ورود (اختیاری)')?.value==='نگهبانی سمت حیاط','Reopening restores the saved entrance note');
+ check(field('استان')?.value==='البرز'&&field('شهر')?.value==='کرج'&&field('لینک گوگل‌مپ (اختیاری)')?.value===mapLink,'Reopening restores province, city and link');
  await back();
  await poll(()=>!document.querySelector('[role=dialog]'));
  await click('افزودن دستگاه مرکز');
@@ -237,8 +245,6 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
   const pending=new Map();let next=0;
   socket.onmessage=event=>{const reply=JSON.parse(event.data),promise=pending.get(reply.id);if(promise){pending.delete(reply.id);reply.error?promise.reject(reply.error):promise.resolve(reply.result);}};
   const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
-  await call('Network.enable');
-  await call('Network.setBlockedURLs',{urls:['https://tile.openstreetmap.org/*']});
   for(const width of [320,1280]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
    await call('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?width='+width});
@@ -249,7 +255,7 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
     result=observed.result.value;
    }
    assert.equal(result,'PASS',width+'px '+result);
-   console.log('PASS hospital role '+width+'px: location search and Google link, center save and reopen, 14 tools, separate registration, scoped request and report, correspondence and return paths.');
+   console.log('PASS hospital role '+width+'px: searchable province and city, Google Maps link, center save and reopen, 14 tools, separate registration, scoped request and report, correspondence and return paths.');
   }
  }finally{socket?.close();browser.kill();server.close();}
 }

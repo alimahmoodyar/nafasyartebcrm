@@ -12,7 +12,7 @@ export async function firmwareRecord(id:string):Promise<Row>{
  if(!row)throw new AccessError('نسخه نرم‌افزار پیدا نشد.',404);return{id:row.id,kind:row.kind,created:row.created,data:JSON.parse(row.payload)};
 }
 // Consume a bounded body even when Content-Length is absent or forged.
-export async function boundedBody(request:Request|Response,limit:number){
+export async function boundedBody(request:Request,limit:number){
  const declared=Number(request.headers.get('content-length'));if(declared>limit)throw new AccessError('حجم درخواست بیش از حد مجاز است.',413);
  const reader=request.body?.getReader();if(!reader)return new Uint8Array();let size=0;const chunks:Uint8Array[]=[];
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new AccessError('حجم درخواست بیش از حد مجاز است.',413);}chunks.push(value);}

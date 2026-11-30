@@ -20,7 +20,7 @@ type Data={rows:Row[];centers:Row[];states:Record<string,string>;maintenance?:Fo
 type Props={
  data:Data;location:HospitalLocation;trail:HospitalLocation[];
  onOpen:(page:HospitalLocation)=>void;onChange:(patch:Partial<HospitalLocation>)=>void;onJump:(index:number)=>void;
- onNewCenter:()=>void;onNewAsset:(pickCenter?:boolean)=>void;onEditCenter:(row:Row,openLocation?:boolean)=>void;onRequest:(row:Row)=>void;onEditDates:(row:Row)=>void;
+ onNewCenter:()=>void;onNewAsset:(pickCenter?:boolean)=>void;onEditCenter:(row:Row)=>void;onRequest:(row:Row)=>void;onEditDates:(row:Row)=>void;
  mayRegister:boolean;mayRequest:boolean;mayEditContract:boolean;onEditContract:(row:Row)=>void;onTool:(tab:string)=>void;
  renderContacts:()=>ReactNode;renderPassport:(row:Row)=>ReactNode;renderJob:(row:Row)=>ReactNode;renderReport:(row:Row)=>ReactNode;renderAccount:()=>ReactNode;
 };
@@ -195,14 +195,14 @@ export function HospitalCenterWorkspace(props:Props){
   const mayEditCenter=props.mayEditContract||props.mayRegister&&center.data.active;
   const ownActions=<>{props.mayRegister&&center.data.active&&<LinkButton primary onClick={()=>props.onNewAsset()}>افزودن دستگاه مرکز</LinkButton>}
    {mayEditCenter&&<LinkButton onClick={()=>props.onEditCenter(center)}>ویرایش اطلاعات مرکز</LinkButton>}</>;
-  contents=<><Hero label="پروندهٔ مرکز" title={center.data.name} subtitle={[center.data.city,center.data.address,center.data.phone].filter(Boolean).join(' · ')} action={ownActions}/>
+  contents=<><Hero label="پروندهٔ مرکز" title={center.data.name} subtitle={[...new Set([center.data.province,center.data.city]),center.data.address,center.data.phone].filter(Boolean).join(' · ')} action={ownActions}/>
    <div className="hospital-desk-strip"><button className="link" type="button" onClick={()=>showTab('devices')}>{fa(centerAssets.length)} دستگاه</button>
     <button className="link" type="button" onClick={()=>showTab('conversations')}>{fa(open.length)} درخواست باز</button>
     {balance&&<button className="link" type="button" onClick={()=>showTab('finance')}>ماندهٔ تأییدشده {money(balance.balance)}</button>}</div>
    {tabs(centerTabs,active)}
    {active==='overview'&&<>
-    <Box title="موقعیت مرکز" action={mayEditCenter&&<LinkButton onClick={()=>props.onEditCenter(center,true)}>{center.data.coordinates?'ویرایش موقعیت':'ثبت موقعیت'}</LinkButton>}>
-     <HospitalCenterDirections coordinates={center.data.coordinates} note={center.data.locationNote}/>
+    <Box title="موقعیت مرکز" action={mayEditCenter&&<LinkButton onClick={()=>props.onEditCenter(center)}>{center.data.mapLink||center.data.coordinates?'ویرایش موقعیت':'ثبت موقعیت'}</LinkButton>}>
+     <HospitalCenterDirections mapLink={center.data.mapLink} coordinates={center.data.coordinates} note={center.data.locationNote}/>
     </Box>
     <div className="hospital-desk-columns"><Box title="سرویس‌های نزدیک" action={<LinkButton onClick={()=>showTab('service')}>همهٔ سرویس‌ها</LinkButton>}>{schedules(localForecasts.filter(f=>f.due).slice(0,3))}</Box>
      <Box title="آخرین پیام‌ها">{correspondence(serviceMessages.slice(0,2))}</Box></div>
