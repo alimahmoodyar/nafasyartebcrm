@@ -1,12 +1,13 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {DailyWorkNotice,useDailyWorkTracker} from './daily-work-tracker';
 import {eventApi,PeoplePicker,type Person} from './event-controls';
 import {ExhibitionVisits} from './exhibition-visits';
 import {SolarDate} from './solar-date';
 import {formatDate,localDay} from '@/lib/persian-date';
 import {googleMapLinkPoint,hospitalCenterMapLink,type HospitalPoint} from '@/lib/hospital-location';
 type Event={id:string;revision:number;name:string;brief:string;place:string;managerName:string;team:string[];start:string;end:string;mapLink?:string;mapPoint?:HospitalPoint|null};
-type Directory={manager:boolean;events:Event[]};
+type Directory={manager:boolean;events:Event[];workAccount?:string};
 export function EventProfileLink(){
  const [visible,set]=useState(false);
  useEffect(()=>{let active=true;eventApi<Directory>('').then(d=>{if(active)set(d.manager||d.events.length>0)}).catch(()=>{});return ()=>{active=false}},[]);
@@ -27,6 +28,7 @@ function EventMapFields({event}:{event?:Event}){
 }
 export function EventDirectory(){
  const [list,setList]=useState<Directory>(),[active,select]=useState<Event>(),[create,creating]=useState(false),[editLocation,setEditLocation]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ useDailyWorkTracker(list?.workAccount||'');
  const [booth,setBooth]=useState(false);
  const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay()),[end,setEnd]=useState(localDay());
  const mapLink=active&&hospitalCenterMapLink(active.mapLink,active.mapPoint);
@@ -51,6 +53,7 @@ export function EventDirectory(){
  }
  return <main dir="rtl" className="flow-card" style={{maxWidth:850,margin:'20px auto',padding:20}}>
   <a href="/">خانهٔ هم‌نفس</a>
+  {list?.workAccount&&<DailyWorkNotice/>}
   <h2>{booth?'ثبت سرنخ نمایشگاه':'رویدادهای من'}</h2>
   {error&&<p role="alert">{error} <button className="btn" onClick={()=>{setEditLocation(false);select(undefined);void load()}}>تازه‌سازی فهرست</button></p>}
   {editLocation&&active?<form onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>

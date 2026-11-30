@@ -1,0 +1,24 @@
+.daily-work-page{max-width:900px;margin-inline:auto}
+.daily-work-header{margin-block:1.5rem}
+.daily-work-header h1{margin-top:.5rem}
+.daily-work-filters{display:flex;gap:1rem;align-items:end;flex-wrap:wrap}
+.daily-work-filters .field{margin:0;max-width:100%}
+.daily-work-filters>label{flex:1;min-width:160px}
+.daily-work-summary,.daily-work-summary>div{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+.daily-work-summary{justify-content:space-between;margin-block:1rem}
+.daily-work-summary span{font-size:.9rem}
+.daily-work-people{display:grid;gap:.6rem}
+.daily-work-person{margin:0}
+.daily-work-person summary{display:grid;grid-template-columns:minmax(9rem,1fr) 1fr 1fr;gap:.75rem;align-items:center;cursor:pointer}
+.daily-work-person summary strong::before{content:'＋';margin-inline-end:.4rem;color:var(--muted-foreground)}
+.daily-work-person[open] summary strong::before{content:'−'}
+.daily-work-person summary span,.daily-work-detail p{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.daily-work-detail{border-top:1px solid var(--border);margin-top:.85rem;padding-top:.5rem}
+.daily-work-detail h2{font-size:1rem}
+.daily-work-values{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}
+.daily-work-values span{display:grid;align-content:start;gap:.4rem;background:var(--muted);border-radius:.5rem;padding:.65rem;font-size:.875rem}
+@media(max-width:590px){
+ .daily-work-person summary{grid-template-columns:repeat(2,minmax(0,1fr));font-size:.9rem}
+ .daily-work-person summary strong{grid-column:1/-1}
+ .daily-work-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

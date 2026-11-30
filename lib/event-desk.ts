@@ -7,6 +7,7 @@ import {trainingContext} from './training-context';
 import {applyLead,leadEligible,leadOpen,leadPhone,leadStages} from './sales-leads';
 import {syncLeadTasks} from './sales-lead-tasks';
 import {visitFields} from './exhibition-visits';
+import {recordDailyVisit} from './daily-work';
 import {coordinatePair,googleMapLocationLink,googleMapLinkPoint} from './hospital-location';
 
 const boothIntakeGraceDays=7;
@@ -105,5 +106,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
  const data={...old?.data,...fields,event:e.id,creator:old?.data.creator||a.id,creatorName:old?.data.creatorName||a.name,assignee:old?.data.assignee||'',draft:b.draft!==false||!fields.person||!fields.company||!fields.position||!fields.specialty};
  if(!old)await insert('booth_visit',b.id,data);
  else {const r=await db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),new Date().toISOString(),b.id,b.revision).run();if(!r.meta.changes)fail('پرونده تغییر کرده است.',409)}
- return {id:b.id,draft:data.draft};
+ const saved={id:b.id,draft:data.draft};
+ await recordDailyVisit(db,u,saved).catch(()=>{});
+ return saved;
 }

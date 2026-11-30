@@ -1,3 +1,9 @@
+## 2026-11-30 — کارکرد روزانه در هم‌نفس
+
+- مدیر سامانه از خانهٔ مدیر روز شمسی و همکار را انتخاب می‌کند. صفحهٔ امروز هر دقیقه تازه می‌شود. آمار زمان به حساب واقعی و روز تهران تعلق دارد و هر بازهٔ ۳۰ ثانیه‌ای میان تب‌ها تنها یک بار منظور می‌شود. فرم‌های نمایشگاه از ذخیرهٔ واقعی شمارش می‌شوند. در میانگین، فرم‌هایی وارد می‌شوند که زمان ثبت‌شده و تکمیل همان روز دارند.
+- آزمون‌های `daily-work.cjs` و `exhibition-visits.cjs` مرز روز تهران، بازنویسی و تکرار سیگنال، تکمیل پیش‌نویس و دسترسی مدیر را با دادهٔ ساختگی پوشش می‌دهند. پیمایش با حساب‌های شرکت برای پس از نصب باقی می‌ماند.
+- خلاصه‌ها در `flow_entities` هستند و قفل نگهداری و پشتیبان‌گیری فعلی روی آن‌ها اعمال می‌شود. مهاجرت جداگانه لازم نیست.
+
 ## 2026-11-29 — Central warehouse receiving and outbound checks
 
 - Reproduced a lost receive response on release 91. Replaying the same operation acknowledged the write but omitted the receipt, leaving the warehouse user without the just-created label. The existing receipt report now resolves the original receipt on an exact same-account retry within its warehouse scope. Receipt, stock and QC writes remain once-only. HTTP and MCP use the same handler. No new migration.

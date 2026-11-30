@@ -1,3 +1,4 @@
+import * as dailyWork from '@/app/api/admin/daily-work/route';
 import * as smsReport from '@/app/api/admin/sms-report/route';
 import * as stationSounds from '@/app/api/personnel/stations/audio/route';
 import * as stations from '@/app/api/personnel/stations/route';
@@ -810,6 +811,7 @@ api('remove_attendance_sound','HR only. Remove selected attendance recording.',o
 api('list_attendance_stations','HR only. List registered attendance stations.',obj({after:text('',220)},[]),'/api/personnel/stations','GET',stations.GET,{},['after']);
 api('list_attendance_station_staff','HR only. List active personnel for a linked station.',obj({stationId:text('',100),after:text('',220)},['stationId']),'/api/personnel/stations/roster','GET',stationRoster.GET,{},['stationId','after']);
 api('revoke_attendance_station','HR only. Revoke a named attendance station after explicit confirmation.',obj({id:text('',100)}),'/api/personnel/stations','DELETE',stations.DELETE);
+api('get_daily_system_work_report','Administrator only. Get per-account estimated active time and exhibition form stats for one Tehran day. Defaults to today. Optional name and page filters.',obj({day:text('',10),name:text('',100),page:integer(1,1000)},[]),'/api/admin/daily-work','GET',dailyWork.GET,{admin:true},['day','name','page']);
 api('list_sms_attempt_reports','Administrator only. Read recent masked SMS attempt diagnostics, with optional purpose and last four digits.',obj({before:text('',64),purpose:text('',30),last4:text('',4)},[]),'/api/admin/sms-report','GET',smsReport.GET,{admin:true},['before','purpose','last4']);
 api('get_sms_delivery_status','Administrator only. Check delivery for a masked SMS report entry using its report entry id.',obj({entry:text('',36)},['entry']),'/api/admin/sms-report','GET',smsReport.GET,{admin:true},['entry']);
 api('get_my_attendance_month','Read the signed-in employee’s Persian attendance month, punches and calendar.',obj({month:text('ISO day within requested month',10)},[]),'/api/personnel/attendance-month','GET',attendanceMonth.GET,{},['month']);
