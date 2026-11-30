@@ -28,7 +28,32 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const personalBeforeShift=(await get(alice)).data;assert.equal(personalBeforeShift.profileStatus.ready,true);assert.equal(personalBeforeShift.profileStatus.services.leave.ready,false);assert.equal(personalBeforeShift.profileStatus.services.finance.ready,true);assert.ok(personalBeforeShift.profileStatus.services.leave.missing.some(f=>f.key==='shift'));assert.equal(personalBeforeShift.documentStatus.ruling.state,'missing');
  assert.equal((await post(hr,{...profile,code:'A02'})).status,409);
  const managerView=(await get(manager)).data;assert.ok(!JSON.stringify(managerView).includes('IR220000000000000000000001'));assert.ok(!JSON.stringify(managerView).includes('PRIVATE-PERSONAL'));assert.equal((await get(bob)).data.records.filter(r=>r.type==='hr_employee').length,1);
- const sid=await ok(hr,{mode:'shift',title:'Day shift',startTime:'08:00',endTime:'16:00',weekdays:[0,1,2,3,4,5,6],holidays:[],breakMinutes:0});
+ const shiftFields={mode:'shift',title:'Day shift',startTime:'08:00',endTime:'16:00',weekdays:[0,1,2,3,4,5,6],holidays:[],breakMinutes:0};
+ const sid=await ok(hr,shiftFields), originalShift=row(sid);
+ assert.equal((await post(hr,{...shiftFields,title:' DAY   SHIFT '})).status,409);
+ assert.equal((await post(hr,{...shiftFields,recordId:'missing-shift'})).status,404);
+ assert.equal((await apply(hr,eid,'shift',shiftFields)).status,400);
+ const editedShift={...shiftFields,startTime:'07:45'};
+ const unauthorizedEdit=await apply(payroll,sid,'shift',editedShift);
+ assert.equal(unauthorizedEdit.status,403,JSON.stringify(unauthorizedEdit));
+ assert.equal((await success(hr,sid,'shift',editedShift)).data.id,sid);
+ assert.equal(row(sid).revision,originalShift.revision+1);
+ assert.equal(row(sid).data.startTime,'07:45');
+ assert.equal(row(sid).data.createdBy,originalShift.data.createdBy);
+ assert.equal(row(sid).data.createdAt,originalShift.data.createdAt);
+ assert.equal(sql.prepare("SELECT COUNT(*) count FROM flow_entities WHERE type='hr_shift'").get().count,1);
+ assert.equal((await post(hr,{...editedShift,recordId:sid,revision:originalShift.revision})).status,409);
+ await success(hr,sid,'shift',shiftFields);
+ const duplicateId='legacy-duplicate-shift';
+ seed(duplicateId,'hr_shift',row(sid).data);
+ assert.equal((await apply(payroll,duplicateId,'shift_delete')).status,403);
+ assert.equal((await post(hr,{mode:'shift_delete',recordId:duplicateId,revision:0})).status,409);
+ assert.equal((await success(hr,duplicateId,'shift_delete')).data.id,duplicateId);
+ assert.equal(row(duplicateId).data.state,'deleted');
+ assert.equal(row(duplicateId).data.history.at(-1).mode,'shift_delete');
+ assert.equal(row(sid).data.state,'published');
+ assert.ok(!(await get(hr)).data.records.some(r=>r.id===duplicateId));
+ assert.equal((await post(hr,{mode:'assignment',memberId:'alice',start:day,end:today,shiftId:duplicateId})).status,409);
  for(const mid of ['alice','bob']){
   const assignment={mode:'assignment',memberId:mid,start:day,end:duties.addDay(today,30),shiftId:sid};
   const id=await ok(hr,{...assignment,notes:mid==='alice'?'':undefined});
@@ -37,6 +62,9 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
   assert.equal(record.memberId,mid);
   assert.equal(record.history.at(-1).notes,'تخصیص برنامه کاری');
  }
+ assert.equal((await apply(hr,sid,'shift',editedShift)).status,409);
+ assert.equal((await apply(hr,sid,'shift_delete')).status,409);
+ assert.equal(row(sid).data.startTime,'08:00');
  const monthly=await load('lib/personnel-attendance-month.ts').attendanceMonth('alice',day,today);
  assert(monthly.days.some(d=>d.day===day),'Assigned day in employee calendar');
  assert(monthly.punches.every(p=>!p.data.memberId||p.data.memberId==='alice'));
