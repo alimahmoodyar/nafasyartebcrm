@@ -1,5 +1,6 @@
 'use client';
 import {hospitalManagerProfileId,hospitalTaskTarget} from '@/lib/hospital-role-home';
+import {useHospitalCartableNavigation} from './hospital-cartable-navigation';
 import {cartableUrl} from '@/lib/cartable-url';
 import {RemindersPanel} from './reminders-panel';
 import {PersonalRequestsList} from './personal-requests-list';
@@ -38,6 +39,8 @@ import {SalesCallsPanel} from './sales-calls-panel';
 export function TasksPanel({workspace='',demo,onNavigate,targetId='',roleSample=false}:{workspace?:string;demo:boolean;targetId?:string;roleSample?:boolean;onNavigate:(s:string,target?:string)=>void}){
  const [data,setData]=useState<any>(null),[tab,setTab]=useState('mine'),[draft,setDraft]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[files,setFiles]=useState<any[]>([]),[loading,setLoading]=useState(false),[search,setSearch]=useState(''),[cadence,setCadence]=useState('all');
  const [sentKind,setSentKind]=useState('personal');
+ const hospitalNavigation=useHospitalCartableNavigation();
+ const cartableRestore=hospitalNavigation?.restore?.view==='cartable'?hospitalNavigation.restore:undefined;
  useEffect(()=>{
   setTab(cartableTarget(targetId));
  },[targetId]);
@@ -63,7 +66,13 @@ export function TasksPanel({workspace='',demo,onNavigate,targetId='',roleSample=
  const actions=draft?.task?Object.entries(modes).filter(([m])=>!(draft.task.data.purchaseInvoiceWorkflow||draft.task.data.assetWorkflow||draft.task.data.foreignPurchaseWorkflow||draft.task.data.personnelWorkflow||draft.task.data.salesLeadWorkflow||draft.task.data.treasuryWorkflow||draft.task.data.guaranteeWorkflow||draft.task.data.materialWorkflow||draft.task.data.hospitalWorkflow||draft.task.data.salesWorkflow||draft.task.data.salesReturnWorkflow||draft.task.data.supplierQualityWorkflow||draft.task.data.sourcingWorkflow||draft.task.data.serviceWorkflow||draft.task.data.transportWorkflow||draft.task.data.replenishmentWorkflow)||['answer','blocked','request_extension',...(draft.task.data.replenishmentWorkflow?['extend']:[])].includes(m)).filter(([m])=>['answer','submit','blocked','request_extension'].includes(m)?(data.isAdmin||draft.task.assignee===data.memberId)&&!['submitted','completed','cancelled'].includes(draft.task.state):(data.isAdmin||draft.task.supervisor===data.memberId)&&(!['approve','return'].includes(m)||draft.task.state==='submitted')&&(m!=='reassign'||data.isAdmin)):[];
  return <ProgramWorkspace direct programId="tasks-panel" title={toolTitle||"کارتابل"}><section className="cartable-container"><CartableFrame roleTitle={roleTitle} tab={tab} onTab={setTab} onProfile={()=>onNavigate(data?.profileReview?'role-testing':'home',data?.profileReview?.id||'')} onRefresh={()=>void load()} busy={busy||loading} count={mine.length} toolTitle={toolTitle} personalTools={(!workspace||workspace==='personal')&&!roleSample&&!data?.profileReview&&!data?.requiresServiceScope}>
  {error&&!draft&&<p role="alert" className="notice error">{error}</p>}{message&&<p role="status" className="notice">{message}</p>}{loading&&<p className="cartable-hint" role="status">در حال دریافت…</p>}{data?.requiresServiceScope&&<p className="notice">پیام‌های مستقیم در دسترس‌اند. برای دیدن کارهای پرونده، نمایندگی را از داخل پروفایل انتخاب کنید.</p>}
- {tab==='mine'&&!!data&&<CartableRows rows={mine} limited={!!data.positionWorkHasMore||!!data.limited} onOpen={row=>{if(row.kind==='position')onNavigate(row.source.section,row.source.target);else if(row.source.data.assetDeclaration||workspace===hospitalManagerProfileId&&row.source.data.hospitalWorkflow)openWork(row.source);else void show(row.source)}} emptyMessage={data.pendingQuality>0?'محموله‌های قرنطینه هنوز منتظر کنترل کیفیت هستند؛ پس از تأیید، کار جانمایی همین‌جا ظاهر می‌شود.':'کاری در انتظار اقدام شما نیست. پیام‌های همکاران از دکمه پیام‌ها در دسترس‌اند.'}/>}
+ {tab==='mine'&&!!data&&<CartableRows rows={mine} restore={cartableRestore} limited={!!data.positionWorkHasMore||!!data.limited} onOpen={(row,search)=>{
+  const target=row.kind==='position'&&row.source.section==='hospital'?row.source.target:row.source.data?.hospitalWorkflow?hospitalTaskTarget(row.source):undefined;
+  if(target&&hospitalNavigation?.open(target,{view:'cartable',rowId:row.id,search}))return;
+  if(row.kind==='position')onNavigate(row.source.section,row.source.target);
+  else if(row.source.data.assetDeclaration||workspace===hospitalManagerProfileId&&row.source.data.hospitalWorkflow)openWork(row.source);
+  else void show(row.source);
+ }} emptyMessage={data.pendingQuality>0?'محموله‌های قرنطینه هنوز منتظر کنترل کیفیت هستند؛ پس از تأیید، کار جانمایی همین‌جا ظاهر می‌شود.':'کاری در انتظار اقدام شما نیست. پیام‌های همکاران از دکمه پیام‌ها در دسترس‌اند.'}/>}
  {tab==='mine'&&followUps.length>0&&<CartableRows rows={followUps} heading="پیگیری اعلام‌های خودم" searchable={false} onOpen={row=>onNavigate(row.source.section,row.source.target)}/>}
  {toolTitle&&<p className="cartable-hint">این ابزار از پروفایل نقش باز شده است.<button type="button" className="btn" onClick={()=>onNavigate(data?.profileReview?'role-testing':'home',data?.profileReview?.id||'')}>بازگشت به پروفایل</button></p>}
  {tab==='notifications'&&(data?.notifications||[]).some((n:any)=>!n.read_at)&&<IconDisclosure scope="tasks-panel-details-d4f401a108" title={<> اعلان‌های شخصی من </>}>{data.notifications.filter((n:any)=>!n.read_at).map((n:any)=><div data-pair-row={JSON.stringify(n.id)} className="notice" key={n.id}><p>{n.message} · {fa(n.created)}</p><IconActions scope="tasks-panel-actions-175a859c7b">{data.tasks.find((t:any)=>t.id===n.task_id)&&<button className="btn primary" onClick={()=>openWork(data.tasks.find((t:any)=>t.id===n.task_id))}>انجام کار</button>}<button className="btn" onClick={()=>void readNotice(n.id)}>علامت‌گذاری خوانده‌شده</button></IconActions><small>خواندن پیام به معنی انجام کار نیست؛ کار پس از ثبت مرحله مربوط پیگیری می‌شود.</small></div>)}</IconDisclosure>}

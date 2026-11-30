@@ -6,9 +6,9 @@ import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/u
 import {formatDateTime} from '@/lib/persian-date';
 import {hospitalPartStates as states} from '@/lib/hospital-parts-labels';
 const modes:Record<string,string>={part_review:'بررسی درخواست قطعه',part_issue:'صدور حواله قطعه',part_ship:'ثبت ارسال قطعه',part_receive:'تأیید تحویل قطعه'};
-export function HospitalPartsPanel({data,jobId,targetId,onSaved}:{data:any;jobId:string;targetId:string;onSaved:()=>Promise<void>}){
+export function HospitalPartsPanel({data,jobId,targetId,requestId,onSaved}:{data:any;jobId:string;targetId:string;requestId?:string;onSaved:()=>Promise<void>}){
  const [draft,setDraft]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
- const requests=data.rows.filter((r:any)=>r.type==='hospital_part_request'&&r.data.jobId===jobId),roles=data.roles;
+ const requests=data.rows.filter((r:any)=>r.type==='hospital_part_request'&&r.data.jobId===jobId&&(!requestId||r.id===requestId)),roles=data.roles;
  const selected=requests.find((r:any)=>r.id===draft?.requestId),stock=(data.partStock||[]).filter((s:any)=>s.partCode===selected?.data.partCode&&s.unit==='عدد'&&s.available>=1000);
  const begin=(mode:string,r:any)=>{setError('');setMessage('');setDraft({id:crypto.randomUUID(),mode,requestId:r.id,revision:r.revision,approved:true,partCode:r.data.partCode||'',allocations:[{batchId:'',location:'',quantity:String(r.data.quantity)}],carrier:'',tracking:'',notes:'',confirmedReceived:false});};
  const change=(key:string,value:any)=>setDraft((d:any)=>({...d,id:crypto.randomUUID(),[key]:value}));

@@ -34,13 +34,14 @@ function useBackEntry(handler:()=>void,enabled:boolean,priority:number,modal=fal
 export function useWorkspaceBack(handler:()=>void,enabled=true,priority=100){return useBackEntry(handler,enabled,priority).ref;}
 export function useWorkspaceModalBack(handler:()=>void,enabled=true){return useBackEntry(handler,enabled,1000,true);}
 
-export function WorkspaceBackButton({visible=true}:{visible?:boolean}){
+export function WorkspaceBackButton({visible=true,label='بازگشت'}:{visible?:boolean;label?:string}){
  const registry=useContext(BackRegistryContext),back=useContext(RootBackContext),anchor=useRef<HTMLButtonElement|null>(null),[position,setPosition]=useState({left:16,top:16,width:100,height:48});
  const modal=registry?currentWorkspaceBack([...registry.entries.values()].filter(entry=>entry.modal))?.element():null;
  useLayoutEffect(()=>{if(!modal)return;const update=()=>{const rect=anchor.current?.getBoundingClientRect();if(!rect)return;const next={left:Math.max(8,Math.min(rect.left,window.innerWidth-rect.width-8)),top:Math.max(8,Math.min(rect.top,window.innerHeight-rect.height-8)),width:rect.width,height:rect.height};setPosition(old=>Object.keys(next).every(k=>old[k as keyof typeof old]===next[k as keyof typeof next])?old:next);};update();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update);if(anchor.current)observer?.observe(anchor.current);window.addEventListener('resize',update);window.addEventListener('scroll',update,true);return()=>{observer?.disconnect();window.removeEventListener('resize',update);window.removeEventListener('scroll',update,true);};},[modal]);
 
  const accountId=useContext(AccountContext);
- const canGoBack=!!accountId&&!!(back||registry)&&!!(visible||modal||registry&&currentWorkspaceBack([...registry.entries.values()]));
+ const localBack=registry&&currentWorkspaceBack([...registry.entries.values()]);
+ const canGoBack=!!accountId&&!!(back||registry)&&!!(visible||modal||localBack);
  const browserBack=useRef({enabled:canGoBack,run:()=>registry?registry.run():back?.()});
  browserBack.current={enabled:canGoBack,run:()=>registry?registry.run():back?.()};
  useEffect(()=>{
@@ -63,8 +64,8 @@ export function WorkspaceBackButton({visible=true}:{visible?:boolean}){
   return ()=>window.removeEventListener('popstate',onPop);
  },[accountId,canGoBack]);
  if(!back&&!registry||!visible&&!modal)return null;
- const run=()=>registry?registry.run():back?.(),content=<><ArrowRight size={18}/>بازگشت</>;
- return <><button data-pair-open="program-workspace:000000000002" ref={anchor} data-workspace-header-back type="button" className="btn" onClick={run} aria-hidden={modal?true:undefined} disabled={!!modal} style={modal?{visibility:'hidden'}:undefined}>{content}</button>{modal&&createPortal(<button data-pair-open="program-workspace:000000000002" data-workspace-header-back type="button" className="btn workspace-modal-back" style={{position:'fixed',...position,zIndex:60,pointerEvents:'auto'}} onClick={run}>{content}</button>,modal)}</>;
+ const run=()=>registry?registry.run():back?.();
+ return <><button data-pair-open="program-workspace:000000000002" ref={anchor} data-workspace-header-back type="button" className="btn" onClick={run} aria-hidden={modal?true:undefined} disabled={!!modal} style={modal?{visibility:'hidden'}:undefined}><ArrowRight size={18}/>{localBack?'بازگشت':label}</button>{modal&&createPortal(<button data-pair-open="program-workspace:000000000002" data-workspace-header-back type="button" className="btn workspace-modal-back" style={{position:'fixed',...position,zIndex:60,pointerEvents:'auto'}} onClick={run}><ArrowRight size={18}/>بازگشت</button>,modal)}</>;
 }
 type Menu={items:[string,string][];value:string;onChange:(key:string)=>void|boolean};
 const ProgramPathContext=createContext('');

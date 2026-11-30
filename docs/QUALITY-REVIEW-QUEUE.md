@@ -593,3 +593,7 @@ Verify station registration, credential revocation, employee binding, retries an
 
 - The assignable profile reuses hospital management permissions, tools, existing workflow tasks and lower-role reporting rules. Scoped write authority is hospital only. Existing supervisory read policy and role assignment audit are reused.
 - Checks cover actual assignment and session, management work in the role cartable, specialist separation, reporting manager, and separate finance permissions. No new schema or data setup is required.
+
+## Hospital manager cartable navigation
+
+- Chrome exercised the assigned manager's actual app shell at 320px and 1280px. Home and the full cartable opened the matching dispatch job and exact parts request. Header Back and browser Back returned to the initiating row and preserved the search. If the task left the list, focus returned to the preserved search instead.

@@ -17,6 +17,7 @@ import {HospitalSpecialistHome} from '@/components/trace/hospital-specialist-hom
 import {HospitalPanel} from '@/components/trace/hospital-panel';
 import {LayoutAccountProvider,WorkspaceBackButton} from '@/components/trace/program-workspace';
 import {roleProfiles} from '@/lib/role-profiles';
+import Home from '@/app/page';
 let profile=roleProfiles.find(p=>p.id==='hospital-service')!;
 const isManager=()=>profile.id==='hospital-service-manager';
 const timestamp='2026-10-03T09:00:00Z';
@@ -32,11 +33,27 @@ const rows:any[]=[first,job,
  {id:'note-1',type:'hospital_message',revision:1,created:timestamp,data:{centerId:'center-1',assetId:first.id,jobId:job.id,subject:'پیام هماهنگی بازدید',body:'توضیح هماهنگی',senderName:'مسئول مرکز'}},
 ];
 const submissions:any[]=[];
+const dispatch={id:'dispatch-job',type:'hospital_job',revision:2,created:timestamp,data:{...job.data,state:'accepted',description:'اعزام تأییدشدهٔ مهرگان',quote:{version:1,total:'150000',lines:[],validUntil:'2099-12-01'},quoteVersion:1,consent:{version:1,approved:true}}};
+const partJob={id:'parts-job',type:'hospital_job',revision:1,created:timestamp,data:{...job.data,state:'scheduled',description:'سرویس با درخواست قطعه'}};
+const parts={id:'parts-request-87',type:'hospital_part_request',revision:1,data:{jobId:partJob.id,centerId:first.data.centerId,assetId:first.id,state:'requested',quantity:2,partCode:'F1',partName:'فیلتر ورودی کمپرسور'}};
+const neighbor={...parts,id:'parts-request-88',data:{...parts.data,partName:'قطعهٔ دیگر همین مأموریت'}};
+const duties=[['dispatch-duty',dispatch.id,'برنامه‌ریزی اعزام مهرگان'],['parts-duty',parts.id,'بررسی درخواست قطعهٔ تکنسین']].map(([id,sourceId,title])=>({id,assignee:'manager',state:'open',revision:1,created:timestamp,updated:timestamp,due:'2099-01-01',data:{title,hospitalWorkflow:true,workflowRole:'manager',sourceSection:'hospital',sourceId,positionName:'خدمات بیمارستانی'}}));
+let actualApp=false,removedPart=false;
 const snapshot=()=>({roles:{registry:true,manager:isManager(),request:true,tech:true},memberId:'expert',
  centers,rows,balances:[{centerId:'center-1',balance:'1500000',debit:'2000000',credit:'500000',invoices:[]}],devices:[],products:[{id:'oxygen',name:'اکسیژن‌ساز',model:'O-1'}],projects:[],
  maintenance:[{assetId:first.id,enabled:true,due:true,remaining:32,daysRemaining:3,predictedDay:'2026-12-03'}],
  serviceCatalog:{parts:[{code:'F1',name:'فیلتر',unit:'عدد'}],templates:[],kits:[]},states:{confirmed:'تأییدشده',requested:'درخواست جدید'}});
 window.fetch=async(input:any,init?:RequestInit)=>{
+ if(actualApp){
+  const url=new URL(String(input),location.origin);
+  if(url.pathname==='/api/session')return Response.json({userId:'local:manager',name:'مدیر آزمون',email:'manager@example.test',isAdmin:false,permissions:{read:[],write:[],eventStages:[],serviceRoles:['manager'],serviceDomains:['hospital'],manualPrograms:['hospital','after-sales','personnel']},assignedProfileIds:[profile.id],assignedWorkspaces:[{id:profile.id,title:profile.title,group:profile.group,programs:['hospital','after-sales','personnel'],links:profile.links}]});
+  if(url.pathname==='/api/tasks')return Response.json({accountId:'local:manager',memberId:'manager',workspaceTitle:profile.title,positionWork:[],tasks:duties.filter(row=>!removedPart||row.id!=='parts-duty'),ownPositions:[],starterInstalled:true});
+  if(url.pathname==='/api/records')return Response.json({accountId:'local:manager',records:[]});
+  if(url.pathname==='/api/inbox')return Response.json({me:'manager',threads:[],summary:{unread:0}});
+  if(url.pathname==='/api/events')return Response.json({events:[]});
+  if(url.pathname==='/api/hospital'&&!url.search&&init?.method!=='POST')return Response.json({...snapshot(),staff:[{id:'tech',name:'علی رستمی'}],technicians:[{id:'tech',name:'علی رستمی'}],memberId:'manager',rows:[...rows,dispatch,partJob,parts,neighbor],materials:[{id:'f1',code:'F1',name:'فیلتر',unit:'عدد'}],states:{...snapshot().states,accepted:'تأییدشده',scheduled:'برنامه‌ریزی‌شده'}});
+  if(!['/api/hospital','/api/hospital/accounts'].includes(url.pathname))return Response.json({});
+ }
  if(input==='/api/hospital?overview=1')return Response.json({services:[{id:first.id,center:'بیمارستان مهرگان',serial:'HOSP-301',remaining:32}],messages:[{id:'note-1',center:'بیمارستان مهرگان',subject:'پیام هماهنگی بازدید',created:timestamp}]});
  if(input==='/api/hospital/accounts')return Response.json({accounts:[]});
  if(input!=='/api/hospital')throw Error('Unexpected request '+input);
@@ -238,6 +255,51 @@ async function verify(){
  await click('افراد و تماس‌ها');
  await poll(()=>text('حساب مسئول مرکز'));
  check(document.documentElement.scrollWidth<=innerWidth+1,'Manager layout overflows');
+ actualApp=true;
+ root.render(<Home key="assigned-manager"/>);
+ const homeRow=(id:string)=>document.querySelector<HTMLButtonElement>('.line-manager-home [data-hospital-return-row="task:'+id+'"]');
+ (await poll(()=>homeRow('dispatch-duty'))).click();
+ await poll(()=>document.querySelector('[data-hospital-job-id="dispatch-job"]'));
+ check(!!text('برنامه‌ریزی اعزام'),'Real accepted job exposes scheduling');
+ check(!!text('بازگشت به خانهٔ نقش'),'Home-origin job labels the return');
+ await back();
+ await poll(()=>document.activeElement===homeRow('dispatch-duty'));
+ (await poll(()=>homeRow('parts-duty'))).click();
+ await poll(()=>document.querySelector('[data-hospital-part-request-id="parts-request-87"]'));
+ check(!!text('بررسی درخواست')&&!document.body.textContent?.includes('قطعهٔ دیگر همین مأموریت'),'Only the chosen request opens');
+ await click('بررسی درخواست');
+ await poll(()=>Array.from(document.querySelectorAll('[role=dialog]')).some(el=>el.textContent?.includes('فیلتر ورودی کمپرسور')));
+ await back();
+ await poll(()=>!document.querySelector('[role=dialog]')&&!!document.querySelector('[data-hospital-part-request-id="parts-request-87"]'));
+ await back();
+ await poll(()=>document.activeElement===homeRow('parts-duty'));
+ await click('مشاهده همهٔ کارها');
+ const search=()=>document.querySelector<HTMLInputElement>('[aria-label="جست‌وجو در کارها"]');
+ const fullRow=()=>document.querySelector<HTMLButtonElement>('.cartable-list .cartable-open');
+ await fill(await poll(search),'parts-request-87');
+ await poll(()=>document.querySelectorAll('.cartable-list .cartable-row').length===1);
+ fullRow()!.click();
+ await poll(()=>document.querySelector('[data-hospital-part-request-id="parts-request-87"]'));
+ check(!!text('بازگشت به کارتابل'),'Full-cartable origin labels the return');
+ history.back();
+ await poll(()=>search()?.value==='parts-request-87'&&document.activeElement===fullRow());
+ await fill(await poll(search),'dispatch-job');
+ await poll(()=>document.querySelectorAll('.cartable-list .cartable-row').length===1&&fullRow()?.closest('article')?.textContent?.includes('dispatch-job'));
+ fullRow()!.click();
+ await poll(()=>document.querySelector('[data-hospital-job-id="dispatch-job"]'));
+ await back();
+ await poll(()=>search()?.value==='dispatch-job'&&document.activeElement===fullRow());
+ await fill(await poll(search),'parts-request-87');
+ await poll(()=>document.querySelectorAll('.cartable-list .cartable-row').length===1&&fullRow()?.closest('article')?.textContent?.includes('parts-request-87'));
+ fullRow()!.click();
+ await poll(()=>document.querySelector('[data-hospital-part-request-id="parts-request-87"]'));
+ removedPart=true;
+ await back();
+ await poll(()=>search()?.value==='parts-request-87'&&document.activeElement===search());
+ check(!fullRow(),'A completed/removed item returns to the preserved search with no misleading row');
+ await back();
+ await poll(()=>homeRow('dispatch-duty'));
+ check(document.documentElement.scrollWidth<=innerWidth+1,'Assigned role layout overflows');
 }
 verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(error=>document.getElementById('result')!.textContent=String(error.stack||error));
 `);
@@ -278,7 +340,7 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
     result=observed.result.value;
    }
    assert.equal(result,'PASS',width+'px '+result);
-   console.log('PASS hospital roles '+width+'px: specialist routes and manager home, cartable deep link, service settings, center accounts and return paths.');
+   console.log('PASS hospital roles '+width+'px: manager home, exact dispatch/part, header and browser return, row focus, preserved cartable search and completed-row fallback.');
   }
  }finally{socket?.close();browser.kill();server.close();}
 }

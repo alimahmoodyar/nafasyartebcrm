@@ -1,8 +1,10 @@
 import {Barcode,Boxes,CalendarDays,ChevronLeft,ClipboardList,FolderKanban,PackageCheck,RotateCcw,Users} from 'lucide-react';
-import {useId,type ReactNode} from 'react';
+import {useId,useRef,type ReactNode} from 'react';
 import type {RoleProfile} from '@/lib/role-profiles';
 import {lineWarehouseLinks} from '@/lib/line-warehouse-home';
 import {WorkflowScanButton} from './workflow-scan-button';
+import {hospitalManagerProfileId} from '@/lib/hospital-role-home';
+import {useHospitalCartableNavigation,useRestoreCartableRow} from './hospital-cartable-navigation';
 import './line-manager-home.css';
 
 type Work = {id:string;title:string;context?:string;reference?:string;section?:string;target?:string};
@@ -57,6 +59,10 @@ export function LineWarehouseHome(props:Props){
 
 export function OperationalRoleHome({profile,work,loading,error,limited,onExit,exitLabel='بازگشت به خانهٔ من',onNavigate,children,headerActions,groupLabel=profile.group}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string}){
   const titleId=useId(),cartableId=useId();
+  const cartable=useRef<HTMLElement>(null),navigation=useHospitalCartableNavigation();
+  const hospital=profile.id===hospitalManagerProfileId?navigation:null;
+  const restore=hospital?.restore?.view==='role'?hospital.restore:undefined;
+  useRestoreCartableRow(cartable,restore,!loading);
   return <section className="line-manager-home" dir="rtl" aria-labelledby={titleId}>
     <header className="line-manager-hero">
       <div><p>خانهٔ نقش · {groupLabel}</p><h1 id={titleId}>{profile.title}</h1></div>
@@ -66,10 +72,10 @@ export function OperationalRoleHome({profile,work,loading,error,limited,onExit,e
       </div>}
     </header>
     {children}
-    <section aria-labelledby={cartableId}>
+    <section ref={cartable} aria-labelledby={cartableId}>
       <div className="line-manager-heading">
         <h2 id={cartableId}>کارتابل نقش</h2>
-        <button type="button" className="btn" onClick={()=>onNavigate('tasks')}>مشاهده همهٔ کارها</button>
+        <button type="button" className="btn" data-hospital-return-fallback={hospital?'':undefined} onClick={()=>onNavigate('tasks')}>مشاهده همهٔ کارها</button>
       </div>
       <div className="line-manager-queue">
         <h3>کارهای منتظر اقدام</h3>
@@ -78,7 +84,10 @@ export function OperationalRoleHome({profile,work,loading,error,limited,onExit,e
         {!loading&&!error&&!work.length&&<p>کاری در انتظار اقدام نیست.</p>}
         {work.slice(0,3).map(item=><div className="line-manager-job" key={item.id}>
           <div><strong>{item.title}</strong>{(item.reference||item.context)&&<small>{[item.context,item.reference].filter(Boolean).join(' · ')}</small>}</div>
-          <button type="button" className="btn" onClick={()=>onNavigate(item.section||'tasks',item.target)} aria-label={'باز کردن کار: '+item.title}>باز کردن کار</button>
+          <button type="button" className="btn" data-hospital-return-row={hospital?item.id:undefined} onClick={()=>{
+           if(item.section==='hospital'&&item.target&&hospital?.open(item.target,{view:'role',rowId:item.id}))return;
+           onNavigate(item.section||'tasks',item.target);
+          }} aria-label={'باز کردن کار: '+item.title}>باز کردن کار</button>
         </div>)}
         {limited&&<p className="subtle">بقیهٔ کارها در کارتابل نقش در دسترس‌اند.</p>}
       </div>
