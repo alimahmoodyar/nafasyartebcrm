@@ -26,4 +26,13 @@ change('جست‌وجوی نام','missing');assert.ok(text(render()).includes('
 nodes(render()).find(n=>n.type==='button'&&text(n)==='پاک کردن').props.onClick();assert.equal(cards().length,4);
 slots=[];render('baran');assert.ok(text(render('baran')).includes('PROFILE_baran'),'Existing selected buyer opens directly');agents=agents.filter(a=>a.id!=='baran');assert.ok(text(render()).includes('این پرونده در فهرست فعلی شما نیست'));assert.ok(!text(render()).includes('PROFILE_baran'),'Removed authority never renders stale dossier');
 agents=[];slots=[];assert.ok(text(render()).includes('پرونده‌ای در دسترسی شما نیست'));assert.deepEqual(JSON.stringify([row('baran','باران سلامت'),row('branch','شعبه اصفهان','branch'),row('consumer','علي كريمي','end_customer',false),row('referrer','معرف سلامت','referrer')]),before,'Filtering and opening preserve source records');
+agents=[
+ {id:'draft',type:'sales_rep_application',data:{name:'خریدار نمونه',kind:'representative',active:false,ownerId:'',registeredBy:'other-expert',profileEnrollment:{state:'draft'}}},
+ {id:'restricted',directoryOnly:true,data:{name:'خریدار تخصیص‌یافته',kind:'representative',active:true,assigned:true}},
+];slots=[];
+const draftCard=cards().find(card=>text(card).includes('خریدار نمونه'));
+assert.ok(text(draftCard).includes('پیش‌نویس'));
+assert.ok(!nodes(cards().find(card=>text(card).includes('خریدار تخصیص‌یافته'))).some(n=>n.type==='button'));
+nodes(draftCard).find(n=>n.type==='button'&&text(n)==='باز کردن پرونده').props.onClick();
+assert.ok(text(render()).includes('PROFILE_draft'),'Unassigned buyer application opens from the normal sales directory');
 console.log('PASS unified buyer directory: Persian name/expert/phone search, kind/status filters, selected dossier, retained search on back, direct selection, missing permission and empty states without mutations.');

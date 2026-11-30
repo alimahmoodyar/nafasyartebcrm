@@ -10,9 +10,10 @@ import {bankAmbiguities,readyBankRowForPayment} from './sales-bank-contract';
 import {bankPaymentReviewDue,coveredBankPeriods} from './sales-bank-coverage';
 import {heldSalesCustody} from './sales-custody';
 import {salesBankRowTarget} from './role-profiles';
+import {salesApplicationAuthor} from './sales-representative-enrollment';
 export async function syncSalesTasks(){
  const db=storage(),op=crypto.randomUUID(),checks=await salesLock(db,op),rows=await salesRows(),today=dayAt(),now=new Date().toISOString();
- const members=(await db.prepare("SELECT id,name,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({...m,permissions:storedAccessPermissions(m.permissions)}));
+ const members=(await db.prepare("SELECT id,subject,name,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({...m,permissions:storedAccessPermissions(m.permissions)}));
  const old=(await db.prepare("SELECT * FROM duty_runs WHERE template_id LIKE 'sales:%'").all()).results as any[],wanted=new Set<string>(),stmts:D1PreparedStatement[]=[];
  function task(agent:any,key:string,title:string,due:string,role:string,instructions:string,sourceId='',time='',assignee='',sourceSection='sales'){
   const assigned=assignee||(role==='staff'?agent?.data.ownerId:role==='finance'?agent?.data.financeId:'');
@@ -35,8 +36,13 @@ export async function syncSalesTasks(){
     task(a,'rep-enrollment:'+a.id,enrollment.accountId&&enrollment.accountId===enrollment.replaces?'تأیید ویرایش اطلاعات خریدار':enrollment.replaces?'تأیید و جایگزینی پروفایل نماینده':'تأیید و ساخت پروفایل نماینده',addDay(enrollment.submittedAt.slice(0,10),1),'manager','مشخصات مسئول نمایندگی را بررسی و پرونده را تأیید یا برای اصلاح برگردانید.','sales-view:profiles:'+a.id,'',m.id);
    }
   }
-  const correctionOwner=a.type==='sales_rep_application'?(enrollment?.submitterMember||a.data.registeredBy||a.data.ownerId):a.data.ownerId;
-  if(enrollment?.state==='returned'&&correctionOwner)task(a,'rep-correction:'+a.id,'اصلاح پرونده نماینده',enrollment.reviewedAt.slice(0,10),'staff',enrollment.reason,'sales-view:profiles:'+a.id,'',correctionOwner);
+  if(enrollment?.state==='returned'){
+   const author=a.type==='sales_rep_application'?salesApplicationAuthor(a):null;
+   const correctionOwner=a.type==='sales_rep_application'
+    ? (author&&members.find(m=>m.id===author||'local:'+m.id===author||m.subject===author)?.id)||enrollment.submitterMember
+    : a.data.ownerId;
+   if(correctionOwner)task(a,'rep-correction:'+a.id,'اصلاح پرونده نماینده',enrollment.reviewedAt.slice(0,10),'staff',enrollment.reason,'sales-view:profiles:'+a.id,'',correctionOwner);
+  }
   if(a.type==='sales_rep_application')continue;
   const own=rows.filter(r=>r.data.agentId===a.id),account=salesAccounts(rows,a.id,today);
   if(a.data.custodyRecall?.state==='open'){

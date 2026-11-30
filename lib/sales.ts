@@ -10,7 +10,7 @@ import {salesAccounts,salesTargetProgress,rial,total,salesRequestChannels} from 
 import {sha256} from './firmware';
 export const salesFail=(m:string,status=400):never=>{throw new AccessError(m,status)};
 export {salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead} from './sales-access';
-import {salesRep,salesRead,salesWarehouse,salesStaff,salesManager,salesFinance,salesViewer,salesReportRead} from './sales-access';
+import {homeSalesAdminReview,salesRep,salesRead,salesWarehouse,salesStaff,salesManager,salesFinance,salesViewer,salesReportRead} from './sales-access';
 import {memberId} from './duties';
 import {deferDispatchBalance} from './sales-dispatch-terms';
 import {termsPlan} from './sales-network-contract';
@@ -50,6 +50,7 @@ export async function liveSalesUser(u:Session){if(u.isAdmin||u.profileReview||tr
 export async function salesVisible(u:Session,a:any,operation:'read'|'write'='write'){
  if(salesRep(u))return a.id===u.permissions.salesAgentId;
  if(u.profileReview?.buyerId&&['hospital-sales','home-sales'].includes(u.profileReview.id))return a.id===u.profileReview.buyerId;
+ if(homeSalesAdminReview(u))return true;
  if(salesManager(u)||salesFinance(u))return true;
  if(operation==='read'&&salesReportRead(u))return true;
  if(salesStaff(u)||operation==='read'&&salesViewer(u)){const id=await memberId(u);return !!id&&a.data.ownerId===id;}

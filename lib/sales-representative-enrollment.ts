@@ -3,7 +3,7 @@ import {partnerKinds} from './sales-network-contract';
 import {env} from 'cloudflare:workers';
 import {normalizeIranLocation} from './iran-locations';
 import {memberId} from './duties';
-import {homeSalesStaff,salesManager,salesStaff} from './sales-access';
+import {homeSalesAdminReview,homeSalesStaff,salesManager,salesStaff} from './sales-access';
 import {salesDecode,salesScope,salesFail,sreq,stxt} from './sales';
 import {automaticRepresentativeAccount,otherRepresentativeDossier,representativeParty,representativeIdentity} from './representative-account';
 
@@ -11,11 +11,18 @@ export const enrollmentActions={rep_application_create:'ایجاد پیش‌نو
 export const salesAccountScope="status!='deleted' AND (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?)";
 const draftKey=(id:string)=>'rep-sales-enrollment:'+id;
 
-export function registeredSalesApplication(a:any,user:Session,member:string){
- if(!member)return false;
+export function salesApplicationAuthor(a:any){
  const creation=Array.isArray(a.data.history)?a.data.history.find((event:any)=>event?.mode==='rep_application_create'):null;
- const author=a.data.registeredBy||a.data.ownerId||creation?.actor;
- return author===member||author===user.userId||author==='local:'+member;
+ return a.data.registeredBy||a.data.ownerId||creation?.actor;
+}
+
+export function canAccessSalesApplication(a:any,user:Session,member:string){
+ if(homeSalesAdminReview(user))return true;
+ if(!member)return false;
+ const author=salesApplicationAuthor(a);
+ if(author===member||author===user.userId||author==='local:'+member)return true;
+ const state=a.data.profileEnrollment?.state??'draft';
+ return !a.data.ownerId&&['draft','pending','returned'].includes(state);
 }
 
 export async function enrollmentExpert(db:D1Database,u:Session){
@@ -32,7 +39,7 @@ export async function enrollmentRecord(db:D1Database,u:Session,id:string){
 }
 async function rights(db:D1Database,u:Session,a:any){
  const mid=await memberId(u), manager=salesManager(u);
- const expert=(a.type==='sales_rep_application'?registeredSalesApplication(a,u,mid):!!mid&&mid===a.data.ownerId)&&await enrollmentExpert(db,u);
+ const expert=(a.type==='sales_rep_application'?canAccessSalesApplication(a,u,mid):homeSalesAdminReview(u)||!!mid&&mid===a.data.ownerId)&&await enrollmentExpert(db,u);
  const reviewer=manager&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid);
  if(!Object.hasOwn(partnerKinds,a.data.kind||'representative')||(!a.data.active&&a.type!=='sales_rep_application')||(!expert&&!reviewer))salesFail('دسترسی به تکمیل این پرونده ندارید.',403);
  return {expert,reviewer,mid};

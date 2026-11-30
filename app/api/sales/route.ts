@@ -22,6 +22,7 @@ import {identifyExistingRepresentative,representativeParty,automaticRepresentati
 import {termsPlan,allocationPlan} from '@/lib/sales-network-contract';
 import {leadMembers,leadMemberGuard} from '@/lib/sales-leads';
 import {salesVisible,liveSalesUser} from '@/lib/sales';
+import {homeSalesAdminReview} from '@/lib/sales-access';
 import {trainingContext} from '@/lib/training-context';
 import {leadConvert} from '@/lib/sales-leads';
 import {syncLeadTasks} from '@/lib/sales-lead-tasks';
@@ -33,7 +34,7 @@ import {boundedBody} from '@/lib/firmware-storage';
 import {dayAt,addDay,memberId} from '@/lib/duties';
 import {salesRoles,salesActions,salesHelp,salesAccounts,salesCheckPosition,salesSecuredCredit,salesTargetProgress,salesMilestones,salesProxyModes,salesOrderProgress,rial,total} from '@/lib/sales-contract';
 import {salesFail as fail,salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead,salesScope,salesLock,salesRows,salesEntity,salesQuote,salesSubmission,salesPaymentSubmission,salesDelivery,publicSalesFile,sreq as req,stxt as txt,money,integer,arr,sday} from '@/lib/sales';
-import {enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,registeredSalesApplication,salesAccountScope} from '@/lib/sales-representative-enrollment';
+import {canAccessSalesApplication,enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope} from '@/lib/sales-representative-enrollment';
 
 import {syncSalesTasks} from '@/lib/sales-tasks';
 
@@ -67,7 +68,7 @@ async function get(request:Request){try{
  const allMembers=!salesRep(u)?(await storage().prepare("SELECT id,name,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>{const p=storedAccessPermissions(m.permissions),s={isAdmin:false,permissions:p} as any;return {id:m.id,name:m.name,sales:salesStaff(s),manager:salesManager(s),finance:salesFinance(s)};}).filter(m=>m.sales||m.finance):[];
  const deliveries=await salesDelivery(rows,ids),mid=await memberId(u);
  const homeExpert=await enrollmentExpert(storage(),u);
- const applications=!own&&(homeExpert||salesManager(u))?all.filter(a=>a.type==='sales_rep_application'&&(!u.profileReview?.buyerId||a.id===u.profileReview.buyerId)&&(homeExpert&&registeredSalesApplication(a,u,mid)||salesManager(u)&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid))):[];
+ const applications=!own&&(homeExpert||salesManager(u))?all.filter(a=>a.type==='sales_rep_application'&&(!u.profileReview?.buyerId||a.id===u.profileReview.buyerId)&&(homeExpert&&canAccessSalesApplication(a,u,mid)||salesManager(u)&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid))):[];
  const relatedMembers=new Set([mid,...agents.flatMap(a=>[a.data.ownerId,a.data.financeId,a.data.managerId])]);
  const members=allMembers.filter(m=>salesReportRead(u)||salesFinance(u)||relatedMembers.has(m.id));
  const tasks=(await storage().prepare("SELECT id,assignee,supervisor,due,state,data FROM duty_runs WHERE template_id LIKE 'sales:%' AND state NOT IN ('completed','cancelled')").all()).results.flatMap((t:any)=>{const d=JSON.parse(t.data);if(!d.salesWorkflow||!ids.includes(d.salesAgentId)||!(salesReportRead(u)||t.assignee===mid||t.supervisor===mid))return [];return [{id:t.id,agentId:d.salesAgentId,title:d.title,role:d.workflowRole,assignee:t.assignee,assigneeName:members.find(m=>m.id===t.assignee)?.name||(t.assignee===mid?u.name:'نماینده'),supervisor:t.supervisor,due:t.due,state:t.state,late:t.due<new Date().toISOString()}];});
@@ -132,8 +133,8 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  }
  let automaticAccount:any=null,bankPaymentState:string|undefined;let target=id;
  if(mode==='rep_application_create'){
-  const ownerId=await memberId(u);if(!ownerId||u.profileReview?.buyerId)fail('پرونده جدید باید به نام کارشناس مسئول ثبت شود.',403);
-  const application={id,type:'sales_rep_application',revision:1,data:{name:req(b.name,200),registeredBy:ownerId,ownerId:b.deferAssignment===true?'':ownerId,kind:'representative',active:false,creditLimit:'0',termDays:0,profileEnrollment:{state:'draft'}}};
+  const member=await memberId(u);if((!member&&!homeSalesAdminReview(u))||u.profileReview?.buyerId)fail('پرونده جدید باید به نام کارشناس مسئول ثبت شود.',403);
+  const application={id,type:'sales_rep_application',revision:1,data:{name:req(b.name,200),registeredBy:member||u.userId,ownerId:b.deferAssignment===true?'':member,kind:'representative',active:false,creditLimit:'0',termDays:0,profileEnrollment:{state:'draft'}}};
   const change=await prepareSalesEnrollment(db,u,application,{...b,mode:b.submitForReview===true?'rep_enrollment_submit':'rep_enrollment_save'},now,membersSnapshot);
   put(id,application.type,{...change.next,kind:b.kind??application.data.kind});stmts.push(...change.statements);
  }else if(enrollment){
