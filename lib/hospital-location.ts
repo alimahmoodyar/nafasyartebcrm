@@ -1,3 +1,5 @@
+import {asciiDigits} from './batch-number';
+
 export type HospitalPoint={latitude:number;longitude:number};
 
 export function hospitalPoint(value:unknown):HospitalPoint|null{
@@ -21,6 +23,20 @@ export function googleMapLocationLink(raw:string){
    ['www.google.com','google.com','maps.google.com'].includes(link.hostname)&&/^\/maps(?:\/|$)/.test(link.pathname);
   return short||full?link.href:null;
  }catch{return null;}
+}
+
+export function coordinatePair(raw:string){
+ const pair=/^\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*$/.exec(asciiDigits(raw).replace(/،/g,',').replace(/٫/g,'.'));
+ return pair?hospitalPoint({latitude:Number(pair[1]),longitude:Number(pair[2])}):null;
+}
+
+export function googleMapLinkPoint(link:string){
+ const safe=googleMapLocationLink(link);
+ if(!safe)return null;
+ const url=new URL(safe);
+ // An explicit search target or destination can be a point. A map viewport can be elsewhere.
+ const target=url.pathname.startsWith('/maps/dir')?url.searchParams.get('destination'):url.searchParams.get('query')||url.searchParams.get('q');
+ return target?coordinatePair(target):null;
 }
 
 export function hospitalCenterMapLink(value:unknown,coordinates:unknown){

@@ -2,12 +2,14 @@ import {AccessError} from './authorization';
 import {storage} from './storage';
 import {storedAccessPermissions,type Session} from './permissions';
 import {salesManager} from './sales-access';
-import {memberId,validDay,dayAt} from './duties';
+import {memberId,validDay,dayAt,addDay} from './duties';
 import {trainingContext} from './training-context';
 import {applyLead,leadEligible,leadOpen,leadPhone,leadStages} from './sales-leads';
 import {syncLeadTasks} from './sales-lead-tasks';
 import {visitFields} from './exhibition-visits';
+import {coordinatePair,googleMapLocationLink,googleMapLinkPoint} from './hospital-location';
 
+const boothIntakeGraceDays=7;
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
 const text=(value:unknown,max:number)=>{if(typeof value!=='string'||value.length>max)fail('مقدار واردشده معتبر نیست.');return (value as string).trim()};
 const internal=(m:any)=>{if(m?.status!=='active')return false;const p=storedAccessPermissions(m.permissions);return !p.salesAgentId&&!p.serviceAgentId&&!p.hospitalCenterId};
@@ -17,6 +19,14 @@ export async function deskActor(u:Session){
  return {id:id||u.userId,name:m?.name||u.name,manager:salesManager(m?{...u,permissions:storedAccessPermissions(m.permissions)}:u)};
 }
 type Actor=Awaited<ReturnType<typeof deskActor>>;
+function eventLocation(body:any){
+ const link=text(body.mapLink??'',2048),coordinates=text(body.mapCoordinates??'',100);
+ const mapLink=link?googleMapLocationLink(link):'';
+ if(mapLink===null)fail('لینک معتبر گوگل‌مپ وارد کنید.');
+ const mapPoint=coordinates?coordinatePair(coordinates):mapLink?googleMapLinkPoint(mapLink):null;
+ if(coordinates&&!mapPoint)fail('مختصات را به صورت عرض جغرافیایی، طول جغرافیایی وارد کنید.');
+ return {mapLink,mapPoint};
+}
 async function record(type:string,id:string){
  const r=await storage().prepare('SELECT id,data,revision FROM flow_entities WHERE type=? AND id=?').bind(type,id).first<any>();
  if(!r)throw new AccessError('پرونده در دسترس نیست.',404);return {...r,data:JSON.parse(r.data)};
@@ -35,7 +45,12 @@ export async function deskRead(a:Actor,q:URLSearchParams){
   const rows=await db.prepare("SELECT id,name,unit,status,permissions FROM app_members WHERE status='active' AND (instr(name,?)>0 OR instr(unit,?)>0) ORDER BY name,id").bind(term,term).all<any>();
   return {people:rows.results.filter(q.get('specialist')==='1'?leadEligible:internal).slice(0,12).map(({id,name,unit})=>({id,name,unit}))};
  }
- if(!key){const rows=await db.prepare("SELECT id,data FROM flow_entities WHERE type='booth_event' AND (?=1 OR json_extract(data,'$.manager')=? OR EXISTS(SELECT 1 FROM json_each(data,'$.team') WHERE value=?)) ORDER BY created DESC").bind(Number(a.manager),a.id,a.id).all<any>();return {manager:a.manager,events:rows.results.map(r=>({id:r.id,...JSON.parse(r.data)}))}}
+ if(!key&&q.get('booth')==='1'){
+  const rows=await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='booth_event' AND json_extract(data,'$.end')>=? AND (json_extract(data,'$.manager')=? OR EXISTS(SELECT 1 FROM json_each(data,'$.team') WHERE value=?)) ORDER BY json_extract(data,'$.end'),created DESC")
+   .bind(addDay(dayAt(),-boothIntakeGraceDays),a.id,a.id).all<any>();
+  return {manager:false,events:rows.results.map(({id,revision,data})=>({...JSON.parse(data),id,revision}))};
+ }
+ if(!key){const rows=await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='booth_event' AND (?=1 OR json_extract(data,'$.manager')=? OR EXISTS(SELECT 1 FROM json_each(data,'$.team') WHERE value=?)) ORDER BY created DESC").bind(Number(a.manager),a.id,a.id).all<any>();return {manager:a.manager,events:rows.results.map(r=>({...JSON.parse(r.data),id:r.id,revision:r.revision}))}}
  const e=await open(a,key),supervise=a.manager||e.data.manager===a.id;
  const rows=await db.prepare(`SELECT v.id,v.revision,v.created,v.updated,v.data,l.data AS lead,o.data AS sale,m.name AS owner
  FROM flow_entities v LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=json_extract(v.data,'$.leadId')
@@ -52,9 +67,18 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(!name||!validDay(b.start)||!validDay(b.end)||b.start>b.end||!Array.isArray(b.team)||!b.team.length)fail('نام، بازه و تیم رویداد را کامل کنید.');
   const ids=[...new Set([b.manager,...b.team])];const selected=await db.prepare('SELECT id,name,status,permissions FROM app_members WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<any>();
   if(selected.results.filter(internal).length!==ids.length)fail('همهٔ افراد انتخابی باید پرسنل فعال باشند.');
-  const id='event-'+crypto.randomUUID();await insert('booth_event',id,{name,place,brief,start:b.start,end:b.end,manager:b.manager,managerName:selected.results.find(m=>m.id===b.manager)?.name,team:[...new Set(b.team)]});return {id};
+  const id='event-'+crypto.randomUUID();await insert('booth_event',id,{name,place,brief,start:b.start,end:b.end,manager:b.manager,managerName:selected.results.find(m=>m.id===b.manager)?.name,team:[...new Set(b.team)],...eventLocation(b)});return {id};
  }
  const e=await open(a,b.event),supervise=a.manager||e.data.manager===a.id;
+ if(b.mode==='location'){
+  if(!a.manager)fail('ویرایش محل رویداد با مدیر فروش است.',403);
+  if(e.revision!==b.revision)fail('رویداد تغییر کرده است. فهرست را تازه کنید.',409);
+  const data={...e.data,...eventLocation(b)};
+  const result=await db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_event' AND revision=?")
+   .bind(JSON.stringify(data),new Date().toISOString(),e.id,e.revision).run();
+  if(!result.meta.changes)fail('رویداد تغییر کرده است. فهرست را تازه کنید.',409);
+  return {id:e.id,revision:e.revision+1,mapLink:data.mapLink,mapPoint:data.mapPoint};
+ }
  if(b.mode==='refer'){
   if(!supervise)fail('ارجاع فقط با مسئول رویداد است.',403);
   const visit=await record('booth_visit',b.id),v=visit.data;

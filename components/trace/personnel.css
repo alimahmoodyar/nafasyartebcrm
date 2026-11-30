@@ -41,3 +41,8 @@
 .hr-manager-settings,.hr-manager-form{display:grid;gap:12px;min-width:0}
 .hr-manager-form fieldset{min-width:0;overflow-wrap:anywhere;border:1px solid var(--border);border-radius:12px;padding:12px}
 .hr-manager-settings .panelhead,.hr-manager-settings .tools{flex-wrap:wrap;gap:8px}
+
+.hr-field-work,.hr-field-decision{min-width:0;display:grid;gap:12px;overflow-wrap:anywhere}
+.hr-field-work :is(.panelhead,.tools){flex-wrap:wrap;gap:8px}
+.hr-field-work button{min-height:44px}
+.hr-field-work fieldset{min-width:0}

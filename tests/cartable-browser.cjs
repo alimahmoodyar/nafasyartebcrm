@@ -2,15 +2,25 @@ const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),
 const root=path.resolve(__dirname,'..'),out=path.resolve(process.env.CARTABLE_QA_DIR||path.join(root,'../cartable-runtime-preview'));fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const entry=path.join(out,'fixture.tsx');fs.writeFileSync(entry,String.raw`
-import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';
-const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false;
+import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';import {BoothIntakeLink} from '${root.replaceAll('\\','/')}/components/trace/booth-intake-link.tsx';import {EventDirectory} from '${root.replaceAll('\\','/')}/components/trace/event-directory.tsx';
+const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false;
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
+const boothEvent={id:'event-test',revision:1,name:'نمایشگاه نمونه',brief:'غرفه تست',place:'تهران',managerName:'مسئول',team:['me'],start:'2026-11-29',end:'2026-11-30'};
+const fieldRecord:any={id:'field-1',type:'hr_request',revision:1,reviewers:['me'],data:{kind:'field_work',state:'field_planned',memberId:'me',start:'2026-11-30',description:'حضور در غرفه',fieldPlaces:{start:'نمایشگاه نمونه',end:'نمایشگاه نمونه'}}};
 const leaveTask={id:'duty-leave',assignee:'me',supervisor:'boss',state:'open',revision:1,due:'2026-12-02',data:{title:'بررسی مرخصی',sourceSection:'personnel',sourceId:'leave-1',recordId:'leave-1',personnelWorkflow:true,personnelLeaveReview:true}};
 const works=[{id:'first',title:'بررسی انتقال قالب بدنه دستگاه',sourceId:'AM-000123',section:'assets',target:'asset-1'},{id:'second',title:'پیگیری رسید دستگاه تست',sourceId:'AM-000124',section:'assets',target:'asset-2'},{id:'long',title:'تسویه اموال و بررسی کالای دارای توضیحات طولانی برای کنترل نمایش متن و حفظ دکمه در صفحه موبایل',sourceId:'ABC'.repeat(28),section:'assets',target:'asset-3'}];
 const base=()=>({accountId:'fixture',memberId:'me',isAdmin:false,profileReview:personal?null:{id:active[0],title:active[1]},positionWork:personal?[]:works,positionWorkHasMore:false,notifications:[],managementNotifications:[],definitions:[],ownPositions:[],starterInstalled:true,members:[],tasks:leaveMode?(leave.data.state==='manager'?[leaveTask]:[]):personal?[{id:'duty-1',assignee:'me',supervisor:'boss',state:'open',revision:1,due:'2026-01-01',data:{title:'بررسی مدارک مال',sourceSection:'assets',sourceId:'asset-1',instructions:'مدارک پرونده را بررسی کنید.',history:[]}}]:[],receiptNotesAvailable:true,canPurchaseServices:false});
 window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),location.origin);if(!url.pathname.startsWith('/api/'))return nativeFetch(input,options);calls.push({url:url.pathname+url.search,method:options.method||'GET',body:options.body?JSON.parse(options.body):undefined});let data:any={};if(url.pathname==='/api/tasks'&&url.searchParams.get('view')==='process-history')data={rows:[{id:'history1',process:'task:duty',date:'2026-01-01T12:00:00Z',status:'در انتظار بررسی',waiting:true,title:'درخواست ارسالی نمونه',section:'assets',target:'asset-1',reference:'AM-000123'}]};else if(url.pathname==='/api/tasks')data=base();else if(url.pathname==='/api/personnel'){
- if(options.method==='POST'){leave.data.state='hr';leave.revision++;leave.reviewers=['hr'];data={saved:true,id:leave.id};}
+ if(fieldFlow){
+  if(options.method==='POST'){
+   const {mode}=JSON.parse(options.body);
+   fieldRecord.data.state=mode==='field_start'?'field_running':'manager';fieldRecord.revision++;
+   data={saved:true,id:fieldRecord.id};
+  }else data={accountId:'local:me',me:'me',admin:false,today:'2026-11-30',roles:[],records:[fieldRecord],members:[]};
+ }else if(options.method==='POST'){leave.data.state='hr';leave.revision++;leave.reviewers=['hr'];data={saved:true,id:leave.id};}
  else data={accountId:'local:me',me:'me',admin:false,roles:[],records:[leave],members:[{id:'worker',name:'کارمند نمونه'}]};
+}else if(url.pathname==='/api/events'){
+ data=url.searchParams.has('event')?{supervise:false,members:[],me:'me',visits:[]}:{manager:false,events:boothShortcut?[boothEvent]:[]};
 }else if(url.pathname==='/api/tasks/files')data={files:[]};else if(url.pathname==='/api/tasks/guide')data={accountId:'fixture',at:new Date().toISOString(),steps:['مدارک را بررسی کنید.'],checks:[],humanChecks:[],submitChecks:[],completion:'ثبت در فرم مربوط',evidence:'مدرک',nextQuestion:''};else if(url.pathname==='/api/inbox')data=url.searchParams.get('view')==='directory'?{me:'me',people:[{id:'co-worker',name:'حسن رهنما',positions:['اموال‌دار','مسئول فنی'],avatarUrl:'/brand/nafasyar-icon.svg'},{id:'someone-else',name:'کاربر دیگر',positions:[]}],positions:[]}:{me:'me',threads:[],summary:{unread:0,overdue:0,review:0}};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 const app=createRoot(document.getElementById('root')!),render=(key:string)=>app.render(<TasksPanel key={key} demo={false} onNavigate={(...args)=>{
  navigation.push(args);
@@ -61,6 +71,27 @@ check(!button('تأیید مرخصی'),'A completed decision must not stay actio
 button('بازگشت به کارتابل').click();
 await wait(()=>document.querySelector('.cartable-container')&&!document.querySelector('.cartable-row'));
 check(document.querySelectorAll('.cartable-row').length===0,'Returning to cartable removes completed request');
+fieldFlow=true;
+Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:any)=>success({
+ coords:{latitude:35.7461,longitude:51.3744,accuracy:9},timestamp:Date.now(),
+})}});
+app.render(<PersonnelPanel key="field" targetId="field-1"/>);
+await wait(()=>button('ثبت شروع و موقعیت'));
+button('ثبت شروع و موقعیت').click();
+await wait(()=>button('ثبت پایان و موقعیت'));
+button('ثبت پایان و موقعیت').click();
+await wait(()=>document.querySelector('.hr-field-work [role="status"]')?.textContent?.includes('تأیید مدیر'));
+const fieldWrites=calls.filter(c=>c.body?.mode==='field_start'||c.body?.mode==='field_end');
+check(fieldWrites.length===2&&fieldWrites[0].body.revision===1&&fieldWrites[1].body.revision===2&&fieldWrites.every(c=>c.body.position.latitude===35.7461),'Start and finish send a fresh GPS point for the exact record revision');
+app.render(<BoothIntakeLink accountId="local:me"/>);
+await wait(()=>document.querySelector('a[href="/events?booth=1"]'));
+boothShortcut=false;window.dispatchEvent(new Event('focus'));
+await wait(()=>!document.querySelector('a[href="/events?booth=1"]'));
+boothShortcut=true;history.replaceState(null,'','/events?booth=1');
+app.render(<EventDirectory/>);
+await wait(()=>Array.from(document.querySelectorAll('legend')).some(legend=>legend.textContent?.includes('مشخصات فرد')));
+check(!!document.querySelector('[aria-label="غرفهٔ نمایشگاه"]'),'Single eligible booth opens its lead intake form directly');
+check(document.documentElement.scrollWidth<=innerWidth+1,'Booth intake must fit on mobile');
 document.getElementById('result')!.textContent=JSON.stringify({passed:true,width:innerWidth,layouts,reviewWidth:frame.width,readCalls:calls.filter(c=>c.method==='GET').length,postCount:written.length});await nativeFetch('/done',{method:'POST'});
 })().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});
 `);

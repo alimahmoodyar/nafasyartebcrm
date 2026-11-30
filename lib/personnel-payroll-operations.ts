@@ -63,7 +63,7 @@ export function payrollOperation(b:any,old:any,rows:any[],a:any,now:string,summa
    if(existing&&(b.mode!=='payroll_work_accept'||!payrollSlipEditable(existing,rows))){results.push({memberId:mid,name:e.data.name,status:'calculated',recordId:existing.id});continue;}
    if(b.mode==='payroll_work_accept'){
     if(d.end>=dayAt()||d.deadline>=dayAt())fail('پایان دوره و مهلت بررسی کارکرد باید گذشته باشد.');
-    if(rows.some(r=>r.type==='hr_request'&&r.data.memberId===mid&&['manager','substitute','hr'].includes(r.data.state)&&['leave','mission','correction','overtime','shift','objection'].includes(r.data.kind)&&(r.data.periodId===old.id||r.data.start<=d.end&&r.data.end>=d.start)))fail('درخواست کارکرد باز نیازمند رسیدگی است.');
+    if(rows.some(r=>r.type==='hr_request'&&r.data.memberId===mid&&['manager','substitute','hr','field_planned','field_running'].includes(r.data.state)&&['leave','mission','correction','overtime','shift','objection','field_work'].includes(r.data.kind)&&(r.data.periodId===old.id||r.data.start<=d.end&&r.data.end>=d.start)))fail('درخواست کارکرد باز نیازمند رسیدگی است.');
     if(unresolvedMissionFacts(rows,mid,d.start,d.end).length)fail('پایان سفر این دوره هنوز به تأیید مدیر نرسیده است.');
     const w=summary(mid,d.start,d.end);if(w.incomplete)fail('تردد ناقص نیازمند رسیدگی است.');
     work[mid]=w;workBasis[mid]=payrollWorkBasis(rows,mid,addDay(d.start,-6),addDay(d.end,6));results.push({memberId:mid,name:e.data.name,status:'ready'});continue;

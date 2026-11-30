@@ -13,7 +13,7 @@ async function request<T>(query='',body?:unknown,managed=false){
  const data=await r.json() as T&{error?:string};if(!r.ok)throw Error(data.error||'ثبت بازدید انجام نشد.');return data;
 }
 type KnownContact=Pick<VisitData,'phone'|'person'|'company'|'city'>;
-export function ExhibitionVisits({contacts=[],managed,onExit}:{contacts?:KnownContact[];managed?:{id:string;name:string};onExit?:()=>void}){
+export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false}:{contacts?:KnownContact[];managed?:{id:string;name:string};onExit?:()=>void;beginVisit?:boolean}){
  const [open,show]=useState(!!managed),[events,setEvents]=useState<string[]>([]),[event,setEvent]=useState(managed?.id||'');
  const [visits,setVisits]=useState<Visit[]>([]),[members,setMembers]=useState<Member[]>([]),[me,setMe]=useState('');
  const [creatorFilter,setCreatorFilter]=useState('');
@@ -27,6 +27,7 @@ export function ExhibitionVisits({contacts=[],managed,onExit}:{contacts?:KnownCo
  },[open,event,reload]);
  function openEvent(value:string){setVisits([]);setEvent(value.trim());setNotice('');setId('')}
  function edit(v?:Visit){setForm(v?{...v.data}:{...blank});setRevision(v?.revision||0);setId(v?.id||'visit-'+crypto.randomUUID());setStep(0);setNotice('');setError('')}
+ useEffect(()=>{if(beginVisit)edit();},[beginVisit]);
  function change(k:keyof VisitData,v:string){setForm(f=>({...f,[k]:v}))}
  async function save(){setBusy(true);setError('');try{const result=await request<{draft:boolean}>('',{id,revision,event,fields:form,draft:step<2},!!managed);setId('');setNotice(result.draft?'بازدید ناقص ذخیره شد. از همین فهرست می‌توانید تکمیلش کنید.':'بازدید ذخیره شد.');refresh(n=>n+1)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
  const digits=(v:string)=>(v||'').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[ -]/g,'');

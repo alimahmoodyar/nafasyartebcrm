@@ -9,6 +9,7 @@ import {ForeignCommerceHome} from './foreign-commerce-home';
 import {ServiceOfficeWorkspace} from './service-office-workspace';
 import {CentralWarehouseMenu} from './central-warehouse-menu';
 import {PersonalHome} from './personal-home';
+import {BoothIntakeLink} from './booth-intake-link';
 import {RoleTaskTools} from './role-task-tools';
 import {ServiceRepresentativeDashboard} from './service-representative-dashboard';
 import {SalesPanel} from './sales-panel';
@@ -48,9 +49,10 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  const roleTools=<>{workspaces.length>0&&!active&&<section className="employee-workspaces" aria-label="نقش‌های من"><h3>نقش‌های من</h3><div className="employee-workspace-grid">{workspaces.map(w=><button type="button" className="employee-workspace-tile" key={w.id} onClick={()=>selectWorkspace(w.id)}><span className="employee-service-icon"><BriefcaseBusiness size={20}/></span><span><strong>{w.title}</strong><small>{w.group}</small></span></button>)}</div></section>}
   </>;
  const profile=active&&roleProfiles.find(p=>p.id===(active.profileId||active.id));
- if(active?.id==='foreign'&&profile)return <ForeignCommerceHome profile={{...profile,links:active.links}} name={user.name} count={current?.tasks.length||0} limited={current?.limited} personnel={apps.some(app=>app.key==='personnel')} onNavigate={onNavigate}/>;
+ if(active?.id==='foreign'&&profile)return <><BoothIntakeLink accountId={user.userId}/><ForeignCommerceHome profile={{...profile,links:active.links}} name={user.name} count={current?.tasks.length||0} limited={current?.limited} personnel={apps.some(app=>app.key==='personnel')} onNavigate={onNavigate}/></>;
  if(active&&profile)return <section dir="rtl" key={active.id}>
   {!['line-manager','central-store','line-store','domestic','hospital-service'].includes(profile.id)&&<button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>}
+  <BoothIntakeLink accountId={user.userId}/>
   <RoleTestingPanel user={user} assigned={{profile:{...profile,title:active.title,links:active.links},count:current?.tasks.length||0,taskTitles:current?.tasks.map(row=>row.title),tasks:current?.tasks,loading:!current&&!error,error,limited:current?.limited,exit:()=>selectWorkspace('')}} targetId={profile.id} onNavigate={onNavigate} onProfile={()=>{}} representativeDashboard={<SalesPanel demo={false} targetId="rep-dashboard" onNavigate={onNavigate}/>} serviceRepresentativeDashboard={<ServiceRepresentativeDashboard user={user} onNavigate={onNavigate}/>} centralWarehouseTools={warehouseTools} officeServiceDashboard={<ServiceOfficeWorkspace customerWorkspace={active.id==='home-service-customer-support'} taskTitles={current?.tasks.slice(0,2).map(row=>row.title)} user={user} onNavigate={onNavigate}/>}/>
   {['personnel-hr','home-service-technician','driver','sales-representative','home-service-representative'].includes(active.id)&&<button className="btn primary" onClick={()=>onNavigate('tasks')}>کارتابل {active.title}</button>}
   <RoleTaskTools accountId={user.userId} workspace={active.id} onNavigate={onNavigate}/>
@@ -60,6 +62,7 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
 
   {!jobs.length&&!user.assignedProfileIds?.length&&!user.permissions.roleAssignment?.roles?.length&&<p className="employee-home-role"><UserRound size={19}/>نقش سازمانی هنوز تخصیص داده نشده است. امکانات شغلی پس از تعیین نقش اضافه می‌شوند.</p>}
   <div className="employee-home-cards">
+   <BoothIntakeLink accountId={user.userId} card/>
    <button type="button" className="employee-home-card" onClick={()=>onNavigate('tasks')}><span className="employee-service-icon"><Inbox size={20}/></span><span><strong>کارتابل من</strong><small>کارها، پیام‌ها، درخواست‌های ارسالی و یادآورها</small></span>{current&&<span className="employee-home-count" aria-label="کارهای منتظر اقدام">{current.tasks.length.toLocaleString('fa-IR')}{current.limited?' +':''}</span>}</button>
    {apps.some(a=>a.key==='personnel')&&<button type="button" className="employee-home-card" onClick={()=>onNavigate('personnel')}><span className="employee-service-icon"><ContactRound size={20}/></span><span><strong>پرسنلی من</strong><small>پرونده، حقوق و کارکرد، درخواست‌ها و اموال</small></span></button>}
   </div>

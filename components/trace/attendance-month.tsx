@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {formatDate,formatDateTime,iranWeekdays,solarMonths,solarMonthDays,solarParts,solarToIso} from '@/lib/persian-date';
 
 type Punch={id:string,data:{day:string,at:string,direction:string,reference?:string,location?:string}};
-type Day={day:string,worked:number,expected:number,credited:number,overtime:number,incomplete:boolean,holiday:string,leave:number,unpaidLeave:number};
+type Day={day:string,worked:number,expected:number,credited:number,overtime:number,incomplete:boolean,fieldWorkNotes?:string[],holiday:string,leave:number,unpaidLeave:number};
 type Report={days:Day[],punches:Punch[],calendar:Record<string,string>,issues:Record<string,string>,error?:string};
 const digits=new Intl.NumberFormat('fa-IR',{useGrouping:false});
 function duration(minutes:number){
@@ -40,5 +40,5 @@ export function AttendanceMonth({today}:{today:string}){
  {report&&Object.keys(report.issues).length>0&&<p>جمع کارکرد فقط برای روزهای دارای برنامه محاسبه شده است.</p>}<div className="attendance-grid">{iranWeekdays.map(d=><small key={d.id} title={d.label}>{d.label}</small>)}{Array.from({length:offset},(_,i)=><span key={'blank'+i}/>)}{days.map(n=>{
  const iso=solarToIso(month.year,month.month,n),day=visible.find(d=>d.day===iso),holiday=report?.calendar[iso]||((offset+n-1)%7===6?'تعطیل هفتگی':'');
  return <button key={n} type="button" disabled={n<from||n>to} aria-pressed={selected===iso} title={holiday} className={holiday?'holiday':''} onClick={()=>setSelected(iso)}><b>{digits.format(n)}</b>{day&&(day.worked>0||!holiday)&&<small>زمان حضور <bdi>{duration(day.worked)}</bdi></small>}{holiday&&<small>{holiday}</small>}</button>;
- })}</div>{selected>=solarToIso(month.year,month.month,from)&&selected<=solarToIso(month.year,month.month,Math.min(count,to))&&<article className="flow-card"><h4>{formatDate(selected)}</h4>{report?.issues[selected]&&<p>{report.issues[selected]}</p>}{detail?.incomplete&&<p>تردد ناقص</p>}{punches.map(p=><p key={p.id}>{p.data.direction==='in'?'ورود':'خروج'} · {formatDateTime(p.data.at)} · {p.data.reference||p.data.location}</p>)}{report&&!punches.length&&<p>ترددی ثبت نشده است.</p>}</article>}</section>;
+ })}</div>{selected>=solarToIso(month.year,month.month,from)&&selected<=solarToIso(month.year,month.month,Math.min(count,to))&&<article className="flow-card"><h4>{formatDate(selected)}</h4>{report?.issues[selected]&&<p>{report.issues[selected]}</p>}{detail?.incomplete&&<p>تردد ناقص</p>}{detail?.fieldWorkNotes?.map((note,i)=><p key={i}>{note}</p>)}{punches.map(p=><p key={p.id}>{p.data.direction==='in'?'ورود':'خروج'} · {formatDateTime(p.data.at)} · {p.data.reference||p.data.location}</p>)}{report&&!punches.length&&!detail?.fieldWorkNotes?.length&&<p>ترددی ثبت نشده است.</p>}</article>}</section>;
 }

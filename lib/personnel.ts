@@ -15,6 +15,7 @@ import {productionRoleDefault} from './production-people';
 import {accessPermissions} from './permissions';
 import {advanceMonth,workScheduleInUse} from './personnel-contract';
 import {cartableSearch} from './cartable-view';
+import {checkInRadius,defaultLocationRadius,fieldCheckIn,fieldEvents,fieldWorkDistance,fieldWorkMatch,fieldWorkPoint,fieldWorkTitle} from './personnel-field-work';
 import {readManagerBindings,managerBindingGuard,managerDirectory,pendingManagerRequests} from './personnel-manager';
 import {storage} from './storage';
 import {AccessError,requireProfileAdmin} from './authorization';
@@ -86,13 +87,25 @@ export function assertLeaveAllowance(rows:any[],mid:string,request:any,exclude='
 export function assertUnlocked(rows:any[],mid:string,start:string,end:string){if(rows.some(r=>r.type==='hr_period'&&r.data.state!=='draft'&&r.data.start<=end&&r.data.end>=start&&r.data.memberIds.includes(mid)&&(!r.data.payrollV2||!!r.data.work?.[mid])))hrFail('کارکرد این بازه قفل شده است؛ بازگشایی مجاز یا تعدیل دوره بعد لازم است.',409);}
 export function workSummary(rows:any[],mid:string,start:string,end:string){const days:any[]=[];let expected=0,worked=0,credited=0,overtime=0,late=0,early=0;for(let day=start;day<=end;day=addDay(day,1)){const e=rows.find(r=>r.type==='hr_employee'&&r.data.memberId===mid);if(!e||['setup','draft','disabled'].includes(e.data.state)||day<e.data.start||e.data.end&&day>e.data.end)continue;const s=scheduled(rows,mid,day);const approved=rows.filter(r=>r.type==='hr_request'&&r.data.memberId===mid&&r.data.state==='approved'&&r.data.start<=day&&r.data.end>=day);const correction=approved.filter(r=>r.data.kind==='correction').at(-1);const punches=rows.filter(r=>r.type==='hr_punch'&&r.data.memberId===mid&&r.data.day===day).sort((a,b)=>a.data.at.localeCompare(b.data.at));let intervals:number[][]=[],inAt:number|null=null,incomplete=false;
  for(const p of punches){const t=Date.parse(p.data.at);if(p.data.direction==='in'){if(inAt!==null)incomplete=true;inAt=t;}else{if(inAt===null)incomplete=true;else{intervals.push([inAt,t]);inAt=null}}}if(inAt!==null)incomplete=true;if(correction){intervals=[[Date.parse(correction.data.inAt),Date.parse(correction.data.outAt)]];incomplete=false;}
+ const officeIntervals=intervals;
+ const fieldWork=approved.filter(row=>row.data.kind==='field_work');
+ if(fieldWork.length){
+  intervals=[];
+  for(const [start,end] of [...officeIntervals,...fieldWork.map(row=>[Date.parse(row.data.inAt),Date.parse(row.data.outAt)])].sort(([a],[b])=>a-b)){
+   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start){incomplete=true;continue;}
+   const previous=intervals.at(-1);
+   if(previous&&start<=previous[1])previous[1]=Math.max(previous[1],end);
+   else intervals.push([start,end]);
+  }
+ }
  const overlap=(a:number,b:number)=>intervals.reduce((n,[i,o])=>n+Math.max(0,Math.min(o,b)-Math.max(i,a))/60000,0),inside=Math.max(0,overlap(s.start,s.end)-(intervals.length?s.breakMinutes:0)),actual=intervals.reduce((n,[i,o])=>n+(o-i)/60000,0),regular=Math.min(s.minutes,inside);
  const paidRanges=approved.filter(r=>r.data.kind==='mission'||r.data.kind==='leave'&&r.data.leaveType!=='unpaid').map(r=>r.data.hourly?[shiftClock(day,r.data.startTime,s),shiftClock(day,r.data.endTime,s)]:[s.start,s.end]);
  const operational=missionIntervalCredit(rows,mid,day,s,[...intervals,...paidRanges]),missionRanges=operational.missions.map((m:any)=>[Date.parse(m.startedAt),Date.parse(m.finishedAt)]);
- const missionPay=missionPayDay(rows,mid,day,s,intervals);const credit=missionPay?.status==='ready'&&missionPay.attendanceExempt?s.minutes:s.working?Math.min(s.minutes,Math.max(0,coveredMinutes([...intervals,...paidRanges,...missionRanges],s.start,s.end)-(s.breakMinutes||0))):0;const approvedOT=approved.filter(r=>r.data.kind==='overtime').reduce((n,r)=>n+Math.max(0,overlap(Date.parse(r.data.inAt),Date.parse(r.data.outAt))-Math.max(0,(s.working?overlap(Math.max(s.start,Date.parse(r.data.inAt)),Math.min(s.end,Date.parse(r.data.outAt))):0))),0);
- const l=!missionPay?.attendanceExempt&&s.working&&intervals.length?Math.max(0,(intervals[0][0]-s.start)/60000):0,ear=!missionPay?.attendanceExempt&&s.working&&intervals.length?Math.max(0,(s.end-intervals.at(-1)![1])/60000):0;expected+=s.minutes;worked+=actual;overtime+=approvedOT;credited+=credit;late+=l;early+=ear;days.push({day,expected:s.minutes,worked:actual,credited:credit,overtime:approvedOT,late:l,early:ear,nightMinutes:nightWorkedMinutes(day,intervals),incomplete:incomplete||actual>1440,shiftId:s.shiftId,correctionId:correction?.id||'',missionIds:operational.missions.map((m:any)=>m.id),missionMinutes:operational.minutes,missionPay});}
+ const missionPay=missionPayDay(rows,mid,day,s,officeIntervals);const credit=missionPay?.status==='ready'&&missionPay.attendanceExempt?s.minutes:s.working?Math.min(s.minutes,Math.max(0,coveredMinutes([...intervals,...paidRanges,...missionRanges],s.start,s.end)-(s.breakMinutes||0))):0;const approvedOT=approved.filter(r=>r.data.kind==='overtime').reduce((n,r)=>n+Math.max(0,overlap(Date.parse(r.data.inAt),Date.parse(r.data.outAt))-Math.max(0,(s.working?overlap(Math.max(s.start,Date.parse(r.data.inAt)),Math.min(s.end,Date.parse(r.data.outAt))):0))),0);
+ const l=!missionPay?.attendanceExempt&&s.working&&intervals.length?Math.max(0,(intervals[0][0]-s.start)/60000):0,ear=!missionPay?.attendanceExempt&&s.working&&intervals.length?Math.max(0,(s.end-intervals.at(-1)![1])/60000):0;expected+=s.minutes;worked+=actual;overtime+=approvedOT;credited+=credit;late+=l;early+=ear;days.push({day,expected:s.minutes,worked:actual,credited:credit,overtime:approvedOT,late:l,early:ear,nightMinutes:nightWorkedMinutes(day,intervals),incomplete:incomplete||actual>1440||!!fieldWork.length&&!!missionPay,fieldWorkNotes:fieldWork.map(row=>row.data.eventAttendanceNote||fieldWorkTitle),shiftId:s.shiftId,correctionId:correction?.id||'',missionIds:operational.missions.map((m:any)=>m.id),missionMinutes:operational.minutes,missionPay});}
  return {days,expected,worked,credited,overtime,late,early,shortfall:Math.max(0,expected-credited),incomplete:days.filter(d=>d.incomplete).length};}
-export function responsible(r:any,rows:any[],members:any[]){const d=r.data||{};let ids:string[]=[];if(r.type==='hr_file'&&d.reviewState==='pending'&&rows.some(p=>p.id===d.caseId&&p.type==='hr_employee'))return members.filter(internal).filter(m=>{const roles=memberPermissions(m)?.personnelRoles;return Array.isArray(roles)&&roles.includes('hr')}).map(m=>m.id);if(r.type==='hr_request'&&d.state==='substitute')ids=[d.substituteId];else if(r.type==='hr_request'&&d.state==='manager'){const e=rows.find(x=>x.type==='hr_employee'&&x.data.memberId===d.memberId);if(e){const delegate=rows.find(x=>x.type==='hr_delegate'&&x.data.managerId===e.data.managerId&&x.data.start<=dayAt()&&x.data.end>=dayAt());ids=[delegate?.data.memberId||e.data.managerId]}}else{let role='';if(r.type==='hr_request')role=d.state==='hr'?'hr':d.state==='finance'?'finance':['payable','partial'].includes(d.state)?'treasury':'';if(['hr_ruling','hr_document','hr_policy'].includes(r.type)&&d.state==='review')role='approver';if(r.type==='hr_payroll')role=d.state==='review'?'approver':d.state==='approved'?'finance':['payable','partial'].includes(d.state)?'treasury':'';if(role)ids=members.filter(internal).filter(m=>{const roles=memberPermissions(m)?.personnelRoles;return Array.isArray(roles)&&roles.includes(role)}).map(m=>m.id)}return ids.filter(id=>id&&id!==d.memberId&&members.some(m=>m.id===id&&internal(m)&&(!['substitute','manager','hr','finance','review','approved'].includes(d.state)||d.createdBy!==m.subject&&d.createdBy!=='local:'+m.id)));}
+export function responsible(r:any,rows:any[],members:any[]){const d=r.data||{};let ids:string[]=[];if(r.type==='hr_request'&&d.kind==='field_work'&&['field_planned','field_running'].includes(d.state))return members.some(m=>m.id===d.memberId&&internal(m))?[d.memberId]:[];
+ if(r.type==='hr_file'&&d.reviewState==='pending'&&rows.some(p=>p.id===d.caseId&&p.type==='hr_employee'))return members.filter(internal).filter(m=>{const roles=memberPermissions(m)?.personnelRoles;return Array.isArray(roles)&&roles.includes('hr')}).map(m=>m.id);if(r.type==='hr_request'&&d.state==='substitute')ids=[d.substituteId];else if(r.type==='hr_request'&&d.state==='manager'){const e=rows.find(x=>x.type==='hr_employee'&&x.data.memberId===d.memberId);if(e){const delegate=rows.find(x=>x.type==='hr_delegate'&&x.data.managerId===e.data.managerId&&x.data.start<=dayAt()&&x.data.end>=dayAt());ids=[delegate?.data.memberId||e.data.managerId]}}else{let role='';if(r.type==='hr_request')role=d.state==='hr'?'hr':d.state==='finance'?'finance':['payable','partial'].includes(d.state)?'treasury':'';if(['hr_ruling','hr_document','hr_policy'].includes(r.type)&&d.state==='review')role='approver';if(r.type==='hr_payroll')role=d.state==='review'?'approver':d.state==='approved'?'finance':['payable','partial'].includes(d.state)?'treasury':'';if(role)ids=members.filter(internal).filter(m=>{const roles=memberPermissions(m)?.personnelRoles;return Array.isArray(roles)&&roles.includes(role)}).map(m=>m.id)}return ids.filter(id=>id&&id!==d.memberId&&members.some(m=>m.id===id&&internal(m)&&(!['substitute','manager','hr','finance','review','approved'].includes(d.state)||d.kind==='field_work'||d.createdBy!==m.subject&&d.createdBy!=='local:'+m.id)));}
 // Sum rational daily shares exactly; round down once per earnings component, not once per day.
 function fractionAdd(a:{n:bigint;d:bigint},n:bigint,d:bigint){const gcd=(x:bigint,y:bigint):bigint=>y===BigInt(0)?x:gcd(y,x%y);const numerator=a.n*d+n*a.d,denominator=a.d*d,g=gcd(numerator,denominator);return {n:numerator/g,d:denominator/g};}
 async function setupPersonnelProfile(u:Session,b:any,a:HrActor,rows:any[],members:any[],now:string){
@@ -114,7 +127,7 @@ export async function applyPersonnel(u:Session,b:any){
  const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)hrFail('شناسه عملیات تکراری با محتوای متفاوت است.',409);return {saved:true,id:b.mode==='personnel_create'?personnelProfileId('person:'+b.id):b.recordId||b.id,repeated:true};}
  const id=b.recordId||b.id,old=rows.find(r=>r.id===id);if(old&&!hrVisible(old,a,rows))hrFail('پرونده در دسترس نیست.',404);if(!Number.isSafeInteger(b.revision)||b.revision!==(old?.revision||0))hrFail('نسخه تغییر کرده؛ تازه‌سازی کنید.',409);
  const mode=b.mode;
- const note=mode==='assignment'?stxt(b.notes??'',4000)||'تخصیص برنامه کاری'
+ const note=['field_start','field_end'].includes(mode)?'ثبت موقعیت و زمان کار از گوشی':mode==='assignment'?stxt(b.notes??'',4000)||'تخصیص برنامه کاری'
   :mode==='employee'||[...employmentModes,...familyModes,...payrollModes].includes(mode)?stxt(b.notes||'',4000):sreq(b.notes,4000);
  let type=old?.type||'',d:any=old?structuredClone(old.data):{},changes:any[]=[],financialExtra:D1PreparedStatement[]=[];
  const role=(r:string)=>{if(!a.has(r))hrFail('دسترسی '+personnelRoles[r]+' لازم است.',403)};
@@ -144,8 +157,53 @@ export async function applyPersonnel(u:Session,b:any){
  if(provision)next[next.length-1]={...next.at(-1)!,data:{...next.at(-1)!.data,accountProvisioning:provision.summary}};
  await commitHr(u,b.id,signature,rows,members,next,mode,provision?.statements||[]);return {saved:true,id:next.at(-1)!.id,memberId:next.at(-1)!.data.memberId,...(provision?{accountProvisioning:provision.summary}:{})};}
  if(['employee','assignment','delegate','policy','ruling','document','period','punch','request'].includes(mode)&&old&&mode!=='employee')hrFail('برای این عملیات رکورد تازه بسازید؛ سوابق پیشین حفظ می‌شوند.');
+ if(mode==='request'&&b.kind==='field_work')hrFail('برنامهٔ کار خارج شرکت را از فرم مربوط ثبت کنید.');
  if(mode==='request'&&b.kind==='family')hrFail('از فرم اعلام تغییر خانوادگی استفاده کنید.');
- if(mode==='personnel_manager'){
+ if(mode==='field_plan'){
+  if(old||b.recordId)hrFail('برای کار خارج شرکت برنامهٔ تازه ثبت کنید.');
+  const mid=sreq(b.memberId),employee=emp(mid);
+  if(mid===a.id||!(a.has('hr')||managerOf(rows,a.id,mid)))hrFail('تعریف کار خارج شرکت با مدیر مستقیم یا اداری است.',403);
+  if(!internal(members.find(m=>m.id===mid))||!internal(members.find(m=>m.id===employee.data.managerId)))
+   hrFail('کارمند و مدیر مستقیم فعال لازم است.');
+  const day=sday(b.start),distanceKm=fieldWorkDistance(b.distanceKm,b.overnight);
+  if(day<dayAt()||day<employee.data.start||employee.data.end&&day>employee.data.end)hrFail('تاریخ برنامه باید در دورهٔ همکاری و از امروز به بعد باشد.');
+  assertUnlocked(rows,mid,day,day);
+  if(rows.some(row=>row.type==='hr_request'&&row.data.kind==='field_work'&&row.data.memberId===mid&&row.data.start===day&&!['cancelled','rejected'].includes(row.data.state)))
+   hrFail('این همکار برای این روز برنامهٔ کار خارج شرکت دارد.',409);
+  const eventId=stxt(b.eventId??'',200),event=eventId?(await fieldEvents(mid,eventId))[0]:undefined;
+  if(eventId&&(!event||day<event.start||day>event.end))hrFail('رویداد دارای موقعیت دقیق و منطبق با تاریخ و تیم را انتخاب کنید.');
+  const fieldPlaces=event?{start:event.name,end:event.name,startPoint:event.point,endPoint:event.point}
+   :{start:sreq(b.startPlace,200),end:sreq(b.endPlace,200),startPoint:fieldWorkPoint(b.startPoint,'محل شروع'),endPoint:fieldWorkPoint(b.endPoint,'محل پایان')};
+  if(event)financialExtra.push(db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='booth_event' AND revision=?) THEN guard ELSE 0 END WHERE id=?")
+   .bind(event.id,event.revision,b.id));
+  type='hr_request';
+  d={memberId:mid,kind:'field_work',title:fieldWorkTitle,description:note,start:day,end:day,state:'field_planned',
+   distanceKm,radius:checkInRadius(b.radius??defaultLocationRadius),fieldPlaces,...(event?{fieldEvent:{id:event.id,name:event.name,revision:event.revision}}:{})};
+ }else if(['field_start','field_end','field_cancel'].includes(mode)){
+  isType('hr_request');
+  if(d.kind!=='field_work')hrFail('پروندهٔ کار خارج شرکت پیدا نشد.',404);
+  assertUnlocked(rows,d.memberId,d.start,d.end);
+  if(mode==='field_cancel'){
+   if(!a.has('hr')&&!managerOf(rows,a.id,d.memberId))hrFail('لغو برنامه در اختیار مدیر مستقیم یا اداری است.',403);
+   if(d.memberId===a.id||!['field_planned','field_running','manager','approved'].includes(d.state))hrFail('این برنامه در وضعیت فعلی قابل لغو نیست.',409);
+   d.state='cancelled';
+  }else{
+   if(d.memberId!==a.id)hrFail('ثبت موقعیت فقط با حساب همکار اعزام‌شده ممکن است.',403);
+   if(mode==='field_start'){
+    if(d.state!=='field_planned'||d.start!==dayAt())hrFail('شروع کار در تاریخ برنامه و پیش از پایان قابل ثبت است.',409);
+    d.fieldStart=fieldCheckIn(b.position,d.fieldPlaces.startPoint,d.radius,now);
+    d.state='field_running';
+   }else{
+    if(d.state!=='field_running'||!d.fieldStart||d.start!==dayAt())hrFail('پایان کار باید پس از شروع در همان روز ثبت شود؛ برای ثبت ناقص به مدیر اطلاع دهید.',409);
+    if(Date.parse(now)<=Date.parse(d.fieldStart.at))hrFail('زمان پایان باید بعد از شروع باشد.');
+    d.fieldEnd=fieldCheckIn(b.position,d.fieldPlaces.endPoint,d.radius,now);
+    d.inAt=d.fieldStart.at;d.outAt=d.fieldEnd.at;
+    d.eventAttendanceNote=fieldWorkMatch(d);
+    d.state='manager';
+    if(!responsible({type,data:d},rows,members).length)hrFail('برای بررسی کار، مدیر مستقیم یا جانشین فعال تعیین کنید.',409);
+   }
+  }
+ }else if(mode==='personnel_manager'){
   role('hr');isType('hr_employee');
   const source=b.managerSource;
   if(source!=='manual'&&source!=='role')hrFail('روش تعیین مدیر را انتخاب کنید.');
@@ -241,9 +299,12 @@ export async function applyPersonnel(u:Session,b:any){
   if(!financialKinds.includes(b.kind)&&b.kind!=='certificate'&&!internal(members.find(m=>m.id===e.data.managerId)))hrFail('مدیر مستقیم فعال برای بررسی درخواست تعیین کنید.');
  }else if(mode==='reject'&&['hr_policy','hr_ruling','hr_document','hr_payroll'].includes(type)){role('approver');if(d.state!=='review')hrFail('پرونده در مرحله بررسی نیست.');independent();d.state='rejected';
  }else if(['approve','reject'].includes(mode)){
-  isType('hr_request');if(d.kind==='family')hrFail('از تصمیم فرم تغییر وضعیت خانوادگی استفاده کنید.');if(!['substitute','manager','hr','finance'].includes(d.state))hrFail('درخواست در مرحله بررسی نیست.');if(d.memberId===a.id||d.createdBy===u.userId)hrFail('درخواست خودتان قابل تأیید یا رد نیست.',403);
+  isType('hr_request');if(d.kind==='family')hrFail('از تصمیم فرم تغییر وضعیت خانوادگی استفاده کنید.');if(!['substitute','manager','hr','finance'].includes(d.state))hrFail('درخواست در مرحله بررسی نیست.');if(d.memberId===a.id||d.kind!=='field_work'&&d.createdBy===u.userId)hrFail('درخواست خودتان قابل تأیید یا رد نیست.',403);
   if(d.state==='substitute'){if(d.substituteId!==a.id)hrFail('تأیید همکار جایگزین لازم است.',403)}else if(d.state==='manager'){if(!managerOf(rows,a.id,d.memberId))hrFail('تأیید مدیر مستقیم یا جانشین لازم است.',403)}else role(d.state);
-  if(mode==='reject')d.state='rejected';else if(d.state==='substitute')d.state='manager';else if(d.state==='manager')d.state='hr';else if(d.state==='finance')d.state='payable';else{
+  if(mode==='reject')d.state='rejected';else if(d.state==='substitute')d.state='manager';else if(d.state==='manager'&&d.kind==='field_work'){
+   assertUnlocked(rows,d.memberId,d.start,d.end);
+   d.state='approved';d.approvedAt=now;d.approvedBy=u.userId;
+  }else if(d.state==='manager')d.state='hr';else if(d.state==='finance')d.state='payable';else{
    if(d.start)assertUnlocked(rows,d.memberId,d.start,d.end);if(d.kind==='overtime'&&Date.parse(d.outAt)>Date.now())hrFail('تأیید نهایی اضافه‌کاری پس از پایان بازه انجام می‌شود.');if(d.kind==='shift'&&rows.some(r=>r.type==='hr_request'&&r.data.memberId===d.memberId&&['leave','mission','correction','overtime'].includes(r.data.kind)&&!['rejected','cancelled'].includes(r.data.state)&&r.data.start<=d.end&&r.data.end>=d.start))hrFail('درخواست جدید با تغییر شیفت تداخل دارد.');if(d.kind==='leave'&&d.leaveType==='annual')assertLeaveAllowance(rows,d.memberId,d,id);
    if(d.kind==='cancel'){const target=findHr(rows,d.targetId,'hr_request');if(target.data.state!=='approved')hrFail('درخواست اصلی تغییر کرده است.',409);if(target.data.kind==='shift'&&rows.some(r=>r.type==='hr_request'&&r.data.memberId===d.memberId&&['leave','mission','correction','overtime'].includes(r.data.kind)&&!['rejected','cancelled'].includes(r.data.state)&&r.data.start<=target.data.end&&r.data.end>=target.data.start))hrFail('لغو شیفت با درخواست‌های دیگر تداخل دارد.');put(target,history(target.data,{...target.data,state:'cancelled'}));}
    if(d.kind==='profile'){const e=emp(d.memberId),bankAccount=personnelBankAccount(d.bankAccount);put(e,history(e.data,{...e.data,...(bankAccount?{bankAccount}:{}),...(d.personal?{personal:d.personal}:{})}));}
@@ -261,7 +322,7 @@ export async function applyPersonnel(u:Session,b:any){
  }else if(mode==='period'){
   role('hr');type='hr_period';const dates=range(b.start,b.end,32);if(!Array.isArray(b.memberIds)||!b.memberIds.length||b.memberIds.length>100||new Set(b.memberIds).size!==b.memberIds.length)hrFail('۱ تا ۱۰۰ کارمند یکتا انتخاب کنید.');for(const mid of b.memberIds){emp(mid);if(rows.some(r=>r.type===type&&r.data.memberIds.includes(mid)&&r.data.start<=dates.end&&r.data.end>=dates.start))hrFail('دوره کارکرد هم‌پوشان وجود دارد.');workSummary(rows,mid,dates.start,dates.end);}const deadline=sday(b.deadline);if(deadline<dates.end)hrFail('مهلت اعتراض قبل از پایان دوره نباشد.');d={title:sreq(b.title,200),...dates,deadline,memberIds:b.memberIds,state:'draft'};
  }else if(mode==='close_work'){
-  role('hr');isType('hr_period');if(d.state!=='draft'||d.end>=dayAt()||d.deadline>=dayAt())hrFail('پایان دوره و مهلت اعتراض باید گذشته باشد.');if(rows.some(r=>r.type==='hr_request'&&d.memberIds.includes(r.data.memberId)&&['manager','substitute','hr'].includes(r.data.state)&&(r.data.kind==='objection'?r.data.periodId===id:['leave','mission','correction','overtime','shift','cancel'].includes(r.data.kind)&&r.data.start<=d.end&&r.data.end>=d.start)))hrFail('درخواست‌های معطل این دوره را تعیین تکلیف کنید.');d.work={};for(const mid of d.memberIds){const w=workSummary(rows,mid,d.start,d.end);if(w.incomplete)hrFail('تردد ناقص برای '+emp(mid).data.name);d.work[mid]=w;}d.state='approved';d.closedWorkBy=u.userId;d.closedWorkAt=now;
+  role('hr');isType('hr_period');if(d.state!=='draft'||d.end>=dayAt()||d.deadline>=dayAt())hrFail('پایان دوره و مهلت اعتراض باید گذشته باشد.');if(rows.some(r=>r.type==='hr_request'&&d.memberIds.includes(r.data.memberId)&&['manager','substitute','hr','field_planned','field_running'].includes(r.data.state)&&(r.data.kind==='objection'?r.data.periodId===id:['leave','mission','correction','overtime','shift','cancel','field_work'].includes(r.data.kind)&&r.data.start<=d.end&&r.data.end>=d.start)))hrFail('درخواست‌های معطل این دوره را تعیین تکلیف کنید.');d.work={};for(const mid of d.memberIds){const w=workSummary(rows,mid,d.start,d.end);if(w.incomplete)hrFail('تردد ناقص برای '+emp(mid).data.name);d.work[mid]=w;}d.state='approved';d.closedWorkBy=u.userId;d.closedWorkAt=now;
  }else if(mode==='reopen_work'){
   role('approver');isType('hr_period');if(d.state!=='approved'||rows.some(r=>r.type==='hr_payroll'&&r.data.periodId===id))hrFail('پس از ایجاد فیش، اصلاح از مسیر تعدیل دوره بعد انجام می‌شود.');if(d.closedWorkBy===u.userId)hrFail('بازگشایی نیاز به تأیید فرد دیگر دارد.',403);d.state='draft';delete d.work;
  }else if(mode==='calculate'){

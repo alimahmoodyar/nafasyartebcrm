@@ -43,7 +43,7 @@ export async function attendanceMonth(memberId:string,anchor:string,today:string
    const {minutes}=leaveRequestDays(data,()=>shift!,day,day);
    leave+=minutes;if(data.leaveType==='unpaid')unpaidLeave+=minutes;
   }
-  days.push({day,worked:d.worked,expected:d.expected,credited:d.credited,overtime:d.overtime,incomplete:d.incomplete,leave,unpaidLeave});
+  days.push({day,worked:d.worked,expected:d.expected,credited:d.credited,overtime:d.overtime,incomplete:d.incomplete,fieldWorkNotes:d.fieldWorkNotes,leave,unpaidLeave});
  }
  return {days,punches,calendar,issues,error:employee?.state==='active'?undefined:'پروندهٔ پرسنلی فعال لازم است.'};
 }
