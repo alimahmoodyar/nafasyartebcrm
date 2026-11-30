@@ -18,18 +18,35 @@ import {HospitalPanel} from '@/components/trace/hospital-panel';
 import {LayoutAccountProvider,WorkspaceBackButton} from '@/components/trace/program-workspace';
 import {roleProfiles} from '@/lib/role-profiles';
 const profile=roleProfiles.find(p=>p.id==='hospital-service')!;
-const rows:any[]=[],centers:any[]=[],submissions:any[]=[];
+const timestamp='2026-10-03T09:00:00Z';
+const centers=[
+ {id:'center-1',revision:1,type:'hospital_center',data:{name:'بیمارستان مهرگان',phone:'02122222222',address:'نشانی نمونه',city:'تهران',active:true,contacts:[{id:'engineer',name:'مهندس آزمون',role:'مسئول مهندسی پزشکی',landline:'02133333333',active:true}]}},
+ {id:'other-center',revision:1,type:'hospital_center',data:{name:'مرکز نمونهٔ دیگر',city:'کرج',active:true,contacts:[]}},
+] as any[];
+const first={id:'asset-1',type:'hospital_asset',revision:1,data:{centerId:'center-1',name:'اکسیژن‌ساز',serial:'HOSP-301',department:'تأسیسات',model:'O-1',installedOn:'2025-10-20',deliveredOn:'2025-10-18',warrantyMonths:24,warrantyStartBasis:'delivery',componentWarranties:[{name:'برد کنترل',months:36}],servicePlans:[{id:'plan-1',intervalHours:2000,lines:[]}]}};
+const job={id:'job-1',type:'hospital_job',revision:4,created:timestamp,data:{centerId:'center-1',assetId:first.id,serial:'HOSP-301',kind:'service',description:'درخواست مشترک سرویس دستگاه',state:'confirmed',report:{at:timestamp,name:'تکنسین آزمون',work:'نتیجهٔ مشترک گزارش',test:'تأیید شد',fileIds:['report-file']}}};
+const rows:any[]=[first,job,
+ {id:'asset-2',type:'hospital_asset',revision:1,data:{centerId:'center-1',name:'کمپرسور',serial:'AIR-777',model:'C-1'}},
+ {id:'other-job',type:'hospital_job',revision:1,created:timestamp,data:{centerId:'other-center',assetId:'other-asset',serial:'OTHER-01',kind:'fault',description:'نباید در پروندهٔ مهرگان دیده شود',state:'requested'}},
+ {id:'note-1',type:'hospital_message',revision:1,created:timestamp,data:{centerId:'center-1',assetId:first.id,jobId:job.id,subject:'پیام هماهنگی بازدید',body:'توضیح هماهنگی',senderName:'مسئول مرکز'}},
+];
+const submissions:any[]=[];
 const snapshot=()=>({roles:{registry:true,manager:false,request:true,tech:true},memberId:'expert',
- centers,rows,balances:[],devices:[],products:[{id:'oxygen',name:'اکسیژن‌ساز',model:'O-1'}],projects:[],maintenance:[],
- serviceCatalog:{parts:[{code:'F1',name:'فیلتر',unit:'عدد'}],templates:[]},states:{}});
+ centers,rows,balances:[{centerId:'center-1',balance:'1500000',debit:'2000000',credit:'500000',invoices:[]}],devices:[],products:[{id:'oxygen',name:'اکسیژن‌ساز',model:'O-1'}],projects:[],
+ maintenance:[{assetId:first.id,enabled:true,due:true,remaining:32,daysRemaining:3,predictedDay:'2026-12-03'}],
+ serviceCatalog:{parts:[{code:'F1',name:'فیلتر',unit:'عدد'}],templates:[]},states:{confirmed:'تأییدشده',requested:'درخواست جدید'}});
 window.fetch=async(input:any,init?:RequestInit)=>{
+ if(input==='/api/hospital?overview=1')return Response.json({services:[{id:first.id,center:'بیمارستان مهرگان',serial:'HOSP-301',remaining:32}],messages:[{id:'note-1',center:'بیمارستان مهرگان',subject:'پیام هماهنگی بازدید',created:timestamp}]});
  if(input!=='/api/hospital')throw Error('Unexpected request '+input);
  if(init?.method!=='POST')return Response.json(snapshot());
  const b=JSON.parse(String(init.body));
- const centerId='hospital-center:'+b.id;
- const a=b.installations[0];
  submissions.push(b);
- centers.push({id:centerId,revision:1,data:{...b.center,contacts:[]}});
+ if(b.mode==='center'){
+  centers.push({id:b.id,revision:1,type:'hospital_center',data:{name:b.name,phone:b.phone,address:b.address,city:b.city,active:b.active,contacts:[]}});
+  return Response.json({saved:true,centerId:b.id});
+ }
+ const centerId=b.centerId;
+ const a=b.installations[0];
  rows.push({id:b.id,revision:1,type:'hospital_asset',data:{...a,centerId,name:'اکسیژن‌ساز',model:'O-1',servicePlans:a.services}});
  return Response.json({saved:true,centerId,assetId:b.id});
 };
@@ -49,11 +66,12 @@ const check=(value:unknown,message:string)=>{if(!value)throw Error(message)};
 const poll=async<T,>(read:()=>T)=>{for(let i=0;i<160;i++){const found=read();if(found)return found;await new Promise(r=>setTimeout(r,25));}throw Error('Timed out: '+read.toString());};
 const text=(label:string)=>[...document.querySelectorAll('button')].find(b=>!b.closest('[hidden]')&&b.textContent?.replace(/\s+/g,' ').trim()===label);
 const tile=(label:string)=>[...document.querySelectorAll('.line-manager-tile')].find(b=>b.querySelector('strong')?.textContent===label) as HTMLButtonElement;
-const field=(label:string)=>[...document.querySelectorAll('label')].find(el=>el.textContent?.startsWith(label))?.querySelector<HTMLInputElement|HTMLSelectElement>('input,select');
-const fill=async(el:HTMLInputElement|HTMLSelectElement|undefined,value:string)=>{
+const field=(label:string)=>[...document.querySelectorAll('label')].find(el=>el.textContent?.trim().startsWith(label))?.querySelector<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('input,select,textarea');
+const fill=async(el:HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|undefined,value:string)=>{
  check(el,'Field was not visible for '+value);
  const select=el instanceof HTMLSelectElement;
- Object.getOwnPropertyDescriptor(select?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value')!.set!.call(el,value);
+ const proto=select?HTMLSelectElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+ Object.getOwnPropertyDescriptor(proto,'value')!.set!.call(el,value);
  el!.dispatchEvent(new Event(select?'change':'input',{bubbles:true}));
  await new Promise(r=>setTimeout(r,30));
 };
@@ -62,13 +80,18 @@ const click=async(label:string)=>(await poll(()=>text(label))).click();
 const back=async()=>(await poll(()=>[...document.querySelectorAll<HTMLButtonElement>('[data-workspace-header-back]')].find(b=>!b.disabled))).click();
 async function verify(){
  await poll(()=>tile('مراکز و شناسنامه دستگاه'));
- check(document.querySelectorAll('.line-manager-tile').length===12,'All twelve tools should be present');
+ check(document.querySelectorAll('.line-manager-tile').length===14,'All legacy tools plus schedule and inbox should be present');
+ await poll(()=>document.body.textContent?.includes('پیام هماهنگی بازدید'));
  tile('مراکز و شناسنامه دستگاه').click();
- await click('مرکز جدید');
+ await click('افزودن مرکز');
  await poll(()=>document.querySelector('[role=dialog]'));
  await set('نام بیمارستان / مرکز','بیمارستان آزمایشی');
  await set('تلفن مرکز','02112345678');
  await set('نشانی مرکز','تهران');
+ await click('تأیید و ثبت');
+ await poll(()=>submissions[0]?.mode==='center'&&text('افزودن دستگاه مرکز')&&!document.querySelector('[role=dialog]'));
+ await click('افزودن دستگاه مرکز');
+ await poll(()=>document.querySelector('[role=dialog]'));
  await set('مدل / محصول دستگاه','oxygen');
  await set('سریال دستگاه','HOSP-101');
  await set('گارانتی دارد؟','no');
@@ -82,7 +105,7 @@ async function verify(){
  await poll(()=>submissions.length&&document.body.textContent?.includes('HOSP-101')&&!document.querySelector('[role=dialog]')).catch(error=>{
   throw Error(error.message+' / posted '+submissions.length+' / '+document.body.innerText.slice(-1300));
  });
- check(submissions[0].mode==='register_installation'&&submissions[0].center.name==='بیمارستان آزمایشی','Registry submits the real form shape');
+ check(submissions[0].mode==='center'&&submissions[0].name==='بیمارستان آزمایشی'&&submissions[1].mode==='register_installation'&&submissions[1].centerId===submissions[0].id,'Registry submits a center only, then a device under the same center');
  check(!text('حساب مسئول مرکز'),'Registry does not display the manager account tool');
  await click('قطعات و ساعت کارکرد');
  await poll(()=>document.body.textContent?.includes('برنامه سرویس دستگاه'));
@@ -93,8 +116,71 @@ async function verify(){
  await back();
  await poll(()=>!document.querySelector('[role=dialog]')&&text('ویرایش شناسنامه'));
  await back();
+ await poll(()=>text('افزودن دستگاه مرکز'));
+ await back();
+ await poll(()=>text('افزودن مرکز'));
+ await click('افزودن دستگاه');
+ await poll(()=>field('مرکز درمانی'));
+ await back();
+ await poll(()=>!document.querySelector('[role=dialog]'));
+ const labels=()=>[...document.querySelectorAll('.hospital-desk h2,.hospital-desk h3')].map(el=>el.textContent||'').join(' ');
+ await set('نام مرکز یا مشخصات دستگاه','مهرگان');
+ await click('پروندهٔ مرکز');
+ await click('پیام‌ها و درخواست‌ها');
+ check(!document.body.textContent?.includes('نباید در پروندهٔ مهرگان دیده شود'),'Center excludes requests for other centers');
+ await click('خواندن پیام');
+ check(document.body.textContent?.includes('توضیح هماهنگی'),'Center correspondence body is available');
+ await click('باز کردن درخواست');
+ await poll(()=>document.querySelector('[data-hospital-job-id="job-1"]'));
+ await click('باز کردن گزارش کار');
+ await poll(()=>document.querySelector('[data-hospital-report-job-id="job-1"]'));
+ check(document.body.textContent?.includes('نتیجهٔ مشترک گزارش'),'Canonical report from center correspondence and request');
+ check(document.querySelector('a[href="/api/hospital/files?id=report-file"]'),'Report preserves the attachment');
+ await back();
+ await poll(()=>document.querySelector('[data-hospital-job-id="job-1"]'));
+ await back();
+ await poll(()=>labels().includes('پیام هماهنگی بازدید'));
+ await back();
+ await poll(()=>labels().includes('درخواست‌های خدمات مرکز'));
+ await click('سرویس و گزارش کار');
+ await click('باز کردن گزارش کار');
+ await poll(()=>document.querySelector('[data-hospital-report-job-id="job-1"]'));
+ history.back();
+ await poll(()=>labels().includes('گزارش‌های کار و سوابق')&&labels().includes('بیمارستان مهرگان'));
+ await click('افراد و تماس‌ها');
+ check(document.body.textContent?.includes('مسئول مهندسی پزشکی'),'Contact role is preserved');
+ await click('دستگاه‌ها');
+ await set('جست‌وجو در این مرکز','301');
+ await click('شناسنامه');
+ await click('گارانتی');
+ check(document.body.textContent?.includes('برد کنترل')&&document.body.textContent?.includes('تاریخ تحویل'),'Device warranty and selected milestone');
+ await click('ویرایش تاریخ‌ها و گارانتی');
+ await poll(()=>field('مبنای شروع گارانتی')?.value==='delivery');
+ await set('مبنای شروع گارانتی','installation');
+ check(document.querySelector<HTMLFormElement>('[role=dialog] form')?.checkValidity(),'Selecting installation uses the stored installation date');
+ await back();
+ await poll(()=>!document.querySelector('[role=dialog]')&&labels().includes('گارانتی قطعات'));
+ await click('سرویس و گزارش کار');
+ await click('باز کردن درخواست');
+ await poll(()=>document.querySelector('[data-hospital-job-id="job-1"]'));
+ await back();
+ await click('باز کردن گزارش کار');
+ await poll(()=>document.querySelector('[data-hospital-report-job-id="job-1"]'));
+ await back();
+ await poll(()=>labels().includes('برنامهٔ سرویس دستگاه'));
+ await back();
+ await poll(()=>field('جست‌وجو در این مرکز')?.value==='301');
+ await back();
+ await poll(()=>field('نام مرکز یا مشخصات دستگاه')?.value==='مهرگان');
+ await back();
+ await poll(()=>tile('مراکز و شناسنامه دستگاه'));
+ await click('خواندن پیام');
+ await poll(()=>labels().includes('پیام هماهنگی بازدید'));
+ await back();
  await poll(()=>tile('مراکز و شناسنامه دستگاه'));
  for(const link of profile.links.filter(link=>link.target!=='hospital-view:devices')){
+  const support=document.querySelector('details.line-manager-queue') as HTMLDetailsElement;
+  support.open=true;
   tile(link.title).click();
   await poll(()=>!document.querySelector('.line-manager-tile'));
   await back();
@@ -141,7 +227,7 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
     result=observed.result.value;
    }
    assert.equal(result,'PASS',width+'px '+result);
-   console.log('PASS hospital role '+width+'px: 12 tools, register center and device, role-specific buttons, nested and modal back.');
+   console.log('PASS hospital role '+width+'px: 14 tools, separate registration, scoped center/device canonical request and report, correspondence, and browser/header back with filters.');
   }
   await call('Browser.close');
  }finally{socket?.close();browser.kill();server.close();}

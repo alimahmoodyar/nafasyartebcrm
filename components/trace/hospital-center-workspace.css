@@ -1,0 +1,34 @@
+.hospital-desk{display:grid;gap:14px;min-width:0}
+.hospital-desk .hospital-desk-hero{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0}
+.hospital-desk-hero>div{min-width:0;overflow-wrap:anywhere}
+.hospital-desk-hero h2{margin:0}
+.hospital-desk-actions,.hospital-desk-strip,.hospital-desk-tabs,.hospital-desk-path{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.hospital-desk-path{color:var(--muted-foreground);overflow-wrap:anywhere}
+.hospital-desk-path>span{max-width:100%}
+.hospital-desk-path button,.hospital-desk-strip button{max-width:100%;overflow-wrap:anywhere;white-space:normal;text-align:start}
+.hospital-desk-strip{padding:8px 12px;background:var(--card);border:1px solid var(--border);border-radius:12px}
+.hospital-desk-tabs{border-bottom:1px solid var(--border);gap:4px}
+.hospital-desk-tabs button{padding:9px 12px;min-height:44px;border:0;border-bottom:3px solid transparent;background:none;color:inherit}
+.hospital-desk-tabs button[aria-pressed=true]{border-bottom-color:var(--primary);font-weight:700}
+.hospital-desk-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.hospital-desk-box{min-width:0;margin:0}
+.hospital-desk-box>header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin-bottom:8px}
+.hospital-desk-box h3{margin:0}
+.hospital-desk-row{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;padding:11px 0;border-top:1px solid var(--border);min-width:0}
+.hospital-desk-row>div{min-width:0;overflow-wrap:anywhere}
+.hospital-desk-row small{display:block;color:var(--muted-foreground);font-size:13px}
+.hospital-desk-row>.btn{flex-shrink:0}
+.hospital-desk-badge{display:inline-block;margin:5px 0;padding:2px 8px;border-radius:8px;background:var(--muted);font-size:13px}
+.hospital-desk-badge.is-important{background:light-dark(#fff2df,#4c3221);color:light-dark(#813c09,#ffcd99)}
+.hospital-desk-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:10px}
+.hospital-desk-filters select,.hospital-desk-search input{width:100%;min-width:0}
+.hospital-desk-search span{display:flex;align-items:center;gap:6px}
+.hospital-desk-facts dt{color:var(--muted-foreground)}
+.hospital-desk-facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.hospital-desk-copy{white-space:pre-wrap;overflow-wrap:anywhere}
+.hospital-home-overview .line-manager-job{flex-wrap:wrap}
+@media(max-width:640px){
+ .hospital-desk-columns{grid-template-columns:minmax(0,1fr)}
+ .hospital-desk-tabs button{padding-inline:8px}
+ .hospital-desk-row{align-items:flex-start;flex-wrap:wrap}
+}

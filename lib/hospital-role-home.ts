@@ -1,4 +1,4 @@
-export const hospitalRoleViews=['devices','jobs','manuals','forms','maintenance','parts','expenses','contracts','account','stock','reports'] as const;
+export const hospitalRoleViews=['devices','jobs','schedule','inbox','manuals','forms','maintenance','parts','expenses','contracts','account','stock','reports'] as const;
 export type HospitalRoleView=typeof hospitalRoleViews[number];
 export function hospitalRoleView(target:string):HospitalRoleView|undefined{
  return hospitalRoleViews.find(view=>target==='hospital-view:'+view);
@@ -9,6 +9,8 @@ export const hospitalRoleTools=[
  {id:'jobs',title:'درخواست و خدمات',section:'hospital',target:'hospital-view:jobs',hint:'خرابی، سرویس دوره‌ای و گزارش کار'},
  {id:'office',title:'پذیرش و تعمیر دفتر شرکت',section:'after-sales',target:'hospital-office',hint:'پرونده‌های پذیرش و تعمیرات بیمارستانی'},
  {id:'devices',title:'مراکز و شناسنامه دستگاه',section:'hospital',target:'hospital-view:devices',hint:'ثبت بیمارستان، دستگاه نصب‌شده و افراد تماس'},
+ {id:'schedule',title:'برنامهٔ سرویس',section:'hospital',target:'hospital-view:schedule',hint:'سرویس‌های نزدیک، موعد تخمینی و ساعت باقی‌مانده'},
+ {id:'inbox',title:'پیام‌های مراکز',section:'hospital',target:'hospital-view:inbox',hint:'پیام مسئولان مرکز و درخواست مرتبط'},
  {id:'manuals',title:'راهنما و فرم‌های کنترلی',section:'hospital',target:'hospital-view:manuals',hint:'راهنما، دستیار و چک‌لیست دستگاه'},
  {id:'maintenance',title:'قطعات و کارکرد دستگاه',section:'hospital',target:'hospital-view:maintenance',hint:'قطعات نصب‌شده، کنتور و برنامه سرویس'},
  {id:'parts',title:'درخواست و رهگیری قطعه',section:'hospital',target:'hospital-view:parts',hint:'درخواست قطعه و مراحل حواله، ارسال و تحویل'},

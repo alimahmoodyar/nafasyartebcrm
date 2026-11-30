@@ -4,12 +4,13 @@ import {SolarDate} from './solar-date';
 import {addSolarMonths} from '@/lib/sales-payment-terms';
 import {formatDate,localDay,isIsoDay} from '@/lib/persian-date';
 import {hospitalModelKey} from '@/lib/hospital-service-model';
-import {hospitalWarrantyActive} from '@/lib/hospital-coverage';
+import {hospitalWarrantyActive,hospitalWarrantyStart} from '@/lib/hospital-coverage';
 export const blankHospitalService=()=>({intervalHours:'',lines:[{partCode:'',technicalCode:'',quantity:1}]});
-export const blankHospitalInstallation=()=>({productId:'',serial:'',installedOn:'',projectId:'',warrantyStatus:'',warrantyStart:'',warrantyMonths:'',contractStatus:'',contractFrom:'',contractUntil:'',services:[blankHospitalService()]});
+export const blankHospitalInstallation=()=>({productId:'',serial:'',deliveredOn:'',installedOn:'',projectId:'',warrantyStatus:'',warrantyStartBasis:'',warrantyStart:'',warrantyMonths:'',componentWarranties:[] as {name:string;months:number|string}[],contractStatus:'',contractFrom:'',contractUntil:'',services:[blankHospitalService()]});
 export function HospitalInstallationFields({value,products,projects=[],catalog,locked,onChange}:{value:any;products:any[];projects?:any[];catalog:any;locked:boolean;onChange:(value:any)=>void}){
  const set=(k:string,v:any)=>onChange({...value,[k]:v}),parts=catalog?.parts||[],kits=catalog?.kits||[],plans=value.services||[blankHospitalService()];
- const until=value.warrantyStatus==='yes'&&isIsoDay(value.warrantyStart)&&Number(value.warrantyMonths)>0?addSolarMonths(value.warrantyStart,Number(value.warrantyMonths)):'';
+ const warrantyStart=hospitalWarrantyStart(value);
+ const until=value.warrantyStatus==='yes'&&isIsoDay(warrantyStart)&&Number(value.warrantyMonths)>0?addSolarMonths(warrantyStart,Number(value.warrantyMonths)):'';
  const today=localDay(),needsContract=value.warrantyStatus==='no'||!!until&&!hospitalWarrantyActive({...value,warrantyUntil:until},today);
  function updatePlan(i:number,key:string,v:any){set('services',plans.map((p:any,j:number)=>i===j?{...p,[key]:v}:p));}
  function updatePart(i:number,j:number,key:string,v:any){updatePlan(i,'lines',plans[i].lines.map((p:any,k:number)=>j===k?{...p,[key]:v}:p));}
@@ -20,9 +21,12 @@ export function HospitalInstallationFields({value,products,projects=[],catalog,l
    <label className="field">مدل / محصول دستگاه<select required disabled={locked&&!!value.productId} value={value.productId||''} onChange={e=>chooseProduct(e.target.value)}><option value="">انتخاب محصول بیمارستانی</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}</select></label>
    <label className="field">سریال دستگاه<NumberInput required readOnly={locked} fieldKey="serial" value={value.serial||''} onChange={e=>set('serial',e.target.value)}/></label>
    <label className="field">گارانتی دارد؟<select required disabled={!!value.projectId} value={value.warrantyStatus||''} onChange={e=>onChange({...value,warrantyStatus:e.target.value,warrantyMonths:e.target.value==='no'?0:''})}><option value="">انتخاب کنید</option><option value="yes">دارد</option><option value="no">ندارد</option></select></label>
-   {value.warrantyStatus==='yes'&&<><SolarDate label="شروع گارانتی" value={value.warrantyStart||''} onChange={v=>set('warrantyStart',v)}/><label className="field">مدت گارانتی، ماه<NumberInput required readOnly={!!value.projectId} type="number" min={1} max={120} step={1} value={value.warrantyMonths??''} onChange={e=>set('warrantyMonths',e.target.value)}/></label></>}
+   {value.warrantyStatus==='yes'&&<label className="field">مدت گارانتی، ماه<NumberInput required readOnly={!!value.projectId} type="number" min={1} max={120} step={1} value={value.warrantyMonths??''} onChange={e=>set('warrantyMonths',e.target.value)}/></label>}
+
   </div>
-  {until&&<p className="subtle">پایان گارانتی: {formatDate(until)}{until<today?' — پایان یافته':value.warrantyStart>today?' — هنوز شروع نشده':''}</p>}
+  <HospitalWarrantyDates value={value} locked={locked} onChange={onChange}/>
+  {until&&<p className="subtle">پایان گارانتی: {formatDate(until)}{until<today?' — پایان یافته':warrantyStart>today?' — هنوز شروع نشده':''}</p>}
+
   {needsContract&&<div className="hospital-installation-grid">
    <label className="field">قرارداد خدمات دارد؟<select required={needsContract} value={value.contractStatus||''} onChange={e=>onChange({...value,contractStatus:e.target.value,contractFrom:e.target.value==='yes'?value.contractFrom:'',contractUntil:e.target.value==='yes'?value.contractUntil:''})}><option value="">انتخاب کنید</option><option value="yes">دارد</option><option value="no">ندارد</option></select></label>
    {value.contractStatus==='yes'&&<><SolarDate label="شروع قرارداد خدمات" value={value.contractFrom||''} onChange={v=>set('contractFrom',v)}/><SolarDate label="پایان قرارداد خدمات" value={value.contractUntil||''} onChange={v=>set('contractUntil',v)}/></>}
@@ -44,7 +48,6 @@ export function HospitalInstallationFields({value,products,projects=[],catalog,l
    <label className="field">بخش بیمارستان<input maxLength={200} value={value.department||''} onChange={e=>set('department',e.target.value)}/></label>
    <label className="field">محل نصب<input maxLength={200} value={value.location||''} onChange={e=>set('location',e.target.value)}/></label>
    {projects.length>0&&<label className="field">پروژه / قرارداد موجود<select value={value.projectId||''} onChange={e=>{const p=projects.find(p=>p.id===e.target.value);onChange({...value,projectId:e.target.value,warrantyMonths:p?.warrantyMonths??'',warrantyStatus:p?.warrantyMonths==null?'':p.warrantyMonths>0?'yes':'no'});}}><option value="">ثبت دستی توافق همین بیمارستان</option>{projects.filter(p=>!p.productIds?.length||p.productIds.includes(value.productId)).map(p=><option key={p.id} value={p.id}>{p.title} · {p.customer} · {p.contractNumber}</option>)}</select></label>}
-   <SolarDate label="تاریخ نصب" required={false} value={value.installedOn||''} onChange={v=>set('installedOn',v)}/>
    <label className="field">مدل کمپرسور<input list="hospital-compressor-models" value={value.compressorModel||''} onChange={e=>{if(kits.some((k:any)=>k.data.active&&hospitalModelKey(k.data.componentModel)===hospitalModelKey(e.target.value)))reuseCompressor(e.target.value);else set('compressorModel',e.target.value)}}/><datalist id="hospital-compressor-models">{[...new Set<string>(kits.filter((k:any)=>k.data.active).map((k:any)=>k.data.componentModel))].map(m=><option key={m} value={m}/>)}</datalist></label>
    {['generatorModel','dryerModel'].map((k,i)=><label className="field" key={k}>{i===0?'مدل مولد':'مدل درایر'}<input value={value[k]||''} onChange={e=>set(k,e.target.value)}/></label>)}
    <label className="field">تعداد کمپرسور<NumberInput type="number" min={1} max={10000} value={value.compressorQuantity??1} onChange={e=>set('compressorQuantity',Number(e.target.value))}/></label>
@@ -52,4 +55,28 @@ export function HospitalInstallationFields({value,products,projects=[],catalog,l
    <SolarDate label="تاریخ مبنای برنامه سرویس" required={value.baselineHours!==undefined&&value.baselineHours!==''} value={value.baselineDay||''} onChange={v=>set('baselineDay',v)}/>
   </div><small>بدون مبنای معتبر، ساعت یا سابقه سرویس فرضی ساخته نمی‌شود؛ درخواست دستی همچنان قابل ثبت است. فهرست قبلی کمپرسور، در صورت وجود، با تعداد کل دستگاه فراخوانی می‌شود.</small></details>
  </section>;
+}
+
+export function HospitalWarrantyDates({value,locked,onChange}:{value:any;locked:boolean;onChange:(value:any)=>void}){
+ const set=(key:string,next:unknown)=>onChange({...value,[key]:next});
+ const componentWarranties:{name:string;months:number|string}[]=value.componentWarranties||[];
+ const needsStart=value.warrantyStatus==='yes'||componentWarranties.length>0;
+ const legacyStart=locked&&isIsoDay(value.warrantyStart)&&!value.warrantyStartBasis;
+ return <div className="field wide">
+  <div className="hospital-installation-grid">
+   <SolarDate label="تاریخ تحویل" required={needsStart&&value.warrantyStartBasis==='delivery'} value={value.deliveredOn||''} onChange={v=>set('deliveredOn',v)}/>
+   <SolarDate label="تاریخ نصب و راه‌اندازی" required={needsStart&&value.warrantyStartBasis==='installation'} value={value.installedOn||''} onChange={v=>set('installedOn',v)}/>
+   {needsStart&&<label className="field">مبنای شروع گارانتی<select required={!legacyStart} value={value.warrantyStartBasis||''} onChange={e=>set('warrantyStartBasis',e.target.value)}>
+    <option value="">{legacyStart?'تاریخ قبلی: '+formatDate(value.warrantyStart):'انتخاب مبنا'}</option><option value="delivery">تاریخ تحویل</option><option value="installation">تاریخ نصب و راه‌اندازی</option>
+   </select></label>}
+  </div>
+  <details><summary>گارانتی قطعات</summary>
+   {componentWarranties.map((part:{name:string;months:number|string},index:number)=><div className="hospital-installation-grid" key={index}>
+    <label className="field">نام قطعه<input required maxLength={160} value={part.name} onChange={e=>set('componentWarranties',componentWarranties.map((row:typeof part,i:number)=>i===index?{...row,name:e.target.value}:row))}/></label>
+    <label className="field">مدت گارانتی قطعه، ماه<NumberInput required type="number" min={1} max={120} step={1} value={part.months} onChange={e=>set('componentWarranties',componentWarranties.map((row:typeof part,i:number)=>i===index?{...row,months:e.target.value}:row))}/></label>
+    <div><button className="btn" type="button" onClick={()=>set('componentWarranties',componentWarranties.filter((_:unknown,i:number)=>i!==index))}>حذف گارانتی قطعه</button></div>
+   </div>)}
+   <button className="btn" type="button" disabled={componentWarranties.length>=50} onClick={()=>set('componentWarranties',[...componentWarranties,{name:'',months:''}])}>افزودن گارانتی قطعه</button>
+  </details>
+ </div>;
 }
