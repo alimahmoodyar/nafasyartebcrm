@@ -4,6 +4,7 @@ import {servicePreviewAgent} from './service-role-preview';
 import {storage} from './storage';
 import {resolveRoleAssignment,type Session} from './permissions';
 import {roleProfiles} from './role-profiles';
+import {hospitalManagerProfileId,isHospitalServiceProfile} from './hospital-role-home';
 
 // Stable per administrator and only materialized in isolated preview storage.
 export const representativeSampleId=(userId:string)=>'role-sample-representative:'+userId;
@@ -18,6 +19,7 @@ export const profileJobRoles:Record<string,string[]>={
  quality:['qc'],technical:['engineering','product_manager'],'finance-director':['finance_director','purchase_finance'],
  ceo:['ceo'],domestic:['domestic'],foreign:['foreign'],'foreign-commerce-lead':[],sales:['sales'],
  'home-sales':['home_sales'],'hospital-sales':['hospital_sales'],'sales-representative':['sales_agent'],'sales-manager':['sales_manager'],'sales-finance':['sales_finance'],treasurer:['treasurer'],
+ [hospitalManagerProfileId]:['service_manager'],
  'home-service-intake':['service_intake'],'hospital-service-intake':['service_intake'],'home-service-customer-support':['service_support','service_intake'],'home-service-technician':['service_technician'],'home-service-manager':['service_manager'],'home-service-representative':['service_agent'],'home-service':['service_support','service_intake','service_technician','service_coordinator'],'hospital-service':['service_support','service_intake','service_technician'],logistics:['transport_manager'],driver:['driver']
 };
 /** An authenticated admin tests a position's grants; the actor never becomes a person. */
@@ -36,7 +38,9 @@ export function profileSession(admin:Session,id:string,warehouses:any[],buyerId=
  const tree=root?warehouseDescendants(warehouses.filter(w=>w.data.active&&!w.data.deletedAt),root.id):null;
  const selected=tree?warehouses.filter(w=>tree.has(w.id)):warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&(id==='quality'||id==='line-store'?id==='quality'||w.data.warehouseType==='production_line':!w.data.serviceDomain&&!['production_line','quarantine'].includes(w.data.warehouseType)));
  const responsibilities=['central-store','line-store','quality'].includes(id)?selected.map(w=>({warehouseId:w.id,role:(id==='quality'?'qc':'inventory') as 'inventory'|'qc'})):[];
- let permissions=roles.length?resolveRoleAssignment({roles,...(id==='sales-representative'?{salesAgentId:buyerId}:{}),...(serviceRepresentative?{serviceAgentId:buyerId}:{}),...(['central-store','line-store','quality'].includes(id)?{...(responsibilities.length?{warehouseResponsibilities:responsibilities}:{}),warehouses:id==='line-store'?['line']:['raw','quarantine','nonconforming','finished']}:{}),...(['home-service-customer-support','home-service-technician','home-service-intake','hospital-service-intake','central-store','home-service','home-service-manager','home-service-representative','hospital-service'].includes(id)?{serviceDomains:[id==='hospital-service'||id==='hospital-service-intake'?'hospital':'home']}: {})}):{read:[],write:[],eventStages:[]};
+ const serviceDomain=isHospitalServiceProfile(id)||id==='hospital-service-intake'?'hospital':
+  ['home-service-customer-support','home-service-technician','home-service-intake','central-store','home-service','home-service-manager','home-service-representative'].includes(id)?'home':null;
+ let permissions=roles.length?resolveRoleAssignment({roles,...(id==='sales-representative'?{salesAgentId:buyerId}:{}),...(serviceRepresentative?{serviceAgentId:buyerId}:{}),...(['central-store','line-store','quality'].includes(id)?{...(responsibilities.length?{warehouseResponsibilities:responsibilities}:{}),warehouses:id==='line-store'?['line']:['raw','quarantine','nonconforming','finished']}:{}),...(serviceDomain?{serviceDomains:[serviceDomain]}:{})}):{read:[],write:[],eventStages:[]};
  // Entry points follow the agreed profile; operation grants still come from the job policy.
  const {roleAssignment,...grants}=permissions;
  permissions={...grants,...(['central-store','line-store','quality'].includes(id)?{warehouseResponsibilities:responsibilities}:{}),manualPrograms:[...new Set(profile.links.filter(l=>!['phone-activation','activation-history'].includes(l.section)).map(l=>l.section==='warehouse'?'flow':l.section).concat(['central-store','line-store'].includes(id)?['routine-production','flow','inventory','fulfillment','sourcing','build-projects']:[]))]};

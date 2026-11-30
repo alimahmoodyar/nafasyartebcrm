@@ -3,11 +3,13 @@ import {personnelStaff} from './personnel-profile';
 import {roleProfiles} from './role-profiles';
 import {jobRoles} from './permissions';
 import {storage} from './storage';
+import {hospitalManagerProfileId,hospitalSpecialistProfileId} from './hospital-role-home';
 
 const reportsTo:Record<string,string>={
  sales:'sales-manager','home-sales':'sales-manager','hospital-sales':'sales-manager',
  'home-service-intake':'home-service-manager','home-service':'home-service-manager',
  'home-service-technician':'home-service-manager','home-service-customer-support':'home-service-manager',
+ [hospitalSpecialistProfileId]:hospitalManagerProfileId,'hospital-service-intake':hospitalManagerProfileId,
  'line-store':'line-manager',driver:'logistics',
 };
 const legacyRoles:Record<string,string>={

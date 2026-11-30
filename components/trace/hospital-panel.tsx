@@ -46,7 +46,7 @@ export function HospitalPanel({targetId=''}:{targetId?:string}){
   const center=directRecord.data.centerId,asset=directRecord.type==='hospital_asset'?directRecord.id:directRecord.data.assetId||'';
   setCenter(center);setAsset(asset);
   if(isDesk&&directDesk)setDeskTrail([{view:directDesk,center,asset,id:directRecord.id}]);
-  else setTab(['hospital_job','hospital_part_request'].includes(directRecord.type)?'jobs':'devices');
+  else setTab(directRecord.type==='hospital_part_request'?'parts':directRecord.type==='hospital_check'?'forms':directRecord.type==='hospital_job'?'jobs':'devices');
  },[directRecord,directDesk,isDesk,targetId]);
  const rows=data?.rows||[],centers=data?.centers||[],c=centers.find((v:any)=>v.id===center),assets=rows.filter((r:any)=>r.type==='hospital_asset'&&r.data.centerId===center),selected=assets.find((r:any)=>r.id===asset),own=data?.own,roles=data?.roles||{};
  const canRequest=roles.request??!data?.readOnly;

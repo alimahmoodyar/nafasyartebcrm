@@ -1,6 +1,6 @@
 import {warehouseTarget} from './warehouse-workspace';
 import {lineWarehouseLinks} from './line-warehouse-home';
-import {hospitalRoleTools} from './hospital-role-home';
+import {hospitalManagerProfileId,hospitalManagerRoleTools,hospitalRoleTools,hospitalSpecialistProfileId} from './hospital-role-home';
 
 export type RoleLink={title:string;section:string;target?:string;taskOnly?:boolean};
 export type RoleProfile={id:string;title:string;group:string;operational:boolean;links:RoleLink[];gaps:string[];workflowRoles:string[];buyerScope?:'optional'|'required';missionScope?:true;serviceScope?:true;pendingWorkflow?:boolean};
@@ -57,7 +57,8 @@ export const roleProfiles:RoleProfile[]=[
  {id:'home-service-customer-support',title:'کارشناس خدمات پس از فروش خانگی (پاسخ‌گویی مشتری)',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:[link('مأموریت‌های کاری','personnel','missions:'),link('پذیرش و پیگیری دستگاه‌های دفتر شرکت','after-sales','service-office:'),link('صدور کد فعال‌سازی','phone-activation'),link('سوابق فعال‌سازی','activation-history')],gaps:[]},
  {id:'home-service-technician',title:'سرویسکار خدمات پس از فروش خانگی',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:[link('مأموریت‌های کاری','personnel','missions:'),link('اسکن دستگاه و تعمیرات دفتر شرکت','after-sales','service-office:')],gaps:[]},
  {id:'home-service',title:'کارشناس خدمات پس از فروش خانگی (مسئول نمایندگی‌ها)',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:[link('مأموریت‌های کاری','personnel','missions:'),link('نمایندگی‌های خدمات خانگی','after-sales','service-agency:'),link('تعرفه‌های خدمات','after-sales','service-commercial:rates'),link('صدور کد فعال‌سازی','phone-activation'),link('سوابق فعال‌سازی','activation-history')],gaps:[]},
- {id:'hospital-service',title:'کارشناس خدمات پس از فروش بیمارستانی',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:hospitalRoleTools.map(({title,section,target})=>link(title,section,target)),gaps:[]},
+ {id:hospitalSpecialistProfileId,title:'کارشناس خدمات پس از فروش بیمارستانی',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:hospitalRoleTools.map(({title,section,target})=>link(title,section,target)),gaps:[]},
+ {id:hospitalManagerProfileId,title:'مدیر خدمات پس از فروش بیمارستانی',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:hospitalManagerRoleTools.map(({title,section,target})=>link(title,section,target)),gaps:[]},
  {id:'driver',title:'راننده تدارکات',group:'تدارکات',operational:true,workflowRoles:[],missionScope:true,links:[link('مأموریت‌های حمل و ثبت گزارش راننده','transport')],gaps:[]},
  {id:'logistics',title:'مسئول تدارکات و حمل',group:'نقش‌های مرتبط',operational:true,workflowRoles:['logistics'],links:[link('ثبت مأموریت و گزارش حمل','transport')],gaps:[]},
 ];

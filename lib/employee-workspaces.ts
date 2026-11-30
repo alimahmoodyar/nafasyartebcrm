@@ -3,6 +3,7 @@ import {accessPermissions,type Session} from './permissions';
 import {centralWarehouseMenus,type WarehouseMenu} from './central-warehouse-menu';
 import {roleProfiles,type RoleLink} from './role-profiles';
 import {canAccessSection,sectionDestination} from './navigation-access';
+import {hospitalManagerProfileId} from './hospital-role-home';
 
 export type AssignedWarehouse={id:string;name:string};
 export const warehouseRoleWorkspace=(warehouseId:string)=>'warehouse-role:'+warehouseId;
@@ -41,6 +42,7 @@ export function employeeWorkspaces(user:Session,assignedIds:string[],warehouses?
   .filter(profile=>representative?profile.id===representative:!externalRoles.includes(profile.id))
   .filter(profile=>profile.id!=='personnel-hr'||p.personnelRoles?.includes('hr'))
   .filter(profile=>profile.id!=='custodian'||p.assetRoles?.includes('custodian'))
+  .filter(profile=>profile.id!==hospitalManagerProfileId||p.serviceRoles?.includes('manager')&&p.serviceDomains?.includes('hospital'))
   .filter(profile=>profile.links.some(link=>canAccessSection(scoped,link.section)))
   .flatMap(profile=>{const base:EmployeeWorkspace={
    id:profile.id,title:profile.title,group:profile.group,

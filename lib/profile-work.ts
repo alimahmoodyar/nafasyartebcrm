@@ -24,6 +24,7 @@ import {formatDate} from './persian-date';
 import {bankAmbiguities,readyBankRowForPayment} from './sales-bank-contract';
 import {runBankProfileTest} from './sales-bank-profile-test';
 import {custodianProfileWork} from './asset-profile-work';
+import {hospitalJobTaskTitle,hospitalManagerProfileId,isHospitalServiceProfile} from './hospital-role-home';
 
 export async function handoffShortageWork(user:Session,warehouseIds?:ReadonlySet<string>):Promise<ProfileWork[]>{
  const roles=shortageRoles(user);
@@ -53,19 +54,27 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
  const profile=roleProfiles.find(p=>p.id===user.profileReview?.id);if(!profile?.operational)return {work:[],pendingQuality:0};
  if(profile.id==='personnel-hr'){const actor=await hrActor(user);if(!actor.has('hr'))return {work:[],pendingQuality:0};return {work:contractAlerts(await hrRows()).map(a=>({id:a.id,title:'پیگیری قرارداد · '+a.name,section:'personnel',target:a.id,sourceId:a.id,state:a.stage})),pendingQuality:0};}
  if(profile.id==='custodian')return custodianProfileWork(user);
- const db=storage(),rows=(await db.prepare("SELECT id,type,data FROM flow_entities WHERE type IN ('receipt','request','sourcing_plan','sourcing_quote','purchase_order','worker_output','scrap_transfer','scrap_sale_request','build','inventory_count','build_project','handoff','worker_nonconforming','line_return','worker_count_round','receipt_observation','purchase_payable','routine_lot','transport') ORDER BY id").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
- const missionWork=missions??await staffMissionProfileWork(user),work:ProfileWork[]=[...materialProfileWork(profile.id,rows),...missionWork.work];
- if(profile.id==='hospital-service'){
-  const jobs=await db.prepare(`SELECT j.id,j.data FROM flow_entities j JOIN flow_entities c
+ const db=storage(),missionWork=missions??await staffMissionProfileWork(user);
+ if(isHospitalServiceProfile(profile.id)){
+  const manager=profile.id===hospitalManagerProfileId,work:ProfileWork[]=[...missionWork.work];
+  const waiting=await db.prepare(`SELECT j.id,j.type,j.data FROM flow_entities j JOIN flow_entities c
    ON c.id=json_extract(j.data,'$.centerId') AND c.type='hospital_center' AND json_extract(c.data,'$.active')=1
-   WHERE j.type='hospital_job' AND json_extract(j.data,'$.state') IN ('requested','declined')
-   ORDER BY j.updated DESC,j.id LIMIT 51`).all<{id:string;data:string}>();
-  for(const job of jobs.results.slice(0,50)){
-   const {serial,state}=JSON.parse(job.data);
-   work.push({id:job.id,title:(state==='requested'?'بررسی درخواست خدمات':'پیگیری پیش‌فاکتور ردشده')+' · '+serial,section:'hospital',target:job.id,sourceId:job.id,state});
+   WHERE (j.type='hospital_job' AND json_extract(j.data,'$.state') IN ('requested','declined'))
+    OR (?=1 AND ((j.type='hospital_job' AND json_extract(j.data,'$.state') IN ('accepted','disputed','quoted','completed'))
+    OR (j.type='hospital_part_request' AND json_extract(j.data,'$.state')='requested')
+    OR (j.type='hospital_check' AND json_extract(j.data,'$.failed')=1 AND json_extract(j.data,'$.review') IS NULL)))
+   ORDER BY j.updated DESC,j.id LIMIT 51`).bind(Number(manager)).all<{id:string;type:string;data:string}>();
+  for(const row of waiting.results.slice(0,50)){
+   const {serial,state,kind}=JSON.parse(row.data);
+   const title=row.type==='hospital_part_request'?'بررسی درخواست قطعه تکنسین بیمارستانی':
+    row.type==='hospital_check'?'بررسی فرم کنترلی نامنطبق مرکز':
+    manager?hospitalJobTaskTitle(state,kind):state==='requested'?'بررسی درخواست خدمات':'پیگیری پیش‌فاکتور ردشده';
+   work.push({id:row.id,title:title+(serial?' · '+serial:''),section:'hospital',target:row.id,sourceId:row.id,state:state||'pending'});
   }
-  return {work,pendingQuality:0,workHasMore:missionWork.hasMore||jobs.results.length>50};
+  return {work,pendingQuality:0,workHasMore:missionWork.hasMore||waiting.results.length>50};
  }
+ const rows=(await db.prepare("SELECT id,type,data FROM flow_entities WHERE type IN ('receipt','request','sourcing_plan','sourcing_quote','purchase_order','worker_output','scrap_transfer','scrap_sale_request','build','inventory_count','build_project','handoff','worker_nonconforming','line_return','worker_count_round','receipt_observation','purchase_payable','routine_lot','transport') ORDER BY id").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
+ const work:ProfileWork[]=[...materialProfileWork(profile.id,rows),...missionWork.work];
  const serviceRows=(await db.prepare("SELECT * FROM flow_entities WHERE type IN ('as_commercial_request','as_service_work','as_service_catalog_request','as_case','as_order','as_agent','as_service_contract','as_claim','as_shipment')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
  work.push(...commercialProfileWork(user,serviceRows),...serviceContractProfileWork(user,serviceRows),...homeAgencyApprovalWork(user,serviceRows));
  if(profile.id==='central-store'&&user.permissions.serviceRoles?.includes('inventory'))for(const order of serviceRows.filter(r=>r.type==='as_order'&&r.data.domain==='home'&&r.data.state==='approved'&&r.data.lines.some((l:any)=>l.prepared<l.quantity)))work.push({id:order.id+':prepare',title:'آماده‌سازی قطعات نماینده خدمات',section:'after-sales',target:'service-orders:'+order.id,sourceId:order.id,state:order.data.state});

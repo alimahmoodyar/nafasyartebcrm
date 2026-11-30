@@ -584,3 +584,12 @@ Verify station registration, credential revocation, employee binding, retries an
 
 - Event creation, scoped catalog staging, anonymous token checks, contact cards and personal reports use the existing event and attendance records. Catalog objects are private and included in reset backup.
 - Automated checks cover role permissions, upload retry, token revocation, distinct daily presentations, normalized search, creating an event in the browser and rendering two different PDF pages. Test geolocation and contact import on physical phones after deployment.
+
+## Material passport camera
+
+- The capture action uses the shared live camera and opens the existing framing editor. Multiple-file selection remains available. Chrome with a virtual camera verified capture, cancel, crop, multiple files and upload to the same product at desktop and phone widths. Material photo permissions and attachment tests passed.
+
+## Hospital after-sales manager profile
+
+- The assignable profile reuses hospital management permissions, tools, existing workflow tasks and lower-role reporting rules. Scoped write authority is hospital only. Existing supervisory read policy and role assignment audit are reused.
+- Checks cover actual assignment and session, management work in the role cartable, specialist separation, reporting manager, and separate finance permissions. No new schema or data setup is required.

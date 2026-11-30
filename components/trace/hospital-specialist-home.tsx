@@ -1,7 +1,7 @@
 'use client';
 import {BookOpen,Boxes,CalendarDays,ChartNoAxesCombined,ClipboardList,FileText,Gauge,Hospital,Mail,PackageOpen,ReceiptText,Wallet,Wrench} from 'lucide-react';
 import {useEffect,useState,type ComponentProps} from 'react';
-import {hospitalRoleTools} from '@/lib/hospital-role-home';
+import {hospitalManagerProfileId,hospitalManagerRoleTools,hospitalRoleTools} from '@/lib/hospital-role-home';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {OperationalRoleHome} from './line-manager-home';
 import './hospital-center-workspace.css';
@@ -17,9 +17,10 @@ const primaryIds=['devices','jobs','schedule','inbox'] as const;
 
 export function HospitalSpecialistHome(props:Props){
  const [overview,setOverview]=useState<Overview|null>(null),[overviewError,setOverviewError]=useState(false);
- const tools=hospitalRoleTools.filter(tool=>props.profile.links.some(link=>link.section===tool.section&&link.target===tool.target));
- const primary=primaryIds.flatMap(id=>tools.filter(tool=>tool.id===id)),secondary=tools.filter(tool=>!primary.some(item=>item.id===tool.id));
- const hasSchedule=primary.some(tool=>tool.id==='schedule'),hasInbox=primary.some(tool=>tool.id==='inbox');
+ const manager=props.profile.id===hospitalManagerProfileId;
+ const tools=(manager?hospitalManagerRoleTools:hospitalRoleTools).filter(tool=>props.profile.links.some(link=>link.section===tool.section&&link.target===tool.target));
+ const primary=(manager?['jobs','devices','contracts','schedule']:primaryIds).flatMap(id=>tools.filter(tool=>tool.id===id)),secondary=tools.filter(tool=>!primary.some(item=>item.id===tool.id));
+ const hasSchedule=tools.some(tool=>tool.id==='schedule'),hasInbox=tools.some(tool=>tool.id==='inbox');
  useEffect(()=>{
   if(!hasSchedule&&!hasInbox)return;
   const controller=new AbortController();

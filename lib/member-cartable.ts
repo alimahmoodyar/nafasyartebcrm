@@ -7,6 +7,7 @@ import {employeeWorkspaces,isCentralWarehouseRole,isWarehouseKeeperProfile,isWar
 import {roleProfiles,type RoleProfile} from './role-profiles';
 import {accessPermissions,type Session} from './permissions';
 import {hospitalRegistrySpecialist} from './hospital-registry-policy';
+import {hospitalManagerProfileId,hospitalSpecialistProfileId} from './hospital-role-home';
 
 type MemberBinding={profileId:string;warehouseIds?:string[]};
 export async function memberBindings(user:Session):Promise<MemberBinding[]>{
@@ -75,10 +76,16 @@ export function taskRoles(data:any,roles:RoleProfile[],bindings:{profileId:strin
   const store=bindings.find(b=>['line-store','central-store'].includes(b.profileId)&&b.warehouseIds?.includes(data.warehouseId));
   if(store)return [store.profileId];
  }
- if(data.hospitalWorkflow&&['quote','tech'].includes(data.workflowRole)&&roles.some(p=>p.id==='hospital-service'))return ['hospital-service'];
+ if(data.hospitalWorkflow){
+  const available=(profileId:string)=>roles.some(p=>p.id===profileId);
+  const manager=available(hospitalManagerProfileId),specialist=available(hospitalSpecialistProfileId);
+  if(manager&&['manager','quote'].includes(data.workflowRole))return [hospitalManagerProfileId];
+  if(['quote','tech'].includes(data.workflowRole)&&specialist)return [hospitalSpecialistProfileId];
+  if(data.workflowRole==='tech'&&manager)return [hospitalManagerProfileId];
+ }
  if(data.serviceWorkflow&&data.serviceRole){
   const key=data.serviceRole,domain=data.serviceDomain;
-  const preferred:Record<string,string>={support:'home-service-customer-support',technician:'home-service-technician',manager:'home-service-manager',intake:domain==='hospital'?'hospital-service-intake':'home-service-intake',inventory:'central-store',agent:'home-service-representative'};
+  const preferred:Record<string,string>={support:'home-service-customer-support',technician:'home-service-technician',manager:domain==='hospital'?hospitalManagerProfileId:'home-service-manager',intake:domain==='hospital'?'hospital-service-intake':'home-service-intake',inventory:'central-store',agent:'home-service-representative'};
   const ids=[preferred[key],domain==='hospital'?'hospital-service':'home-service'];
   const match=ids.find(id=>roles.some(p=>p.id===id)&&(domain!=='hospital'||!id.startsWith('home-')));
   if(match)return [match];

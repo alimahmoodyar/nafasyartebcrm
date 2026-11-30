@@ -1,3 +1,17 @@
+export const hospitalSpecialistProfileId='hospital-service';
+export const hospitalManagerProfileId='hospital-service-manager';
+export const isHospitalServiceProfile=(id:string)=>id===hospitalSpecialistProfileId||id===hospitalManagerProfileId;
+
+export function hospitalTaskTarget(task:{template_id?:string;data:{sourceId?:string}}){
+ return task.template_id?.startsWith('hospital:expense:')?'hospital-view:expenses':task.data.sourceId;
+}
+
+export function hospitalJobTaskTitle(state:string,kind?:string){
+ if(state==='requested')return kind==='service'?'صدور پیش‌فاکتور سرویس دوره‌ای':'بررسی درخواست خدمات مرکز';
+ return ({declined:'پیگیری پیش‌فاکتور ردشده مرکز',quoted:'پیگیری تأیید پیش‌فاکتور توسط مرکز',
+  completed:'پیگیری تأیید عملکرد توسط مرکز',accepted:'برنامه‌ریزی اعزام تأییدشده',disputed:'رسیدگی به اعتراض عملکرد خدمات'} as Record<string,string>)[state]||'';
+}
+
 export const hospitalRoleViews=['devices','jobs','schedule','inbox','manuals','forms','maintenance','parts','expenses','contracts','account','stock','reports'] as const;
 export type HospitalRoleView=typeof hospitalRoleViews[number];
 export function hospitalRoleView(target:string):HospitalRoleView|undefined{
@@ -20,3 +34,13 @@ export const hospitalRoleTools=[
  {id:'stock',title:'موجودی خدمات',section:'hospital',target:'hospital-view:stock',hint:'قطعات تحویل‌شده به کارشناس و موجودی مجاز'},
  {id:'reports',title:'گزارش عملکرد',section:'hospital',target:'hospital-view:reports',hint:'تعداد درخواست‌ها، نتیجهٔ رسیدگی و گردش قطعه'},
 ] as const;
+
+const managerTools:Partial<Record<(typeof hospitalRoleTools)[number]['id'],{title:string;hint:string}>>={
+ jobs:{title:'درخواست‌ها و اعزام',hint:'بررسی درخواست، پیش‌فاکتور، تخصیص تکنسین و پیگیری گزارش'},
+ devices:{title:'مراکز، دستگاه‌ها و حساب مرکز',hint:'پرونده مرکز، شناسنامه دستگاه، افراد تماس و حساب مسئول مرکز'},
+ maintenance:{title:'تنظیمات سرویس و قطعات دستگاه',hint:'الگوهای فنی، بسته قطعات، کارکرد و زمان‌بندی سرویس'},
+ parts:{title:'بررسی و رهگیری درخواست قطعه',hint:'تأیید یا رد درخواست و پیگیری حواله، ارسال و تحویل'},
+ contracts:{title:'قرارداد نگهداشت و گارانتی',hint:'ثبت شرایط قرارداد، بررسی پوشش و پیگیری پایان و تمدید'},
+ expenses:{title:'بررسی تنخواه و هزینهٔ مأموریت',hint:'مدارک، کنترل سقف و بررسی هزینه‌های ارجاع‌شده'},
+};
+export const hospitalManagerRoleTools=hospitalRoleTools.map(tool=>({...tool,...managerTools[tool.id]}));

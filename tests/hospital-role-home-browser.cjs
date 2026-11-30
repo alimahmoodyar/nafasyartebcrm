@@ -17,7 +17,8 @@ import {HospitalSpecialistHome} from '@/components/trace/hospital-specialist-hom
 import {HospitalPanel} from '@/components/trace/hospital-panel';
 import {LayoutAccountProvider,WorkspaceBackButton} from '@/components/trace/program-workspace';
 import {roleProfiles} from '@/lib/role-profiles';
-const profile=roleProfiles.find(p=>p.id==='hospital-service')!;
+let profile=roleProfiles.find(p=>p.id==='hospital-service')!;
+const isManager=()=>profile.id==='hospital-service-manager';
 const timestamp='2026-10-03T09:00:00Z';
 const centers=[
  {id:'center-1',revision:1,type:'hospital_center',data:{name:'بیمارستان مهرگان',phone:'02122222222',address:'نشانی نمونه',city:'تهران',active:true,contacts:[{id:'engineer',name:'مهندس آزمون',role:'مسئول مهندسی پزشکی',landline:'02133333333',active:true}]}},
@@ -31,12 +32,13 @@ const rows:any[]=[first,job,
  {id:'note-1',type:'hospital_message',revision:1,created:timestamp,data:{centerId:'center-1',assetId:first.id,jobId:job.id,subject:'پیام هماهنگی بازدید',body:'توضیح هماهنگی',senderName:'مسئول مرکز'}},
 ];
 const submissions:any[]=[];
-const snapshot=()=>({roles:{registry:true,manager:false,request:true,tech:true},memberId:'expert',
+const snapshot=()=>({roles:{registry:true,manager:isManager(),request:true,tech:true},memberId:'expert',
  centers,rows,balances:[{centerId:'center-1',balance:'1500000',debit:'2000000',credit:'500000',invoices:[]}],devices:[],products:[{id:'oxygen',name:'اکسیژن‌ساز',model:'O-1'}],projects:[],
  maintenance:[{assetId:first.id,enabled:true,due:true,remaining:32,daysRemaining:3,predictedDay:'2026-12-03'}],
- serviceCatalog:{parts:[{code:'F1',name:'فیلتر',unit:'عدد'}],templates:[]},states:{confirmed:'تأییدشده',requested:'درخواست جدید'}});
+ serviceCatalog:{parts:[{code:'F1',name:'فیلتر',unit:'عدد'}],templates:[],kits:[]},states:{confirmed:'تأییدشده',requested:'درخواست جدید'}});
 window.fetch=async(input:any,init?:RequestInit)=>{
  if(input==='/api/hospital?overview=1')return Response.json({services:[{id:first.id,center:'بیمارستان مهرگان',serial:'HOSP-301',remaining:32}],messages:[{id:'note-1',center:'بیمارستان مهرگان',subject:'پیام هماهنگی بازدید',created:timestamp}]});
+ if(input==='/api/hospital/accounts')return Response.json({accounts:[]});
  if(input!=='/api/hospital')throw Error('Unexpected request '+input);
  if(init?.method!=='POST')return Response.json(snapshot());
  const b=JSON.parse(String(init.body));
@@ -55,13 +57,13 @@ function Fixture(){
  const back=()=>setRoute({section:'home',target:''});
  return <LayoutAccountProvider accountId="local:expert" activeSection={route.section} onBack={back}>
   <WorkspaceBackButton visible={route.section!=='home'}/>
-  {route.section==='home'?<HospitalSpecialistHome profile={profile} work={[]} loading={false}
+  {route.section==='home'?<HospitalSpecialistHome profile={profile} work={isManager()?[{id:'dispatch',title:'پیگیری گزارش همین دستگاه',section:'hospital',target:job.id}]:[]} loading={false}
    onNavigate={(section,target='')=>setRoute({section,target})}/>:
    route.section==='hospital'?<HospitalPanel key={route.target} targetId={route.target}/>:
    <div data-other-route={route.target}>{route.section}</div>}
  </LayoutAccountProvider>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+const root=createRoot(document.getElementById('root')!);root.render(<Fixture/>);
 const check=(value:unknown,message:string)=>{if(!value)throw Error(message)};
 const poll=async<T,>(read:()=>T)=>{for(let i=0;i<160;i++){const found=read();if(found)return found;await new Promise(r=>setTimeout(r,25));}throw Error('Timed out: '+read.toString());};
 const text=(label:string)=>[...document.querySelectorAll('button')].find(b=>!b.closest('[hidden]')&&b.textContent?.replace(/\s+/g,' ').trim()===label);
@@ -215,6 +217,27 @@ async function verify(){
   await poll(()=>tile(link.title));
  }
  check(document.documentElement.scrollWidth<=innerWidth+1,'Horizontal overflow');
+ profile=roleProfiles.find(p=>p.id==='hospital-service-manager')!;
+ root.render(<Fixture key="manager"/>);
+ await poll(()=>tile('درخواست‌ها و اعزام'));
+ check(document.querySelector('h1')?.textContent===profile.title,'Manager gets a separately named role home');
+ check(!!tile('قرارداد نگهداشت و گارانتی')&&!!tile('بررسی و رهگیری درخواست قطعه'),'Manager gets contract and parts tools');
+ await click('باز کردن کار');
+ await poll(()=>document.querySelector('[data-hospital-job-id="job-1"]'));
+ await back();
+ await poll(()=>tile('درخواست‌ها و اعزام'));
+ (document.querySelector('details.line-manager-queue') as HTMLDetailsElement).open=true;
+ tile('تنظیمات سرویس و قطعات دستگاه').click();
+ await poll(()=>Array.from(document.querySelectorAll('summary')).some(el=>el.textContent==='تعاریف فرم دستگاه و فیلترهای سرویس'));
+ await back();
+ await poll(()=>tile('مراکز، دستگاه‌ها و حساب مرکز'));
+ tile('مراکز، دستگاه‌ها و حساب مرکز').click();
+ await poll(()=>field('نام مرکز یا مشخصات دستگاه'));
+ await set('نام مرکز یا مشخصات دستگاه','مهرگان');
+ await click('پروندهٔ مرکز');
+ await click('افراد و تماس‌ها');
+ await poll(()=>text('حساب مسئول مرکز'));
+ check(document.documentElement.scrollWidth<=innerWidth+1,'Manager layout overflows');
 }
 verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(error=>document.getElementById('result')!.textContent=String(error.stack||error));
 `);
@@ -255,7 +278,7 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
     result=observed.result.value;
    }
    assert.equal(result,'PASS',width+'px '+result);
-   console.log('PASS hospital role '+width+'px: searchable province and city, Google Maps link, center save and reopen, 14 tools, separate registration, scoped request and report, correspondence and return paths.');
+   console.log('PASS hospital roles '+width+'px: specialist routes and manager home, cartable deep link, service settings, center accounts and return paths.');
   }
  }finally{socket?.close();browser.kill();server.close();}
 }
