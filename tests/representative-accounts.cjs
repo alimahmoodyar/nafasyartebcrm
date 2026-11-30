@@ -98,11 +98,27 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const desk=async(actor)=>(await ctx.run(actor,()=>sales.GET(new Request(origin+'/api/sales')))).json();
  const before=await desk(homeExpert);assert.ok(before.applications.some(a=>a.id===applicationId));assert.ok(!before.agents.some(a=>a.id===applicationId));
  assert.ok(!(await desk(reader)).applications.some(a=>a.id===applicationId));
+ const peerExpert=employee('peer-home-expert',{roleAssignment:{roles:['home_sales']}});
+ const setApplicationOwner=sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.ownerId',?,'$.registeredBy',?) WHERE id=?");
+ for(const author of [homeExpert.userId,'']){
+  setApplicationOwner.run('',author,applicationId);
+  const ownDrafts=await desk(homeExpert);
+  assert.ok(ownDrafts.applications.some(a=>a.id===applicationId));
+  assert.ok(!ownDrafts.registrationDirectory.some(a=>a.id===applicationId));
+  const peerDrafts=await desk(peerExpert);
+  assert.ok(!peerDrafts.applications.some(a=>a.id===applicationId));
+  assert.ok(peerDrafts.registrationDirectory.some(a=>a.id===applicationId));
+  const query=new Request(origin+'/api/sales?enrollment='+applicationId);
+  assert.equal((await (await ctx.run(homeExpert,()=>sales.GET(query))).json()).canSubmit,true);
+  assert.equal((await ctx.run(peerExpert,()=>sales.GET(query))).status,403);
+ }
+ assert.equal((await application('rep_enrollment_save',1,peerExpert,{name:'Cannot edit another draft'})).status,403);
  assert.equal((await application('rep_enrollment_save',1,homeExpert,{name:'Partial outlet',contact:'Contact'})).status,200);
  const newFields={...fields,nationalId:'0018834567',mobile:'09121110047',name:'Complete outlet',province:'تهران',city:'تهران'};
  assert.equal((await application('rep_enrollment_submit',2,homeExpert,newFields)).status,200);
  assert.ok(sql.prepare("SELECT 1 FROM duty_runs WHERE json_extract(data,'$.sourceId')=? AND state='open'").get('sales-view:profiles:'+applicationId));
  assert.equal(sql.prepare("SELECT 1 FROM password_accounts WHERE username=?").get(newFields.nationalId),undefined);
+ setApplicationOwner.run('home-expert','home-expert',applicationId);
  assert.equal((await application('rep_enrollment_approve',3,manager)).status,200);
  const after=await desk(homeExpert);assert.ok(!after.applications.some(a=>a.id===applicationId));assert.ok(after.agents.some(a=>a.id===applicationId&&a.data.active&&a.data.city==='تهران'));
  assert.equal((await login.POST(req('/api/auth/login',{username:newFields.nationalId,password:newFields.mobile}))).status,200);

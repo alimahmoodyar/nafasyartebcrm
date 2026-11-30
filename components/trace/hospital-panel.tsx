@@ -17,6 +17,8 @@ import {HospitalMaintenancePanel} from './hospital-maintenance-panel';
 import {HospitalServiceReport,HospitalServiceStock} from './hospital-role-overview';
 import {hospitalRoleTools,hospitalRoleView} from '@/lib/hospital-role-home';
 import {HospitalCenterWorkspace,type HospitalLocation} from './hospital-center-workspace';
+import {HospitalCenterLocationFields} from './hospital-center-location';
+import {hospitalPoint} from '@/lib/hospital-location';
 import {useEffect,useRef,useState} from 'react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@/components/ui/select';
@@ -90,7 +92,7 @@ export function HospitalPanel({targetId=''}:{targetId?:string}){
   e.preventDefault();if(busy)return;setBusy(true);setError('');
   try{
    const endpoint=draft.mode==='account'?'/api/hospital/accounts':'/api/hospital';
-   const {chooseCenter:_chooseCenter,...fields}=draft;
+   const {chooseCenter:_chooseCenter,openLocation:_openLocation,...fields}=draft;
    const body=draft.mode==='account'?{id:draft.id,centerId,revision:c.revision,name:draft.name,username:draft.username,password:draft.password,confirmed:true}:{...fields,confirmed:true};
    const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json() as {id?:string;centerId?:string;assetId?:string;followupPending?:boolean;error?:string};
@@ -146,7 +148,7 @@ export function HospitalPanel({targetId=''}:{targetId?:string}){
  {showDesk?<HospitalCenterWorkspace data={data} location={desk} trail={deskTrail} onOpen={openDesk} onChange={changeDesk} onJump={jumpDesk}
   mayRegister={canRegister} mayRequest={canRequest} mayEditContract={!!roles.manager}
   onNewCenter={()=>start('center',{centerId:'',assetId:'',name:'',city:'',phone:'',address:''})}
-  onNewAsset={pickCenter=>registerInstallation(null,false,!!pickCenter)} onEditCenter={row=>start('center',{...row.data,centerId:row.id,revision:row.revision})}
+  onNewAsset={pickCenter=>registerInstallation(null,false,!!pickCenter)} onEditCenter={(row,openLocation)=>start('center',{...row.data,centerId:row.id,revision:row.revision,openLocation:!!openLocation})}
   onRequest={row=>start('request',{centerId:row.data.centerId,assetId:row.id})}
   onEditDates={row=>start('installation_dates',{assetId:row.id,revision:row.revision,installedOn:row.data.installedOn||'',deliveredOn:row.data.deliveredOn||'',
    warrantyStatus:Number(row.data.warrantyMonths)>0?'yes':'no',warrantyStartBasis:row.data.warrantyStartBasis||'',warrantyStart:row.data.warrantyStart||row.data.installedOn||'',componentWarranties:row.data.componentWarranties||[]})}
@@ -208,7 +210,10 @@ export function HospitalPanel({targetId=''}:{targetId?:string}){
   <p className="subtle wide">پیگیری عقد یا تمدید با همین تاریخ‌ها خودکار به‌روز می‌شود.</p>
  </>}
 
- {draft.mode==='center'&&<>{input('name','نام بیمارستان / مرکز')}{input('city','شهر','text',false)}{input('phone','تلفن مرکز')}{input('address','نشانی مرکز','textarea')}{roles.manager&&<Pick label="وضعیت مرکز" value={draft.active?'yes':'no'} items={[{id:'yes',name:'فعال'},{id:'no',name:'غیرفعال'}]} onChange={v=>change('active',v==='yes')}/>}</>}
+ {draft.mode==='center'&&<>{input('name','نام بیمارستان / مرکز')}{input('city','شهر','text',false)}{input('phone','تلفن مرکز')}{input('address','نشانی مرکز','textarea')}
+  <HospitalCenterLocationFields key={draft.id} point={hospitalPoint(draft.coordinates)} note={draft.locationNote||''} city={draft.city||''} initiallyOpen={draft.openLocation===true}
+   disabled={busy} onPoint={point=>change('coordinates',point)} onNote={note=>change('locationNote',note)}/>
+  {roles.manager&&<Pick label="وضعیت مرکز" value={draft.active?'yes':'no'} items={[{id:'yes',name:'فعال'},{id:'no',name:'غیرفعال'}]} onChange={v=>change('active',v==='yes')}/>}</>}
  {draft.mode==='center_message'&&<>{input('subject','موضوع پیام')}{input('body','متن پیام','textarea')}{draft.jobId&&<p className="subtle">پیام به همین درخواست خدمات پیوست می‌شود.</p>}</>}
  {draft.mode==='installation_dates'&&<HospitalWarrantyDates value={draft} locked onChange={setDraft}/>}
  {draft.mode==='asset'&&<><Pick label="دستگاه ثبت‌شده" value={draft.deviceId||''} items={data.devices.map((d:any)=>({id:d.id,name:d.code+' · '+d.model}))} onChange={v=>change('deviceId',v)}/>{input('name','نام دستگاه در مرکز')}{input('department','بخش مرکز')}{input('location','محل نصب')}<SolarDate label="تاریخ نصب" value={draft.installedOn} onChange={v=>change('installedOn',v)}/>{input('notes','توضیحات','textarea',false)}</>}

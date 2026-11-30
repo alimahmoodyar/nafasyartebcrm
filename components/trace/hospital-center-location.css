@@ -1,0 +1,11 @@
+.hospital-location-fields,.hospital-location-content{display:grid;gap:.65rem;min-width:0}
+.hospital-location-content>.btn,.hospital-location-fields>.btn{justify-self:start}
+.hospital-location-lookup{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.5rem}
+.hospital-location-content .field,.hospital-location-lookup input{min-width:0}
+.hospital-location-content p{margin:0}
+.hospital-location-map{width:100%;height:clamp(240px,40vh,360px);z-index:0;border:1px solid var(--border);border-radius:12px;direction:ltr}
+.hospital-location-map-tools{display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap}
+.hospital-location-results{display:grid;gap:.35rem;list-style:none;margin:0;padding:0}
+.hospital-location-results .btn{width:100%;display:grid;justify-items:start;text-align:start;white-space:normal}
+.hospital-location-pin{border:2px solid white;background:#147d4d;border-radius:50% 50% 50% 0;rotate:-45deg;box-shadow:0 2px 6px #162a36a0}
+@media(max-width:450px){.hospital-location-lookup .btn{padding-inline:.55rem}.hospital-location-map{height:260px}}

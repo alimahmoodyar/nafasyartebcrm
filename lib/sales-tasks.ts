@@ -35,7 +35,7 @@ export async function syncSalesTasks(){
     task(a,'rep-enrollment:'+a.id,enrollment.accountId&&enrollment.accountId===enrollment.replaces?'تأیید ویرایش اطلاعات خریدار':enrollment.replaces?'تأیید و جایگزینی پروفایل نماینده':'تأیید و ساخت پروفایل نماینده',addDay(enrollment.submittedAt.slice(0,10),1),'manager','مشخصات مسئول نمایندگی را بررسی و پرونده را تأیید یا برای اصلاح برگردانید.','sales-view:profiles:'+a.id,'',m.id);
    }
   }
-  const correctionOwner=a.type==='sales_rep_application'?(a.data.registeredBy||a.data.ownerId):a.data.ownerId;
+  const correctionOwner=a.type==='sales_rep_application'?(enrollment?.submitterMember||a.data.registeredBy||a.data.ownerId):a.data.ownerId;
   if(enrollment?.state==='returned'&&correctionOwner)task(a,'rep-correction:'+a.id,'اصلاح پرونده نماینده',enrollment.reviewedAt.slice(0,10),'staff',enrollment.reason,'sales-view:profiles:'+a.id,'',correctionOwner);
   if(a.type==='sales_rep_application')continue;
   const own=rows.filter(r=>r.data.agentId===a.id),account=salesAccounts(rows,a.id,today);

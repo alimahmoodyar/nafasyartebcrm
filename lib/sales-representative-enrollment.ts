@@ -11,6 +11,13 @@ export const enrollmentActions={rep_application_create:'ایجاد پیش‌نو
 export const salesAccountScope="status!='deleted' AND (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?)";
 const draftKey=(id:string)=>'rep-sales-enrollment:'+id;
 
+export function registeredSalesApplication(a:any,user:Session,member:string){
+ if(!member)return false;
+ const creation=Array.isArray(a.data.history)?a.data.history.find((event:any)=>event?.mode==='rep_application_create'):null;
+ const author=a.data.registeredBy||a.data.ownerId||creation?.actor;
+ return author===member||author===user.userId||author==='local:'+member;
+}
+
 export async function enrollmentExpert(db:D1Database,u:Session){
  if(!salesStaff(u)||u.permissions.serviceAgentId||u.permissions.hospitalCenterId)return false;
  if(homeSalesStaff(u))return true;
@@ -25,7 +32,7 @@ export async function enrollmentRecord(db:D1Database,u:Session,id:string){
 }
 async function rights(db:D1Database,u:Session,a:any){
  const mid=await memberId(u), manager=salesManager(u);
- const expert=!!mid&&mid===(a.type==='sales_rep_application'?(a.data.registeredBy||a.data.ownerId):a.data.ownerId)&&await enrollmentExpert(db,u);
+ const expert=(a.type==='sales_rep_application'?registeredSalesApplication(a,u,mid):!!mid&&mid===a.data.ownerId)&&await enrollmentExpert(db,u);
  const reviewer=manager&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid);
  if(!Object.hasOwn(partnerKinds,a.data.kind||'representative')||(!a.data.active&&a.type!=='sales_rep_application')||(!expert&&!reviewer))salesFail('دسترسی به تکمیل این پرونده ندارید.',403);
  return {expert,reviewer,mid};

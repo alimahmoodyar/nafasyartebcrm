@@ -40,9 +40,11 @@ window.fetch=async(input:any,init?:RequestInit)=>{
  if(input!=='/api/hospital')throw Error('Unexpected request '+input);
  if(init?.method!=='POST')return Response.json(snapshot());
  const b=JSON.parse(String(init.body));
+ if(b.mode==='location_search')return Response.json({results:[{title:'مرکز نمونه فاطمی',address:'تهران، خیابان فاطمی',point:{latitude:35.713421,longitude:51.39421}}]});
+ if(b.mode==='location_link')return Response.json({point:{latitude:35.716111,longitude:51.394123}});
  submissions.push(b);
  if(b.mode==='center'){
-  centers.push({id:b.id,revision:1,type:'hospital_center',data:{name:b.name,phone:b.phone,address:b.address,city:b.city,active:b.active,contacts:[]}});
+  centers.push({id:b.id,revision:1,type:'hospital_center',data:{name:b.name,phone:b.phone,address:b.address,city:b.city,active:b.active,contacts:[],coordinates:b.coordinates,locationNote:b.locationNote}});
   return Response.json({saved:true,centerId:b.id});
  }
  const centerId=b.centerId;
@@ -88,8 +90,26 @@ async function verify(){
  await set('نام بیمارستان / مرکز','بیمارستان آزمایشی');
  await set('تلفن مرکز','02112345678');
  await set('نشانی مرکز','تهران');
+ await click('موقعیت روی نقشه (اختیاری)');
+ await set('نام مرکز یا نشانی','فاطمی');
+ await click('جست‌وجو');
+ (await poll(()=>document.querySelector<HTMLButtonElement>('.hospital-location-results button'))).click();
+ await poll(()=>document.querySelector('.hospital-location-pin'));
+ check(document.querySelector('[aria-label="مختصات موقعیت مرکز"]')?.textContent?.includes('35.713421'),'Search result places an actual pin');
+ await click('لینک گوگل‌مپ');
+ await set('لینک اشتراک‌گذاری گوگل‌مپ','https://maps.app.goo.gl/Example');
+ await click('نمایش پین');
+ await poll(()=>document.querySelector('[aria-label="مختصات موقعیت مرکز"]')?.textContent?.includes('35.716111'));
+ await set('راهنمای ورود (اختیاری)','نگهبانی سمت حیاط');
  await click('تأیید و ثبت');
  await poll(()=>submissions[0]?.mode==='center'&&text('افزودن دستگاه مرکز')&&!document.querySelector('[role=dialog]'));
+ check(submissions[0].coordinates.latitude===35.716111&&submissions[0].locationNote==='نگهبانی سمت حیاط','Location and entrance note are submitted with the center');
+ check(document.querySelector('a[href*="destination=35.716111"]'),'Saved location is available from the real center dossier');
+ await click('ویرایش موقعیت');
+ await poll(()=>field('راهنمای ورود (اختیاری)'));
+ check(field('راهنمای ورود (اختیاری)')?.value==='نگهبانی سمت حیاط','Reopening restores the saved entrance note');
+ await back();
+ await poll(()=>!document.querySelector('[role=dialog]'));
  await click('افزودن دستگاه مرکز');
  await poll(()=>document.querySelector('[role=dialog]'));
  await set('مدل / محصول دستگاه','oxygen');
@@ -217,6 +237,8 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
   const pending=new Map();let next=0;
   socket.onmessage=event=>{const reply=JSON.parse(event.data),promise=pending.get(reply.id);if(promise){pending.delete(reply.id);reply.error?promise.reject(reply.error):promise.resolve(reply.result);}};
   const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;pending.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
+  await call('Network.enable');
+  await call('Network.setBlockedURLs',{urls:['https://tile.openstreetmap.org/*']});
   for(const width of [320,1280]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<600});
    await call('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?width='+width});
@@ -227,9 +249,8 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
     result=observed.result.value;
    }
    assert.equal(result,'PASS',width+'px '+result);
-   console.log('PASS hospital role '+width+'px: 14 tools, separate registration, scoped center/device canonical request and report, correspondence, and browser/header back with filters.');
+   console.log('PASS hospital role '+width+'px: location search and Google link, center save and reopen, 14 tools, separate registration, scoped request and report, correspondence and return paths.');
   }
-  await call('Browser.close');
  }finally{socket?.close();browser.kill();server.close();}
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

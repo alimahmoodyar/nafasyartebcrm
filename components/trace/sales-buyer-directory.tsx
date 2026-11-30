@@ -33,7 +33,7 @@ export function SalesBuyerDirectory({agents,members,initialBuyerId='',deferredRe
     <p>{partnerKinds[a.data.kind||'representative']||'خریدار'}{a.data.province&&' · '+a.data.province}{a.data.city&&' / '+a.data.city}</p>
     {(a.data.contact||a.data.mobile||a.data.phone)&&<p>{a.data.contact} · <bdi>{a.data.mobile||a.data.phone}</bdi></p>}
     <p className="subtle">{a.directoryOnly?(a.data.assigned?'تخصیص داده شده':'بدون تخصیص'):'کارشناس: '+owner(a)}</p>
-    {!a.directoryOnly&&<button data-pair-open="sales-buyer-directory:f735b20d0b0d" data-pair-item={JSON.stringify([a.id])} type="button" className="btn" aria-label={'باز کردن پروندهٔ '+a.data.name} onClick={()=>setOpened(a.id)}>باز کردن پرونده</button>}
+    {a.directoryOnly?<p className="subtle">{a.data.pending?'این پرونده برای حساب شما فقط در جست‌وجو دیده می‌شود.':a.data.assigned?'باز کردن پرونده برای کارشناس مسئول در دسترس است.':'برای باز کردن این پرونده، مدیر فروش باید آن را تخصیص دهد.'}</p>:<button data-pair-open="sales-buyer-directory:f735b20d0b0d" data-pair-item={JSON.stringify([a.id])} type="button" className="btn" aria-label={'باز کردن پروندهٔ '+a.data.name} onClick={()=>setOpened(a.id)}>باز کردن پرونده</button>}
    </article>)}</div>
    {!rows.length&&<p className="empty">{agents.length?'با این جست‌وجو یا فیلتر، پرونده‌ای پیدا نشد.':'پرونده‌ای در دسترسی شما نیست.'}</p>}
   </>}

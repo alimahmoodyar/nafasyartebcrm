@@ -4,8 +4,9 @@ let beforeBatch;
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook();}sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{body:b,arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
 let modelReply={sourceIds:[],unanswered:true},modelCalls=[];let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
+let mapFetch;
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},fetch:async(url,options)=>{modelCalls.push(JSON.parse(options.body));return Response.json({choices:[{message:{content:JSON.stringify(modelReply)}}]})},structuredClone,Response,Request,Headers,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},fetch:async(url,options)=>{if(mapFetch)return mapFetch(new URL(url),options);modelCalls.push(JSON.parse(options.body));return Response.json({choices:[{message:{content:JSON.stringify(modelReply)}}]})},structuredClone,Response,Request,Headers,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,AbortSignal,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 
 const context=load('lib/mcp/context.ts').mcpActor, training=load('lib/training.ts'), roles=load('lib/training-contract.ts').trainingRoles;
 const real={userId:'real-tester',email:'tester@example.com',name:'Tester',isAdmin:false,permissions:{read:[],write:[],eventStages:[]}};
@@ -53,10 +54,17 @@ async function call(name,path,body){const role=roles.find(r=>r.name===name);cons
  await post(specialist,body({...specialistRegistration.installation},{centerId:admission.centerId}),409);
  const editCenter={id:crypto.randomUUID(),mode:'center',confirmed:true,centerId:admission.centerId,revision:1,name:'Specialist center',phone:'12345678',address:'Facility',active:true};
  await post(specialist,{...editCenter,active:false},403);
- await post(specialist,editCenter);
+ const coordinates={latitude:35.713421,longitude:51.39421};
+ const placed={...editCenter,coordinates,locationNote:'Entrance at the rear'};
+ await post(specialist,{...placed,coordinates:{latitude:91,longitude:51}},400);
+ await post(specialist,placed);
+ assert.equal((await post(specialist,placed)).repeated,true);
+ assert.deepEqual((await get(specialist)).centers.find(center=>center.id===admission.centerId).data.coordinates,coordinates);
  await post(specialist,{id:crypto.randomUUID(),mode:'contacts',confirmed:true,centerId:admission.centerId,revision:2,
   contacts:[{id:'contact-1',name:'Engineer',role:'Facilities',landline:'34567890',assetId:specialistRegistration.id,active:true}]});
  assert.equal(entity(admission.centerId).data.contacts[0].assetId,specialistRegistration.id);
+ assert.deepEqual(entity(admission.centerId).data.coordinates,coordinates);
+ assert.equal(entity(admission.centerId).data.locationNote,'Entrance at the rear');
  await post(specialist,{id:crypto.randomUUID(),mode:'service_contract',confirmed:true,assetId:specialistRegistration.id,revision:2,contractStatus:'no'},403);
  const assignedContract={id:crypto.randomUUID(),mode:'service_contract',confirmed:true,assetId:admission.assetId,revision:2,
   contractStatus:'yes',contractFrom:'2025-01-01',contractUntil:'2027-01-01',contractContactId:'contact-1',contractReference:'MAINT-01',contractScope:'Scheduled maintenance'};
@@ -78,6 +86,33 @@ async function call(name,path,body){const role=roles.find(r=>r.name===name);cons
  assert.equal((await post(specialist,standalone)).centerId,standalone.id);
  assert.equal((await post(specialist,standalone)).centerId,standalone.id);
  assert.equal(entity(standalone.id).data.city,'Test city');
+ await post(specialist,{...standalone,id:crypto.randomUUID(),centerId:standalone.id,revision:1,coordinates:null});
+ assert.equal(entity(standalone.id).data.coordinates,null);
+ const coordinatesLink='https://www.google.com/maps/place/Hospital/@35.1,51.1,17z/data=!3d35.713421!4d51.39421';
+ const lookup={mode:'location_link',link:coordinatesLink};
+ await post(registryCenterUser,lookup,403);
+ assert.deepEqual((await post(specialist,lookup)).point,coordinates);
+ await post(specialist,{...lookup,link:'https://www.google.com.evil.invalid/maps?q=35,51'},400);
+ await post(specialist,{mode:'location_search',query:'Facility'},503);
+ env.NESHAN_API_KEY='synthetic-map-key';
+ let networkCalls=0;
+ mapFetch=(url,options)=>{
+  networkCalls++;
+  if(url.hostname==='maps.app.goo.gl'){
+   assert.equal(options.redirect,'manual');
+   return Response.redirect(url.pathname==='/Unsafe'?'https://evil.invalid/maps?q=35,51':coordinatesLink);
+  }
+  assert.equal(url.origin,'https://api.neshan.org');
+  assert.equal(url.pathname,'/v1/search');
+  assert.equal(options.headers['Api-Key'],'synthetic-map-key');
+  assert.equal(url.searchParams.get('term'),'Facility');
+  return Response.json({items:[{title:'Facility',address:'Entrance',location:{x:coordinates.longitude,y:coordinates.latitude}},{title:'Invalid',location:{x:333,y:2}}]});
+ };
+ assert.deepEqual((await post(specialist,{mode:'location_search',query:'Facility',around:coordinates})).results,[{title:'Facility',address:'Entrance',point:coordinates}]);
+ assert.deepEqual((await post(specialist,{...lookup,link:'https://maps.app.goo.gl/Example'})).point,coordinates);
+ await post(specialist,{...lookup,link:'https://maps.app.goo.gl/Unsafe'},400);
+ assert.equal(networkCalls,3);
+ mapFetch=undefined;
  assert.ok(!(await get(specialist)).rows.some(r=>r.type==='hospital_asset'&&r.data.centerId===standalone.id));
  const fromCenter={id:crypto.randomUUID(),mode:'request',confirmed:true,assetId:admission.assetId,kind:'fault',urgency:'normal',description:'Fixture fault',contact:'Contact 1'};
  await post(registryCenterUser,fromCenter);

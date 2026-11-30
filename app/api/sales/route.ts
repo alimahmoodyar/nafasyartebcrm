@@ -33,7 +33,7 @@ import {boundedBody} from '@/lib/firmware-storage';
 import {dayAt,addDay,memberId} from '@/lib/duties';
 import {salesRoles,salesActions,salesHelp,salesAccounts,salesCheckPosition,salesSecuredCredit,salesTargetProgress,salesMilestones,salesProxyModes,salesOrderProgress,rial,total} from '@/lib/sales-contract';
 import {salesFail as fail,salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead,salesScope,salesLock,salesRows,salesEntity,salesQuote,salesSubmission,salesPaymentSubmission,salesDelivery,publicSalesFile,sreq as req,stxt as txt,money,integer,arr,sday} from '@/lib/sales';
-import {enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope} from '@/lib/sales-representative-enrollment';
+import {enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,registeredSalesApplication,salesAccountScope} from '@/lib/sales-representative-enrollment';
 
 import {syncSalesTasks} from '@/lib/sales-tasks';
 
@@ -67,7 +67,7 @@ async function get(request:Request){try{
  const allMembers=!salesRep(u)?(await storage().prepare("SELECT id,name,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>{const p=storedAccessPermissions(m.permissions),s={isAdmin:false,permissions:p} as any;return {id:m.id,name:m.name,sales:salesStaff(s),manager:salesManager(s),finance:salesFinance(s)};}).filter(m=>m.sales||m.finance):[];
  const deliveries=await salesDelivery(rows,ids),mid=await memberId(u);
  const homeExpert=await enrollmentExpert(storage(),u);
- const applications=!own&&(homeExpert||salesManager(u))?all.filter(a=>a.type==='sales_rep_application'&&(!u.profileReview?.buyerId||a.id===u.profileReview.buyerId)&&(homeExpert&&mid&&(a.data.registeredBy||a.data.ownerId)===mid||salesManager(u)&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid))):[];
+ const applications=!own&&(homeExpert||salesManager(u))?all.filter(a=>a.type==='sales_rep_application'&&(!u.profileReview?.buyerId||a.id===u.profileReview.buyerId)&&(homeExpert&&registeredSalesApplication(a,u,mid)||salesManager(u)&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid))):[];
  const relatedMembers=new Set([mid,...agents.flatMap(a=>[a.data.ownerId,a.data.financeId,a.data.managerId])]);
  const members=allMembers.filter(m=>salesReportRead(u)||salesFinance(u)||relatedMembers.has(m.id));
  const tasks=(await storage().prepare("SELECT id,assignee,supervisor,due,state,data FROM duty_runs WHERE template_id LIKE 'sales:%' AND state NOT IN ('completed','cancelled')").all()).results.flatMap((t:any)=>{const d=JSON.parse(t.data);if(!d.salesWorkflow||!ids.includes(d.salesAgentId)||!(salesReportRead(u)||t.assignee===mid||t.supervisor===mid))return [];return [{id:t.id,agentId:d.salesAgentId,title:d.title,role:d.workflowRole,assignee:t.assignee,assigneeName:members.find(m=>m.id===t.assignee)?.name||(t.assignee===mid?u.name:'نماینده'),supervisor:t.supervisor,due:t.due,state:t.state,late:t.due<new Date().toISOString()}];});

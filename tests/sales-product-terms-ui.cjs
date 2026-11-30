@@ -1,12 +1,12 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),React=require('react');
-const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply;
+const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,posted,navigation;
 const react={...React,useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useEffect:fn=>effects.push(fn)};
 function leaf(key){return leaves[key]||(leaves[key]=function Leaf(){return null})}
-function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react'||n.includes('components/')||n.startsWith('./')&&file.endsWith('sales-panel.tsx'))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'))},fetch:async()=>reply,crypto:globalThis.crypto,Date,Intl,JSON,Map,Set,BigInt,console},{filename:file});return exports;}
+function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react'||n.includes('components/')||n.startsWith('./')&&file.endsWith('sales-panel.tsx'))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'))},fetch:async(_,options)=>{if(options?.method==='POST')posted=JSON.parse(options.body);return reply},window:{dispatchEvent(){}},Event,crypto:globalThis.crypto,Date,Intl,JSON,Map,Set,BigInt,console},{filename:file});return exports;}
 const {SalesPanel}=load('components/trace/sales-panel.tsx');
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[];
 const text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
-function tree(){cursor=0;return SalesPanel({demo:false,onNavigate(){}})}
+function tree(){cursor=0;return SalesPanel({demo:false,onNavigate(...args){navigation=args}})}
 const formTree=()=>nodes(nodes(tree()).find(n=>n.type===leaves.Dialog));
 function nav(){return nodes(tree()).find(n=>n.type===leaves.SubprogramNavigation)}
 function data(roles,agents){return{today:'2026-10-12',meName:'Sales',roles,agents,products:[{id:'p',name:'Soshia'}],accounts:[],pipeline:[],tasks:[],orders:[],deliveries:[],targets:[],prices:[],openings:[],members:[],files:[],goals:[],templates:[],allocationPlans:[],help:[]}}
@@ -28,6 +28,13 @@ async function mount(d){slots=[];effects=[];reply={ok:true,json:async()=>d};tree
  const quote={day:'2026-10-12',lines:[{productId:'p',name:'کالای اول',quantity:1,unitNet:'850',net:'850',discountBps:1500},{productId:'p2',name:'کالای دوم',quantity:1,unitNet:'1800',net:'1800',discountBps:1000}],amount:'2650',discount:'350',discountBps:1500,termDays:30,recipient:{address:'Actual address'}};reply={ok:true,json:async()=>quote};await formTree().find(n=>n.type==='form').props.onSubmit({preventDefault(){}});rendered=nodes(tree());const summary=rendered.find(n=>n.type==='div'&&n.props.className==='sales-order-terms wide');assert.ok(summary);assert.ok(text(summary).includes('۱۵٪'));assert.ok(text(summary).includes('۱۰٪'));assert.ok(!text(summary).includes('(۱۵٪)'),'Different line rates are not presented as a common basket rate');quote.lines[1].discountBps=1500;assert.ok(text(nodes(tree()).find(n=>n.type==='div'&&n.props.className==='sales-order-terms wide')).includes('(۱۵٪)'),'A genuinely common rate can be displayed once');
  d.roles.homeSales=true;
  await mount(d);
+ nav().props.onChange('finance');
+ const financeMenu=nodes(tree()).filter(n=>n.type===leaves.SubprogramNavigation).find(n=>n.props.items.some(([id])=>id==='new_payment'));
+ financeMenu.props.onChange('new_payment');
+ const pendingPhoto=formTree().find(n=>n.type===leaves.ReceiptAttachment);
+ assert.ok(pendingPhoto,'Bank payment includes the receipt editor');
+ pendingPhoto.props.onEditingChange(true);
+ assert.equal(formTree().find(n=>n.type==='button'&&n.props.type==='submit').props.disabled,true);
  nav().props.onChange('profiles');
  const directory=nodes(tree()).find(n=>n.type===leaves.SalesBuyerDirectory);
  const register=nodes(directory.props.createAction).find(n=>n.type==='button'&&text(n)==='ثبت خریدار جدید');
@@ -37,7 +44,27 @@ async function mount(d){slots=[];effects=[];reply={ok:true,json:async()=>d};tree
  const kindSelector=nodes(buyerForm).find(n=>n.type==='select'&&nodes(n).some(o=>o.type==='option'&&o.props.value==='referrer'));
  assert.deepEqual(nodes(kindSelector).filter(n=>n.type==='option'&&n.props.value).map(n=>n.props.value).sort(),['branch','end_customer','referrer','representative','reseller']);
  assert.ok(nodes(buyerForm).some(n=>n.props.formNoValidate&&n.props.value==='draft'));
- assert.ok(text(buyerForm).includes('ارسال به مدیر فروش'));
+ const submit=nodes(buyerForm).find(n=>n.type==='button'&&text(n)==='ارسال به مدیر فروش');
+ assert.equal(submit.props.type,'submit');
+ assert.equal(submit.props.disabled,false,'An open receipt edit never disables buyer submission');
+ const missing={labels:[{childNodes:[{nodeType:3,textContent:'نوع شخصیت نمایندگی'},{nodeType:1,nodeName:'SELECT',textContent:'لیست گزینه‌ها'}]}]};
+ buyerForm.props.onInvalid({target:missing,currentTarget:{querySelector:()=>missing}});
+ assert.equal(text(formTree().find(n=>n.props.role==='alert')),'برای ارسال، «نوع شخصیت نمایندگی» را کامل کنید.');
+ kindSelector.props.onChange({target:{value:'representative'}});
+ nodes(buyerForm).find(n=>n.type===leaves.RepresentativePartyFields).props.onChange('person','0018834568');
+ for(const [key,value] of Object.entries({name:'Synthetic representative',contact:'Synthetic person',nationalId:'0018834568',mobile:'09121110048'}))input(key).props.onChange({target:{value}});
+ await formTree().find(n=>n.type==='form').props.onSubmit({preventDefault(){},nativeEvent:{submitter:{}}});
+ assert.equal(posted.mode,'rep_application_create');
+ assert.equal(posted.submitForReview,true);
+ assert.ok(text(tree()).includes('پرونده برای بررسی به مدیر فروش ارسال شد.'));
+ register.props.onClick();
+ const draftForm=formTree().find(n=>n.type==='form');
+ nodes(draftForm).find(n=>n.type==='select'&&nodes(n).some(o=>o.type==='option'&&o.props.value==='referrer')).props.onChange({target:{value:'representative'}});
+ input('name').props.onChange({target:{value:'Synthetic draft'}});
+ await formTree().find(n=>n.type==='form').props.onSubmit({preventDefault(){},nativeEvent:{submitter:{value:'draft'}}});
+ assert.equal(posted.submitForReview,false);
+ assert.ok(posted.id);
+ assert.deepEqual(navigation,['sales','sales-view:profiles:'+posted.id],'Saving an incomplete draft opens that exact dossier');
  console.log('PASS: expert registration opens the complete buyer form directly with five types and both submission options.');
  console.log('PASS main sales product terms: products before conditions, buyer/category and exact product policy, missing/incompatible states, clear negotiation on basket/buyer edits, quantity preservation, branch consignment, per-line discount summary.');
 })().catch(e=>{console.error(e);process.exit(1)});
