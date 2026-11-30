@@ -6,7 +6,7 @@ function load(file){file=path.resolve(root,file);if(cache[file])return cache[fil
 const {SalesPanel}=load('components/trace/sales-panel.tsx');
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[];
 const text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
-function tree(){cursor=0;return SalesPanel({demo:false,onNavigate(){}})}
+function tree(targetId=''){cursor=0;return SalesPanel({demo:false,targetId,onNavigate(){}})}
 function nav(group=''){const workspace=nodes(tree()).find(n=>n.type===leaves.ProgramWorkspace&&n.props.programId===(group==='finance'?'financial-tools':group==='settings'?'sales-settings':group==='reports'?'sales-reports':'sales'));return nodes(workspace).find(n=>n.type===leaves.SubprogramNavigation)}
 function topActions(){return nodes(tree()).find(n=>n.type===leaves.IconActions&&n.props.scope==='sales-panel-actions-d9f7a81a09'||n.props.className==='representative-order-toolbar')}
 function data(roles,agents){return{today:'2026-10-12',meName:'Sales',roles,agents,products:[{id:'p',name:'Soshia'}],accounts:[],pipeline:[],tasks:[],orders:[],deliveries:[],returns:[],targets:[],prices:[],openings:[],members:[],files:[],goals:[],templates:[],allocationPlans:[],help:[]}}
@@ -14,6 +14,13 @@ async function mount(d){slots=[];effects=[];requests=[];reply={ok:true,json:asyn
 (async()=>{
  const assigned={id:'owned',canOperate:true,data:{name:'Assigned buyer',kind:'representative',province:'',city:'',creditLimit:'0',termDays:30,active:true}},other={id:'other',canOperate:false,data:{name:'REPORT_ONLY_BUYER',kind:'representative',province:'',city:'',creditLimit:'0',termDays:30,active:true}};
  await mount(data({staff:true,manager:false,finance:false,agent:false,leads:true},[assigned,other]));
+ const callPanel=target=>nodes(tree(target)).find(n=>n.type===leaves.SalesCallsPanel).props;
+ assert.equal(callPanel('sales-view:calls:owned').buyer,'owned');
+ assert.equal(callPanel('sales-view:calls:owned').company,true);
+ assert.equal(callPanel('sales-view:calls:referral:work-id').referralId,'work-id');
+ assert.equal(callPanel('sales-view:calls:referral:work-id').company,true);
+ assert.equal(callPanel('sales-view:calls:sample:referral:test-id').referralId,'test-id');
+ assert.equal(callPanel('sales-view:calls:sample:referral:test-id').company,false);
  nav().props.onChange('profiles');const directory=nodes(tree()).find(n=>n.type===leaves.SalesBuyerDirectory);assert.ok(directory);assert.equal(directory.props.agents.length,2,'All authorized buyers, including report-only buyers');assert.ok(!nodes(directory.props.createAction).some(n=>n.type==='button'),'Unassigned sales role cannot register buyers');const ownDossier=directory.props.renderDossier(assigned),readDossier=directory.props.renderDossier(other);assert.equal(ownDossier.type,leaves.SalesNetworkPanel);assert.equal(ownDossier.props.embedded,true);assert.equal(ownDossier.props.selected,'owned');assert.equal(ownDossier.props.readOnly,false);assert.equal(readDossier.props.readOnly,true);assert.ok(!text(readDossier.props.sections.identity).includes('افزودن مدرک'),'Report-only buyer is not editable');assert.ok(!text(ownDossier.props.sections.identity).includes('ویرایش پرونده'),'Expert cannot edit identity');assert.ok(text(ownDossier.props.sections.sales).includes('ثبت سفارش'));
  const menu=nav().props.items;for(const key of ['new_order','finance','settings','leads','orders','reports'])assert.ok(menu.some(([id])=>id===key),key);
  for(const key of ['new_payment','account','targets','terms','bank','setup','assignments','prices','opening','home','monitor'])assert.ok(!menu.some(([id])=>id===key),'No manager/finance settings '+key);

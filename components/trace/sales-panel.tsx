@@ -408,8 +408,10 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  };
 
  if(directView==='calls'&&staff){
-  const entry=targetId.slice('sales-view:calls'.length+1);
-  return <SalesCallsPanel buyer={entry.startsWith('referral:')?'':entry} referralId={entry.startsWith('referral:')?entry.slice('referral:'.length):''} onNavigate={onNavigate}/>;
+  const target=targetId.slice('sales-view:calls'.length+1);
+  const sample=target.startsWith('sample:'),entry=sample?target.slice('sample:'.length):target;
+  const isReferral=entry.startsWith('referral:');
+  return <SalesCallsPanel key={targetId} buyer={isReferral?'':entry} referralId={isReferral?entry.slice('referral:'.length):''} company={!!entry&&!sample} onNavigate={onNavigate}/>;
  }
  if(representativeDashboard&&rep&&packageReceiptOpen)return <section className="panel" dir="rtl"><button data-pair-open="sales-panel:1510439feb5c" className="btn" onClick={()=>setPackageReceiptOpen(false)}>بازگشت به پنل فروش</button><ShippingPackageReceipt onSaved={()=>{void load();}}/></section>;
  function agencySections(a:any){

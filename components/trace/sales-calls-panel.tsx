@@ -9,23 +9,24 @@ import {isIsoDay} from '@/lib/persian-date';
 const kinds=[['incoming','تماس ورودی',ArrowDownLeft],['partner','نماینده یا عامل فروش',Users],['outreach','تماس بازاریابی',ArrowUpRight]] as const;
 
 
-export function SalesCallsPanel({buyer='',referralId='',compact=false,onNavigate}:{buyer?:string;referralId?:string;compact?:boolean;onNavigate?:(section:string,target?:string)=>void}){
+export function SalesCallsPanel({buyer='',referralId='',compact=false,company=false,onNavigate}:{buyer?:string;referralId?:string;compact?:boolean;company?:boolean;onNavigate?:(section:string,target?:string)=>void}){
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [kind,setKind]=useState(buyer?'partner':'incoming'),[contact,setContact]=useState(buyer?'agent:'+buyer:''),[result,setResult]=useState('');
  const [follow,setFollow]=useState(false),[refer,setRefer]=useState(false),[id,setId]=useState(''),[showReport,setShowReport]=useState(false);
  const [nextDue,setNextDue]=useState('');
+ const endpoint='/api/sales/calls'+(company?'?scope=company':'');
  async function refresh(){
-  const response=await fetch('/api/sales/calls',{cache:'no-store'});
+  const response=await fetch(endpoint,{cache:'no-store'});
   const body=await response.json() as {error?:string};
   if(!response.ok)throw Error(body.error);
   setData(body);
  }
- useEffect(()=>{void refresh().catch(e=>{if(!compact)setError(e.message)})},[compact]);
+ useEffect(()=>{void refresh().catch(e=>{if(!compact)setError(e.message)})},[compact,endpoint]);
  async function save(body:any){
   setBusy(true);setError('');setMessage('');
   try{
    const operation=id||crypto.randomUUID();setId(operation);
-   const r=await fetch('/api/sales/calls',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:operation,confirmed:true})});
+   const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:operation,confirmed:true})});
    const out=await r.json() as {error?:string;followupPending?:boolean};if(!r.ok){if(r.status<500)setId('');throw Error(out.error);}
    window.dispatchEvent(new Event('nafasyar-tasks-changed'));
    setId('');setMessage(out.followupPending?'ثبت شد. کارتابل در بررسی بعدی تازه می‌شود.':'ثبت شد.');return true;
@@ -72,7 +73,7 @@ export function SalesCallsPanel({buyer='',referralId='',compact=false,onNavigate
    <p>بیمارستانی، ماه جاری: {report.hospitalMonth.active} پرونده در جریان از {report.hospitalMonth.cases} پرونده</p>
    <p>بیمارستانی، فصل جاری: {report.hospitalQuarter.orders} پرونده رسیده به سفارش از {report.hospitalQuarter.cases} پرونده</p>
    <h3>پرونده‌های نیازمند پیگیری</h3>
-   {(data.referrals||[]).filter((row:any)=>row.data.referral.state==='open').map((row:any)=><p key={row.id}><button data-pair-open="sales-calls-panel:520a06475d56" data-pair-item={JSON.stringify([row.id])} type="button" className="link" onClick={()=>onNavigate?.('sales','sales-view:calls:referral:'+row.id)}>رسیدگی به ارجاع · {row.data.name}</button> · {row.data.referral.request}</p>)}
+   {(data.referrals||[]).filter((row:any)=>row.data.referral.state==='open').map((row:any)=><p key={row.id}><button data-pair-open="sales-calls-panel:520a06475d56" data-pair-item={JSON.stringify([row.id])} type="button" className="link" onClick={()=>onNavigate?.('sales','sales-view:calls:'+(data.sample?'sample:':'')+'referral:'+row.id)}>رسیدگی به ارجاع · {row.data.name}</button> · {row.data.referral.request}</p>)}
    {data.open.map((a:any)=><p key={a.id}><button data-pair-open="sales-calls-panel:30604e40eb98" data-pair-item={JSON.stringify([a.id])} type="button" className="link" onClick={()=>{setKind('partner');setContact('agent:'+a.id);setShowReport(false)}}>{a.name}</button> · {a.reasons.join('؛ ')} · {a.due}</p>)}
   </div>:<form onSubmit={async e=>{
    e.preventDefault();const form=e.currentTarget,f=new FormData(form);

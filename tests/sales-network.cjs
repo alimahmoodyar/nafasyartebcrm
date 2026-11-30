@@ -33,7 +33,7 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  a=(await op('agent',{...create,agentId:''},manager)).id;b=(await op('agent',{...create,agentId:'',name:'PRIVATE OTHER',ownerId:'second'},manager)).id;
  const calls=load('app/api/sales/calls/route.ts');
  const saveCall=(extra={},u=staff,status=200)=>post(calls,'/api/sales/calls',{id:crypto.randomUUID(),confirmed:true,mode:'call',agentId:a,callKind:'partner',result:'discussed',...extra},u,status);
- const readCalls=async u=>{const r=await context.run(u,()=>calls.GET());assert.equal(r.status,200);return r.json();};
+ const readCalls=async(u,path='/api/sales/calls')=>{const r=await context.run(u,()=>calls.GET(request(path)));assert.equal(r.status,200);return r.json();};
  await saveCall({agentId:b},staff,403);
  await saveCall({result:'no_answer'},staff,400);
  const missed=await saveCall({result:'no_answer',nextAction:'Retry',nextDue:future,nextTime:'10:00'});
@@ -70,6 +70,27 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  assert.ok(hospitalExample.open[0].reasons.some(r=>r.includes('خریدی')||r.includes('اولین خرید')));
  assert.equal(managerExample.agents.length,2);
  assert.equal(managerExample.report.hospitalQuarter.orders,1);
+ const {profileWork}=load('lib/profile-work.ts');
+ const realCreated=load('lib/duties.ts').addDay(today,-70)+'T08:00:00.000Z';
+ sql.prepare('UPDATE flow_entities SET created=? WHERE id=?').run(realCreated,b);
+ const homeQueue=await context.run(admin,()=>profileWork(homePreview));
+ const companyWork=homeQueue.work.find(w=>w.sourceId===b);
+ assert.equal(companyWork?.target,'sales-view:calls:'+b);
+ assert.ok(!homeQueue.work.some(w=>w.sourceId===homeExample.agents[0].id||w.title.includes('نمایندگی آزمایشی سپهر')));
+ const hospitalQueue=await context.run(admin,()=>profileWork(hospitalPreview));
+ assert.ok(!hospitalQueue.work.some(w=>w.sourceId===hospitalExample.agents[0].id));
+ const companyCalls='/api/sales/calls?scope=company';
+ const companyDesk=await readCalls(homePreview,companyCalls);
+ assert.equal(companyDesk.sample,false);
+ assert.ok(companyDesk.agents.some(agent=>agent.id===b));
+ assert.ok(!companyDesk.agents.some(agent=>agent.id===homeExample.agents[0].id));
+ const companyCall={id:crypto.randomUUID(),confirmed:true,mode:'call',agentId:b,callKind:'partner',result:'discussed'};
+ const badCompanyCall={...companyCall,id:crypto.randomUUID(),agentId:homeExample.agents[0].id};
+ await post(calls,companyCalls,badCompanyCall,homePreview,403);
+ assert.equal(entity(badCompanyCall.id),null);
+ await post(calls,companyCalls,companyCall,homePreview);
+ assert.equal(entity(companyCall.id).data.actor,admin.userId);
+ assert.ok(!(await context.run(admin,()=>profileWork(homePreview))).work.some(w=>w.sourceId===b));
  const realContacts=all('sales_contact').length;
  await saveCall({agentId:homeExample.agents[0].id},homePreview);
  assert.equal(all('sales_contact').length,realContacts);
@@ -90,9 +111,11 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  assert.equal(sql.prepare('SELECT state FROM duty_runs WHERE id=?').get(task.id).state,'completed');
  const sampleReferral=await saveCall({agentId:homeExample.agents[0].id,result:'issue',notes:'نمونه توضیح',managerRequest:'نمونه درخواست'},homePreview);
  assert.ok((await readCalls(managerPreview)).referrals.some(r=>r.id===sampleReferral.body.id));
+ assert.ok(!(await context.run(admin,()=>profileWork(managerPreview))).work.some(w=>w.sourceId===sampleReferral.body.id));
  assert.equal(entity(sampleReferral.body.id),null);
  console.log('PASS separate partner outcomes, manager-only referral, decision, closure and isolated sample');
  console.log('PASS isolated home, hospital and manager role samples');
+ console.log('PASS role cartables exclude training follow-ups and referrals while company deep links open and record live calls in the correct workspace.');
  console.log('PASS sales calls: assignment, idempotency, rescheduling, lead deduplication and scoped reports');
  if(process.env.SALES_CALLS_ONLY==='1')return;
 
