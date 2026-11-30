@@ -13,7 +13,17 @@ const request=(path,body)=>new Request(base+path,{method:body?'POST':'GET',heade
 async function call(name,path,body){const role=roles.find(r=>r.name===name);const r=await context.run(real,()=>training.trainingDispatch(request('/api/training/'+path+(path.includes('?')?'&':'?')+'_role='+role.id,body)));let d;try{d=await r.json()}catch{d={}};return {status:r.status,d};}
 
 (async()=>{
+ if(process.argv.includes('--legacy-training-seed')){
+  const {trainingContext}=load('lib/training-context.ts');
+  await trainingContext.run({actor:real.userId,role:'initialize'},()=>load('lib/training-seed.ts').seedTraining(real.userId));
+  sql.prepare("UPDATE training_flow_entities SET data=json_remove(data,'$.allowedServiceProducts') WHERE id='training-service-agent-1'").run();
+ }
  const init=await context.run(real,()=>training.trainingInitialize(request('/api/training',{confirmed:true})));assert.equal(init.status,200,await init.text());
+ const trainingAgent=sql.prepare("SELECT revision,data FROM training_flow_entities WHERE id='training-service-agent-1'").get();
+ assert.deepEqual(JSON.parse(trainingAgent.data).allowedServiceProducts,['training-product-1']);
+ assert.equal(JSON.parse(sql.prepare("SELECT data FROM training_flow_entities WHERE id='00000000-0000-4000-8000-000000000021'").get().data).productId,'training-product-1');
+ const retry=await context.run(real,()=>training.trainingInitialize(request('/api/training',{confirmed:true})));assert.equal(retry.status,200,await retry.text());
+ assert.equal(sql.prepare("SELECT revision FROM training_flow_entities WHERE id='training-service-agent-1'").get().revision,trainingAgent.revision);
  const center='مسئول مرکز بیمارستانی ۱',other='مسئول مرکز بیمارستانی ۲',manager='هماهنگ‌کننده خدمات',tech='تکنسین خدمات',finance='مالی خدمات';
  const entity=id=>{const r=sql.prepare('SELECT * FROM training_flow_entities WHERE id=?').get(id);return {...r,data:JSON.parse(r.data)}};
  const act=async(role,mode,fields={},expected=200)=>{const b={id:crypto.randomUUID(),mode,confirmed:true,...fields};const r=await call(role,'hospital',b);assert.equal(r.status,expected,mode+' '+JSON.stringify(r.d));if(expected===200)assert.ok(!r.d.followupPending,mode+' followup failed');return {id:b.id,...r.d,body:b}};
@@ -136,11 +146,12 @@ async function call(name,path,body){const role=roles.find(r=>r.name===name);cons
 
  const configs=load('app/api/llm-config/route.ts'),profileId=crypto.randomUUID();const admin=roles.find(r=>r.session.isAdmin);assert.ok(admin);
  const cfg=await asRole(admin.name,()=>configs.PUT(new Request(base+'/api/llm-config',{method:'PUT',headers:{origin:base,'Content-Type':'application/json'},body:JSON.stringify({id:profileId,revision:0,name:'Test',model:'test',baseUrl:'https://test.invalid/v1',systemPrompt:'',temperature:0.2,maxTokens:1000,apiToken:'test-secret'})})));assert.equal(cfg.status,201,await cfg.text());
- await act(manager,'center',{centerId:'training-hospital-1',revision:entity('training-hospital-1').revision,name:'مرکز فرضی',phone:'TEST',address:'TEST',active:true,profileId});
- const published=(await call(center,'hospital')).d.rows.find(r=>r.type==='hospital_manual');modelReply={sourceIds:[published.id+':0','invented'],unanswered:false};
- let answer=await call(center,'hospital/assistant',{id:crypto.randomUUID(),assetId:'training-hospital-asset-1',question:'راهنمای پنل؟',confirmed:true});assert.equal(answer.status,200,JSON.stringify(answer.d));assert.equal(answer.d.answer,published.data.body);assert.equal(answer.d.sources.length,1);
- assert.ok(!JSON.stringify(modelCalls).includes('test-secret'));assert.ok(!JSON.stringify(modelCalls).includes('training-hospital-2'));
- modelReply={sourceIds:['invented'],unanswered:false};answer=await call(center,'hospital/assistant',{id:crypto.randomUUID(),assetId:'training-hospital-asset-1',question:'پاسخ نامستند؟',confirmed:true});assert.equal(answer.status,200);assert.equal(answer.d.sources.length,0);assert.ok(answer.d.answer.includes('پاسخ صریحی'));
+ // This center carries an existing model assignment. Editing contact data must preserve it.
+ sql.prepare("UPDATE training_flow_entities SET data=json_set(data,'$.profileId',?) WHERE id='training-hospital-1'").run(profileId);
+ await act(manager,'center',{centerId:'training-hospital-1',revision:entity('training-hospital-1').revision,name:'مرکز فرضی',phone:'TEST',address:'TEST',active:true});
+ assert.equal(entity('training-hospital-1').data.profileId,profileId);
+ const answer=await call(center,'hospital/assistant',{id:crypto.randomUUID(),assetId:'training-hospital-asset-1',question:'راهنمای پنل؟',confirmed:true});assert.equal(answer.status,403,JSON.stringify(answer.d));assert.match(answer.d.error,/مصرف واقعی مدل در محیط آموزش/);
+ assert.equal(modelCalls.length,0,'Training must never send customer context to a model provider');
  const catalog=load('lib/mcp/tools.ts'),principal={user:roles.find(r=>r.name===center).session,scope:'read_write',tokenId:null};
  await assert.rejects(()=>catalog.executeTool('list_records',{},base,principal),/Hospital portal/);
  const mcp=await tc.trainingContext.run({actor:'test',role:'test'},()=>catalog.executeTool('hospital_get_workspace',{},base,principal));assert.equal(mcp.centers.length,1);

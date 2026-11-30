@@ -569,3 +569,7 @@ Observed in the live browser: home retained a prior driver profile cookie and di
 
 ## Attendance stations and employee month (73)
 Verify station registration, credential revocation, employee binding, retries and out-of-order events, payroll locks, month access, official/company holidays and Friday display. Station recordings are optional and privately cached. Factory webcam, microphone, speakers and acoustic accuracy need local acceptance testing.
+
+## بازبینی پایان روز ۲۰۲۶-۱۱-۳۰
+
+از نسخهٔ ۹۰ تا ۱۰۳، گردش انبار و نقش پرند، ثبت مالی و پروندهٔ نماینده، پروندهٔ بیمارستان، بازیابی حساب و اتصال MCP با دادهٔ ساختگی بررسی شدند. آماده‌سازی پروندهٔ آموزشی خدمات خانگی اصلاح شد. مسیر عمومی MCP همچنان پاسخ ۳۰۷ به خودش می‌دهد. گزارش و اندازه‌گیری‌ها در `quality-reviews/2026-11-30-end-of-day.md` ثبت شده‌اند.

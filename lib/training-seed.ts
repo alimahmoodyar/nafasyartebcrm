@@ -2,9 +2,16 @@ import {storage} from './storage';
 import {trainingContext} from './training-context';
 import {trainingRoles} from './training-contract';
 import {dayAt,addDay} from './duties';
+const trainingServiceAgentId='training-service-agent-1';
+const trainingServiceProducts=['training-product-1'];
 export async function seedTraining(actor:string){
  if(!trainingContext.getStore())throw Error('Training context required');
- const db=storage(),old:any=await db.prepare("SELECT data FROM flow_entities WHERE id='training-base'").first();if(old)return {ready:true,repeated:true,summary:JSON.parse(old.data)};
+ const db=storage(),old:any=await db.prepare("SELECT data FROM flow_entities WHERE id='training-base'").first();
+ if(old){
+  // Resume interrupted setup without changing a configured product list.
+  await db.prepare("UPDATE flow_entities SET data=json_set(data,'$.allowedServiceProducts',json(?)),revision=revision+1,updated=? WHERE id=? AND type='as_agent' AND json_type(data,'$.allowedServiceProducts') IS NULL AND NOT EXISTS (SELECT 1 FROM flow_entities WHERE id='training-ready')").bind(JSON.stringify(trainingServiceProducts),new Date().toISOString(),trainingServiceAgentId).run();
+  return {ready:true,repeated:true,summary:JSON.parse(old.data)};
+ }
  const now=new Date().toISOString(),today=dayAt(),before=addDay(today,-20),future=addDay(today,30),admin=trainingRoles.find(r=>r.name==='مدیر سامانه')!,who=(name:string)=>trainingRoles.find(r=>r.name===name)!.memberId;
  const statements:D1PreparedStatement[]=[];
  const insert=(table:string,row:Record<string,any>)=>{const keys=Object.keys(row);statements.push(db.prepare(`INSERT INTO ${table} (${keys.map(k=>'"'+k+'"').join(',')}) VALUES(${keys.map(()=>'?').join(',')})`).bind(...Object.values(row)));};
@@ -68,7 +75,7 @@ export async function seedTraining(actor:string){
   entity('training-target-'+i,'sales_target',{agentId,title:'تخفیف آموزشی',start:before,end:future,basis:'units',productIds:[],tiers:[{threshold:'5',discountBps:200},{threshold:'10',discountBps:500}],state:'active',version:1,policy:'net-invoiced-next-order-v1',notes:'فقط آزمایش'});
   entity('training-payment-'+i,'sales_payment',{agentId,method:'cash',amount:'1000000',day:today,bank:'',normalizedBank:'',reference:'TEST-CASH-'+i,normalizedReference:'test-cash-'+i,fileId:'',checkDue:'',state:'pending',submittedBy:admin.session.userId,notes:'پرداخت فرضی؛ وجه واقعی دریافت نشده'});
  }
- entity('training-service-agent-1','as_agent',{name:'نماینده خدمات نمونه',domain:'home',province:'تهران',coverage:[{province:'تهران',cities:[]}],phone:'000-TEST',address:'نشانی فرضی',active:true});
+ entity(trainingServiceAgentId,'as_agent',{name:'نماینده خدمات نمونه',domain:'home',province:'تهران',coverage:[{province:'تهران',cities:[]}],phone:'000-TEST',address:'نشانی فرضی',active:true,allowedServiceProducts:trainingServiceProducts});
  for(const domain of ['home','hospital']){
   entity('training-tariff-'+domain,'as_tariff',{domain,kind:'labor',name:'عیب‌یابی آموزشی',partCode:'',priceRial:'100000',costRial:'50000',validFrom:before,active:true});
   entity('training-part-tariff-'+domain,'as_tariff',{domain,kind:'part',name:'کالای ۱ — نمونه',partCode:'1001',priceRial:'200000',costRial:'100000',validFrom:before,active:true});
