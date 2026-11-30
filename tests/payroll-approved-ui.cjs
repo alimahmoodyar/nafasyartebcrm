@@ -30,6 +30,27 @@ const {PayrollSlipReview}=load('components/trace/payroll-slip-review.tsx'),{Payr
  const shift=JSON.parse(calls.find(c=>c.options.method==='POST').options.body);
  assert.deepEqual(shift.weekdays,[6,0,1,2,3,4]);
  assert.deepEqual(shift.dayRules.map(({weekday,working})=>[weekday,working]),[[6,true],[0,true],[1,true],[2,true],[3,true],[4,true],[5,false]]);
+ let refreshed=0;
+ reset(PayrollWorkspace,{data:{accountId:'local:hr',me:'hr',roles:['hr'],records:[
+  {id:'employee-profile',type:'hr_employee',data:{memberId:'employee',name:'پرسنل نمونه',state:'active'}},
+  {id:'shift-a',type:'hr_shift',data:{title:'برنامهٔ اول'}},
+  {id:'shift-b',type:'hr_shift',data:{title:'برنامهٔ دوم'}},
+ ]},onSaved:async()=>{refreshed++},onBack(){}});
+ button(await settle(),'تخصیص برنامه').props.onClick();
+ const assignmentForm=()=>nodes(tree()).find(node=>node.type==='form');
+ const selects=()=>nodes(assignmentForm()).filter(node=>node.type==='select');
+ selects()[0].props.onChange({target:{value:'employee'}});
+ selects()[1].props.onChange({target:{value:'shift-b'}});
+ for(const [label,date] of [['از تاریخ *','2026-11-30'],['تا تاریخ *','2026-12-20']]){
+  nodes(assignmentForm()).find(node=>node.props.label===label).props.onChange(date);
+ }
+ assignmentForm().props.onSubmit({preventDefault(){}});
+ await settle();
+ const assignment=JSON.parse(calls.find(c=>c.options.method==='POST').options.body);
+ assert.equal(assignment.mode,'assignment');
+ assert.deepEqual([assignment.memberId,assignment.shiftId,assignment.start,assignment.end],['employee','shift-b','2026-11-30','2026-12-20']);
+ assert.ok(assignment.notes.trim(),'Hidden blank form fields never override the audit note');
+ assert.equal(refreshed,1);
  t=tree();button(t,'تقویم تعطیلی‌ها').props.onClick();t=tree();
  assert.ok(nodes(t).some(n=>n.type.name==='leaf'&&n.props.onSave&&n.props.today),'HR reaches the holiday calendar from attendance');
  let holiday;

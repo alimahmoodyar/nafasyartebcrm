@@ -29,7 +29,14 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal((await post(hr,{...profile,code:'A02'})).status,409);
  const managerView=(await get(manager)).data;assert.ok(!JSON.stringify(managerView).includes('IR220000000000000000000001'));assert.ok(!JSON.stringify(managerView).includes('PRIVATE-PERSONAL'));assert.equal((await get(bob)).data.records.filter(r=>r.type==='hr_employee').length,1);
  const sid=await ok(hr,{mode:'shift',title:'Day shift',startTime:'08:00',endTime:'16:00',weekdays:[0,1,2,3,4,5,6],holidays:[],breakMinutes:0});
- for(const mid of ['alice','bob'])await ok(hr,{mode:'assignment',memberId:mid,start:day,end:duties.addDay(today,30),shiftId:sid});
+ for(const mid of ['alice','bob']){
+  const assignment={mode:'assignment',memberId:mid,start:day,end:duties.addDay(today,30),shiftId:sid};
+  const id=await ok(hr,{...assignment,notes:mid==='alice'?'':undefined});
+  const record=row(id).data;
+  assert.equal(record.shiftId,sid);
+  assert.equal(record.memberId,mid);
+  assert.equal(record.history.at(-1).notes,'تخصیص برنامه کاری');
+ }
  const monthly=await load('lib/personnel-attendance-month.ts').attendanceMonth('alice',day,today);
  assert(monthly.days.some(d=>d.day===day),'Assigned day in employee calendar');
  assert(monthly.punches.every(p=>!p.data.memberId||p.data.memberId==='alice'));

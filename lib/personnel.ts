@@ -111,7 +111,10 @@ export async function applyPersonnel(u:Session,b:any){
  if(b.mode==='profile_setup')return setupPersonnelProfile(u,b,a,rows,members,now);
  const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)hrFail('شناسه عملیات تکراری با محتوای متفاوت است.',409);return {saved:true,id:b.mode==='personnel_create'?personnelProfileId('person:'+b.id):b.recordId||b.id,repeated:true};}
  const id=b.recordId||b.id,old=rows.find(r=>r.id===id);if(old&&!hrVisible(old,a,rows))hrFail('پرونده در دسترس نیست.',404);if(!Number.isSafeInteger(b.revision)||b.revision!==(old?.revision||0))hrFail('نسخه تغییر کرده؛ تازه‌سازی کنید.',409);
- const note=b.mode==='employee'||[...employmentModes,...familyModes,...payrollModes].includes(b.mode)?stxt(b.notes||'',4000):sreq(b.notes,4000),mode=b.mode;let type=old?.type||'',d:any=old?structuredClone(old.data):{},changes:any[]=[],financialExtra:D1PreparedStatement[]=[];
+ const mode=b.mode;
+ const note=mode==='assignment'?stxt(b.notes??'',4000)||'تخصیص برنامه کاری'
+  :mode==='employee'||[...employmentModes,...familyModes,...payrollModes].includes(mode)?stxt(b.notes||'',4000):sreq(b.notes,4000);
+ let type=old?.type||'',d:any=old?structuredClone(old.data):{},changes:any[]=[],financialExtra:D1PreparedStatement[]=[];
  const role=(r:string)=>{if(!a.has(r))hrFail('دسترسی '+personnelRoles[r]+' لازم است.',403)};
  const member=(mid:string)=>{if(!members.some(m=>m.id===mid&&internal(m)))hrFail('کارمند فعال انتخاب کنید.');return mid};
  const emp=(mid:string)=>{const e=rows.find(r=>r.type==='hr_employee'&&r.data.memberId===mid);if(!e||e.data.state!=='active')hrFail('پرونده پرسنلی فعال لازم است.');return e};
