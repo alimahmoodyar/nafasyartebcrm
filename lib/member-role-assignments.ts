@@ -1,4 +1,4 @@
-import {centralKeeperRoot,isCentralWarehouseName,keeperRoot} from './warehouse-tree';
+import {centralKeeperRoot,isCentralWarehouseRoot,keeperRoot} from './warehouse-tree';
 import {personnelCodeKey} from './personnel-code';
 import {ensurePersonnelCodes,projectPersonnelCodes} from './personnel-code-storage';
 import {env} from 'cloudflare:workers';
@@ -96,11 +96,11 @@ export function memberRoleCatalog(ctx:Context){
   return {id:m.id,name:m.name,status:m.status,ready:valid&&!isProtected&&m.status==='active'&&(internal?!!profile&&personnelBaseApproved(profile.data):!JSON.parse(m.permissions).hospitalCenterId),reason:!valid?'دسترسی‌های قبلی معتبر نیستند؛ ابتدا حساب بررسی شود.':isProtected?'حساب مدیر جاری یا مدیر اصلی محافظت‌شده است.':m.status!=='active'?'ابتدا حساب فعال شود.':internal&&(!profile||!personnelBaseApproved(profile.data))?'ابتدا اطلاعات پایه پرونده در اداری تأیید شود.':'',code:profile?.data.code||'',profileId:profile?.id||'',internal,bindings:assignment?.data.bindings||[],hasPreviousAccess:tokens(priorPermissions).some(t=>!t.startsWith('program:')),revision:assignment?.revision||0};
  });
  const roots=warehouses.filter(keeperRoot);
- const centralAliases=roots.filter(w=>w.data.warehouseType==='storage'&&isCentralWarehouseName(w.data.name));
+ const centralAliases=roots.filter(isCentralWarehouseRoot);
  const centralWarehouse=centralKeeperRoot(centralAliases)||centralAliases[0];
  const warehouseRoles=roots.filter(w=>w===centralWarehouse||!centralAliases.includes(w)).map(w=>({
   id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:warehouseKeeperProfile(w.data.warehouseType),
-  title:warehouseKeeperTitle([{name:w.data.name}]),
+  title:warehouseKeeperTitle([{name:w.data.name,central:isCentralWarehouseRoot(w)}]),
   active:!!w.data.active,
   ...(w===centralWarehouse?{aliasWarehouseIds:centralAliases.filter(alias=>alias!==w).map(alias=>alias.id)}:{}),
  }));

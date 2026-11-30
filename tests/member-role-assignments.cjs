@@ -143,7 +143,8 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='second-store'&&role.profileId==='central-store'));
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='line'&&role.profileId==='line-store'));
  seed('central-old-name','material_warehouse',{name:'انبار مرکزی',warehouseType:'storage',active:true});
- seed('central-parand','material_warehouse',{name:'انبار مرکزی - پرند',warehouseType:'storage',active:true,assignmentVersion:2});
+ seed('central-parand','material_warehouse',{name:'انبار پرند',warehouseType:'storage',active:true,assignmentVersion:2});
+ seed('central-parand-reference','material_warehouse',{name:'انبار مرجع پرند',warehouseType:'other',active:true,assignmentVersion:2});
  seed('new-short-name','material_warehouse',{name:'بسته‌بندی غرب',warehouseType:'storage',active:true,assignmentVersion:2});
  seed('separate-child','material_warehouse',{name:'انبار مستقل زیرمجموعه',warehouseType:'storage',active:true,parentId:'separate'});
  b=await draft([{profileId:'central-store',warehouseIds:['separate','second-store']}],'replace');
@@ -154,18 +155,25 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.ok(profileList.warehouseRoles.some(w=>w.id==='separate'));
  assert.equal(profileList.centralWarehouseId,'central-parand');
  assert.equal(profileList.profiles.filter(p=>p.id==='central-store'&&p.title==='مسئول انبار مرکزی').length,1);
- assert.ok(!profileList.warehouseRoles.some(w=>['central-parand','central-old-name'].includes(w.id)));
+ assert.ok(!profileList.warehouseRoles.some(w=>['central-parand','central-old-name','central-parand-reference'].includes(w.id)));
  assert.equal(profileList.warehouseRoles.find(w=>w.id==='new-short-name').title,'مسئول انبار بسته‌بندی غرب');
  const rolesWithAliases=(await (await get(admin)).json()).warehouseRoles;
  const centralRoles=rolesWithAliases.filter(role=>role.title==='مسئول انبار مرکزی');
  assert.deepEqual(centralRoles.map(role=>role.warehouseId),['central-parand']);
- assert.deepEqual(centralRoles[0].aliasWarehouseIds,['central-old-name']);
+ assert.deepEqual(centralRoles[0].aliasWarehouseIds,['central-old-name','central-parand-reference']);
+ assert.ok(!rolesWithAliases.some(role=>role.warehouseId==='central-parand-reference'));
  assert.ok(centralRoles[0].active);
  const names=load('lib/warehouse-tree.ts');
- for(const alias of ['پرند','انبار پرند','انبار مرکزی - پرند','انبار پرند (مرکزی)','انبار مرکزی / انبار پرند'])assert.ok(names.isCentralWarehouseName(alias),alias);
+ for(const alias of ['پرند','انبار پرند','انبار مرکزی - پرند','انبار پرند (مرکزی)','انبار مرکزی / انبار پرند','انبار مرجع پرند'])assert.ok(names.isCentralWarehouseName(alias),alias);
  for(const name of ['انبار سازمان پژوهش‌ها','انبار قطعات پرند','انبار خط تولید پرند'])assert.ok(!names.isCentralWarehouseName(name),name);
  assert.ok(!profileList.warehouseRoles.some(w=>['separate-child','separate-q'].includes(w.id)));
  const scopePolicy=load('lib/profile-review.ts'),directory=await load('lib/material-warehouses.ts').materialWarehouses();
+ const main=directory.find(w=>w.id==='central-parand'),reference=directory.find(w=>w.id==='central-parand-reference');
+ assert.equal(names.centralKeeperRoot([reference,main]).id,main.id,'Reference alias does not replace the real central warehouse');
+ assert.equal(names.warehousePath(directory,main.id),'انبار مرکزی','The warehouse settings card uses the central name');
+ assert.equal(names.warehouseDisplayName(main,'انبار پرند'),'انبار پرند','Saved document labels stay historical');
+ assert.equal(names.warehousePath(directory,'separate'),'انبار قطعات یدکی','An independent warehouse keeps its own title');
+ assert.equal(main.data.name,'انبار پرند','The display rename keeps the stored identity and name');
  assert.ok(await scopePolicy.validProfileScope('central-store','separate'));
  assert.equal(await scopePolicy.validProfileScope('central-store','separate-child'),false);
  const centralPreview=scopePolicy.profileSession(admin,'central-store',directory,profileList.centralWarehouseId);
@@ -246,22 +254,28 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  }
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.name','انبار تجهیزات یدکی') WHERE id='separate'").run();
  assert.equal((await (await sessionRoute.GET()).json()).assignedWorkspaces.find(w=>w.id==='warehouse-role:separate').title,'مسئول انبار تجهیزات یدکی');
- b=await draft([{profileId:'central-store',warehouseIds:['central-old-name','central-parand','separate','second-store']}],'replace');
+ b=await draft([{profileId:'central-store',warehouseIds:['central-old-name','central-parand','central-parand-reference','separate','second-store']}],'replace');
  p=await preview(b);saved=await save(b,p,{reviewedRemovals:true});
  assert.equal(saved.r.status,200,await saved.r.clone().text());
  const aliasedSession=await (await sessionRoute.GET()).json();
  const centralHomes=aliasedSession.assignedWorkspaces.filter(workspace=>workspace.title==='مسئول انبار مرکزی');
- assert.equal(centralHomes.length,1,'Existing assignments under both names show one role');
+ assert.equal(centralHomes.length,1,'Existing assignments under all names show one role');
+ assert.equal(centralHomes[0].id,'warehouse-role:central-parand','The role opens the Parand warehouse when assigned');
+ assert.equal(centralHomes[0].warehouse.name,'انبار مرکزی');
  assert.equal(aliasedSession.assignedWorkspaces.length,3,'Independent warehouses keep their own role');
  const cartable=load('lib/member-cartable.ts');
- for(const id of ['central-old-name','central-parand']){
+ for(const id of ['central-old-name','central-parand','central-parand-reference']){
   const scope=await cartable.inventoryWorkspaceScope(aliasedSession,'warehouse-role:'+id);
-  assert.deepEqual(Array.from(scope.ids).sort(),['central-old-name','central-parand'],'Both old routes retain only the authorized central scopes');
+  assert.deepEqual(Array.from(scope.ids).sort(),['central-old-name','central-parand','central-parand-reference'],'Legacy routes retain only the authorized central scopes');
  }
+ const limitedSession={...aliasedSession,permissions:{...aliasedSession.permissions,warehouseResponsibilities:[{warehouseId:'central-parand-reference',role:'inventory'}]}};
+ const limitedScope=await cartable.inventoryWorkspaceScope(limitedSession,'warehouse-role:central-parand-reference');
+ assert.deepEqual(Array.from(limitedScope.ids),['central-parand-reference'],'A legacy grant never expands to an unassigned warehouse');
+ await assert.rejects(()=>cartable.inventoryWorkspaceScope(limitedSession,'warehouse-role:central-parand'));
  const unchanged=await readScoped('app/api/warehouse/stock/route.ts','/api/warehouse/stock?workspace=warehouse-role:separate');
  assert.deepEqual(unchanged.entries.map(e=>e.item_id).sort(),['child-batch','moved-batch','own-batch']);
- const centralRecords=sql.prepare("SELECT json_extract(data,'$.parentId') AS parent FROM flow_entities WHERE id IN ('central-old-name','central-parand')").all();
- assert.deepEqual(centralRecords.map(record=>record.parent),[null,null],'Role deduplication does not create a warehouse hierarchy');
+ const centralRecords=sql.prepare("SELECT json_extract(data,'$.parentId') AS parent FROM flow_entities WHERE id IN ('central-old-name','central-parand','central-parand-reference')").all();
+ assert.deepEqual(centralRecords.map(record=>record.parent),[null,null,null],'Role deduplication preserves existing warehouse identities and hierarchy');
  console.log('PASS automatic named roles, two isolated warehouse homes, separate stock and cartables, rename, warehouse scope validation, managed quarantine and transferred stock.');
  assert.deepEqual(sql.prepare('SELECT * FROM password_accounts WHERE member_id=?').get('worker'),credential,'role updates preserve login credentials');cookieValues[passwordAuth.cookieName]='';
  const reset=load('lib/reset-contract.ts');assert.ok(reset.resetFlowPreserved.includes('member_role_assignment'));

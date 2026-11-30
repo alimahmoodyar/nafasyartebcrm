@@ -1,4 +1,4 @@
-import {isCentralWarehouseName,normalizedWarehouseName} from './warehouse-tree';
+import {centralWarehouseTitle,isCentralWarehouseName,normalizedWarehouseName,preferredCentralAlias} from './warehouse-tree';
 import {accessPermissions,type Session} from './permissions';
 import {centralWarehouseMenus,type WarehouseMenu} from './central-warehouse-menu';
 import {roleProfiles,type RoleLink} from './role-profiles';
@@ -9,16 +9,16 @@ export const warehouseRoleWorkspace=(warehouseId:string)=>'warehouse-role:'+ware
 export const isWarehouseRoleWorkspace=(scope:string)=>scope.startsWith('warehouse-role:');
 export const isWarehouseKeeperProfile=(profileId:string)=>profileId==='central-store'||profileId==='line-store';
 export const warehouseKeeperProfile=(kind:string)=>kind==='production_line'?'line-store':'central-store';
-export function warehouseKeeperTitle(warehouses:Pick<AssignedWarehouse,'name'>[]){
- const names=warehouses.map(({name})=>{
-  if(isCentralWarehouseName(name))return 'انبار مرکزی';
+export function warehouseKeeperTitle(warehouses:{name:string;central?:boolean}[]){
+ const names=warehouses.map(({name,central})=>{
+  if(central??isCentralWarehouseName(name))return centralWarehouseTitle;
   const label=name.trim();
   return /^انبار(?: |$)/.test(normalizedWarehouseName(label))?label:'انبار '+label;
  });
  return 'مسئول '+([...new Set(names)].join('، ')||'انبار');
 }
-export type AssignedWarehouseRole=AssignedWarehouse&{profileId:string};
-export const isCentralWarehouseRole=(warehouse:AssignedWarehouseRole)=>warehouse.profileId==='central-store'&&isCentralWarehouseName(warehouse.name);
+export type AssignedWarehouseRole=AssignedWarehouse&{profileId:string;central:boolean};
+export const isCentralWarehouseRole=(warehouse:AssignedWarehouseRole)=>warehouse.profileId==='central-store'&&warehouse.central;
 export type EmployeeWorkspace={
  id:string;
  profileId?:string;
@@ -50,10 +50,13 @@ export function employeeWorkspaces(user:Session,assignedIds:string[],warehouses?
   };
   if(!warehouses||!isWarehouseKeeperProfile(profile.id))return [base];
   const assigned=warehouses.filter(w=>w.profileId===profile.id);
-  const central=assigned.find(isCentralWarehouseRole);
-  return assigned.filter(w=>w===central||!isCentralWarehouseRole(w)).map(warehouse=>({
-   ...base,id:warehouseRoleWorkspace(warehouse.id),profileId:profile.id,warehouse,
-   title:warehouseKeeperTitle([warehouse]),
-  }));
+  const central=preferredCentralAlias(assigned.filter(isCentralWarehouseRole),warehouse=>warehouse.name);
+  return assigned.filter(w=>w===central||!isCentralWarehouseRole(w)).map(warehouse=>{
+   const {central:isCentral,...scope}=warehouse;
+   return {...base,id:warehouseRoleWorkspace(warehouse.id),profileId:profile.id,
+    warehouse:{...scope,name:isCentral?centralWarehouseTitle:warehouse.name},
+    title:warehouseKeeperTitle([warehouse]),
+   };
+  });
  });
 }

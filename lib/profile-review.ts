@@ -1,5 +1,5 @@
 import {warehouseKeeperTitle} from './employee-workspaces';
-import {namedKeeperRoot,warehouseDescendants} from './warehouse-tree';
+import {isCentralWarehouseRoot,namedKeeperRoot,warehouseDescendants} from './warehouse-tree';
 import {servicePreviewAgent} from './service-role-preview';
 import {storage} from './storage';
 import {resolveRoleAssignment,type Session} from './permissions';
@@ -40,7 +40,7 @@ export function profileSession(admin:Session,id:string,warehouses:any[],buyerId=
  // Entry points follow the agreed profile; operation grants still come from the job policy.
  const {roleAssignment,...grants}=permissions;
  permissions={...grants,...(['central-store','line-store','quality'].includes(id)?{warehouseResponsibilities:responsibilities}:{}),manualPrograms:[...new Set(profile.links.filter(l=>!['phone-activation','activation-history'].includes(l.section)).map(l=>l.section==='warehouse'?'flow':l.section).concat(['central-store','line-store'].includes(id)?['routine-production','flow','inventory','fulfillment','sourcing','build-projects']:[]))]};
- return {...admin,isAdmin:false,permissions,profileReview:{id,title:root?warehouseKeeperTitle([{name:root.data.name}]):profile.title,...(root?{warehouseId:root.id}:{}),warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
+ return {...admin,isAdmin:false,permissions,profileReview:{id,title:root?warehouseKeeperTitle([{name:root.data.name,central:isCentralWarehouseRoot(root)}]):profile.title,...(root?{warehouseId:root.id}:{}),warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
 }
 
 export async function profileScopeChoices(profileId:string){

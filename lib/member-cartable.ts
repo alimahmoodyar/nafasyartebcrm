@@ -1,4 +1,4 @@
-import {warehouseDescendants,keeperRoot} from './warehouse-tree';
+import {isCentralWarehouseRoot,warehouseDescendants,keeperRoot} from './warehouse-tree';
 import {storage} from './storage';
 import {memberId} from './duties';
 import {AccessError} from './authorization';
@@ -23,7 +23,7 @@ export async function assignedInventoryWarehouses(user:Session,bindings:MemberBi
  const directory=(await materialWarehouses()).filter(w=>w.data.active&&!w.data.deletedAt);
  const warehouses=keeperBindings.flatMap(binding=>directory
   .filter(w=>keeperRoot(w)&&binding.warehouseIds?.includes(w.id)&&grants.some(r=>r.role==='inventory'&&r.warehouseId===w.id))
-  .map(w=>({id:w.id,name:String(w.data.name),profileId:binding.profileId})));
+  .map(w=>({id:w.id,name:String(w.data.name),profileId:binding.profileId,central:binding.profileId==='central-store'&&isCentralWarehouseRoot(w)})));
  return {directory,warehouses};
 }
 function warehouseScope(result:Awaited<ReturnType<typeof assignedInventoryWarehouses>>,scope:string){
