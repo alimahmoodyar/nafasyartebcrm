@@ -2,13 +2,39 @@ import {childStudyAlerts} from './personnel-payroll-facts';
 import {syncStaffMissionTasks} from './staff-mission-tasks';
 import {contractAlerts} from './personnel-employment';
 import {accessPermissions} from './permissions';
-import {internal} from './personnel';
+import {internal,hrRows,responsible,commitHr} from './personnel';
+import {managerBindingGuard,managerDirectory,readManagerBindings} from './personnel-manager';
 import {storage} from './storage';
-import {hrRows,responsible} from './personnel';
 import {leadMembers,leadMemberGuard} from './sales-leads';
 import {notice,addDay,dayAt} from './duties';
 import {trainingContext} from './training-context';
-export async function syncPersonnelTasks(){if(trainingContext.getStore())return;await syncStaffMissionTasks();const db=storage(),rows=await hrRows(),members=await leadMembers(),now=new Date().toISOString(),existing=(await db.prepare("SELECT * FROM duty_runs WHERE template_id='personnel'").all()).results as any[],wanted=new Set<string>();
+async function assignMissingManagers(rows:any[],members:any[]){
+ const waiting=new Set(rows.filter(row=>row.type==='hr_request'&&row.data.state==='manager').map(row=>row.data.memberId));
+ const eligible=rows.filter(row=>row.type==='hr_employee'&&row.data.state==='active'&&!row.data.managerId&&
+  (row.data.history||[]).length<500&&!waiting.has(row.data.memberId));
+ if(!eligible.length)return rows;
+ const db=storage(),bindings=await readManagerBindings(),directory=managerDirectory(rows,members,bindings,dayAt());
+ const actor={userId:'system:personnel-manager',name:'هم‌نفس',email:'',isAdmin:false,permissions:{read:[],write:[],eventStages:[]}};
+ const at=new Date().toISOString(),changes=[];
+ for(const row of eligible){
+  const {roleId,candidates}=directory.options(row.data.memberId,row.data.managerBasisConfirmed?row.data.managerBasisRole||'':'');
+  if(candidates.length!==1)continue;
+  const managerId=candidates[0].id;
+  directory.setManager(row.data.memberId,managerId);
+  changes.push({...row,data:{...row.data,managerId,managerSource:'role',managerBasisRole:roleId,history:[...(row.data.history||[]),
+   {mode:'personnel_manager',state:'active',at,actor:actor.userId,name:actor.name,notes:'تعیین مدیر مستقیم از روی نقش'}]}});
+ }
+ if(!changes.length)return rows;
+ const op=crypto.randomUUID();
+ await commitHr(actor,op,JSON.stringify(changes.map(row=>({id:row.id,managerId:row.data.managerId,roleId:row.data.managerBasisRole}))),rows,members,changes,'personnel_manager',[managerBindingGuard(db,op,bindings)]);
+ return hrRows();
+}
+
+export async function syncPersonnelTasks(){
+ if(trainingContext.getStore())return;
+ const db=storage(),members=await leadMembers(),rows=await assignMissingManagers(await hrRows(),members);
+ await syncStaffMissionTasks();
+ const now=new Date().toISOString(),existing=(await db.prepare("SELECT * FROM duty_runs WHERE template_id='personnel'").all()).results as any[],wanted=new Set<string>();
  const entries=rows.flatMap(r=>responsible(r,rows,members).map(mid=>({r,mid,alert:null as any})));
  for(const alert of contractAlerts(rows))for(const m of members.filter(internal)){let p:any;try{p=accessPermissions(JSON.parse(m.permissions||'{}'))}catch{continue}if(p.personnelRoles?.includes('hr'))entries.push({r:rows.find(r=>r.id===alert.id),mid:m.id,alert});}
  for(const alert of childStudyAlerts(rows))for(const m of members.filter(internal)){let p:any;try{p=accessPermissions(JSON.parse(m.permissions||'{}'))}catch{continue}if(m.id===alert.memberId||p.personnelRoles?.includes('hr'))entries.push({r:rows.find(r=>r.id===alert.employeeId),mid:m.id,alert:{...alert,study:true}});}

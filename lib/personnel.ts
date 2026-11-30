@@ -15,6 +15,7 @@ import {productionRoleDefault} from './production-people';
 import {accessPermissions} from './permissions';
 import {advanceMonth,workScheduleInUse} from './personnel-contract';
 import {cartableSearch} from './cartable-view';
+import {readManagerBindings,managerBindingGuard,managerDirectory,pendingManagerRequests} from './personnel-manager';
 import {storage} from './storage';
 import {AccessError,requireProfileAdmin} from './authorization';
 import {employeeDetails,employmentChanges,employmentModes,personnelBankAccount,personnelBankDetails} from './personnel-employment';
@@ -144,9 +145,43 @@ export async function applyPersonnel(u:Session,b:any){
  await commitHr(u,b.id,signature,rows,members,next,mode,provision?.statements||[]);return {saved:true,id:next.at(-1)!.id,memberId:next.at(-1)!.data.memberId,...(provision?{accountProvisioning:provision.summary}:{})};}
  if(['employee','assignment','delegate','policy','ruling','document','period','punch','request'].includes(mode)&&old&&mode!=='employee')hrFail('برای این عملیات رکورد تازه بسازید؛ سوابق پیشین حفظ می‌شوند.');
  if(mode==='request'&&b.kind==='family')hrFail('از فرم اعلام تغییر خانوادگی استفاده کنید.');
- if(mode==='employee'){
+ if(mode==='personnel_manager'){
+  role('hr');isType('hr_employee');
+  const source=b.managerSource;
+  if(source!=='manual'&&source!=='role')hrFail('روش تعیین مدیر را انتخاب کنید.');
+  const bindings=await readManagerBindings(),directory=managerDirectory(rows,members,bindings,dayAt());
+  const mid=d.memberId,oldManager=d.managerId||'',managerId=stxt(b.managerId??'',200);
+  let managerBasisRole='';
+  if(source==='role'){
+   const option=directory.options(mid,stxt(b.managerBasisRole??'',100));
+   managerBasisRole=option.roleId;
+   if(!option.roles.some(r=>r.id===managerBasisRole)||!option.superiorTitle)hrFail('نقش مبنای دارای نقش بالادست را انتخاب کنید.');
+   if(managerId?!option.candidates.some(candidate=>candidate.id===managerId):oldManager||option.candidates.length)hrFail('مدیر سیستمی از گزینه‌های فعال انتخاب شود.',409);
+  }else if(managerId&&!directory.manualPeople(mid).some(person=>person.id===managerId))hrFail('مدیر مستقیم را از میان همکاران ثبت‌شده انتخاب کنید.');
+  if(directory.createsCycle(mid,managerId))hrFail('تعیین این مدیر در زنجیرهٔ مدیران حلقه ایجاد می‌کند.');
+  const transfers=managerId===oldManager?[]:pendingManagerRequests(rows,mid);
+  if(transfers.length){
+   const reviewed=b.managerTransfers;
+   if(!managerId||!Array.isArray(reviewed)||reviewed.length!==transfers.length||
+    transfers.some(row=>!reviewed.some(item=>item?.id===row.id&&item.revision===row.revision))){
+    hrFail('درخواست‌های باز را بازبینی و انتقال آن‌ها به مدیر جدید را تأیید کنید.',409);
+   }
+  }
+  d={...d,managerId,managerSource:source==='manual'&&!managerId?'':source,managerBasisRole,managerBasisConfirmed:source==='role'};
+  const prospective=rows.map(row=>row.id===id?{...row,data:d}:row);
+  if(transfers.some(row=>!responsible(row,prospective,members).length))hrFail('مدیر جدید یا جانشینش نمی‌تواند یکی از درخواست‌های باز را بررسی کند.',409);
+  for(const row of transfers){
+   const next=history(row.data,row.data);
+   Object.assign(next.history.at(-1),{managerTransfer:{from:oldManager,to:managerId}});
+   put(row,next);
+  }
+  financialExtra=[managerBindingGuard(db,b.id,bindings)];
+ }else if(mode==='employee'){
   role('hr');if(Object.hasOwn(b,'productionEligible')&&typeof b.productionEligible!=='boolean')hrFail('وضعیت قابل تخصیص به تولید باید بله یا خیر باشد.');type='hr_employee';if(old&&old.type!==type)hrFail('نوع رکورد نامعتبر است.');const provisional=old?.data.memberId?.startsWith('person:')&&!members.some(m=>m.id===old.data.memberId),mid=provisional?sreq(b.memberId):member(sreq(b.memberId)),m=members.find(m=>m.id===mid)||(provisional?{id:mid,name:sreq(b.name||old?.data.name,100),permissions:'{}',status:'active'}:undefined);if(old&&old.data.memberId!==mid)hrFail('حساب متصل قابل تعویض نیست.');if(rows.some(r=>r.type===type&&r.id!==id&&r.data.memberId===mid))hrFail('حساب یا کد پرسنلی تکراری است.',409);
-  const managerId=b.managerId?sreq(b.managerId):'';if(managerId&&!members.some(m=>m.id===managerId&&internal(m))&&!rows.some(r=>r.type==='hr_employee'&&r.data.memberId===managerId&&r.data.state!=='disabled'))hrFail('مدیر مستقیم را از اشخاص ثبت‌شده انتخاب کنید.');if(managerId===mid)hrFail('مدیر مستقیم باید شخص دیگری باشد.');let cursor=managerId;const seen=new Set([mid]);while(cursor){if(seen.has(cursor))hrFail('زنجیره مدیران حلقه دارد.');seen.add(cursor);cursor=rows.find(r=>r.type==='hr_employee'&&r.data.memberId===cursor)?.data.managerId||'';}
+  const managerId=Object.hasOwn(b,'managerId')?stxt(b.managerId??'',200):d.managerId||'';
+  if(old&&managerId!==(d.managerId||'')&&pendingManagerRequests(rows,mid).length)hrFail('تغییر مدیر را از بخش مدیر مستقیم انجام دهید تا انتقال درخواست‌های باز تأیید شود.',409);
+  if(managerId!==(d.managerId||'')){d.managerSource=managerId?'manual':'';d.managerBasisRole='';d.managerBasisConfirmed=false;}
+  if(managerId&&!members.some(m=>m.id===managerId&&internal(m))&&!rows.some(r=>r.type==='hr_employee'&&r.data.memberId===managerId&&r.data.state!=='disabled'))hrFail('مدیر مستقیم را از اشخاص ثبت‌شده انتخاب کنید.');if(managerId===mid)hrFail('مدیر مستقیم باید شخص دیگری باشد.');let cursor=managerId;const seen=new Set([mid]);while(cursor){if(seen.has(cursor))hrFail('زنجیره مدیران حلقه دارد.');seen.add(cursor);cursor=rows.find(r=>r.type==='hr_employee'&&r.data.memberId===cursor)?.data.managerId||'';}
   const start=sday(b.start),end=b.end?sday(b.end):'';if(end&&end<start)hrFail('تاریخ پایان قبل از شروع است.');if(old&&(start!==d.start||end!==d.end))assertUnlocked(rows,mid,'0001-01-01','9999-12-31');if(b.active===false||end){const assigned:any=await storage().prepare("SELECT id FROM flow_entities WHERE type='asset_item' AND json_extract(data,'$.holderKind')='employee' AND json_extract(data,'$.holderId')=? LIMIT 1").bind(mid).first();if(assigned)hrFail('ابتدا اموال امانی فرد را برگشت و تسویه اموال ترک کار را تأیید کنید.',409);const priorCustody:any=await storage().prepare("SELECT id FROM flow_entities WHERE type='asset_item' AND EXISTS(SELECT 1 FROM json_each(data,'$.history') WHERE json_extract(value,'$.holderKind')='employee' AND json_extract(value,'$.holderId')=?) LIMIT 1").bind(mid).first();if(priorCustody&&!await storage().prepare("SELECT id FROM flow_entities WHERE type='asset_clearance' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.state')='cleared'").bind(mid).first())hrFail('تأیید اموال‌دار برای تسویه اموال این فرد لازم است.',409);}const opening=integer(b.leaveMinutes??d.leaveMinutes??0,0,1000000),openingAsOf=Object.hasOwn(b,'leaveOpeningAsOf')?(b.leaveOpeningAsOf?sday(b.leaveOpeningAsOf):''):d.leaveOpeningAsOf||'';
   if(openingAsOf&&(openingAsOf<start||openingAsOf>dayAt()||end&&openingAsOf>end))hrFail('تاریخ مانده اولیه مرخصی باید در دوره همکاری و تا امروز باشد.');
   if(old&&d.leaveOpeningAsOf&&!openingAsOf)hrFail('تاریخ مانده اولیه ثبت‌شده را با تاریخ معتبر جدید اصلاح کنید؛ حذف تاریخ باعث دوباره‌شماری اعتبار می‌شود.');

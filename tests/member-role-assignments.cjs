@@ -278,6 +278,29 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.deepEqual(centralRecords.map(record=>record.parent),[null,null,null],'Role deduplication preserves existing warehouse identities and hierarchy');
  console.log('PASS automatic named roles, two isolated warehouse homes, separate stock and cartables, rename, warehouse scope validation, managed quarantine and transferred stock.');
  assert.deepEqual(sql.prepare('SELECT * FROM password_accounts WHERE member_id=?').get('worker'),credential,'role updates preserve login credentials');cookieValues[passwordAuth.cookieName]='';
+ const superior=actor('department-head'),specialist=actor('new-specialist');
+ const approvedProfileFor=(id,name)=>{
+  const recordId=fixture(sql,name,now),row=sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(recordId);
+  sql.prepare('UPDATE flow_entities SET data=? WHERE id=?').run(JSON.stringify({...JSON.parse(row.data),memberId:id,managerId:''}),recordId);
+  return recordId;
+ };
+ approvedProfileFor('department-head','Department head');
+ const specialistProfile=approvedProfileFor('new-specialist','New specialist');
+ const assignProfile=async(memberId,profileId)=>{
+  const lookup=await get(admin,memberId);assert.equal(lookup.status,200);
+  const person=(await lookup.json()).selected,allocation={mode:'preview',memberId,revision:person.memberRevision,
+   assignmentRevision:person.assignmentRevision,bindings:[{profileId}],legacyMode:'keep',reason:'Department reporting'};
+  const proposal=await preview(allocation);
+  const {r}=await save(allocation,proposal);
+  assert.equal(r.status,200,await r.clone().text());
+  assert.equal((await r.json()).followupPending,false);
+ };
+ const specialistManager=()=>JSON.parse(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(specialistProfile).data);
+ await assignProfile('new-specialist','hospital-sales');
+ assert.equal(specialistManager().managerId,'','unfilled upper role keeps the employee unassigned');
+ await assignProfile('department-head','sales-manager');
+ assert.equal(specialistManager().managerId,'department-head','assigning the superior updates previously unassigned subordinates');
+ assert.equal(specialistManager().managerSource,'role');
  const reset=load('lib/reset-contract.ts');assert.ok(reset.resetFlowPreserved.includes('member_role_assignment'));
  console.log('PASS role assignment: actual profiles, multi-role/scopes, legacy keep/reviewed replace/removal, protected admin, HTTP/MCP authorization/CSRF/CAS/idempotency/rollback, open work and dependencies, account-editor bypass, credentials and historical source preservation, reset metadata.');
 })().catch(e=>{console.error(e);process.exitCode=1});

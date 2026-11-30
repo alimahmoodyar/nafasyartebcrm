@@ -175,6 +175,9 @@ export async function saveMemberRoles(ctx:Context,b:any){
  if(p.before.assetRoles?.includes('custodian')!==p.after.assetRoles?.includes('custodian')){
   try{const {syncAssetTasks}=await import('./assets-tasks');await syncAssetTasks();const {syncAssetWorkflowTasks}=await import('./asset-workflow-tasks');await syncAssetWorkflowTasks();}catch{followupPending=true;}
  }
+ if(personnelStaff(p.member)){
+  try{const {syncPersonnelTasks}=await import('./personnel-tasks');await syncPersonnelTasks();}catch{followupPending=true;}
+ }
  return {saved:true,memberId:p.member.id,followupPending};
 }
 export function publicRolePreview(p:Awaited<ReturnType<typeof previewMemberRoles>>){return {previewToken:p.previewToken,removed:p.removed,added:p.added,openWork:p.openWork,blocked:p.blocked,hasLegacy:p.hasLegacy,programs:p.programs,bindings:p.bindings,before:p.before,after:p.after,policyVersion};}

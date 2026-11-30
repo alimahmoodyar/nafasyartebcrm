@@ -17,3 +17,27 @@
 .hr-administration .hr-create-profile svg{flex:none}
 .hr-administration [aria-labelledby="hr-personnel-form-title"]{scroll-margin-top:140px}
 .attendance-month{display:grid;gap:1rem}.attendance-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}.attendance-grid button{background:var(--card,#fff);color:inherit;border:1px solid #dce3eb;border-radius:8px;min-height:4rem;padding:.25rem;cursor:pointer}.attendance-grid small{display:block;font-size:clamp(.61rem,2vw,.8rem)}.attendance-grid .holiday{color:#9b3943;background:#fff5f5}.attendance-grid button[aria-pressed=true]{outline:2px solid #087d62}.attendance-grid button:disabled{opacity:.45}
+
+.leave-review{width:min(100%,780px);min-width:0;margin-inline:auto;padding:clamp(14px,3vw,24px);display:grid;gap:16px;text-align:start;overflow-wrap:anywhere}
+.leave-review-heading{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.leave-review :is(h2,h3,p,dl){margin:0}
+.leave-review h2:focus{outline:none}
+.leave-review-heading p,.leave-review dt{color:var(--muted)}
+.leave-review-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px;background:var(--surface-soft,#f4f7fa);border-radius:12px}
+.leave-review dd{margin:3px 0 0;font-weight:600}
+.leave-review-reason p,.leave-review-note{white-space:pre-wrap}
+.leave-review-form,.leave-review-form .field{display:grid;gap:8px;min-width:0}
+.leave-review textarea{width:100%;min-height:70px;resize:vertical}
+.leave-review-actions{display:flex;flex-wrap:wrap;gap:8px}
+.leave-review :is(button,summary){min-height:44px}
+.leave-review summary{cursor:pointer;padding:10px 0}
+@media(max-width:560px){
+ .leave-review{gap:12px}
+ .leave-review-facts{padding:10px;gap:10px}
+ .leave-review-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .leave-review-actions .btn{white-space:normal}
+}
+
+.hr-manager-settings,.hr-manager-form{display:grid;gap:12px;min-width:0}
+.hr-manager-form fieldset{min-width:0;overflow-wrap:anywhere;border:1px solid var(--border);border-radius:12px;padding:12px}
+.hr-manager-settings .panelhead,.hr-manager-settings .tools{flex-wrap:wrap;gap:8px}

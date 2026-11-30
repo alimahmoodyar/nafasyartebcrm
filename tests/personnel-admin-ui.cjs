@@ -3,7 +3,7 @@ const listeners=new Map();let confirmDecision=true;const win={confirm:()=>confir
 const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,postReply=null,calls=[];
 const react={...React,useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef:init=>{const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect:(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old[j]))effects.push(fn);slots[i]=deps}};
 function leaf(name){return leaves[name]||(leaves[name]=function TestLeaf(){return null})}
-function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});if(n.startsWith('./')||n.includes('components/')||n.startsWith('./')&&/(warehouse-(hub|returns-panel|stock-panel)|personal-home|production-panel|material-flow)\.tsx$/.test(file))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(fs.existsSync(p+'.ts')?p+'.ts':p+'.tsx')},fetch:async (url,options={})=>{calls.push({url,...options});return options.method?postReply||reply:reply},crypto:webcrypto,URL,URLSearchParams,Date,Intl,JSON,Map,Set,BigInt,console,window:win,Event,CustomEvent,localStorage:{getItem:()=>JSON.stringify(['sales','flow','inventory','batch','fulfillment','personnel']),setItem(){}}},{filename:file});return exports;}
+function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});if(n.startsWith('./')||n.includes('components/')||n.startsWith('./')&&/(warehouse-(hub|returns-panel|stock-panel)|personal-home|production-panel|material-flow)\.tsx$/.test(file))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(fs.existsSync(p+'.ts')?p+'.ts':p+'.tsx')},fetch:async (url,options={})=>{calls.push({url,...options});return options.method?postReply||reply:reply},crypto:webcrypto,URL,URLSearchParams,Date,Intl,JSON,Map,Set,BigInt,console,window:win,Event,CustomEvent,AbortController,localStorage:{getItem:()=>JSON.stringify(['sales','flow','inventory','batch','fulfillment','personnel']),setItem(){}}},{filename:file});return exports;}
 
 
 
@@ -13,6 +13,7 @@ function load(file){file=path.resolve(root,file);if(cache[file])return cache[fil
 
 const {PersonnelAdminPanel}=load('components/trace/personnel-admin-panel.tsx');
 const {PersonnelBankFields}=load('components/trace/personnel-bank-fields.tsx');
+const {PersonnelManagerPanel}=load('components/trace/personnel-manager-panel.tsx');
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[],text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
 const fixture={roles:['hr'],members:[{id:'alice',name:'علی'},{id:'manager',name:'مدیر'}],records:[{id:'employee',type:'hr_employee',revision:1,created:'2026-11-16T07:00:00Z',data:{memberId:'alice',name:'علی',code:'P1',state:'active',unit:'اداری',title:'کارشناس',employment:'ساعتی',managerId:'manager',start:'2026-01-01'}},{id:'contract',type:'hr_contract',revision:1,data:{memberId:'alice',title:'قرارداد',contractKind:'fixed',start:'2026-01-01',end:'2026-12-01',state:'draft'}}],contractAlerts:[{id:'contract',memberId:'alice',name:'علی',end:'2026-12-01',days:15}],contacts:[]};
 const navigation=[];function tree(props={onNavigate:section=>navigation.push(section)}){cursor=0;return PersonnelAdminPanel(props)}function flush(){const f=effects;effects=[];for(const fn of f)fn()}const idle=()=>new Promise(r=>setImmediate(r));
@@ -71,5 +72,27 @@ function button(t,name){const b=nodes(t).find(n=>n.type==='button'&&text(n).incl
   else{assert.match(content,/اطلاعات پایه پرونده تأیید/);if(outcome==='created')assert.match(content,/حساب شخصی ساخته شد/);if(outcome==='linked')assert.match(content,/حساب شخصی قبلی متصل است/);if(outcome.startsWith('needs_')){assert.match(content,/حساب جدید ساخته نشد/);assert.ok(!content.includes('حساب شخصی ساخته شد'));}if(outcome==='refresh-failure')assert.match(content,/دریافت فهرست تازه انجام نشد/);else assert.equal(button(feedback(t),'اطلاعات تأیید شده است').props.disabled,true);}
   assert.match(text(t),/پرونده ناقص است/,'base approval does not declare documents complete');
  }
+ slots=[];cursor=0;effects=[];calls=[];
+ reply={ok:true,json:async()=>({revision:9,managerId:'manual',source:'manual',roleId:'',people:[{id:'manual',name:'مدیر فعلی'}],
+  suggestions:[{id:'hospital-sales',title:'کارشناس بیمارستانی',superiorTitle:'مدیر فروش',candidates:[{id:'m1',name:'مدیر اول'},{id:'m2',name:'مدیر دوم'}]},
+   {id:'home-service',title:'کارشناس خدمات خانگی',superiorTitle:'مدیر خدمات',candidates:[]}],
+  pending:[{id:'leave',revision:6,title:'مرخصی استحقاقی',start:'2026-11-30'}]})};
+ let decision;const managerView=()=>{cursor=0;return PersonnelManagerPanel({employee:{id:'employee',revision:9},accountId:'hr',currentName:'مدیر فعلی',busy:false,onSave:async (body)=>{decision=body}})};
+ const selectField=(tree,title)=>nodes(nodes(tree).find(n=>n.type==='label'&&text(n).startsWith(title))).find(n=>n.type==='select');
+ t=managerView();flush();await idle();t=managerView();
+ assert.match(text(t),/مدیر فعلی.*دستی/);
+ assert.equal(button(t,'استفاده از مدیر سیستمی').props.disabled,true);
+ selectField(t,'نقش مبنای تعیین مدیر').props.onChange({target:{value:'hospital-sales'}});
+ t=managerView();button(t,'استفاده از مدیر سیستمی').props.onClick();t=managerView();
+ selectField(t,'مدیر سیستمی').props.onChange({target:{value:'m2'}});
+ t=managerView();nodes(t).find(n=>n.type==='textarea').props.onChange({target:{value:'تأیید ساختار فروش'}});
+ t=managerView();assert.match(text(t),/مرخصی استحقاقی/);
+ assert.equal(button(t,'ثبت مدیر مستقیم').props.disabled,true);
+ nodes(t).find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
+ assert.equal(decision,undefined);
+ nodes(t).find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
+ t=managerView();nodes(t).find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
+ assert.deepEqual(JSON.parse(JSON.stringify(decision)),{mode:'personnel_manager',recordId:'employee',revision:9,managerSource:'role',
+  managerBasisRole:'hospital-sales',managerId:'m2',notes:'تأیید ساختار فروش',managerTransfers:[{id:'leave',revision:6}]});
  console.log('PASS HR administration UI: contract payload, role denial, pending/saved/error approval feedback, account outcomes and refresh failure');
 })().catch(e=>{console.error(e);process.exitCode=1});

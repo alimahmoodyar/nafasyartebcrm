@@ -1,6 +1,7 @@
 'use client';
 import {PersonnelMobileNavigation,PersonnelNavigation,PersonnelRequestPicker} from './personnel-navigation';
 import {PayrollWorkspace} from './payroll-workspace';
+import {PersonnelLeaveReview} from './personnel-leave-review';
 import {StaffMissionsPanel} from './staff-missions-panel';
 import {contractSalaryLabel} from '@/lib/personnel-contract-salary';
 import {PersonnelBankFields} from './personnel-bank-fields';
@@ -36,11 +37,12 @@ const minutes=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?Math.floor(n/
 const leaveDays=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('fa-IR',{maximumFractionDigits:3})+' روز کاری':'قابل محاسبه نیست';
 const paidTotal=(payments:unknown)=>{if(!Array.isArray(payments)||payments.some(p=>typeof p?.amount!=='string'||!/^\d{1,18}$/.test(p.amount)))return undefined;return String(payments.reduce((n,p)=>n+BigInt(p.amount),BigInt(0)))};
 const repaymentBalance=(payments:unknown,recovered:unknown)=>{const paid=paidTotal(payments);if(paid===undefined||typeof recovered!=='string'||!/^\d{1,18}$/.test(recovered)||BigInt(recovered)>BigInt(paid))return undefined;return String(BigInt(paid)-BigInt(recovered))};
-export function PersonnelPanel({demo=false,targetId='',initialManagementView,onNavigate}:{demo?:boolean;targetId?:string;initialManagementView?:'hr_payroll'|'advances';onNavigate?:(section:string,target?:string)=>void}){
+export function PersonnelPanel({demo=false,targetId='',initialManagementView,onNavigate,onBack}:{demo?:boolean;targetId?:string;initialManagementView?:'hr_payroll'|'advances';onNavigate?:(section:string,target?:string)=>void;onBack?:()=>void}){
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[view,setView]=useState(initialManagementView==='hr_payroll'?'payroll':initialManagementView||targetId==='management:'?'management':targetId==='hr-admin:'?'hr_admin':targetId.startsWith('mission:')||targetId==='missions:'?'personal_missions':'personal_home'),[managementView,setManagementView]=useState<string>(initialManagementView||'hr_request'),[selected,setSelected]=useState(''),[mode,setMode]=useState(''),[form,setForm]=useState<any>(()=>requestDefaults()),[op,setOp]=useState(''),[evidence,setEvidence]=useState<File|null>(null),[from,setFrom]=useState(''),[to,setTo]=useState(''),[query,setQuery]=useState(''),[owner,setOwner]=useState('all'),[queue,setQueue]=useState(false),[leaveMonth,setLeaveMonth]=useState(()=>localDay()),[leaveMonthLoading,setLeaveMonthLoading]=useState(false);
  const [requestFilter,setRequestFilter]=useState('all'),[shiftEditor,setShiftEditor]=useState<string>();
  const loadSequence=useRef(0),leaveLoadSequence=useRef(0);
- const backRef=useWorkspaceBack(()=>{if(!busy)setSelected('')},!demo&&!!selected);
+ const linkedLeave=targetId&&data?.records.find((record:any)=>record.id===targetId&&record.type==='hr_request'&&record.data.kind==='leave'&&record.data.memberId!==data.me);
+ const backRef=useWorkspaceBack(()=>{if(!busy)setSelected('')},!demo&&!!selected&&!linkedLeave);
  async function load(month=leaveMonth){if(demo)return;const sequence=++loadSequence.current,q=new URLSearchParams();if(from)q.set('from',from);if(to)q.set('to',to);if(month)q.set('leaveMonth',month);try{const r=await fetch('/api/personnel?'+q,{cache:'no-store',headers:data?.accountId?{'x-assistant-account':data.accountId}:undefined}),j:any=await r.json();if(sequence!==loadSequence.current)return;if(!r.ok)throw Error(j.error);if(data?.accountId&&j.accountId&&j.accountId!==data.accountId)throw Error('حساب ورود تغییر کرده است؛ صفحه را تازه کنید.');setData(j);setError('')}catch(e){if(sequence===loadSequence.current)throw e}}
  async function loadLeaveMonth(month:string){const sequence=++leaveLoadSequence.current;setLeaveMonth(month);setLeaveMonthLoading(true);try{await load(month)}catch(e){setError((e as Error).message)}finally{if(sequence===leaveLoadSequence.current)setLeaveMonthLoading(false)}}
  useEffect(()=>{void load().catch(e=>setError(e.message))},[demo]);
@@ -65,6 +67,17 @@ export function PersonnelPanel({demo=false,targetId='',initialManagementView,onN
  if(view==='payroll'&&data)return <PayrollWorkspace data={data} initialShiftId={shiftEditor} initialPeriodId={targetId.startsWith('payroll:')?targetId.slice(8):''} initialSlipId={data.records.find((r:any)=>r.id===targetId&&r.type==='hr_payroll'&&r.data.memberId!==data.me)?.id||''} onSaved={load} onBack={()=>{setShiftEditor(undefined);setView('management')}}/>;
  if(view==='hr_admin')return <PersonnelAdminPanel initialTargetId={targetId} onBack={()=>setView('management')} onNavigate={section=>section==='payroll'?setView('payroll'):onNavigate?.(section)}/>;
  if(!data)return <div className="panel inside"><p role={error?'alert':'status'}>{error||'در حال دریافت پرتال…'}</p><RefreshButton retry={!!error} className="btn" onRefresh={()=>load().catch(e=>setError(e.message))} /></div>;
+ const leaveReview=linkedLeave||(view==='management'&&r?.type==='hr_request'&&d.kind==='leave'&&!own?r:undefined);
+ if(leaveReview){
+  const {id,data:request,reviewers}=leaveReview;
+  const canReview=['manager','hr','substitute'].includes(request.state)&&request.memberId!==data.me&&request.createdBy!==data.accountId&&
+   (reviewers.includes(data.me)||request.state==='hr'&&data.admin);
+  return <div ref={linkedLeave?undefined:backRef}>
+   <PersonnelLeaveReview key={id} record={leaveReview} name={member(request.memberId)} accountId={data.accountId} canReview={canReview}
+    attachments={data.records.filter((file:any)=>file.type==='hr_file'&&file.data.caseId===id)}
+    onSaved={load} onBack={linkedLeave?onBack:()=>setSelected('')} backLabel={linkedLeave?'بازگشت به کارتابل':'بازگشت به فهرست'}/>
+  </div>;
+ }
  const self=data.records.find((x:any)=>x.type==='hr_employee'&&x.data.memberId===data.me),balance=data.balances.find((x:any)=>x.memberId===data.me),summary=data.summaries.find((x:any)=>x.memberId===(owner==='all'?data.me:owner)),leaveSummary=data.leaveSummary?.memberId===data.me?data.leaveSummary:undefined;
  const personal=view.startsWith('personal_'),ownRequests=data.records.filter((x:any)=>x.type==='hr_request'&&x.data.memberId===data.me),canManage=data.admin||data.roles.length>0||data.managementInbox?.enabled;
  const pendingRequests=ownRequests.filter((request:any)=>['manager','substitute','hr','review','finance','payable','partial'].includes(request.data.state));
