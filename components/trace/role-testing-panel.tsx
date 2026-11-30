@@ -114,8 +114,8 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
    section:row.kind==='position'?row.source.section:
     hospitalProfile&&row.source.data?.hospitalWorkflow?'hospital':'tasks',
    target:row.kind==='position'?row.source.target:
-    hospitalProfile&&row.source.data?.hospitalWorkflow?hospitalTaskTarget(row.source):undefined,
-  })):snapshot.work.map(row=>({...row,reference:row.sourceId}));
+    hospitalProfile&&row.source.data?.hospitalWorkflow?hospitalTaskTarget(row.source):row.id,
+  })):snapshot.work.filter(row=>row.state!=='awaiting_other_reviewer').map(row=>({...row,reference:row.sourceId}));
   const selectedWarehouseTitle=!assigned&&id==='central-store'&&user.profileReview?.warehouseId?user.profileReview.title:null;
   const home={profile:selectedWarehouseTitle?{...snapshot.profile,title:selectedWarehouseTitle}:snapshot.profile,work,loading:assigned?!!assigned.loading:loading,error:assigned?assigned.error:error,
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};

@@ -68,6 +68,7 @@ export async function memberCartable(user:Session,request?:Request){
 
 export function taskRoles(data:any,roles:RoleProfile[],bindings:{profileId:string;warehouseIds?:string[]}[]=[]):string[]{
  if(data.cartableRole)return data.cartableRole==='personal'?[]:[data.cartableRole];
+ if(data.projectDailyWorkflow)return roles.some(role=>role.id==='production-worker')?['production-worker']:[];
  if(data.assetDeclaration)return data.sourceSection==='assets'?['custodian']:[];
  if(data.positionName==='پرتال شخصی')return [];
  if(data.assetWorkflow)return ['custodian'];

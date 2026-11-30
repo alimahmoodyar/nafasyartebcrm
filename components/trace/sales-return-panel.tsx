@@ -10,7 +10,7 @@ const notes:Record<string,string>={review:'شرح تماس و علت احتما�
 const prompts:Record<string,string>={settle:'با تأیید، تا سقف بدهی از حساب نماینده کم می‌شود و مازاد به مالی ارجاع می‌شود.',reserve:'یک دستگاه سالم از همین مدل رزرو می‌شود. موجودی ناموجود در کارتابل باز می‌ماند.',dispatch:'حوالهٔ جایگزین برای ارسال جداگانه به انبار ارجاع می‌شود.'};
 
 export function SalesReturnPanel({targetId='',demo=false}:{targetId?:string;demo?:boolean}){
- const [data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [action,setAction]=useState<{row:any;mode:ReturnAction;id:string;fileId?:string}|null>(null);
  async function load(){
   try{
@@ -44,12 +44,13 @@ export function SalesReturnPanel({targetId='',demo=false}:{targetId?:string;demo
    }
    const response=await fetch('/api/sales/returns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    if(!response.ok)throw Error((await response.json() as {error:string}).error);
-   setAction(null);await load();
+   window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+   setMessage('مرحلهٔ مرجوعی ثبت شد.');setAction(null);await load();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  if(demo)return <p className="notice">برای مشاهده پرونده مرجوعی، محیط شرکت یا آزمایش نقش را باز کنید.</p>;
  return <section className="panel"><div className="panelhead"><h2>مرجوعی دستگاه</h2><button type="button" className="btn" disabled={busy} onClick={()=>{setError('');void load();}}>تازه‌سازی</button></div>
- <div className="inside">{error&&<p className="notice error" role="alert">{error}</p>}{data&&!data.items.length&&<p className="empty">پرونده‌ای در این کارتابل پیدا نشد.</p>}
+ <div className="inside">{message&&<p role="status" className="notice">{message}</p>}{error&&<p className="notice error" role="alert">{error}</p>}{data&&!data.items.length&&<p className="empty">پرونده‌ای در این کارتابل پیدا نشد.</p>}
  {data?.items.map((row:any)=><article data-pair-row={JSON.stringify(row.id)} className="flow-card" key={row.id}>
   <h3>{row.buyer} · <bdi>{row.serial}</bdi></h3><p>{row.status} · {row.resolution==='replacement'?'دستگاه جایگزین':'عودت وجه'}</p><p>{row.reason}</p>
   {row.waybill&&<p>بارنامه <bdi>{row.waybill.number}</bdi> · <a className="link" href={'/api/sales/files?id='+encodeURIComponent(row.waybill.fileId)}>{row.waybill.filename}</a></p>}

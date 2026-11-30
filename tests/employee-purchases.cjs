@@ -21,7 +21,7 @@ seed('material-known','material',{name:'Known',code:'123',unit:'عدد'});
 const intake=load('app/api/employee-purchases/route.ts'),domain2=load('lib/employee-purchases.ts');
 const body=(extra={})=>({id:crypto.randomUUID(),mode:'create',revision:0,confirmed:true,kind:'goods',title:'New test item',quantity:'2',unitName:'عدد',timing:'normal',...extra});
 async function call(u,b){return ctx.run(u,()=>intake.POST(req('/api/employee-purchases',b)));}
-const read=u=>ctx.run(u,()=>intake.GET(req('/api/employee-purchases')));
+const read=(u,id='')=>ctx.run(u,()=>intake.GET(req('/api/employee-purchases'+(id?'?requestId='+id:''))));
 const row=id=>{const r=sql.prepare('SELECT * FROM flow_entities WHERE id=?').get(id);return {...r,data:JSON.parse(r.data)}};
 (async()=>{
 const search=await ctx.run(alice,()=>intake.GET(req('/api/employee-purchases?search=Known')));assert.equal(search.status,200,await search.clone().text());assert.equal((await search.json()).materials[0].id,'material-known');
@@ -35,6 +35,8 @@ assert.equal((await call(manager,body({mode:'approve',requestId:id,revision:1,qu
 assert.equal((await call(manager,body({mode:'approve',requestId:id,revision:1}))).status,409);
 assert.equal((await call(alice,body({requestId:id,revision:2}))).status,400);
 r=await call(alice,body({materialId:'material-known'}));assert.equal(r.status,200);const known=(await r.json()).id;assert.equal(row(known).data.state,'warehouse');
+assert.deepEqual((await (await read(alice,id)).json()).requests.map(row=>row.id),[id]);
+assert.deepEqual((await (await read(bob,id)).json()).requests,[]);
 r=await call(manager,body());assert.equal(r.status,200);assert.equal(row((await r.json()).id).data.state,'procurement');
 assert.equal((await call(alice,body({kind:'service',expected:''}))).status,400);assert.equal((await call(alice,body({timing:'urgent',notes:''}))).status,400);assert.equal((await call(alice,body({timing:'date',due:'2026-02-30'}))).status,400);
 const forbidden=await call(external,body());assert.equal(forbidden.status,403);assert.equal(sql.prepare('SELECT COUNT(*) n FROM inventory_balances').get().n,0);

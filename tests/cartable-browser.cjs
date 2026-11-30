@@ -12,12 +12,14 @@ samplePdf+='xref\n0 7\n0000000000 65535 f \n'+pdfOffsets.map(offset=>String(offs
 (async()=>{
  const entry=path.join(out,'fixture.tsx');fs.writeFileSync(entry,String.raw`
 import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';import {BoothIntakeLink} from '${root.replaceAll('\\','/')}/components/trace/booth-intake-link.tsx';import {EventDirectory} from '${root.replaceAll('\\','/')}/components/trace/event-directory.tsx';import '${root.replaceAll('\\','/')}/app/events/events.css';
+import {ProjectDailyWork} from '${root.replaceAll('\\','/')}/components/trace/project-daily-work.tsx';
 const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false,eventManager=false;
 import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-catalogs.tsx';import '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-public.css';
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
 const boothEvent={id:'event-test',revision:1,name:'نمایشگاه نمونه',brief:'غرفه تست',place:'تهران',managerName:'مسئول',team:['me'],start:'2026-11-29',end:'2026-11-30'};
 const eventPeople=[{id:'event-owner',name:'سارا کریمی',unit:'فروش'},{id:'booth-worker',name:'علی رستمی',unit:'بازاریابی'}];
-let eventSaved:any;
+let eventSaved:any,projectReport:any;
+const work={id:'work-1',unitId:'unit-1',unitTitle:'تجهیز اول',description:'مونتاژ همین قطعه',memberId:'me',memberName:'کارگر آزمون',day:'2026-11-30',state:'open',target:null,reports:[]};
 const fieldRecord:any={id:'field-1',type:'hr_request',revision:1,reviewers:['me'],data:{kind:'field_work',state:'field_planned',memberId:'me',start:'2026-11-30',description:'حضور در غرفه',fieldPlaces:{start:'نمایشگاه نمونه',end:'نمایشگاه نمونه'}}};
 const leaveTask={id:'duty-leave',assignee:'me',supervisor:'boss',state:'open',revision:1,due:'2026-12-02',data:{title:'بررسی مرخصی',sourceSection:'personnel',sourceId:'leave-1',recordId:'leave-1',personnelWorkflow:true,personnelLeaveReview:true}};
 const works=[{id:'first',title:'بررسی انتقال قالب بدنه دستگاه',sourceId:'AM-000123',section:'assets',target:'asset-1'},{id:'second',title:'پیگیری رسید دستگاه تست',sourceId:'AM-000124',section:'assets',target:'asset-2'},{id:'long',title:'تسویه اموال و بررسی کالای دارای توضیحات طولانی برای کنترل نمایش متن و حفظ دکمه در صفحه موبایل',sourceId:'ABC'.repeat(28),section:'assets',target:'asset-3'}];
@@ -31,6 +33,12 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   }else data={accountId:'local:me',me:'me',admin:false,today:'2026-11-30',roles:[],records:[fieldRecord],members:[]};
  }else if(options.method==='POST'){leave.data.state='hr';leave.revision++;leave.reviewers=['hr'];data={saved:true,id:leave.id};}
  else data={accountId:'local:me',me:'me',admin:false,roles:[],records:[leave],members:[{id:'worker',name:'کارمند نمونه'}]};
+}else if(url.pathname==='/api/project-work'){
+ if(options.method==='POST'){projectReport=JSON.parse(options.body);data={saved:true};}
+ else{
+  check(url.searchParams.get('projectId')==='build:project-1','Cartable selects the exact project');
+  data={me:'me',projects:[{id:'build:project-1',revision:projectReport?3:2,data:{title:'پروژهٔ ساخت آزمون',customer:'مشتری آزمون',units:[{id:'unit-1'}],due:'2026-12-01',dailyWorks:[projectReport?{...work,state:'done'}:work,{...work,id:'work-2',description:'کار مجاور'}]}}]};
+ }
 }else if(url.pathname==='/api/events'){
  const search=url.searchParams.get('search');
  if(search)data={people:eventPeople.filter(person=>person.name.includes(search))};
@@ -59,7 +67,7 @@ check(match.querySelector('img')?.getAttribute('src')==='/brand/nafasyar-icon.sv
 check(calls.some(c=>c.url==='/api/inbox?view=directory&channel=direct'),'Direct messages use the account directory');
 button('بازگشت به کارها').click();await wait(()=>document.querySelectorAll('.cartable-row').length===3);
 }
-personal=true;render('personal');await wait(()=>document.querySelector('.cartable-row h3')?.textContent==='بررسی مدارک مال');(document.querySelector('.cartable-open') as HTMLButtonElement).click();await wait(()=>document.querySelector('[role="dialog"]'));check(!!button('باز کردن فرم انجام کار'),'Existing domain form remains accessible from task details');button('باز کردن فرم انجام کار').click();await wait(()=>!document.querySelector('[role="dialog"]'));check(JSON.stringify(navigation.at(-1))===JSON.stringify(['assets','asset-1']),'Personal task opens the existing source form');check(!calls.some(c=>c.method==='POST'),'Browsing, searching and opening work must not save data');check(!(window as any).fixtureError,(window as any).fixtureError||'');personal=false;active=roles[0];const reads=calls.filter(c=>c.url==='/api/tasks').length;app.render(<RoleTaskTools key="tools" accountId="fixture" profileId="custodian" onNavigate={(...args)=>navigation.push(args)}/>);await wait(()=>document.querySelector('.role-task-tools summary'));await sleep(100);check(calls.filter(c=>c.url==='/api/tasks').length===reads,'Collapsed profile tools fetched full task data');(document.querySelector('.role-task-tools summary') as HTMLElement).click();await wait(()=>button('یادداشت‌های دریافت کالا'));check(!button('نظارت مدیریتی')&&!button('تحویل خرید و خدمات'),'Profile tools leaked capabilities');button('یادداشت‌های دریافت کالا').click();check(JSON.stringify(navigation.at(-1))===JSON.stringify(['tasks','role-tools:receipt-notes']),'Profile tool route lost');const oldTools=document.querySelector('.role-task-tools');app.render(<RoleTaskTools key="mismatch" accountId="fixture" profileId="other-role" onNavigate={()=>{}}/>);await wait(()=>document.querySelector('.role-task-tools')!==oldTools&&document.querySelector('.role-task-tools summary'));(document.querySelector('.role-task-tools summary') as HTMLElement).click();await wait(()=>document.querySelector('.role-task-tools [role="alert"]'));check(!button('یادداشت‌های دریافت کالا'),'Stale role response exposed tools');render('final');await wait(()=>document.querySelectorAll('.cartable-row').length===3);await sleep(80);
+personal=true;render('personal');await wait(()=>document.querySelector('.cartable-row h3')?.textContent==='بررسی مدارک مال');(document.querySelector('.cartable-open') as HTMLButtonElement).click();await wait(()=>document.querySelector('[role="dialog"]'));check(!!button('باز کردن بخش مرتبط'),'Existing domain form remains accessible from task details');button('باز کردن بخش مرتبط').click();await wait(()=>!document.querySelector('[role="dialog"]'));check(JSON.stringify(navigation.at(-1))===JSON.stringify(['assets','asset-1']),'Personal task opens the existing source form');check(!calls.some(c=>c.method==='POST'),'Browsing, searching and opening work must not save data');check(!(window as any).fixtureError,(window as any).fixtureError||'');personal=false;active=roles[0];const reads=calls.filter(c=>c.url==='/api/tasks').length;app.render(<RoleTaskTools key="tools" accountId="fixture" profileId="custodian" onNavigate={(...args)=>navigation.push(args)}/>);await wait(()=>document.querySelector('.role-task-tools summary'));await sleep(100);check(calls.filter(c=>c.url==='/api/tasks').length===reads,'Collapsed profile tools fetched full task data');(document.querySelector('.role-task-tools summary') as HTMLElement).click();await wait(()=>button('یادداشت‌های دریافت کالا'));check(!button('نظارت مدیریتی')&&!button('تحویل خرید و خدمات'),'Profile tools leaked capabilities');button('یادداشت‌های دریافت کالا').click();check(JSON.stringify(navigation.at(-1))===JSON.stringify(['tasks','role-tools:receipt-notes']),'Profile tool route lost');const oldTools=document.querySelector('.role-task-tools');app.render(<RoleTaskTools key="mismatch" accountId="fixture" profileId="other-role" onNavigate={()=>{}}/>);await wait(()=>document.querySelector('.role-task-tools')!==oldTools&&document.querySelector('.role-task-tools summary'));(document.querySelector('.role-task-tools summary') as HTMLElement).click();await wait(()=>document.querySelector('.role-task-tools [role="alert"]'));check(!button('یادداشت‌های دریافت کالا'),'Stale role response exposed tools');render('final');await wait(()=>document.querySelectorAll('.cartable-row').length===3);await sleep(80);
 personal=true;leaveMode=true;
 const rootNode=document.getElementById('root')!;
 if(innerWidth<=560)rootNode.style.maxWidth='360px';
@@ -102,6 +110,16 @@ button('ثبت پایان و موقعیت').click();
 await wait(()=>document.querySelector('.hr-field-work [role="status"]')?.textContent?.includes('تأیید مدیر'));
 const fieldWrites=calls.filter(c=>c.body?.mode==='field_start'||c.body?.mode==='field_end');
 check(fieldWrites.length===2&&fieldWrites[0].body.revision===1&&fieldWrites[1].body.revision===2&&fieldWrites.every(c=>c.body.position.latitude===35.7461),'Start and finish send a fresh GPS point for the exact record revision');
+app.render(<ProjectDailyWork workersOnly targetId="project-daily:build:project-1:work-1"/>);
+await wait(()=>button('ثبت نتیجه کار روزانه'));
+check(!document.body.textContent?.includes('کار مجاور'),'Only the chosen daily-work record opens');
+button('ثبت نتیجه کار روزانه').click();
+const minutes=await wait(()=>document.querySelector('.review-card form input[type=number],form.review-card input[type=number]')) as HTMLInputElement;
+Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(minutes,'45');
+minutes.dispatchEvent(new Event('input',{bubbles:true}));
+button('ثبت گزارش و تکمیل کار').click();
+await wait(()=>[...document.querySelectorAll('[role=status]')].some(el=>el.textContent?.includes('کار روزانه تکمیل شد')));
+check(projectReport?.workId==='work-1'&&projectReport?.projectId==='build:project-1'&&projectReport?.result==='done'&&projectReport?.minutes===45,'The form submits its selected work and actual minutes');
 app.render(<BoothIntakeLink accountId="local:me"/>);
 await wait(()=>document.querySelector('a[href="/events?booth=1"]'));
 boothShortcut=false;window.dispatchEvent(new Event('focus'));

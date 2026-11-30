@@ -597,3 +597,7 @@ Verify station registration, credential revocation, employee binding, retries an
 ## Hospital manager cartable navigation
 
 - Chrome exercised the assigned manager's actual app shell at 320px and 1280px. Home and the full cartable opened the matching dispatch job and exact parts request. Header Back and browser Back returned to the initiating row and preserved the search. If the task left the list, focus returned to the preserved search instead.
+
+## مراحل اقدام و پایان کار در کارتابل نقش‌ها
+
+- تطبیق مسیر هر گروه از کارتابل تا فرم و وضعیت نهایی در [گزارش بازبینی کارتابل](quality-reviews/2026-11-30-cartable-lifecycle.md) ثبت شده است.

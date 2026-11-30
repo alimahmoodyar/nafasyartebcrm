@@ -2,7 +2,7 @@
 import {useEffect,useState} from 'react';
 import {Inbox,ContactRound,Mail,Send,Bell,ListTodo,UserRound,BriefcaseBusiness,Boxes,ClipboardList,type LucideIcon} from 'lucide-react';
 import type {Session} from '@/lib/permissions';
-import {cartableRows,type CartableRow} from '@/lib/cartable-view';
+import {actionableCartableRows,cartableRows,type CartableRow} from '@/lib/cartable-view';
 import {roleProfiles} from '@/lib/role-profiles';
 import {isHospitalServiceProfile} from '@/lib/hospital-role-home';
 import {RoleTestingPanel} from './role-testing-panel';
@@ -39,14 +39,14 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
   void Promise.allSettled([read('/api/tasks'+query),read('/api/inbox?channel=direct')]).then(([tasks,inbox])=>{
    if(abort.signal.aborted)return;
    if(tasks.status==='rejected'){setError(tasks.reason.message);return;}
-   setSummary({accessKey,accountId:user.userId,tasks:cartableRows(tasks.value),unread:inbox.status==='fulfilled'&&Number.isFinite(inbox.value.summary?.unread)?inbox.value.summary.unread:null,limited:!!tasks.value.limited||!!tasks.value.positionWorkHasMore});
+   setSummary({accessKey,accountId:user.userId,tasks:actionableCartableRows(cartableRows(tasks.value)),unread:inbox.status==='fulfilled'&&Number.isFinite(inbox.value.summary?.unread)?inbox.value.summary.unread:null,limited:!!tasks.value.limited||!!tasks.value.positionWorkHasMore});
    if(inbox.status==='rejected')setError('خلاصهٔ پیام‌ها دریافت نشد؛ پیام‌ها را در کارتابل بررسی کنید.');
   });
   const wake=()=>setVersion(v=>v+1);window.addEventListener('nafasyar-tasks-changed',wake);window.addEventListener('nafasyar-inbox-changed',wake);
   return()=>{abort.abort();window.removeEventListener('nafasyar-tasks-changed',wake);window.removeEventListener('nafasyar-inbox-changed',wake)};
  },[user.userId,accessKey,version]);
  const current=summary?.accountId===user.userId&&summary.accessKey===accessKey?summary:null;
- const open=(_row:CartableRow)=>onNavigate('tasks');
+ const open=(row:CartableRow)=>onNavigate('tasks',row.id);
  const roleTools=<>{workspaces.length>0&&!active&&<section className="employee-workspaces" aria-label="نقش‌های من"><h3>نقش‌های من</h3><div className="employee-workspace-grid">{workspaces.map(w=><button type="button" className="employee-workspace-tile" key={w.id} onClick={()=>selectWorkspace(w.id)}><span className="employee-service-icon"><BriefcaseBusiness size={20}/></span><span><strong>{w.title}</strong><small>{w.group}</small></span></button>)}</div></section>}
   </>;
  const profile=active&&roleProfiles.find(p=>p.id===(active.profileId||active.id));

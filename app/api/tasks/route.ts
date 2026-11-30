@@ -13,6 +13,7 @@ import {syncReceiptTemplates} from '@/lib/receipt-template-sync';
 import {syncMaterialTasks} from '@/lib/material-tasks';
 import {syncInventoryCounts} from '@/lib/inventory-counts';
 import {guidanceOutline} from '@/lib/workflow-guidance';
+import {allowsTaskAction} from '@/lib/task-completion';
 import {syncDeclarationTasks} from '@/lib/asset-declaration-tasks';
 import {syncForeignTasks} from '@/lib/foreign-purchase-tasks';
 import {installForeignPosition} from '@/lib/foreign-purchase';
@@ -100,6 +101,14 @@ async function get(request?:Request,missions?:Awaited<ReturnType<typeof staffMis
   positionQueue.workHasMore=current.workHasMore;
  }
  if(!workspace||workspace.roleId==='central-store'||workspace.scope==='personal'&&!workspace.roles.some(p=>p.id==='central-store'))positionQueue.work.push(...await handoffShortageWork(u,workspace?.inventory?.ids));
+ if(!u.permissions.hospitalCenterId&&(!workspace||workspace.scope==='personal'||workspace.roles.some(role=>role.id===workspace.scope))){
+  try{
+   const {requireInboxAccess,inboxActionableWork}=await import('@/lib/inbox');
+   const inbox=await inboxActionableWork(await requireInboxAccess(request));
+   positionQueue.work.push(...inbox.work);
+   if(inbox.limited)positionQueue.workHasMore=true;
+  }catch(error){if(!(error instanceof AccessError&&error.status===403))console.error('Cartable inbox',error instanceof Error?error.name:'unavailable');}
+ }
  return json({workspaceTitle:workspace?.title,profileReview:u.profileReview||null,positionWork:positionQueue.work,positionWorkHasMore:!!positionQueue.workHasMore,pendingQuality:positionQueue.pendingQuality,accountId:u.userId,memberId:mid,isAdmin:u.isAdmin,receiptNotesAvailable:!u.permissions.salesAgentId&&!u.permissions.serviceAgentId&&!u.permissions.hospitalCenterId,canPurchaseServices,tasks:allowedTasks.map(t=>{const g=guidanceOutline(t);return {...t,guidance:{kind:g.kind,steps:g.steps,evidence:g.evidence}};}),limited:!workspace&&tasks.length===300,notifications:notifications.filter((n:any)=>activeTaskIds.has(n.task_id)),managementNotifications:managementNotifications.filter((n:any)=>activeTaskIds.has(n.task_id)),definitions:definitions.filter((p:any)=>!p.data.mergedInto),ownPositions:u.profileReview?[]:ownPositions,starterInstalled,members,scheduler:scheduler?JSON.parse(scheduler.data):null});
  }catch(e){return accessResponse(e)||Response.json({error:'کارتابل در دسترس نیست؛ نصب مهاجرت 0013 را بررسی کنید.'},{status:503})}}
 async function post(request:Request){try{checkOrigin(request);const u=await requireAccess(),db=storage(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),mode=required(b.mode),id=required(b.id),now=new Date().toISOString();if(!/^[a-f0-9-]{36}$/i.test(id))fail('شناسه عملیات معتبر نیست.');const signature=JSON.stringify(b),oldOp:any=await db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(id).first();if(oldOp){if(oldOp.actor!==u.userId||oldOp.payload!==signature)fail('شناسه عملیات تکراری است.',409);return json({saved:true,repeated:true});}
@@ -118,7 +127,7 @@ async function post(request:Request){try{checkOrigin(request);const u=await requ
  }else if(mode==='read_notice'){
  target=required(b.noticeId);const mid=await memberId(u);const n:any=await db.prepare('SELECT * FROM duty_notices WHERE id=?').bind(target).first();if(!n||n.recipient!==mid&&!(u.isAdmin&&n.recipient==='@admin'))fail('اعلان پیدا نشد.',404);statements.push(db.prepare('UPDATE duty_notices SET read_at=? WHERE id=?').bind(now,target));
  }else{
- target=required(b.taskId);const t=await taskAccess(target,u),mid=await memberId(u);if(t.data.qmsWorkflow)fail('اطلاعات کیفیت فقط در پرونده اصلی ثبت می‌شود.',403);if(b.revision!==t.revision)fail('وظیفه تغییر کرده است؛ تازه‌سازی کنید.',409);guard('EXISTS(SELECT 1 FROM duty_runs WHERE id=? AND revision=?)',t.id,t.revision);if((t.data.purchaseInvoiceWorkflow||t.data.assetWorkflow||t.data.qmsWorkflow||t.data.foreignPurchaseWorkflow||t.data.staffMissionWorkflow||t.data.personnelWorkflow||t.data.salesLeadWorkflow||t.data.treasuryWorkflow||t.data.guaranteeWorkflow||t.data.hospitalWorkflow||t.data.materialWorkflow||t.data.salesWorkflow||t.data.salesReturnWorkflow||t.data.supplierQualityWorkflow||t.data.sourcingWorkflow||t.data.serviceCommercial||t.data.serviceWorkflow||t.data.transportWorkflow||t.data.replenishmentWorkflow||t.data.buildIntakeWorkflow||t.data.projectDailyWorkflow)&&(t.data.replenishmentWorkflow?['approve','cancel','reassign','submit']:['approve','cancel','reassign','extend','submit']).includes(mode))fail('این وظیفه با انجام مرحله واقعی گردش کار بسته می‌شود. پاسخ، مانع یا درخواست تمدید را ثبت و عملیات را در بخش مربوط انجام دهید.');let state=t.state,due=t.due,data={...t.data};const note=required(b.note,12000);if(['completed','cancelled'].includes(state))fail('وظیفه بسته شده است.');
+ target=required(b.taskId);const t=await taskAccess(target,u),mid=await memberId(u);if(t.data.qmsWorkflow)fail('اطلاعات کیفیت فقط در پرونده اصلی ثبت می‌شود.',403);if(b.revision!==t.revision)fail('وظیفه تغییر کرده است؛ تازه‌سازی کنید.',409);guard('EXISTS(SELECT 1 FROM duty_runs WHERE id=? AND revision=?)',t.id,t.revision);if(!allowsTaskAction(t,mode))fail('این کار پس از ثبت مرحله در پروندهٔ اصلی تکمیل می‌شود.');let state=t.state,due=t.due,data={...t.data};const note=required(b.note,12000);if(['completed','cancelled'].includes(state))fail('وظیفه بسته شده است.');
  if(['answer','submit','blocked','request_extension'].includes(mode)){
  if(!u.isAdmin&&mid!==t.assignee)fail('فقط مسئول وظیفه می‌تواند پاسخ بدهد.',403);if(state==='submitted')fail('پاسخ در حال بررسی است.');
  if(mode==='answer')data.answer=note;

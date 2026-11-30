@@ -479,7 +479,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  {!data.warehouseOnly&&group==='reports'&&<ProgramWorkspace key={view==='reports'?'reports-menu':'reports-content'} programId="sales-reports" title="گزارش و پیگیری فروش" direct={view!=='reports'}>
  <SubprogramNavigation items={navigation.reports} value={view==='reports'?'home':view} onChange={openView}/>
  {view==='home'&&buyerFilters}{performancePage}
- {!rep&&['monitor','periodic'].includes(view)&&<SalesMonitorPanel key={view} workspace={view==='periodic'?'reports':'alerts'} onTasks={()=>onNavigate('tasks')} onOpenAgent={openReportAgent}/>}
+ {!rep&&['monitor','periodic'].includes(view)&&<SalesMonitorPanel key={view+targetId} workspace={view==='periodic'?'reports':'alerts'} targetId={targetId.startsWith('sales-view:'+view+':')?targetId.slice(('sales-view:'+view+':').length):''} onTasks={()=>onNavigate('tasks')} onOpenAgent={openReportAgent}/>}
  {reportOnly&&<>{view==='account'&&buyerFilters}{accountPage}{ordersPage}{returnsPage}</>}
  {help}</ProgramWorkspace>}
  {!data.warehouseOnly&&group==='finance'&&<ProgramWorkspace key={view==='finance'?'finance-menu':'finance-content'} programId="financial-tools" title="مالی فروش" direct={view!=='finance'}>

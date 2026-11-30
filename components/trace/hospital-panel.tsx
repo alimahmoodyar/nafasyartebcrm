@@ -96,6 +96,7 @@ export function HospitalPanel({targetId='',fromCartable=false}:{targetId?:string
    const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const d=await r.json() as {id?:string;centerId?:string;assetId?:string;followupPending?:boolean;error?:string};
    if(!r.ok)throw Error(d.error);
+   window.dispatchEvent(new Event('nafasyar-tasks-changed'));
    setDraft(null);
    if(isDesk&&d.assetId&&!draft.assetId)openDesk({view:'asset',center:d.centerId,asset:d.assetId});
    else if(isDesk&&d.centerId&&!draft.centerId)openDesk({view:'center',center:d.centerId});

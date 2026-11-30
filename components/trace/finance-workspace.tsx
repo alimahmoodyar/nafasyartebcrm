@@ -30,7 +30,7 @@ export function FinanceWorkspace({user,targetId=''}:{user:Session;targetId?:stri
  {view==='payables'&&<PurchasePayablesPanel/>}
  {view==='settlements'&&<PurchaseSettlementPanel/>}
  {view==='expenses'&&<ExpenseRegisterPanel/>}
- {view==='costing'&&<CostingPanel purchaseSections={false}/>}
+ {view==='costing'&&<CostingPanel purchaseSections={false} targetId={target}/>}
  {view==='pricing'&&<PricingPanel/>}
  {view==='finance-control'&&<FinanceControl write={true} demo={false} purchase={false} targetId={target}/>}
  {view==='assets'&&<AssetsPanel targetId={target}/>}

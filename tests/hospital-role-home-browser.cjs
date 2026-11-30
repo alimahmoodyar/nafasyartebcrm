@@ -38,7 +38,7 @@ const partJob={id:'parts-job',type:'hospital_job',revision:1,created:timestamp,d
 const parts={id:'parts-request-87',type:'hospital_part_request',revision:1,data:{jobId:partJob.id,centerId:first.data.centerId,assetId:first.id,state:'requested',quantity:2,partCode:'F1',partName:'فیلتر ورودی کمپرسور'}};
 const neighbor={...parts,id:'parts-request-88',data:{...parts.data,partName:'قطعهٔ دیگر همین مأموریت'}};
 const duties=[['dispatch-duty',dispatch.id,'برنامه‌ریزی اعزام مهرگان'],['parts-duty',parts.id,'بررسی درخواست قطعهٔ تکنسین']].map(([id,sourceId,title])=>({id,assignee:'manager',state:'open',revision:1,created:timestamp,updated:timestamp,due:'2099-01-01',data:{title,hospitalWorkflow:true,workflowRole:'manager',sourceSection:'hospital',sourceId,positionName:'خدمات بیمارستانی'}}));
-let actualApp=false,removedPart=false;
+let actualApp=false,removedPart=false,failPart=true,reviewState='';
 const snapshot=()=>({roles:{registry:true,manager:isManager(),request:true,tech:true},memberId:'expert',
  centers,rows,balances:[{centerId:'center-1',balance:'1500000',debit:'2000000',credit:'500000',invoices:[]}],devices:[],products:[{id:'oxygen',name:'اکسیژن‌ساز',model:'O-1'}],projects:[],
  maintenance:[{assetId:first.id,enabled:true,due:true,remaining:32,daysRemaining:3,predictedDay:'2026-12-03'}],
@@ -47,11 +47,25 @@ window.fetch=async(input:any,init?:RequestInit)=>{
  if(actualApp){
   const url=new URL(String(input),location.origin);
   if(url.pathname==='/api/session')return Response.json({userId:'local:manager',name:'مدیر آزمون',email:'manager@example.test',isAdmin:false,permissions:{read:[],write:[],eventStages:[],serviceRoles:['manager'],serviceDomains:['hospital'],manualPrograms:['hospital','after-sales','personnel']},assignedProfileIds:[profile.id],assignedWorkspaces:[{id:profile.id,title:profile.title,group:profile.group,programs:['hospital','after-sales','personnel'],links:profile.links}]});
-  if(url.pathname==='/api/tasks')return Response.json({accountId:'local:manager',memberId:'manager',workspaceTitle:profile.title,positionWork:[],tasks:duties.filter(row=>!removedPart||row.id!=='parts-duty'),ownPositions:[],starterInstalled:true});
+  if(url.pathname==='/api/tasks/files')return Response.json({files:[]});
+  if(url.pathname==='/api/tasks'&&init?.method==='POST'){
+   const body=JSON.parse(String(init.body));
+   check(reviewState==='submitted'&&body.mode==='approve'&&body.taskId==='review-duty','Supervisor records the approval for the selected task');
+   reviewState='completed';
+   return Response.json({saved:true});
+  }
+  if(url.pathname==='/api/tasks')return Response.json({accountId:'local:manager',memberId:'manager',workspaceTitle:profile.title,positionWork:[],tasks:reviewState?[{...duties[0],id:'review-duty',assignee:'other-member',supervisor:'manager',state:reviewState,data:{title:'پاسخ آماده بررسی',answer:'گزارش تکمیل شد'}}]:duties.filter(row=>!removedPart||row.id!=='parts-duty'),ownPositions:[],starterInstalled:true});
   if(url.pathname==='/api/records')return Response.json({accountId:'local:manager',records:[]});
-  if(url.pathname==='/api/inbox')return Response.json({me:'manager',threads:[],summary:{unread:0}});
+  if(url.pathname==='/api/inbox')return Response.json({accountId:'local:manager',me:'manager',threads:[],summary:{unread:0}});
   if(url.pathname==='/api/events')return Response.json({events:[]});
-  if(url.pathname==='/api/hospital'&&!url.search&&init?.method!=='POST')return Response.json({...snapshot(),staff:[{id:'tech',name:'علی رستمی'}],technicians:[{id:'tech',name:'علی رستمی'}],memberId:'manager',rows:[...rows,dispatch,partJob,parts,neighbor],materials:[{id:'f1',code:'F1',name:'فیلتر',unit:'عدد'}],states:{...snapshot().states,accepted:'تأییدشده',scheduled:'برنامه‌ریزی‌شده'}});
+  if(url.pathname==='/api/hospital'&&init?.method==='POST'){
+   const body=JSON.parse(String(init.body));
+   check(body.mode==='part_review'&&body.requestId===parts.id,'Review targets the exact parts request');
+   if(failPart)return Response.json({error:'ثبت آزمایشی رد شد.'},{status:409});
+   removedPart=true;
+   return Response.json({saved:true,id:parts.id});
+  }
+  if(url.pathname==='/api/hospital'&&!url.search&&init?.method!=='POST')return Response.json({...snapshot(),staff:[{id:'tech',name:'علی رستمی'}],technicians:[{id:'tech',name:'علی رستمی'}],memberId:'manager',rows:[...rows,dispatch,partJob,removedPart?{...parts,revision:2,data:{...parts.data,state:'approved'}}:parts,neighbor],materials:[{id:'f1',code:'F1',name:'فیلتر',unit:'عدد'}],states:{...snapshot().states,accepted:'تأییدشده',scheduled:'برنامه‌ریزی‌شده'}});
   if(!['/api/hospital','/api/hospital/accounts'].includes(url.pathname))return Response.json({});
  }
  if(input==='/api/hospital?overview=1')return Response.json({services:[{id:first.id,center:'بیمارستان مهرگان',serial:'HOSP-301',remaining:32}],messages:[{id:'note-1',center:'بیمارستان مهرگان',subject:'پیام هماهنگی بازدید',created:timestamp}]});
@@ -273,6 +287,12 @@ async function verify(){
  await poll(()=>!document.querySelector('[role=dialog]')&&!!document.querySelector('[data-hospital-part-request-id="parts-request-87"]'));
  await back();
  await poll(()=>document.activeElement===homeRow('parts-duty'));
+ const nudge=()=>document.querySelector<HTMLButtonElement>('.task-nudge button[aria-label^="باز کردن کار فرایندی"]');
+ await poll(()=>nudge()?.textContent?.includes('۲ کار فرایندی باز'));
+ (await poll(nudge)).click();
+ await poll(()=>document.activeElement?.getAttribute('data-hospital-return-row')==='task:dispatch-duty');
+ await back();
+ await poll(()=>homeRow('dispatch-duty'));
  await click('مشاهده همهٔ کارها');
  const search=()=>document.querySelector<HTMLInputElement>('[aria-label="جست‌وجو در کارها"]');
  const fullRow=()=>document.querySelector<HTMLButtonElement>('.cartable-list .cartable-open');
@@ -293,13 +313,33 @@ async function verify(){
  await poll(()=>document.querySelectorAll('.cartable-list .cartable-row').length===1&&fullRow()?.closest('article')?.textContent?.includes('parts-request-87'));
  fullRow()!.click();
  await poll(()=>document.querySelector('[data-hospital-part-request-id="parts-request-87"]'));
- removedPart=true;
+ await click('بررسی درخواست');
+ await set('توضیح این مرحله','بررسی قطعهٔ همین پرونده');
+ await click('تأیید و ثبت مرحله');
+ await poll(()=>[...document.querySelectorAll('[role=alert]')].some(el=>el.textContent==='ثبت آزمایشی رد شد.'));
+ check(nudge()?.textContent?.includes('۲ کار فرایندی باز'),'A rejected save keeps the work in the floating count');
+ failPart=false;
+ await click('تأیید و ثبت مرحله');
+ await poll(()=>!document.querySelector('[role=dialog]')&&[...document.querySelectorAll('[role=status]')].some(el=>el.textContent==='مرحله ثبت شد.'));
+ await poll(()=>nudge()?.textContent?.includes('۱ کار فرایندی باز'));
  await back();
  await poll(()=>search()?.value==='parts-request-87'&&document.activeElement===search());
  check(!fullRow(),'A completed/removed item returns to the preserved search with no misleading row');
  await back();
  await poll(()=>homeRow('dispatch-duty'));
  check(document.documentElement.scrollWidth<=innerWidth+1,'Assigned role layout overflows');
+ reviewState='submitted';
+ window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+ await poll(()=>nudge()?.textContent?.includes('پاسخ آماده بررسی'));
+ nudge()!.click();
+ const reviewAction=await poll(()=>text('بررسی نتیجه'));
+ reviewAction.click();
+ await fill(await poll(()=>field('توضیح تصمیم شما')),'مدرک بررسی و تأیید شد');
+ const approve=await poll(()=>document.querySelector<HTMLButtonElement>('[role=dialog] button[type=submit]'));
+ check(approve.textContent==='تأیید و تکمیل','The primary supervisor button describes the final decision');
+ approve.click();
+ await poll(()=>!nudge()&&!document.querySelector('.cartable-row')&&[...document.querySelectorAll('[role=status]')].some(el=>el.textContent==='پاسخ تأیید شد. این کار انجام شد.'));
+ check(!document.querySelector('.cartable-row'),'Supervisor approval closes the final task on both surfaces');
 }
 verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(error=>document.getElementById('result')!.textContent=String(error.stack||error));
 `);
@@ -340,7 +380,7 @@ verify().then(()=>document.getElementById('result')!.textContent='PASS').catch(e
     result=observed.result.value;
    }
    assert.equal(result,'PASS',width+'px '+result);
-   console.log('PASS hospital roles '+width+'px: manager home, exact dispatch/part, header and browser return, row focus, preserved cartable search and completed-row fallback.');
+   console.log('PASS hospital roles '+width+'px: manager home, exact dispatch/part, header and browser return, row focus, preserved search, rejected save keeps work, successful part stage updates the floating count and removes the row, supervisor approval clears the last notification.');
   }
  }finally{socket?.close();browser.kill();server.close();}
 }

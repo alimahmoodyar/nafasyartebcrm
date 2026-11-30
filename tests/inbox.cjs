@@ -23,6 +23,7 @@ sql.prepare("INSERT INTO app_identity(id,subject) VALUES('owner','owner')").run(
 function entity(id){const r=sql.prepare('SELECT * FROM flow_entities WHERE id=?').get(id);return r?{...r,data:JSON.parse(r.data)}:null}
 function seed(id,type,data){sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),now,now)}
 const run=(u,fn)=>context.run(u,fn);
+const cartableWork=(u,id)=>run(u,async()=> (await lib.inboxActionableWork(await lib.requireInboxAccess(request('/api/inbox')))).work.find(row=>row.target==='inbox-work:'+id));
 async function get(u,id='',extra=''){const r=await run(u,()=>api.GET(request('/api/inbox?thread='+id+extra)));return {status:r.status,data:await r.json()}}
 async function post(u,body){const r=await run(u,()=>api.POST(request('/api/inbox','POST',{id:crypto.randomUUID(),...body})));return {status:r.status,data:await r.json()}}
 async function act(u,id,mode,extra={}){return post(u,{threadId:id,revision:entity(id).revision,mode,body:'TEST '+mode,...extra})}
@@ -31,9 +32,10 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
 (async()=>{
  assert.equal((await api.GET(request('/api/inbox'))).status,401);
  let r=await post(a,{mode:'create',title:'Private request',body:'CONFIDENTIAL',recipientType:'person',recipientId:'bob',kind:'request',priority:'urgent',due:future});assert.equal(r.status,200,JSON.stringify(r.data));const thread=r.data.threadId;
+ assert.equal((await cartableWork(b,thread)).review,false);assert.equal(await cartableWork(a,thread),undefined);assert.equal(await cartableWork(admin,thread),undefined);
  assert.equal((await get(c,thread)).status,404);assert.equal((await get(admin,thread)).status,404);assert.equal((await get(admin)).data.threads.length,0);
  assert.equal((await get(b)).data.summary.unread,1);assert.equal((await get(a)).data.summary.unread,0);
- let detail=await get(b,thread);assert.equal((await post(b,{mode:'read',threadId:thread,revision:detail.data.thread.revision})).status,200);assert.equal((await get(b)).data.summary.unread,0);assert.equal(entity(thread).data.state,'open');
+ let detail=await get(b,thread);assert.equal((await post(b,{mode:'read',threadId:thread,revision:detail.data.thread.revision})).status,200);assert.equal((await get(b)).data.summary.unread,0);assert.equal(entity(thread).data.state,'open');assert.ok(await cartableWork(b,thread),'Reading does not complete work');
  assert.equal((await act(a,thread,'submit')).status,403);assert.equal((await act(b,thread,'approve')).status,403);
  const op=crypto.randomUUID(),rev=entity(thread).revision,reply={id:op,mode:'reply',threadId:thread,revision:rev,body:'Reply'};
  assert.equal((await post(b,reply)).status,200);assert.equal((await post(b,reply)).data.repeated,true);assert.equal((await post(b,{...reply,body:'changed'})).status,409);
@@ -42,8 +44,8 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const f=await upload(b,thread);assert.equal(f.status,201,JSON.stringify(f.data));assert.ok(!JSON.stringify(f.data).includes('objectKey'));
  assert.equal((await run(c,()=>files.GET(request('/api/inbox/files?thread='+thread+'&id='+f.data.file.id)))).status,404);
  assert.equal((await run(b,()=>files.GET(request('/api/inbox/files?thread='+thread+'&id='+f.data.file.id)))).status,200);
- assert.equal((await act(b,thread,'submit')).status,200);assert.equal(entity(thread).data.state,'submitted');assert.equal((await get(a)).data.summary.review,1);
- assert.equal((await act(a,thread,'reopen')).status,200);assert.equal((await act(b,thread,'submit')).status,200);assert.equal((await act(a,thread,'approve')).status,200);assert.equal(entity(thread).data.state,'completed');
+ assert.equal((await act(b,thread,'submit')).status,200);assert.equal(entity(thread).data.state,'submitted');assert.equal((await get(a)).data.summary.review,1);assert.equal(await cartableWork(b,thread),undefined);assert.equal((await cartableWork(a,thread)).review,true);
+ assert.equal((await act(a,thread,'reopen')).status,200);assert.equal((await act(b,thread,'submit')).status,200);assert.equal((await act(a,thread,'approve')).status,200);assert.equal(entity(thread).data.state,'completed');assert.equal(await cartableWork(a,thread),undefined);assert.equal(await cartableWork(b,thread),undefined);
  assert.equal((await upload(b,thread)).status,400);assert.equal((await act(b,thread,'reply')).status,400);
  seed('position','position',{name:'Warehouse',unit:'unit',members:['bob','charlie'],active:true});
  r=await post(a,{mode:'create',title:'Position request',body:'position',recipientType:'position',recipientId:'position',kind:'request',priority:'normal',due:future});assert.equal(r.status,200);const pt=r.data.threadId;

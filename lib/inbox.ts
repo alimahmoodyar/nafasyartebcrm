@@ -5,6 +5,7 @@ import {AccessError,can,realSession,session} from './authorization';
 import {memberId,taskAccess} from './duties';
 import type {Session} from './permissions';
 import {roleProfiles} from './role-profiles';
+import type {ProfileWork} from './role-profiles';
 import {AsyncLocalStorage} from 'node:async_hooks';
 export const inboxAssistantExecution=new AsyncLocalStorage<boolean>();
 export const inboxDecode=(r:any)=>r?({...r,data:JSON.parse(r.data)}):null;
@@ -126,14 +127,29 @@ export const inboxClosed=(state:string)=>['completed','closed','cancelled'].incl
 export async function inboxState(thread:string,me:string){const row:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='inbox_state'").bind('inbox-state:'+thread+':'+me).first();return row?JSON.parse(row.data):{readRevision:0,snoozeUntil:''};}
 export async function inboxView(t:any,savedState?:any){const state=savedState||await inboxState(t.id,t.me),d=t.data,needsReview=t.isSender&&d.state==='submitted',needsWork=d.kind==='request'&&t.isRecipient&&(!t.responsible||t.canWork)&&!inboxClosed(d.state)&&d.state!=='submitted',unread=state.readRevision<t.revision;
  return {id:t.id,revision:t.revision,created:t.created,updated:t.updated,...d,isSender:t.isSender,isRecipient:t.isRecipient,canWork:t.canWork,responsible:t.responsible,unread,snoozeUntil:state.snoozeUntil,needsReview,overdue:!!d.due&&Date.parse(d.due)<Date.now()&&!inboxClosed(d.state),needsAttention:(!state.snoozeUntil||Date.parse(state.snoozeUntil)<=Date.now())&&(unread||needsReview||needsWork)};}
-export async function inboxList(u:InboxSession){
+export async function inboxList(u:InboxSession,requestsOnly=false){
  const me=(await inboxMailbox(u)).id;
  const direct=" AND json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person'";
  const roleAddress="(json_extract(t.data,'$.sender') LIKE '@role:%' OR json_extract(t.data,'$.recipientId') LIKE '@role:%')";
  const channel=u.inboxChannel==='history'?direct+' AND '+roleAddress:u.inboxChannel==='direct'?direct+' AND NOT '+roleAddress:'';
- const rows=(await storage().prepare("SELECT t.* FROM flow_entities t WHERE t.type='inbox_thread' AND (json_extract(t.data,'$.sender')=? OR (json_extract(t.data,'$.recipientType')='person' AND json_extract(t.data,'$.recipientId')=?) OR (json_extract(t.data,'$.recipientType')='position' AND EXISTS(SELECT 1 FROM flow_entities p,json_each(p.data,'$.members') m WHERE p.type='position' AND p.id=json_extract(t.data,'$.recipientId') AND json_extract(p.data,'$.active')=1 AND m.value=?)))" + channel + " ORDER BY t.updated DESC,t.id LIMIT 301").bind(me,me,me).all()).results;
+ const openRequests=requestsOnly?" AND json_extract(t.data,'$.kind')='request' AND json_extract(t.data,'$.state') NOT IN ('completed','closed','cancelled')":'';
+ const rows=(await storage().prepare("SELECT t.* FROM flow_entities t WHERE t.type='inbox_thread' AND (json_extract(t.data,'$.sender')=? OR (json_extract(t.data,'$.recipientType')='person' AND json_extract(t.data,'$.recipientId')=?) OR (json_extract(t.data,'$.recipientType')='position' AND EXISTS(SELECT 1 FROM flow_entities p,json_each(p.data,'$.members') m WHERE p.type='position' AND p.id=json_extract(t.data,'$.recipientId') AND json_extract(p.data,'$.active')=1 AND m.value=?)))" + channel + openRequests + " ORDER BY t.updated DESC,t.id LIMIT 301").bind(me,me,me).all()).results;
  if(!rows.length)return {threads:[],limited:false};
  const positions=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1").all()).results as any[],active=(await storage().prepare("SELECT id FROM app_members WHERE status='active'").all()).results as any[],states=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='inbox_state' AND substr(id,-length(?))=?").bind(':'+me,':'+me).all()).results as any[],stateMap=new Map(states.map(r=>[r.id,JSON.parse(r.data)]));const threads=[];for(const row of rows.slice(0,300) as any[]){const t=inboxDecode(row),d=t.data,p=positions.find(p=>p.id===d.recipientId),recipients=d.recipientType==='person'?[d.recipientId]:(p?JSON.parse(p.data).members.filter((id:string)=>active.some(a=>a.id===id)):[]),responsible=d.recipientType==='person'?d.recipientId:recipients.includes(d.assignee)?d.assignee:'';threads.push(await inboxView({...t,me,isSender:d.sender===me,isRecipient:recipients.includes(me),responsible,canWork:recipients.includes(me)&&responsible===me},stateMap.get('inbox-state:'+t.id+':'+me)||{readRevision:0,snoozeUntil:''}));}return {threads,limited:rows.length>300};}
+
+export async function inboxActionableWork(u:InboxSession){
+ const {threads,limited}=await inboxList(u,true);
+ const work:ProfileWork[]=threads.flatMap(thread=>{
+  const review=thread.needsReview===true;
+  if(!review&&(!thread.isRecipient||thread.state==='submitted'||thread.responsible&&!thread.canWork||thread.isSender))return [];
+  return [{
+   id:'inbox:'+thread.id,title:thread.title,section:'tasks',target:'inbox-work:'+thread.id,
+   sourceId:thread.senderName,state:'open',due:thread.due,review,context:'درخواست کاری',
+   instructions:review?'نتیجهٔ ثبت‌شده را بررسی کنید و تأیید کنید یا برای اصلاح بفرستید.':thread.canWork?'کار را انجام دهید و نتیجه را برای تأیید درخواست‌کننده ثبت کنید.':'مسئولیت درخواست را بپذیرید و نتیجهٔ کار را ثبت کنید.',
+  }];
+ });
+ return {work,limited};
+}
 
 /** Shared authenticated create preparation for immediate and scheduled requests. Caller commits atomically. */
 export async function prepareInboxCreate(u:Session,b:any,now=new Date(),mailboxDirectory?:Awaited<ReturnType<typeof inboxDirectory>>){

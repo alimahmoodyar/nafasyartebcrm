@@ -13,15 +13,18 @@ import {SolarDate} from './solar-date';
 import {formatDate,formatDateTime,localDay,latinDigits} from '@/lib/persian-date';
 const money=(v:any)=>v===null||v===undefined?'ناقص':Number(v).toLocaleString('fa-IR',{maximumFractionDigits:0})+' ریال';
 const labels:Record<string,string>={price:'قیمت مستند بچ',material:'نرخ استاندارد قطعه',standard:'زمان و نرخ استاندارد',time:'زمان واقعی دستگاه',period:'هزینه‌های دوره',close:'تأیید و ذخیره گزارش نهایی'};
-export function CostingPanel({demo=false,purchaseSections=true}:{demo?:boolean;purchaseSections?:boolean}){
+export function CostingPanel({demo=false,purchaseSections=true,targetId=''}:{demo?:boolean;purchaseSections?:boolean;targetId?:string}){
  const [data,setData]=useState<any>(null),[tab,setTab]=useState('devices'),[draft,setDraft]=useState<any>(null),[detail,setDetail]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  async function load(){const r=await fetch('/api/costing',{cache:'no-store'}),d=await r.json() as any;if(!r.ok)throw Error(d.error);setData(d);}
- useEffect(()=>{if(!demo)void load().catch(e=>setError(e.message));},[demo]);
+ const purchaseRecord=/^purchase-(payable|settlement):/.test(targetId);
+ useEffect(()=>{if(!demo&&!purchaseRecord)void load().catch(e=>setError(e.message));},[demo,purchaseRecord]);
  if(demo)return <div className="panel"><p className="empty">برای محاسبه بهای واقعی، وارد اطلاعات شرکت شوید. در نمایش نمونه هزینه مالی ساخته نمی‌شود.</p></div>;
  const begin=(mode:string,extra:any={})=>{setError('');setDraft({mode,id:crypto.randomUUID(),confirmed:true,revision:0,notes:'',...extra});};
  const edit=(mode:string,row:any,extra:any={})=>begin(mode,{...(row?.data||{}),...extra,revision:row?.revision||0});
  const field=(k:string,v:any)=>setDraft((d:any)=>({...d,[k]:v}));
  async function save(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setError('');try{const body={...draft};delete body.history;const r=await fetch('/api/costing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json() as any;if(!r.ok)throw Error(d.error);setDraft(null);setMessage('ثبت شد؛ محاسبات به‌روز شدند.');await load();}catch(e:any){setError(e.message);}finally{setBusy(false);}}
+ if(targetId.startsWith('purchase-payable:'))return <PurchasePayablesPanel targetId={targetId.slice('purchase-payable:'.length)}/>;
+ if(targetId.startsWith('purchase-settlement:'))return <PurchaseSettlementPanel targetId={targetId.slice('purchase-settlement:'.length)}/>;
  if(!data)return <div className="panel"><p role="status">{error||'در حال محاسبه بهای تمام‌شده…'}</p><button className="btn" onClick={()=>void load().catch(e=>setError(e.message))}>تلاش دوباره</button></div>;
  const product=(id:string)=>data.products.find((p:any)=>p.id===id)?.name||id;
  const bomName=(b:any)=>product(b.product_id)+' — نسخه '+b.version;
