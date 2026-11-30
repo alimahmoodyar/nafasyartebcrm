@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
-const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
+const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{size:b.byteLength,body:new Blob([b]).stream(),arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
@@ -67,6 +67,48 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  assert.equal((await deskPost(booth,eventForm)).status,403);
  const createdEvent=await deskPost(manager,eventForm);assert.equal(createdEvent.status,200,JSON.stringify(createdEvent));
  const event=createdEvent.data.id,path='?event='+event;
+ // Stage a PDF and publish only explicit files; company names and mobile/landline retain their own vCard fields.
+ const publicEvent='event-'+crypto.randomUUID(),fileId='catalog-'+crypto.randomUUID();
+ const upload=load('app/api/events/catalogs/route.ts'),asset=load('app/exhibition/[event]/[card]/asset/route.ts');
+ async function uploadPdf(who,id=fileId,forEvent=publicEvent){
+  const body=new FormData();body.set('event',forEvent);body.set('id',id);body.set('title','کاتالوگ رویداد');
+  body.set('file',new File(['%PDF-1.4\nFixture\n%%EOF'],'catalog.pdf',{type:'application/pdf'}));
+  return await ctx.run(who,()=>upload.POST(new Request(base+'/api/events/catalogs',{method:'POST',headers:{origin:base},body})));
+ }
+ assert.equal((await uploadPdf(booth)).status,403);
+ assert.equal((await uploadPdf(manager)).status,200);
+ assert.equal((await uploadPdf(manager)).status,200,'retry stays on the same uploaded file');
+ const settings={enabled:true,contact:{name:'نفس یار طب - فروش',mobile:'۰۹۱۲۳۴۵۶۷۸۹',landline:'02145715000'},catalogIds:[fileId]};
+ const publicForm={...eventForm,event:publicEvent,publicSettings:settings};
+ assert.equal((await deskPost(manager,publicForm)).status,200);
+ assert.equal((await deskPost(manager,publicForm)).status,200,'retry does not duplicate event');
+ const listing=(await deskGet(booth,'?event='+publicEvent)).data.event;
+ assert.ok(listing.cardToken);assert.equal(listing.publicCards,undefined);assert.equal(listing.publicSettings,undefined);
+ const leaderCard=(await deskGet(leader,'?event='+publicEvent)).data.event.cardToken;
+ assert.notEqual(listing.cardToken,leaderCard,'each person has a different public card');
+ const getAsset=(token,query)=>asset.GET(req('/asset?'+query),{params:Promise.resolve({event:publicEvent,card:token})});
+ const contact=await getAsset(listing.cardToken,'contact=1');
+ assert.equal(contact.status,200);const card=await contact.text();
+ assert.match(card,/FN:نفس یار طب - فروش/);assert.match(card,/ORG:نفس یار طب\r?\n/);
+ assert.match(card,/TEL;TYPE=CELL,VOICE:09123456789/);assert.match(card,/TEL;TYPE=WORK,VOICE:02145715000/);
+ const pdf=await getAsset(listing.cardToken,'catalog='+fileId);
+ assert.equal(pdf.status,200);assert.match(await pdf.text(),/^%PDF-/);
+ const extraCatalog='catalog-'+crypto.randomUUID();
+ assert.equal((await uploadPdf(manager,extraCatalog,'event-'+crypto.randomUUID())).status,200);
+ assert.equal((await getAsset(listing.cardToken,'catalog='+extraCatalog)).status,404);
+ assert.equal((await deskPost(manager,{mode:'public_settings',event:publicEvent,revision:1,publicSettings:{...settings,catalogIds:[extraCatalog]}})).status,403);
+ assert.equal((await deskPost(leader,{mode:'public_settings',event:publicEvent,revision:1,publicSettings:settings})).status,403);
+ const presentation={mode:'visit',event:publicEvent,revision:0,draft:true,presented:true,fields:{phone:'۰۹۱۲۸۷۶۵۴۳۲'}};
+ assert.equal((await deskPost(booth,{...presentation,id:'visit-'+crypto.randomUUID(),fields:{phone:''}})).status,400);
+ for(let index=0;index<2;index++)assert.equal((await deskPost(booth,{...presentation,id:'visit-'+crypto.randomUUID()})).status,200,'mobile-only presentation can be a draft');
+ assert.equal((await deskPost(leader,{...presentation,id:'visit-'+crypto.randomUUID()})).status,200);
+ const daily=(await deskGet(booth,'?event='+publicEvent+'&reportDay='+today+'&q=۵۴۳۲&status=draft&presented=yes')).data;
+ assert.deepEqual(daily.summary,{visits:2,drafts:2,presented:1});
+ assert.equal(daily.visits.length,2);assert.ok(daily.visits.every(item=>item.data.creator==='booth'));
+ const hidden=await deskPost(manager,{mode:'public_settings',event:publicEvent,revision:1,publicSettings:{...settings,enabled:false}});
+ assert.equal(hidden.status,200);
+ assert.equal((await getAsset(listing.cardToken,'contact=1')).status,404);
+ assert.equal((await getAsset(listing.cardToken,'catalog='+fileId)).status,404);
  const firstLocation=(await deskGet(booth)).data.events.find(e=>e.id===event);
  assert.equal(firstLocation.mapLink,eventForm.mapLink);
  assert.deepEqual(firstLocation.mapPoint,{latitude:35.7461,longitude:51.3744});

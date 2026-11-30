@@ -1,18 +1,26 @@
 'use client';
-import {useEffect,useState} from 'react';
+
+import {useEffect,useRef,useState} from 'react';
 import {DailyWorkNotice,useDailyWorkTracker} from './daily-work-tracker';
 import {eventApi,PeoplePicker,type Person} from './event-controls';
 import {ExhibitionVisits} from './exhibition-visits';
+import {BoothHome,type BoothEvent} from './exhibition-booth-home';
+import {ExhibitionSettingsFields,exhibitionSettingsDraft,uploadExhibitionSettings} from './exhibition-settings-fields';
 import {SolarDate} from './solar-date';
 import {formatDate,localDay} from '@/lib/persian-date';
-import {googleMapLinkPoint,hospitalCenterMapLink,type HospitalPoint} from '@/lib/hospital-location';
-type Event={id:string;revision:number;name:string;brief:string;place:string;managerName:string;team:string[];start:string;end:string;mapLink?:string;mapPoint?:HospitalPoint|null};
+import {googleMapLinkPoint,hospitalCenterMapLink} from '@/lib/hospital-location';
+import type {ExhibitionPublicSettings} from '@/lib/exhibition-contract';
+
+type Event=BoothEvent&{managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings};
 type Directory={manager:boolean;events:Event[];workAccount?:string};
+type Edit='create'|'location'|'public'|'';
+
 export function EventProfileLink(){
  const [visible,set]=useState(false);
  useEffect(()=>{let active=true;eventApi<Directory>('').then(d=>{if(active)set(d.manager||d.events.length>0)}).catch(()=>{});return ()=>{active=false}},[]);
  return visible?<a className="btn" href="/events">رویدادهای من</a>:null;
 }
+
 function EventMapFields({event}:{event?:Event}){
  const [link,setLink]=useState(event?.mapLink||''),[coordinates,setCoordinates]=useState(event?.mapPoint?event.mapPoint.latitude+', '+event.mapPoint.longitude:'');
  const linkPoint=googleMapLinkPoint(link.trim());
@@ -20,78 +28,115 @@ function EventMapFields({event}:{event?:Event}){
   <label className="field">لینک گوگل‌مپ
    <input name="mapLink" dir="ltr" inputMode="url" maxLength={2048} value={link} onChange={e=>{setLink(e.target.value);setCoordinates('')}}/>
   </label>
-  <label className="field">مختصات دقیق محل
+  <label className="field">مختصات دقیق پین
    <input name="mapCoordinates" dir="ltr" maxLength={100} placeholder="35.7461, 51.3744" value={coordinates} onChange={e=>setCoordinates(e.target.value)}/>
-   <small>{linkPoint?'نقطهٔ دقیق از لینک قابل خواندن است.':'برای لینک کوتاه، مختصات پین گوگل‌مپ را هم وارد کنید تا محل دقیق ذخیره شود.'}</small>
+   <small>{linkPoint?'پین از لینک خوانده شد.':'برای لینک کوتاه، مختصات پین را هم وارد کنید.'}</small>
   </label>
  </div>;
 }
+
 export function EventDirectory(){
- const [list,setList]=useState<Directory>(),[active,select]=useState<Event>(),[create,creating]=useState(false),[editLocation,setEditLocation]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [list,setList]=useState<Directory>(),[active,select]=useState<Event>(),[edit,setEdit]=useState<Edit>('');
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[booth,setBooth]=useState(false);
+ const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay),[end,setEnd]=useState(localDay);
+ const [settings,setSettings]=useState(exhibitionSettingsDraft);
+ const requestId=useRef(''),saving=useRef(false);
  useDailyWorkTracker(list?.workAccount||'');
- const [booth,setBooth]=useState(false);
- const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay()),[end,setEnd]=useState(localDay());
  const mapLink=active&&hospitalCenterMapLink(active.mapLink,active.mapPoint);
- async function load(quick=booth){setError('');try{
-  const result=await eventApi<Directory>(quick?'?booth=1':'');setList(result);
-  if(quick&&result.events.length===1)select(result.events[0]);
- }catch(e){setError((e as Error).message)}}
- useEffect(()=>{const quick=new URLSearchParams(window.location.search).get('booth')==='1';setBooth(quick);void load(quick)},[]);
- async function save(form:HTMLFormElement){
-  setBusy(true);setError('');
+ async function load(quick=booth,open=''){
   try{
-   const data=Object.fromEntries(new FormData(form));
-   if(editLocation&&active){
-    const saved=await eventApi<Pick<Event,'revision'|'mapLink'|'mapPoint'>>('',{mode:'location',event:active.id,revision:active.revision,...data});
-    select({...active,...saved});setEditLocation(false);
-   }else{
-    await eventApi('',{...data,start,end,mode:'create',manager:manager[0].id,team:team.map(m=>m.id)});
-    creating(false);setTeam([]);setManager([]);
-   }
-   await load();
-  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+   const result=await eventApi<Directory>(quick&&!open?'?booth=1':'');
+   setList(result);
+   if(open)select(result.events.find(event=>event.id===open));
+   else if(quick&&result.events.length===1)select(result.events[0]);
+  }catch(e){setError((e as Error).message);}
  }
- return <main dir="rtl" className="flow-card" style={{maxWidth:850,margin:'20px auto',padding:20}}>
-  <a href="/">خانهٔ هم‌نفس</a>
-  {list?.workAccount&&<DailyWorkNotice/>}
-  <h2>{booth?'ثبت سرنخ نمایشگاه':'رویدادهای من'}</h2>
-  {error&&<p role="alert">{error} <button className="btn" onClick={()=>{setEditLocation(false);select(undefined);void load()}}>تازه‌سازی فهرست</button></p>}
-  {editLocation&&active?<form onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
-   <fieldset disabled={busy}><legend>ویرایش محل {active.name}</legend>
-    <EventMapFields key={active.id} event={active}/>
-    <button className="btn primary">ذخیرهٔ محل رویداد</button>
-    <button className="btn" type="button" onClick={()=>{setEditLocation(false);setError('')}}>انصراف</button>
+ useEffect(()=>{
+  const query=new URLSearchParams(window.location.search),quick=query.get('booth')==='1';
+  setBooth(quick);void load(quick,query.get('event')||'');
+ },[]);
+ function begin(mode:Edit){
+  setError('');setEdit(mode);
+  if(mode==='create'){
+   requestId.current='event-'+crypto.randomUUID();
+   select(undefined);setManager([]);setTeam([]);setStart(localDay());setEnd(localDay());setSettings(exhibitionSettingsDraft());
+  }
+  if(mode==='public')setSettings(exhibitionSettingsDraft(active?.publicSettings));
+ }
+ async function save(form:HTMLFormElement){
+  if(saving.current||!edit)return;
+  const data=Object.fromEntries(new FormData(form)),account=list?.workAccount||'';
+  saving.current=true;setBusy(true);setError('');
+  try{
+   if(edit==='create'){
+    if(!manager.length||!start||!end||start>end)throw Error('مسئول و بازهٔ درست رویداد را انتخاب کنید.');
+    const publicSettings=await uploadExhibitionSettings(requestId.current,settings,account);
+    const created=await eventApi<{id:string}>('',{...data,start,end,mode:'create',event:requestId.current,manager:manager[0].id,team:team.map(m=>m.id),publicSettings},undefined,account);
+    setEdit('');await load(false,created.id);
+   }else if(active){
+    const publicSettings=edit==='public'?await uploadExhibitionSettings(active.id,settings,account):undefined;
+    const updated=await eventApi<Event>('',{...data,mode:edit==='public'?'public_settings':'location',event:active.id,revision:active.revision,publicSettings},undefined,account);
+    select(updated);setEdit('');
+   }
+  }catch(e){setError((e as Error).message);}
+  finally{setBusy(false);saving.current=false;}
+ }
+ if(booth&&active)return <BoothHome key={active.id} event={active} account={list?.workAccount||''} onExit={()=>select(undefined)}/>;
+ const title=edit==='create'?'تعریف رویداد جدید':active?.name||(list?.manager?'رویدادهای فروش':'رویدادهای من');
+ return <main dir="rtl" className="shell exhibition-workspace">
+  <header className="exhibition-header">
+   <div className="exhibition-brand"><img src="/brand/nafasyar-icon.svg" width="33" height="37" alt=""/><strong>نفس‌یار طب</strong></div>
+   <a href="/" className="btn">خانهٔ هم‌نفس</a>
+  </header>
+  <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&!active&&!edit&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}</div>
+  {error&&<p className="notice error" role="alert">{error}{!edit&&<button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button>}</p>}
+  {edit?<form className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
+   <fieldset disabled={busy}>
+    {edit==='create'&&<>
+     <section className="flow-card"><h3>مشخصات و زمان رویداد</h3>
+      <div className="formgrid">
+       <label className="field">نام رویداد<input name="name" maxLength={120} required/></label>
+       <label className="field">محل، سالن یا شمارهٔ غرفه<input name="place" maxLength={200}/></label>
+       <SolarDate label="روز شروع" value={start} onChange={setStart}/>
+       <SolarDate label="روز پایان" value={end} onChange={setEnd}/>
+       <label className="field wide">خلاصهٔ رویداد<textarea name="brief" maxLength={1500}/></label>
+      </div>
+     </section>
+     <section className="flow-card"><h3>تیم غرفه</h3>
+      <PeoplePicker label="مسئول رویداد" values={manager} onChange={setManager}/>
+      <p className="subtle">مسئول رویداد به خانهٔ غرفه‌دار و فرم ثبت بازدید هم دسترسی دارد.</p>
+      <PeoplePicker label="اعضای غرفه" multi values={team} onChange={setTeam}/>
+     </section>
+    </>}
+    {(edit==='create'||edit==='location')&&<section className="flow-card"><h3>پین محل رویداد</h3><EventMapFields key={active?.id||'new'} event={active}/></section>}
+    {(edit==='create'||edit==='public')&&<ExhibitionSettingsFields value={settings} onChange={setSettings} onError={setError}/>}
+    <div className="exhibition-form-actions">
+     <button type="submit" className="btn primary" disabled={busy}>{busy?'در حال ذخیره…':edit==='create'?'ایجاد رویداد':edit==='public'?'ذخیره تنظیمات رویداد':'ذخیرهٔ محل'}</button>
+     <button className="btn" type="button" onClick={()=>begin('')}>انصراف</button>
+    </div>
    </fieldset>
   </form>:active?<>
-   <p>{active.brief}</p>
-   <small>مسئول رویداد: {active.managerName} · {active.team.length.toLocaleString('fa-IR')} عضو غرفه · {active.place} · {formatDate(active.start)} تا {formatDate(active.end)}</small>
-   {(mapLink||list?.manager)&&<div className="tools">
-    {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
-    {list?.manager&&<button className="btn" type="button" onClick={()=>setEditLocation(true)}>ویرایش محل رویداد</button>}
-   </div>}
-   <ExhibitionVisits key={active.id} managed={active} beginVisit={booth} onExit={()=>select(undefined)}/>
-  </>:create?<form onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
-   <fieldset disabled={busy}><legend>تعریف رویداد</legend>
-    <div className="formgrid">
-     <label className="field">نام و دوره<input name="name" maxLength={120} required/></label>
-     <label className="field">محل<input name="place" maxLength={200}/></label>
-     <SolarDate label="شروع" value={start} onChange={setStart}/>
-     <SolarDate label="پایان" value={end} onChange={setEnd}/>
-     <label className="field">خلاصه رویداد<textarea name="brief" maxLength={1500}/></label>
+   <section className="flow-card exhibition-event-summary">
+    {active.brief&&<p>{active.brief}</p>}
+    <p>{active.place} · {formatDate(active.start)} تا {formatDate(active.end)}</p>
+    <p>مسئول رویداد {active.managerName} · {active.team.length.toLocaleString('fa-IR')} عضو دیگر</p>
+    <div className="tools">
+     <button className="btn" type="button" onClick={()=>select(undefined)}>فهرست رویدادها</button>
+     <a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>
+     {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
+     {list?.manager&&<><button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button><button className="btn" type="button" onClick={()=>begin('public')}>کاتالوگ‌ها و اطلاعات تماس عمومی</button></>}
+     {list?.manager&&active.cardToken&&<a className="btn" href={'/exhibition/'+active.id+'/'+active.cardToken} target="_blank" rel="noopener noreferrer">صفحهٔ بازدیدکننده</a>}
     </div>
-    <EventMapFields/>
-    <PeoplePicker label="مسئول رویداد" values={manager} onChange={setManager}/>
-    <PeoplePicker label="اعضای غرفه" multi values={team} onChange={setTeam}/>
-    <button className="btn primary" disabled={!manager.length||!team.length}>ذخیرهٔ رویداد</button>
-    <button className="btn" type="button" onClick={()=>creating(false)}>بازگشت</button>
-   </fieldset>
-  </form>:<>
-   {list?.manager&&<button className="btn primary" onClick={()=>creating(true)}>تعریف رویداد</button>}
-   {list?.events.map(e=><article className="flow-card" key={e.id}>
-    <strong>{e.name}</strong><p>{e.brief}</p>
-    <button className="btn" onClick={()=>select(e)}>{booth?'ثبت سرنخ':'باز کردن رویداد'}</button>
+   </section>
+   <ExhibitionVisits key={active.id} managed={active} onExit={()=>select(undefined)}/>
+  </>:<>
+   {!list&&!error&&<p role="status">در حال دریافت رویدادها…</p>}
+   {list?.events.map(event=><article className="flow-card exhibition-event-summary" key={event.id}>
+    <strong>{event.name}</strong>{event.brief&&<p>{event.brief}</p>}<p>{formatDate(event.start)} تا {formatDate(event.end)}</p>
+    <button type="button" className="btn" onClick={()=>select(event)}>{booth?'خانهٔ غرفه‌دار':'باز کردن رویداد'}</button>
    </article>)}
    {list&&!list.events.length&&<p>هنوز رویدادی برای شما تعریف نشده است.</p>}
   </>}
+  {list?.workAccount&&<DailyWorkNotice/>}
  </main>;
 }

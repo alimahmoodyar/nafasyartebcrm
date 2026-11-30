@@ -7,6 +7,6 @@ export async function GET(req:Request){try{
  const user=await requireAccess(),account=req.headers.get('x-assistant-account');
  if(account&&account!==user.userId)throw new AccessError('حساب ورود تغییر کرده است؛ صفحه را تازه کنید.',409);
  const result=await deskRead(await deskActor(user),new URL(req.url).searchParams);
- return Response.json({...result,...('events' in result&&tracksDailyWork(user)?{workAccount:user.userId}:{})},{headers:{'Cache-Control':'private, no-store'}});
+ return Response.json({...result,...(('events' in result||new URL(req.url).searchParams.get('home')==='1')&&tracksDailyWork(user)?{workAccount:user.userId}:{})},{headers:{'Cache-Control':'private, no-store'}});
 }catch(e){return failure(e)}}
-export async function POST(req:Request){try{checkOrigin(req);const u=await requireAccess();return Response.json(await deskWrite(u,await deskActor(u),JSON.parse(new TextDecoder().decode(await boundedBody(req,250000)))))}catch(e){return failure(e)}}
+export async function POST(req:Request){try{checkOrigin(req);const u=await requireAccess(),account=req.headers.get('x-assistant-account');if(account&&account!==u.userId)throw new AccessError('حساب ورود تغییر کرده است.',409);return Response.json(await deskWrite(u,await deskActor(u),JSON.parse(new TextDecoder().decode(await boundedBody(req,250000)))))}catch(e){return failure(e)}}

@@ -3,8 +3,11 @@ import {useEffect,useState} from 'react';
 import {SolarDate} from './solar-date';
 import type {Visit} from './exhibition-visits';
 export type Person={id:string;name:string;unit:string};
-export async function eventApi<T>(query:string,body?:unknown,signal?:AbortSignal){
- const r=await fetch('/api/events'+query,{method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,headers:body?{'Content-Type':'application/json'}:undefined,cache:'no-store',signal});
+export async function eventApi<T>(query:string,body?:unknown,signal?:AbortSignal,account=''){
+ const headers=new Headers();
+ if(body)headers.set('Content-Type','application/json');
+ if(account)headers.set('x-assistant-account',account);
+ const r=await fetch('/api/events'+query,{method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,headers,cache:'no-store',signal});
  const data=await r.json() as T&{error?:string};if(!r.ok)throw Error(data.error||'دسترسی به رویداد ممکن نشد.');return data;
 }
 export function PeoplePicker({label,values,onChange,multi=false,eventId}:{label:string;values:Person[];onChange:(v:Person[])=>void;multi?:boolean;eventId?:string}){

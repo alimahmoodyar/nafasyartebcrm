@@ -1,4 +1,6 @@
 import * as dailyWork from '@/app/api/admin/daily-work/route';
+import * as exhibitionEvents from '@/app/api/events/route';
+import * as exhibitionCatalogUpload from '@/app/api/events/catalogs/route';
 import * as smsReport from '@/app/api/admin/sms-report/route';
 import * as stationSounds from '@/app/api/personnel/stations/audio/route';
 import * as stations from '@/app/api/personnel/stations/route';
@@ -812,6 +814,19 @@ api('list_attendance_stations','HR only. List registered attendance stations.',o
 api('list_attendance_station_staff','HR only. List active personnel for a linked station.',obj({stationId:text('',100),after:text('',220)},['stationId']),'/api/personnel/stations/roster','GET',stationRoster.GET,{},['stationId','after']);
 api('revoke_attendance_station','HR only. Revoke a named attendance station after explicit confirmation.',obj({id:text('',100)}),'/api/personnel/stations','DELETE',stations.DELETE);
 api('get_daily_system_work_report','Administrator only. Get per-account estimated active time and exhibition form stats for one Tehran day. Defaults to today. Optional name and page filters.',obj({day:text('',10),name:text('',100),page:integer(1,1000)},[]),'/api/admin/daily-work','GET',dailyWork.GET,{admin:true},['day','name','page']);
+api('get_exhibition_events','Read authorized events. With event and reportDay, return only the current actor’s daily booth visits, presentation count, and filtered results. With home=1, read own current attendance and draft visits.',obj({event:id,reportDay:text('ISO day',10),home:enumeration(['1']),booth:enumeration(['1']),q:text('',100),status:enumeration(['draft','complete']),presented:enumeration(['yes','no']),page:integer(1,1000)},[]),'/api/events','GET',exhibitionEvents.GET,{},['event','reportDay','home','booth','q','status','presented','page']);
+api('save_exhibition_event','Create an event or update public catalogs and company contacts with the exact event revision. Sales manager only. Use the same event ID when retrying creation. Public visitors see only the enabled contact fields and explicitly attached PDFs.',obj({
+ confirmed,mode:enumeration(['create','public_settings','location']),event:id,revision:integer(1,1000000000),name:text('',120),place:text('',200),brief:text('',1500),start:text('',10),end:text('',10),manager:id,team:list(id,100),mapLink:text('',2048),mapCoordinates:text('',100),
+ publicSettings:obj({enabled:{type:'boolean'},contact:obj({name:text('',80),mobile:text('',30),landline:text('',30),email:text('',120),website:text('',160)},[]),catalogIds:list(id,24)},['enabled','catalogIds'])
+},['confirmed','mode','event']),'/api/events','POST',exhibitionEvents.POST);
+api('save_exhibition_visit','Save a booth visit through the same scoped handler as the booth home. A presentation needs a valid mobile number. A presentation can be recorded on a draft with just a mobile number. Use the actual visit ID and current revision for edits.',obj({
+ confirmed,event:id,id,revision:integer(0,1000000000),draft:{type:'boolean'},presented:{type:'boolean'},fields:obj({person:text('',200),phone:text('',200),city:text('',200),company:text('',200),position:text('',200),specialty:text('',200),roles:text('',200),subject:text('',200),note:text('',2000),action:text('',200),assignee:id,due:text('',10)},[])
+},['confirmed','event','id','revision','draft','fields']),'/api/events','POST',exhibitionEvents.POST,{},[],a=>({...a,mode:'visit'}));
+add({name:'upload_exhibition_catalog',description:'Stage a user-provided PDF for a sales manager’s event. Send the actual PDF bytes, max 10 MiB. The file becomes public only when the manager separately saves enabled event settings containing its ID.',inputSchema:obj({confirmed,event:id,id,title:text('',160),filename:text('',180),base64:text('PDF bytes',14000000)},['confirmed','event','id','title','filename','base64']),write:true,run:async(a,o)=>{
+ const form=new FormData();form.set('event',a.event);form.set('id',a.id);form.set('title',a.title);
+ form.set('file',new File([Uint8Array.from(atob(a.base64),c=>c.charCodeAt(0))],a.filename,{type:'application/pdf'}));
+ return result(await exhibitionCatalogUpload.POST(new Request(new URL('/api/events/catalogs',o),{method:'POST',headers:{origin:o},body:form})));
+}});
 api('list_sms_attempt_reports','Administrator only. Read recent masked SMS attempt diagnostics, with optional purpose and last four digits.',obj({before:text('',64),purpose:text('',30),last4:text('',4)},[]),'/api/admin/sms-report','GET',smsReport.GET,{admin:true},['before','purpose','last4']);
 api('get_sms_delivery_status','Administrator only. Check delivery for a masked SMS report entry using its report entry id.',obj({entry:text('',36)},['entry']),'/api/admin/sms-report','GET',smsReport.GET,{admin:true},['entry']);
 api('get_my_attendance_month','Read the signed-in employee’s Persian attendance month, punches and calendar.',obj({month:text('ISO day within requested month',10)},[]),'/api/personnel/attendance-month','GET',attendanceMonth.GET,{},['month']);

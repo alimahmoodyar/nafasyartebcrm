@@ -1,0 +1,94 @@
+'use client';
+
+import {useEffect,useRef,useState} from 'react';
+import type {ExhibitionCatalog} from '@/lib/exhibition-contract';
+
+type RenderTask={promise:Promise<unknown>;cancel:()=>void};
+type Pdf={numPages:number;getPage:(number:number)=>Promise<{getViewport:(options:{scale:number})=>{width:number;height:number};render:(options:unknown)=>RenderTask}>};
+const pdfScript='/label-pdf/pdfjs-6.5.438/pdf.min.mjs';
+const nf=new Intl.NumberFormat('fa-IR');
+
+export function ExhibitionCatalogs({catalogs,asset}:{catalogs:ExhibitionCatalog[];asset:string}){
+ const [selected,setSelected]=useState<ExhibitionCatalog>();
+ const positions=useRef<Record<string,number>>({});
+ if(!catalogs.length)return null;
+ return <section className="flow-card exhibition-catalogs" aria-label="کاتالوگ‌های رویداد">
+  {selected?<CatalogReader key={selected.id} catalog={selected} url={asset+'?catalog='+encodeURIComponent(selected.id)}
+   initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}} onBack={()=>setSelected(undefined)}/>:
+   <><h2>کاتالوگ‌ها</h2>{catalogs.map(file=><div className="exhibition-catalog-row" key={file.id}>
+     <strong>{file.title}</strong><button type="button" className="btn" onClick={()=>setSelected(file)}>مشاهدهٔ کاتالوگ</button>
+    </div>)}</>}
+ </section>;
+}
+
+function CatalogReader({catalog,url,initialPage,onPage,onBack}:{catalog:ExhibitionCatalog;url:string;initialPage:number;onPage:(page:number)=>void;onBack:()=>void}){
+ const [doc,setDoc]=useState<Pdf>(),[page,setPage]=useState(initialPage),[busy,setBusy]=useState(true),[error,setError]=useState('');
+ const pageSurface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
+ const swipe=useRef<{id:number;x:number;y:number}|null>(null);
+ useEffect(()=>{
+  let live=true,task:{destroy:()=>Promise<unknown>}|undefined;
+  async function load(){
+   try{
+    const module=await import(/* @vite-ignore */ pdfScript);
+    if(!live)return;
+    module.GlobalWorkerOptions.workerSrc='/label-pdf/pdfjs-6.5.438/pdf.worker.min.mjs';
+    const reading=module.getDocument({url,useWasm:false,isEvalSupported:false,enableXfa:false,disableRange:true});
+    task=reading;
+    const pdf=await reading.promise as Pdf;
+    if(live){setPage(n=>Math.min(pdf.numPages,n));setDoc(pdf);}
+   }catch{if(live){setError('نمایش کاتالوگ ممکن نشد. فایل PDF برای ذخیره در دسترس است.');setBusy(false);}}
+  }
+  void load();
+  return ()=>{live=false;void task?.destroy().catch(()=>{});};
+ },[url]);
+ useEffect(()=>{
+  if(!doc)return;
+  let live=true,task:RenderTask|undefined;
+  setError('');setBusy(true);
+  async function render(pdf:Pdf){
+   const sheet=await pdf.getPage(page),target=canvas.current;
+   if(!live||!target)return;
+   const viewport=sheet.getViewport({scale:1}),width=pageSurface.current?.clientWidth||320;
+   const scale=Math.min(width*2/viewport.width,3,Math.sqrt(4500000/(viewport.width*viewport.height)));
+   const rendered=sheet.getViewport({scale});
+   target.width=Math.ceil(rendered.width);target.height=Math.ceil(rendered.height);
+   task=sheet.render({canvas:target,viewport:rendered});
+   await task.promise;
+  }
+  render(doc).catch(()=>{if(live)setError('نمایش این صفحه ممکن نشد.');}).finally(()=>{if(live)setBusy(false);});
+  return ()=>{live=false;task?.cancel();};
+ },[doc,page]);
+
+ function turn(delta:number){
+  if(!doc||busy)return;
+  const next=Math.min(doc.numPages,Math.max(1,page+delta));
+  if(next!==page){setPage(next);onPage(next);}
+ }
+ return <div className="exhibition-reader" onKeyDown={event=>{
+  if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();turn(event.key==='ArrowRight'?1:-1);}
+ }}>
+  <h2>{catalog.title}</h2>
+  <div className="exhibition-reader-actions">
+   <button className="btn" type="button" onClick={onBack}>بازگشت به کاتالوگ‌ها</button>
+   <a className="btn primary" href={url} download={catalog.filename}>ذخیرهٔ PDF</a>
+  </div>
+  {error&&<p role="alert">{error}</p>}
+  {busy&&<p role="status">در حال باز کردن صفحه…</p>}
+  <div className="exhibition-pdf-sheet" ref={pageSurface}
+   onPointerDown={event=>{if(event.pointerType==='touch'){swipe.current={id:event.pointerId,x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture(event.pointerId);}}}
+   onPointerCancel={()=>{swipe.current=null;}}
+   onPointerUp={event=>{
+    const start=swipe.current;swipe.current=null;
+    if(!start||start.id!==event.pointerId)return;
+    const x=event.clientX-start.x,y=event.clientY-start.y;
+    if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)*1.4)turn(x>0?1:-1);
+   }}>
+   <canvas ref={canvas} hidden={!doc||!!error} aria-label={'صفحهٔ '+nf.format(page)+' کاتالوگ '+catalog.title} role="img"/>
+  </div>
+  {doc&&doc.numPages>1&&<nav className="exhibition-page-controls" aria-label="ورق زدن کاتالوگ">
+   <button className="btn" type="button" disabled={busy||page<=1} onClick={()=>turn(-1)}>قبلی</button>
+   <output aria-live="polite">{nf.format(page)} از {nf.format(doc.numPages)}</output>
+   <button className="btn" type="button" disabled={busy||page>=doc.numPages} onClick={()=>turn(1)}>بعدی</button>
+  </nav>}
+ </div>;
+}

@@ -1,0 +1,29 @@
+.exhibition-workspace{max-width:920px;margin-inline:auto;display:grid;gap:12px}
+.exhibition-header,.exhibition-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.exhibition-brand{display:flex;align-items:center;gap:7px}
+.exhibition-title h1,.exhibition-title h2{margin:0}
+.exhibition-editor>fieldset{display:grid;gap:12px;border:0;padding:0;min-width:0}
+.exhibition-editor .flow-card,.exhibition-workspace .flow-card{margin:0}
+.exhibition-editor h3{margin-block:0 8px}
+.exhibition-settings{display:grid;gap:8px}
+.exhibition-settings h4{margin:0}
+.exhibition-checkbox{display:flex;align-items:center;gap:7px;min-height:44px}
+.exhibition-checkbox input{width:17px;height:17px}
+.exhibition-file-row,.exhibition-visit-row{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;padding-block:8px;border-top:1px solid var(--border)}
+.exhibition-file-row span{flex:1;min-width:0;overflow-wrap:anywhere}
+.exhibition-form-actions{display:flex;gap:8px;flex-wrap:wrap;padding:10px 0}
+.exhibition-event-summary p{margin-block:.35rem}
+.exhibition-booth{max-width:34rem}
+.exhibition-booth-hero{background:linear-gradient(135deg,#253960,#234d43);color:#fff;border-radius:15px;padding:16px}
+.exhibition-booth-hero h1{margin:0}
+.exhibition-booth-hero p{margin:.45rem 0}
+.exhibition-booth-hero a{color:#fff;display:inline-flex;gap:5px;align-items:center;min-height:40px}
+.exhibition-home-tool,.exhibition-new-visit{min-height:46px;justify-content:flex-start}
+.exhibition-attendance h3,.exhibition-personal-report h2,.exhibition-card-view h2{margin:0}
+.exhibition-report-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.exhibition-report-counts div{background:var(--muted);border-radius:9px;padding:7px;text-align:center}
+.exhibition-report-counts dd{margin:0;font-size:1.3rem;font-weight:750}
+.exhibition-visit-row p{margin:.25rem 0}
+.exhibition-card-view{display:grid;gap:10px}
+.exhibition-qr{display:block;margin:auto;width:min(100%,290px);height:auto;background:#fff}
+@media(max-width:480px){.exhibition-editor .formgrid,.exhibition-personal-report .formgrid{grid-template-columns:minmax(0,1fr)}.exhibition-report-counts dt{font-size:.8rem}}

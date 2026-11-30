@@ -1,0 +1,186 @@
+'use client';
+
+import {useEffect,useRef,useState} from 'react';
+import {ClipboardPlus,FileBarChart,MapPin,QrCode} from 'lucide-react';
+import {DailyWorkNotice} from './daily-work-tracker';
+import {eventApi} from './event-controls';
+import {ExhibitionVisits,type Visit} from './exhibition-visits';
+import {currentPosition} from './personnel-field-work';
+import {SolarDate} from './solar-date';
+import {formatDate,formatDateTime,localDay} from '@/lib/persian-date';
+import {hospitalCenterMapLink,type HospitalPoint} from '@/lib/hospital-location';
+import type {BoothAttendance} from '@/lib/exhibition-contract';
+
+export type BoothEvent={id:string;revision:number;name:string;brief:string;place:string;start:string;end:string;mapLink?:string;mapPoint?:HospitalPoint|null;cardToken?:string};
+type BoothData={attendance?:BoothAttendance;drafts:Visit[]};
+type ReportData={day:string;summary:{visits:number;drafts:number;presented:number};count:number;page:number;pages:number;visits:Visit[]};
+type Screen='home'|'report'|'visit'|'qr';
+const nf=new Intl.NumberFormat('fa-IR');
+const matchText={inside:'داخل محدوده',outside:'خارج از محدوده',uncertain:'دقت برای تطبیق کافی نیست'};
+const workState={field_planned:'آمادهٔ ثبت شروع',field_running:'شروع ثبت شده',manager:'در انتظار تأیید مدیر',approved:'تأیید شده'} as Record<string,string>;
+
+export function BoothHome({event,account,onExit}:{event:BoothEvent;account:string;onExit:()=>void}){
+ const [screen,setScreen]=useState<Screen>('home'),[returnTo,setReturnTo]=useState<'home'|'report'>('home'),[visit,setVisit]=useState<Visit>();
+ const [data,setData]=useState<BoothData>(),[refresh,setRefresh]=useState(0),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const link=hospitalCenterMapLink(event.mapLink,event.mapPoint);
+ const publicPath=event.cardToken?'/exhibition/'+event.id+'/'+event.cardToken:'';
+ useEffect(()=>{
+  const stop=new AbortController();
+  setError('');
+  eventApi<BoothData>('?event='+encodeURIComponent(event.id)+'&home=1',undefined,stop.signal,account)
+   .then(setData).catch(e=>{if(!stop.signal.aborted)setError(e.message);});
+  return ()=>stop.abort();
+ },[event.id,account,refresh]);
+ function openVisit(row?:Visit,from:'home'|'report'='home'){
+  setVisit(row);setReturnTo(from);setMessage('');setScreen('visit');
+ }
+ function saved(draft:boolean){
+  setScreen(returnTo);setMessage(draft?'بازدید ناقص ذخیره شد.':'بازدید ثبت شد.');
+  setRefresh(n=>n+1);
+ }
+ return <main className="shell exhibition-workspace exhibition-booth" dir="rtl">
+  <header className="exhibition-header">
+   <div className="exhibition-brand"><img src="/brand/nafasyar-icon.svg" width="33" height="37" alt=""/><strong>نفس‌یار طب</strong></div>
+   <button type="button" className="btn" onClick={onExit}>رویدادهای من</button>
+  </header>
+  <section className="exhibition-booth-hero">
+   <h1>{event.name}</h1>
+   <p>{event.place} · {formatDate(event.start)} تا {formatDate(event.end)}</p>
+   {link&&<a href={link} target="_blank" rel="noopener noreferrer"><MapPin size={16} aria-hidden="true"/> مسیر نمایشگاه</a>}
+  </section>
+  {message&&<p className="notice" role="status">{message}</p>}
+  {screen==='home'&&<>
+   <button type="button" className="btn primary exhibition-new-visit" onClick={()=>openVisit()}><ClipboardPlus size={20} aria-hidden="true"/> ثبت بازدید جدید</button>
+   <button type="button" className="btn exhibition-home-tool" onClick={()=>{setScreen('report');setMessage('')}}><FileBarChart size={18} aria-hidden="true"/> گزارش روزانهٔ من</button>
+   {publicPath&&<button type="button" className="btn exhibition-home-tool" onClick={()=>setScreen('qr')}><QrCode size={18} aria-hidden="true"/> کارت ویزیت و کاتالوگ‌ها</button>}
+   {error?<p className="notice error" role="alert">{error} <button className="link" type="button" onClick={()=>setRefresh(n=>n+1)}>تلاش دوباره</button></p>:
+    data?<BoothAttendanceCard work={data.attendance} account={account} onSaved={()=>setRefresh(n=>n+1)}/>:<p role="status">در حال دریافت برنامهٔ حضور…</p>}
+   {data&&<section className="flow-card"><h3>بازدیدهای ناقص من</h3>
+    {!data.drafts.length?<p className="subtle">بازدید ناقصی برای تکمیل ندارید.</p>:data.drafts.map(row=><VisitRow key={row.id} row={row} onOpen={()=>openVisit(row)}/>)}
+   </section>}
+  </>}
+  {(screen==='report'||screen==='visit'&&returnTo==='report')&&<div hidden={screen!=='report'}>
+   <PersonalReport event={event} account={account} refresh={refresh} onOpen={row=>openVisit(row,'report')} onBack={()=>{setScreen('home');setMessage('')}}/>
+  </div>}
+  {screen==='visit'&&<ExhibitionVisits managed={event} beginVisit editorOnly initialVisit={visit} account={account}
+   onSaved={saved} onExit={()=>setScreen(returnTo)}/>}
+  {screen==='qr'&&<BoothQR path={publicPath} onBack={()=>setScreen('home')}/>}
+  <DailyWorkNotice/>
+ </main>;
+}
+
+function VisitRow({row,onOpen}:{row:Visit;onOpen:()=>void}){
+ return <div className="exhibition-visit-row">
+  <div><strong>{row.data.person||row.data.company||'بازدید بدون نام'}</strong>
+   <p className="subtle">{[row.data.person&&row.data.company,row.data.position,formatDateTime(row.created||row.updated)].filter(Boolean).join(' · ')}</p>
+   {row.data.presented&&<span className="badge good">پرزنت انجام شد</span>}
+  </div>
+  <button type="button" className="btn" onClick={onOpen}>{row.data.draft?'تکمیل پرونده':'باز کردن پرونده'}</button>
+ </div>;
+}
+
+function PersonalReport({event,account,refresh,onOpen,onBack}:{event:BoothEvent;account:string;refresh:number;onOpen:(row:Visit)=>void;onBack:()=>void}){
+ const [day,setDay]=useState(()=>localDay()>event.end?event.end:localDay()<event.start?event.start:localDay());
+ const [search,setSearch]=useState(''),[status,setStatus]=useState(''),[presented,setPresented]=useState(''),[page,setPage]=useState(1);
+ const [result,setResult]=useState<ReportData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false);
+ useEffect(()=>{
+  if(!day)return;
+  const stop=new AbortController();
+  setLoading(true);setError('');
+  const timer=setTimeout(()=>{
+   const query=new URLSearchParams({event:event.id,reportDay:day,q:search,status,presented,page:String(page)});
+   eventApi<ReportData>('?'+query,undefined,stop.signal,account).then(value=>{if(!stop.signal.aborted)setResult(value);})
+    .catch(e=>{if(!stop.signal.aborted)setError(e.message);}).finally(()=>{if(!stop.signal.aborted)setLoading(false);});
+  },search?200:0);
+  return ()=>{clearTimeout(timer);stop.abort();};
+ },[day,search,status,presented,page,refresh,event.id,account]);
+ return <section className="flow-card exhibition-personal-report">
+  <div className="exhibition-title"><h2>گزارش روزانهٔ من</h2><button type="button" className="btn" onClick={onBack}>بازگشت به رویداد</button></div>
+  <SolarDate label="روز گزارش" value={day} onChange={value=>{setDay(value);setPage(1)}}/>
+  <label className="field">جست‌وجوی بازدیدکننده<input type="search" value={search} maxLength={100} placeholder="نام، مجموعه، سمت یا موبایل" onChange={e=>{setSearch(e.target.value);setPage(1)}}/></label>
+  <details><summary>فیلترهای بیشتر</summary>
+   <div className="formgrid">
+    <label className="field">وضعیت پرونده<select value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="">همه</option><option value="draft">ناقص</option><option value="complete">تکمیل‌شده</option></select></label>
+    <label className="field">وضعیت پرزنت<select value={presented} onChange={e=>{setPresented(e.target.value);setPage(1)}}><option value="">همه</option><option value="yes">انجام شده</option><option value="no">ثبت نشده</option></select></label>
+   </div>
+  </details>
+  {error&&<p role="alert" className="notice error">{error}</p>}
+  {loading&&<p role="status">در حال دریافت بازدیدها…</p>}
+  {result&&result.day===day&&!error&&!loading&&<>
+   <dl className="exhibition-report-counts" aria-label="آمار کل این روز">
+    <div><dt>بازدید ثبت‌شده</dt><dd>{nf.format(result.summary.visits)}</dd></div>
+    <div><dt>نفر پرزنت‌شده</dt><dd>{nf.format(result.summary.presented)}</dd></div>
+    <div><dt>پروندهٔ ناقص</dt><dd>{nf.format(result.summary.drafts)}</dd></div>
+   </dl>
+   <p className="subtle">{nf.format(result.count)} نتیجه</p>
+   {result.visits.length?result.visits.map(row=><VisitRow key={row.id} row={row} onOpen={()=>onOpen(row)}/>):<p>بازدیدی با این شرایط پیدا نشد.</p>}
+   {result.pages>1&&<div className="tools">
+    <button type="button" className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>صفحهٔ قبل</button>
+    <span>{nf.format(result.page)} از {nf.format(result.pages)}</span>
+    <button type="button" className="btn" disabled={page>=result.pages} onClick={()=>setPage(page+1)}>صفحهٔ بعد</button>
+   </div>}
+  </>}
+ </section>;
+}
+
+function BoothAttendanceCard({work,account,onSaved}:{work?:BoothAttendance;account:string;onSaved:()=>void}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const pending=useRef(false);
+ async function mark(){
+  if(!work||pending.current)return;
+  pending.current=true;setBusy(true);setError('');
+  try{
+   const position=await currentPosition();
+   const response=await fetch('/api/personnel',{method:'POST',headers:{'Content-Type':'application/json','x-assistant-account':account},
+    body:JSON.stringify({id:crypto.randomUUID(),mode:work.state==='field_running'?'field_end':'field_start',recordId:work.id,revision:work.revision,notes:'',confirmed:true,position})});
+   const value=await response.json() as {error?:string};
+   if(!response.ok)throw Error(value.error||'ثبت موقعیت انجام نشد.');
+   window.dispatchEvent(new Event('nafasyar-tasks-changed'));onSaved();
+  }catch(e){setError((e as Error).message);}
+  finally{setBusy(false);pending.current=false;}
+ }
+ return <section className="flow-card exhibition-attendance">
+  <h3>حضور امروز</h3>
+  {!work?<p className="subtle">برای امروز برنامهٔ حضور در این رویداد ثبت نشده است.</p>:<>
+   <p>{workState[work.state]||work.state}</p>
+   {([['شروع',work.start],['پایان',work.end]] as const).map(([label,point])=>point&&<p className="subtle" key={label}>{label} · {formatDateTime(point.at)} · {matchText[point.match]} · {nf.format(point.distance)} متر</p>)}
+   {work.note&&<p>{work.note}</p>}
+   {(work.state==='field_planned'||work.state==='field_running')&&<button type="button" className="btn" disabled={busy} onClick={()=>void mark()}>
+    {busy?'در حال ثبت موقعیت…':work.state==='field_running'?'ثبت پایان و موقعیت':'ثبت شروع و موقعیت'}
+   </button>}
+  </>}
+  {error&&<p role="alert" className="notice error">{error}</p>}
+ </section>;
+}
+
+function BoothQR({path,onBack}:{path:string;onBack:()=>void}){
+ const [mode,setMode]=useState<'page'|'contact'>('page'),[image,setImage]=useState(''),[error,setError]=useState('');
+ useEffect(()=>{
+  if(!path)return;
+  const stop=new AbortController();
+  setImage('');setError('');
+  async function generate(){
+   const {qrcode,drawingSVG}=await import('@bwip-js/generic');
+   let text=new URL(path,window.location.href).href;
+   if(mode==='contact'){
+    const res=await fetch(path+'/asset?contact=1',{cache:'no-store',signal:stop.signal});
+    if(!res.ok)throw Error();
+    text='^ECI000026'+await res.text();
+   }
+   const options={bcid:'qrcode',text,parsefnc:mode==='contact',eclevel:'M',scale:3,padding:12,backgroundcolor:'FFFFFF'};
+   const svg=qrcode(options,drawingSVG());
+   if(!stop.signal.aborted)setImage('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg));
+  }
+  generate().catch(()=>{if(!stop.signal.aborted)setError('ساخت QR ممکن نشد. تنظیمات عمومی رویداد را بررسی کنید.');});
+  return ()=>stop.abort();
+ },[mode,path]);
+ return <section className="flow-card exhibition-card-view">
+  <div className="exhibition-title"><h2>کارت ویزیت غرفه</h2><button type="button" className="btn" onClick={onBack}>بازگشت به رویداد</button></div>
+  <div className="tools" role="group" aria-label="نوع QR">
+   <button type="button" className={'btn '+(mode==='page'?'primary':'')} aria-pressed={mode==='page'} onClick={()=>setMode('page')}>صفحهٔ کاتالوگ‌ها</button>
+   <button type="button" className={'btn '+(mode==='contact'?'primary':'')} aria-pressed={mode==='contact'} onClick={()=>setMode('contact')}>ذخیرهٔ مخاطب</button>
+  </div>
+  {image?<img className="exhibition-qr" src={image} alt={mode==='contact'?'QR ذخیره اطلاعات تماس':'QR صفحهٔ بازدیدکننده'}/>:<p role={error?'alert':'status'}>{error||'در حال ساخت QR…'}</p>}
+  <a className="btn" href={path} target="_blank" rel="noopener noreferrer">دیدن صفحهٔ بازدیدکننده</a>
+ </section>;
+}

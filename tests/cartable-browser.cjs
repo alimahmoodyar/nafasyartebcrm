@@ -1,11 +1,23 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'..'),out=path.resolve(process.env.CARTABLE_QA_DIR||path.join(root,'../cartable-runtime-preview'));fs.mkdirSync(out,{recursive:true});
+const pdfObjects=[
+ '<< /Type /Catalog /Pages 2 0 R >>',
+ '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+ ...['0 0 1 rg','1 0 0 rg'].map((color,index)=>'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 180] /Resources << >> /Contents '+(5+index)+' 0 R >>'),
+ ...['0 0 1 rg','1 0 0 rg'].map(color=>{const stream=color+' 0 0 120 180 re f';return '<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream';})
+];
+let samplePdf='%PDF-1.7\n';
+const pdfOffsets=pdfObjects.map((object,index)=>{const offset=samplePdf.length;samplePdf+=(index+1)+' 0 obj\n'+object+'\nendobj\n';return offset;});
+samplePdf+='xref\n0 7\n0000000000 65535 f \n'+pdfOffsets.map(offset=>String(offset).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Root 1 0 R /Size 7 >>\nstartxref\n'+samplePdf.length+'\n%%EOF\n';
 (async()=>{
  const entry=path.join(out,'fixture.tsx');fs.writeFileSync(entry,String.raw`
-import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';import {BoothIntakeLink} from '${root.replaceAll('\\','/')}/components/trace/booth-intake-link.tsx';import {EventDirectory} from '${root.replaceAll('\\','/')}/components/trace/event-directory.tsx';
-const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false;
+import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';import {BoothIntakeLink} from '${root.replaceAll('\\','/')}/components/trace/booth-intake-link.tsx';import {EventDirectory} from '${root.replaceAll('\\','/')}/components/trace/event-directory.tsx';import '${root.replaceAll('\\','/')}/app/events/events.css';
+const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false,eventManager=false;
+import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-catalogs.tsx';import '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-public.css';
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
 const boothEvent={id:'event-test',revision:1,name:'نمایشگاه نمونه',brief:'غرفه تست',place:'تهران',managerName:'مسئول',team:['me'],start:'2026-11-29',end:'2026-11-30'};
+const eventPeople=[{id:'event-owner',name:'سارا کریمی',unit:'فروش'},{id:'booth-worker',name:'علی رستمی',unit:'بازاریابی'}];
+let eventSaved:any;
 const fieldRecord:any={id:'field-1',type:'hr_request',revision:1,reviewers:['me'],data:{kind:'field_work',state:'field_planned',memberId:'me',start:'2026-11-30',description:'حضور در غرفه',fieldPlaces:{start:'نمایشگاه نمونه',end:'نمایشگاه نمونه'}}};
 const leaveTask={id:'duty-leave',assignee:'me',supervisor:'boss',state:'open',revision:1,due:'2026-12-02',data:{title:'بررسی مرخصی',sourceSection:'personnel',sourceId:'leave-1',recordId:'leave-1',personnelWorkflow:true,personnelLeaveReview:true}};
 const works=[{id:'first',title:'بررسی انتقال قالب بدنه دستگاه',sourceId:'AM-000123',section:'assets',target:'asset-1'},{id:'second',title:'پیگیری رسید دستگاه تست',sourceId:'AM-000124',section:'assets',target:'asset-2'},{id:'long',title:'تسویه اموال و بررسی کالای دارای توضیحات طولانی برای کنترل نمایش متن و حفظ دکمه در صفحه موبایل',sourceId:'ABC'.repeat(28),section:'assets',target:'asset-3'}];
@@ -20,7 +32,14 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  }else if(options.method==='POST'){leave.data.state='hr';leave.revision++;leave.reviewers=['hr'];data={saved:true,id:leave.id};}
  else data={accountId:'local:me',me:'me',admin:false,roles:[],records:[leave],members:[{id:'worker',name:'کارمند نمونه'}]};
 }else if(url.pathname==='/api/events'){
- data=url.searchParams.has('event')?{supervise:false,members:[],me:'me',visits:[]}:{manager:false,events:boothShortcut?[boothEvent]:[]};
+ const search=url.searchParams.get('search');
+ if(search)data={people:eventPeople.filter(person=>person.name.includes(search))};
+ else if(options.method==='POST'){
+  const command=JSON.parse(options.body);
+  eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name};
+  data={id:eventSaved.id};
+ }else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
+ else data={manager:eventManager,events:eventSaved?[eventSaved]:boothShortcut?[boothEvent]:[],workAccount:'local:me'};
 }else if(url.pathname==='/api/tasks/files')data={files:[]};else if(url.pathname==='/api/tasks/guide')data={accountId:'fixture',at:new Date().toISOString(),steps:['مدارک را بررسی کنید.'],checks:[],humanChecks:[],submitChecks:[],completion:'ثبت در فرم مربوط',evidence:'مدرک',nextQuestion:''};else if(url.pathname==='/api/inbox')data=url.searchParams.get('view')==='directory'?{me:'me',people:[{id:'co-worker',name:'حسن رهنما',positions:['اموال‌دار','مسئول فنی'],avatarUrl:'/brand/nafasyar-icon.svg'},{id:'someone-else',name:'کاربر دیگر',positions:[]}],positions:[]}:{me:'me',threads:[],summary:{unread:0,overdue:0,review:0}};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 const app=createRoot(document.getElementById('root')!),render=(key:string)=>app.render(<TasksPanel key={key} demo={false} onNavigate={(...args)=>{
  navigation.push(args);
@@ -89,15 +108,55 @@ boothShortcut=false;window.dispatchEvent(new Event('focus'));
 await wait(()=>!document.querySelector('a[href="/events?booth=1"]'));
 boothShortcut=true;history.replaceState(null,'','/events?booth=1');
 app.render(<EventDirectory/>);
+await wait(()=>button('ثبت بازدید جدید'));
+check(!!document.querySelector('.exhibition-new-visit'),'Single eligible booth opens its personal home');
+button('ثبت بازدید جدید').click();
 await wait(()=>Array.from(document.querySelectorAll('legend')).some(legend=>legend.textContent?.includes('مشخصات فرد')));
-check(!!document.querySelector('[aria-label="غرفهٔ نمایشگاه"]'),'Single eligible booth opens its lead intake form directly');
+check(!!document.querySelector('[aria-label="غرفهٔ نمایشگاه"]'),'Personal booth home opens the lead intake form');
 check(document.documentElement.scrollWidth<=innerWidth+1,'Booth intake must fit on mobile');
+eventManager=true;history.replaceState(null,'','/events');
+app.render(<EventDirectory key="event-manager"/>);
+await wait(()=>button('تعریف رویداد جدید'));
+button('تعریف رویداد جدید').click();
+await wait(()=>document.querySelector('input[name="name"]'));
+const setEventInput=(field:HTMLInputElement,value:string)=>{
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,value);
+ field.dispatchEvent(new Event('input',{bubbles:true}));
+};
+setEventInput(document.querySelector('input[name="name"]')!,'نمایشگاه مدیر فروش');
+for(const [label,term,choice] of [['مسئول رویداد','کریمی','سارا کریمی · فروش'],['اعضای غرفه','رستمی','علی رستمی · بازاریابی']]){
+ const field=document.querySelector('[aria-label="جست‌وجوی '+label+'"]') as HTMLInputElement;
+ setEventInput(field,term);
+ await wait(()=>button(choice));
+ button(choice).click();
+}
+const settings=document.querySelector('.exhibition-settings')!;
+const phones=Array.from(settings.querySelectorAll<HTMLInputElement>('input[type="tel"]'));
+check(phones[1].value==='02145715000','Company landline is prefilled');
+setEventInput(phones[0],'09123456789');
+(settings.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+check(document.documentElement.scrollWidth<=innerWidth+1,'Event creation must fit on mobile');
+button('ایجاد رویداد').click();
+await wait(()=>document.querySelector('h1')?.textContent==='نمایشگاه مدیر فروش');
+check(eventSaved.manager==='event-owner'&&eventSaved.team[0]==='booth-worker'&&eventSaved.publicSettings.enabled&&eventSaved.publicSettings.contact.mobile==='09123456789','Manager creates event with exact searched team and contact settings');
+check(!!document.querySelector('a[href^="/events?booth=1&event="]'),'Saved event exposes its booth link');
+app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0}]} asset="/pdf-fixture"/>);
+await wait(()=>button('مشاهدهٔ کاتالوگ'));
+button('مشاهدهٔ کاتالوگ').click();
+const pdfState=await wait(()=>document.querySelector('.exhibition-reader [role="alert"]')?.textContent||((button('بعدی')&&!button('بعدی').disabled)?'ready':''));
+check(pdfState==='ready','Pinned PDF reader loads the actual file: '+pdfState);
+const pixel=()=>Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(20,20,1,1).data).join(',');
+check(pixel()==='0,0,255,255','Real page one rendered');
+button('بعدی').click();
+await wait(()=>button('قبلی')&&!button('قبلی').disabled);
+check(pixel()==='255,0,0,255','Real second page rendered');
+check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=test','Save points to the complete same PDF');
 document.getElementById('result')!.textContent=JSON.stringify({passed:true,width:innerWidth,layouts,reviewWidth:frame.width,readCalls:calls.filter(c=>c.method==='GET').length,postCount:written.length});await nativeFetch('/done',{method:'POST'});
 })().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});
 `);
  const {build}=await import('vite');await build({configFile:false,root,publicDir:false,resolve:{alias:{'react-dom/client':require.resolve('react-dom/client'),'react/jsx-runtime':require.resolve('react/jsx-runtime'),'react':require.resolve('react'),'@':root}},define:{'process.env.NODE_ENV':JSON.stringify('production')},logLevel:'silent',build:{outDir:out,emptyOutDir:false,minify:false,lib:{entry,formats:['iife'],name:'CartableFixture',fileName:()=> 'fixture.js'}}});
  const cssDir=path.join(root,'dist/client/_next/static/css'),css=fs.readdirSync(cssDir).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(cssDir,f),'utf8')).join('\n')+'\n'+fs.readdirSync(out).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(out,f),'utf8')).join('\n'),font=fs.readFileSync(path.join(root,'public/fonts/Vazirmatn.woff2')).toString('base64');
  fs.writeFileSync(path.join(out,'index.html'),'<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><style>@font-face{font-family:Vazirmatn;src:url(data:font/woff2;base64,'+font+');font-weight:100 900}body,button,input,select,textarea{font-family:Vazirmatn,sans-serif}body{padding:14px;margin:0;background:#f5f7fa}#root{max-width:1500px;margin:auto}#result{display:none}</style><body><img src="/hold" style="display:none" alt=""><div id="root"></div><pre id="result"></pre><script src="/fixture.js"></script></body></html>');
- const held=[],server=http.createServer((request,response)=>{const url=new URL(request.url,'http://localhost');if(url.pathname==='/hold'){held.push(response);return;}if(url.pathname==='/done'){for(const h of held.splice(0)){h.setHeader('Content-Type','image/png');h.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=','base64'));}response.end('ok');return;}const file=url.pathname.startsWith('/brand/')?path.join(root,'public',url.pathname):path.join(out,url.pathname==='/'?'index.html':path.basename(url.pathname));if(!fs.existsSync(file)){response.writeHead(404);response.end();return;}response.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.svg')?'image/svg+xml':'text/html');response.end(fs.readFileSync(file));});await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port,results=[];
- try{for(const width of [1440,820,500]){const output=await new Promise((resolve,reject)=>{let stdout='',stderr='';const p=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--disable-extensions','--no-first-run','--force-device-scale-factor=1','--window-size='+width+',1050','--user-data-dir='+path.join(out,'chrome-'+width),'--timeout=30000','--dump-dom','--screenshot='+path.join(out,'cartable-'+width+'.png'),'http://127.0.0.1:'+port],{windowsHide:true});const timer=setTimeout(()=>{p.kill();reject(Error('Browser timeout'))},60000);p.stdout.on('data',b=>stdout+=b);p.stderr.on('data',b=>stderr+=b);p.on('exit',()=>{clearTimeout(timer);resolve({stdout,stderr})});});fs.writeFileSync(path.join(out,'dom-'+width+'.html'),output.stdout);const raw=/<pre id="result">([\s\S]*?)<\/pre>/.exec(output.stdout)?.[1];assert.ok(raw,output.stderr);const data=JSON.parse(raw.replaceAll('&quot;','"').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>'));assert.ok(!data.error,data.error);assert.equal(data.passed,true);results.push(data);console.log('PASS actual React cartable '+data.width+'px: six roles, three tabs, exact form navigation, normalized search, shared history, messages, direct leave review, completed decision, and no overflow');}fs.writeFileSync(path.join(out,'results.json'),JSON.stringify(results,null,2));}finally{server.close();}
+ const held=[],server=http.createServer((request,response)=>{const url=new URL(request.url,'http://localhost');if(url.pathname==='/pdf-fixture'){response.setHeader('Content-Type','application/pdf');response.end(samplePdf);return;}if(url.pathname==='/hold'){held.push(response);return;}if(url.pathname==='/done'){for(const h of held.splice(0)){h.setHeader('Content-Type','image/png');h.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=','base64'));}response.end('ok');return;}const file=/^\/(brand|label-pdf)\//.test(url.pathname)?path.join(root,'public',url.pathname):path.join(out,url.pathname==='/'?'index.html':path.basename(url.pathname));if(!fs.existsSync(file)){response.writeHead(404);response.end();return;}response.setHeader('Content-Type',/\.m?js$/.test(file)?'text/javascript':file.endsWith('.svg')?'image/svg+xml':'text/html');response.end(fs.readFileSync(file));});await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port,results=[];
+ try{for(const width of [1440,820,500]){const output=await new Promise((resolve,reject)=>{let stdout='',stderr='';const p=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--disable-extensions','--no-first-run','--force-device-scale-factor=1','--window-size='+width+',1050','--user-data-dir='+path.join(out,'chrome-'+width),'--timeout=30000','--dump-dom','--screenshot='+path.join(out,'cartable-'+width+'.png'),'http://127.0.0.1:'+port],{windowsHide:true});const timer=setTimeout(()=>{p.kill();reject(Error('Browser timeout'))},60000);p.stdout.on('data',b=>stdout+=b);p.stderr.on('data',b=>stderr+=b);p.on('exit',()=>{clearTimeout(timer);resolve({stdout,stderr})});});fs.writeFileSync(path.join(out,'dom-'+width+'.html'),output.stdout);const raw=/<pre id="result">([\s\S]*?)<\/pre>/.exec(output.stdout)?.[1];assert.ok(raw,output.stderr);const data=JSON.parse(raw.replaceAll('&quot;','"').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>'));assert.ok(!data.error,data.error);assert.equal(data.passed,true);results.push(data);console.log('PASS actual React cartable '+data.width+'px: six roles, three tabs, exact form navigation, normalized search, shared history, messages, direct leave review, completed decision, event creation, PDF page rendering, and no overflow');}fs.writeFileSync(path.join(out,'results.json'),JSON.stringify(results,null,2));}finally{server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

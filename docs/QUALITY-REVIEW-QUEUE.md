@@ -579,3 +579,8 @@ Verify station registration, credential revocation, employee binding, retries an
 ## بازبینی پایان روز ۲۰۲۶-۱۱-۳۰
 
 از نسخهٔ ۹۰ تا ۱۰۳، گردش انبار و نقش پرند، ثبت مالی و پروندهٔ نماینده، پروندهٔ بیمارستان، بازیابی حساب و اتصال MCP با دادهٔ ساختگی بررسی شدند. آماده‌سازی پروندهٔ آموزشی خدمات خانگی اصلاح شد. مسیر عمومی MCP همچنان پاسخ ۳۰۷ به خودش می‌دهد. گزارش و اندازه‌گیری‌ها در `quality-reviews/2026-11-30-end-of-day.md` ثبت شده‌اند.
+
+## Exhibition manager settings and booth workspace
+
+- Event creation, scoped catalog staging, anonymous token checks, contact cards and personal reports use the existing event and attendance records. Catalog objects are private and included in reset backup.
+- Automated checks cover role permissions, upload retry, token revocation, distinct daily presentations, normalized search, creating an event in the browser and rendering two different PDF pages. Test geolocation and contact import on physical phones after deployment.

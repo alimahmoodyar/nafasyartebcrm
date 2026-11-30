@@ -1,0 +1,17 @@
+.exhibition-public{max-width:39rem;margin-inline:auto;display:grid;gap:14px}
+.exhibition-public-brand{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--border);padding:10px 15px;border-radius:15px}
+.exhibition-public-hero{background:linear-gradient(130deg,#26365f,#224f45);color:white;border-radius:16px;padding:18px}
+.exhibition-public-hero h1,.exhibition-public-hero p{margin:.2rem 0}
+.exhibition-public .flow-card h2{font-size:1.1rem;margin-block:0 .6rem}
+.exhibition-contact dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}
+.exhibition-contact dd{overflow-wrap:anywhere;margin:0}
+.exhibition-contact>.btn{width:100%}
+.exhibition-catalog-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-block:7px}
+.exhibition-catalog-row+.exhibition-catalog-row{border-top:1px solid var(--border)}
+.exhibition-reader{display:grid;gap:9px}
+.exhibition-reader-actions{display:flex;gap:7px;flex-wrap:wrap}
+.exhibition-reader-actions>*{flex:1 1 auto;text-align:center}
+.exhibition-pdf-sheet{touch-action:pan-y;min-width:0}
+.exhibition-pdf-sheet canvas{display:block;width:100%;height:auto;background:white;border:1px solid var(--border)}
+.exhibition-pdf-sheet canvas[hidden]{display:none}
+.exhibition-page-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}

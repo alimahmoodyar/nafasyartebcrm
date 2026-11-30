@@ -14,7 +14,7 @@ type FieldRecord={id:string;revision:number;type:string;reviewers:string[];data:
  fieldPlaces:{start:string;end:string;startPoint?:HospitalPoint;endPoint?:HospitalPoint};fieldStart?:Point;fieldEnd?:Point;eventAttendanceNote?:string;
 }};
 const matches={inside:'داخل محدوده',outside:'خارج از محدوده',uncertain:'دقت موقعیت برای تطبیق کافی نیست'};
-function currentPosition(){
+export function currentPosition(){
  return new Promise((resolve,reject)=>{
   if(!navigator.geolocation){reject(Error('دریافت موقعیت در این مرورگر در دسترس نیست.'));return;}
   navigator.geolocation.getCurrentPosition(({coords,timestamp})=>resolve({
