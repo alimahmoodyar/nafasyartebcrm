@@ -21,6 +21,7 @@ import '@/app/exhibition/[event]/[card]/exhibition-public.css';
 type Event=BoothEvent&{managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings};
 type Directory={manager:boolean;events:Event[];workAccount?:string};
 type Edit='create'|'location'|'public'|'';
+type Preview={kind:'card'}|{kind:'catalogs';catalogId?:string};
 
 export function EventProfileLink(){
  const [visible,set]=useState(false);
@@ -53,11 +54,11 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[booth,setBooth]=useState(false);
  const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay),[end,setEnd]=useState(localDay);
  const [settings,setSettings]=useState(exhibitionSettingsDraft);
- const [preview,setPreview]=useState<''|'card'|'catalogs'>('');
+ const [preview,setPreview]=useState<Preview>();
  const requestId=useRef(''),saving=useRef(false);
  const backRef=useWorkspaceBack(()=>{
   if(busy)return;
-  if(preview)setPreview('');
+  if(preview)setPreview(undefined);
   else if(edit)begin('');
   else select(undefined);
  },!!entry&&!!(active||edit||preview),80);
@@ -66,10 +67,12 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const publicPath=active?.cardToken?exhibitionCardPath(active.id,active.cardToken):'';
  const previewSettings=edit==='create'||edit==='public'?settings:active?.publicSettings;
  const previewCatalogs=previewSettings?.catalogs||[];
- const printPath=!edit&&previewCatalogs.length?publicPath:'';
+ const printPath=edit?'':publicPath;
+ function openCatalogs(catalogId?:string){
+  setPreview({kind:'catalogs',catalogId:catalogId??(previewCatalogs.length===1?previewCatalogs[0].id:undefined)});
+ }
  const previewActions=<div className="tools">
-  <button className="btn" type="button" onClick={()=>setPreview('card')}>پیش‌نمایش کارت کاتالوگ و تماس</button>
-  {previewCatalogs.length>0&&<button className="btn" type="button" onClick={()=>setPreview('catalogs')}>پیش‌نمایش کاتالوگ‌ها</button>}
+  <button className="btn" type="button" onClick={()=>setPreview({kind:'card'})}>پیش‌نمایش کارت کاتالوگ و تماس</button>
  </div>;
  async function load(quick=booth,open=''){
   try{
@@ -140,7 +143,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
      </section>
     </>}
     {(edit==='create'||edit==='location')&&<section className="flow-card"><h3>پین محل رویداد</h3><EventMapFields key={active?.id||'new'} event={active}/></section>}
-    {(edit==='create'||edit==='public')&&<ExhibitionSettingsFields value={settings} onChange={setSettings} onError={setError} previewActions={previewActions}/>}
+    {(edit==='create'||edit==='public')&&<ExhibitionSettingsFields value={settings} onChange={setSettings} onError={setError} onPreviewCatalog={openCatalogs} previewActions={previewActions}/>}
     <div className="exhibition-form-actions">
      <button type="submit" className="btn primary" disabled={busy}>{busy?'در حال ذخیره…':edit==='create'?'ایجاد رویداد':edit==='public'?'ذخیره تنظیمات رویداد':'ذخیرهٔ محل'}</button>
      <button className="btn" type="button" onClick={()=>begin('')}>انصراف</button>
@@ -156,7 +159,10 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
      {showVisits&&<a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>}
      {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
      {list?.manager&&(!entry||entry==='directory')&&<button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button>}
-     {list?.manager&&showMaterials&&<button className="btn" type="button" onClick={()=>begin('public')}>کاتالوگ‌ها و اطلاعات تماس عمومی</button>}
+     {list?.manager&&showMaterials&&<>
+      <button className="btn" type="button" onClick={()=>openCatalogs()}>کاتالوگ‌های عمومی</button>
+      <button className="btn" type="button" onClick={()=>begin('public')}>ویرایش کاتالوگ‌ها و اطلاعات تماس</button>
+     </>}
      {list?.manager&&showMaterials&&publicPath&&<a className="btn" href={publicPath} target="_blank" rel="noopener noreferrer">صفحهٔ بازدیدکننده</a>}
     </div>
     {list?.manager&&showMaterials&&<div className="exhibition-print-tools">
@@ -173,13 +179,13 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    </article>)}
    {list&&!list.events.length&&<p>هنوز رویدادی برای شما تعریف نشده است.</p>}
   </>}
-  {list?.manager&&preview==='card'&&<ExhibitionPrint path={printPath} contact={previewSettings?.contact||defaultExhibitionContact} onClose={()=>setPreview('')}/>}
-  {list?.manager&&preview==='catalogs'&&<Dialog open onOpenChange={open=>{if(!open)setPreview('')}}>
+  {list?.manager&&preview?.kind==='card'&&<ExhibitionPrint path={printPath} contact={previewSettings?.contact||defaultExhibitionContact} onClose={()=>setPreview(undefined)}/>}
+  {list?.manager&&preview?.kind==='catalogs'&&<Dialog open onOpenChange={open=>{if(!open)setPreview(undefined)}}>
    <DialogContent dir="rtl" className="exhibition-catalog-preview" style={{width:'min(94vw,740px)',maxWidth:'none',maxHeight:'90vh',overflowY:'auto'}}>
     <DialogTitle style={{paddingInlineStart:24}}>پیش‌نمایش کاتالوگ‌های رویداد</DialogTitle>
-    <DialogDescription>کاتالوگ را انتخاب کنید و صفحه‌ها را ورق بزنید.</DialogDescription>
-    <ExhibitionCatalogs catalogs={previewCatalogs} asset={'/api/events/catalogs?event='+encodeURIComponent(active?.id||'')}/>
-    <div className="tools"><button className="btn" type="button" onClick={()=>setPreview('')}>بستن</button></div>
+    <DialogDescription>{previewCatalogs.length?'صفحه‌ها را ورق بزنید یا فایل PDF را ذخیره کنید.':'هنوز کاتالوگی برای این رویداد اضافه نشده است.'}</DialogDescription>
+    <ExhibitionCatalogs catalogs={previewCatalogs} asset={'/api/events/catalogs?event='+encodeURIComponent(active?.id||'')} initialCatalogId={preview.catalogId}/>
+    <div className="tools"><button className="btn" type="button" onClick={()=>setPreview(undefined)}>بستن</button></div>
    </DialogContent>
   </Dialog>}
   {!entry&&list?.workAccount&&<DailyWorkNotice/>}

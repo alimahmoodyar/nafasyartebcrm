@@ -1,5 +1,5 @@
 import {AccessError} from './authorization';
-import {dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
+import {dailyWorkFormKey,dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
 import {isIsoDay,localDay} from './persian-date';
 import type {Session} from './permissions';
 import {trainingContext} from './training-context';
@@ -21,12 +21,15 @@ type StoredWork=Pick<DailyWorkPerson,'name'|'firstAt'|'lastAt'|'seconds'>&{
  visits:Record<string,StoredVisit>;
 };
 
+async function workKey(prefix:string,actor:string){
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(prefix+actor));
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
 async function record(db:D1Database,user:Session,fields:{sql?:string;values?:(string|number)[]},patches:string[],args:(string|number)[],time:Date){
  if(!tracksDailyWork(user))return;
  const at=time.toISOString(),day=localDay(time),prefix=prefixFor(day);
- const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(prefix+user.userId));
- const key=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
- const id=prefix+key;
+ const id=prefix+await workKey(prefix,user.userId);
  const initial=JSON.stringify({name:user.name,firstAt:at,lastAt:at,seconds:0,visitSeconds:0,slots:{},visitSlots:{},visits:{}});
  const changed=patches.length?','+patches.join(','):'';
  await db.prepare(`INSERT INTO flow_entities(id,type,data,revision,created,updated)
@@ -86,19 +89,113 @@ function formTotals(entries:StoredVisit[]):DailyWorkFormTotals{
   measuredCompleted:measured.length,meanSeconds:measured.length?Math.round(sum(measured)/measured.length):null};
 }
 
+type SavedForm={actor:string;id:string;kind:'visit'|'buyer'|'service';at:string;status:'draft'|'completed';original:0|1};
+type ReportRow={id:string;name:string;firstAt:string;lastAt:string};
+
+// The work log is supplementary. For historical counts use committed actions,
+// and use the original visit author only where the initial state is still provable.
+async function verifiedSaves(db:D1Database,from:string,until:string){
+ const result=await db.prepare(`
+  WITH day_bounds AS (SELECT ? AS start, ? AS finish), recorded AS (
+   SELECT a.actor,a.target,a.action,a.at,a."after"
+   FROM access_audit a, day_bounds d
+   WHERE a.at>=d.start AND a.at<d.finish AND a.action IN (
+    'sales_agent','sales_rep_application_create','sales_rep_enrollment_save','sales_rep_enrollment_submit',
+    'hospital_complete','after_sales_report_submit','exhibition_visit_save'
+   )
+  )
+  SELECT a.actor,
+   CASE a.action WHEN 'hospital_complete' THEN CASE WHEN json_valid(a."after") THEN json_extract(a."after",'$.jobId') END
+    WHEN 'after_sales_report_submit' THEN CASE WHEN json_valid(a."after") THEN json_extract(a."after",'$.caseId') END
+    ELSE a.target END id,
+   CASE WHEN a.action LIKE 'sales_%' THEN 'buyer' WHEN a.action='exhibition_visit_save' THEN 'visit' ELSE 'service' END kind,
+   a.at,
+   CASE WHEN a.action='sales_rep_enrollment_save'
+      OR a.action='sales_rep_application_create' AND json_extract(f.data,'$.profileEnrollment.submittedAt') IS NULL
+      OR a.action='exhibition_visit_save' AND json_extract(a."after",'$.draft')=1
+    THEN 'draft' ELSE 'completed' END status,0 AS original
+  FROM recorded a LEFT JOIN flow_entities f ON a.action='sales_rep_application_create' AND f.id=a.target
+  WHERE a.action<>'sales_rep_application_create' OR (
+   f.type IN ('sales_rep_application','sales_agent') AND (
+    json_extract(f.data,'$.profileEnrollment.submittedAt')=a.at
+    OR f.type='sales_rep_application' AND json_extract(f.data,'$.profileEnrollment.submittedAt') IS NULL
+   )
+  )
+  UNION ALL
+  SELECT json_extract(v.data,'$.creator'),v.id,'visit',v.created,
+   CASE json_extract(v.data,'$.draft') WHEN 1 THEN 'draft' ELSE 'completed' END,1
+  FROM flow_entities v, day_bounds d
+  WHERE v.type IN ('exhibition_visit','booth_visit') AND v.revision=1 AND v.created>=d.start AND v.created<d.finish
+   AND json_type(v.data,'$.draft') IN ('true','false')
+   AND NOT EXISTS (SELECT 1 FROM recorded a WHERE a.action='exhibition_visit_save' AND a.target=v.id)
+ `).bind(from,until).all<SavedForm>();
+ return result.results.filter(row=>row.actor&&row.id);
+}
+
 export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=new Date()):Promise<DailyWorkReport>{
  const today=localDay(time),day=query.get('day')??today,page=Number(query.get('page')??'1');
  const search=query.get('name')?.trim().slice(0,100)||'';
  if(!isIsoDay(day)||day>today||!Number.isSafeInteger(page)||page<1||page>1000)throw new AccessError('تاریخ یا شمارهٔ صفحه معتبر نیست.',400);
  const start=prefixFor(day),end=start.slice(0,-1)+';';
- const where="type=? AND id>=? AND id<? AND (?='' OR instr(lower(json_extract(data,'$.name')),lower(?))>0)";
- const params=[kind,start,end,search,search];
- const [count,records]=await Promise.all([
-  db.prepare('SELECT COUNT(*) AS total FROM flow_entities WHERE '+where).bind(...params).first<{total:number}>(),
-  db.prepare('SELECT id,data FROM flow_entities WHERE '+where+' ORDER BY updated DESC,id LIMIT ? OFFSET ?').bind(...params,pageSize,(page-1)*pageSize).all<{id:string;data:string}>(),
+ const from=new Date(day+'T00:00:00+03:30'),until=new Date(from.getTime()+86400000);
+ const [records,saved]=await Promise.all([
+  db.prepare("SELECT id,json_extract(data,'$.name') name,created firstAt,updated lastAt FROM flow_entities WHERE type=? AND id>=? AND id<?")
+   .bind(kind,start,end).all<ReportRow>(),
+  verifiedSaves(db,from.toISOString(),until.toISOString()),
  ]);
- const people=records.results.map(({id,data}):DailyWorkPerson=>{
-  const {name,firstAt,lastAt,seconds,visits}=JSON.parse(data) as StoredWork;
+ const rows=new Map(records.results.map(row=>[row.id,row]));
+ const statuses=new Map<string,Map<string,SavedForm['status']>>();
+ if(saved.length){
+  const [members,admins]=await Promise.all([
+   db.prepare('SELECT id,name,subject FROM app_members').all<{id:string;name:string;subject:string|null}>(),
+   db.prepare("SELECT id,subject FROM app_identity WHERE id IN ('owner','local_admin')").all<{id:string;subject:string}>(),
+  ]);
+  const names=new Map<string,string>(),aliases=new Map<string,string[]>();
+  for(const member of members.results){
+   const local='local:'+member.id;
+   names.set(local,member.name);
+   if(member.subject)names.set(member.subject,member.name);
+   aliases.set(member.id,member.subject?[member.subject,local]:[local]);
+  }
+  for(const admin of admins.results)names.set(admin.id==='local_admin'?'local:'+admin.subject:admin.subject,'مدیر سامانه');
+  const actors=new Map<string,{id:string;name?:string}>();
+  for(const {actor,original} of saved){
+   const actorKey=original+':'+actor;
+   if(actors.has(actorKey))continue;
+   const candidates=[actor,...(original?(aliases.get(actor)||[]):[])];
+   const keys=await Promise.all(candidates.map(async name=>start+await workKey(start,name)));
+   const known=keys.filter(id=>rows.has(id));
+   const index=known.length===1?keys.indexOf(known[0]):candidates.length===2?1:0;
+   actors.set(actorKey,{id:keys[index],name:names.get(candidates[index])});
+  }
+  for(const entry of saved){
+   const key=entry.kind==='visit'?dailyWorkVisitPattern.test(entry.id)&&entry.id:dailyWorkFormKey(entry.kind,entry.id);
+   if(!key)continue;
+   const actor=actors.get(entry.original+':'+entry.actor)!;
+   let row=rows.get(actor.id);
+   if(!row){
+    if(!actor.name)continue;
+    row={id:actor.id,name:actor.name,firstAt:entry.at,lastAt:entry.at};
+    rows.set(actor.id,row);
+   }
+   if(entry.at<row.firstAt)row.firstAt=entry.at;
+   if(entry.at>row.lastAt)row.lastAt=entry.at;
+   const forms=statuses.get(actor.id)??new Map();
+   if(forms.get(key)!=='completed')forms.set(key,entry.status);
+   statuses.set(actor.id,forms);
+  }
+ }
+ const filtered=[...rows.values()].filter(row=>!search||row.name.toLowerCase().includes(search.toLowerCase()))
+  .sort((a,b)=>b.lastAt.localeCompare(a.lastAt)||a.id.localeCompare(b.id));
+ const total=filtered.length,pageRows=filtered.slice((page-1)*pageSize,page*pageSize);
+ const stored=pageRows.length?(await db.prepare("SELECT id,data FROM flow_entities WHERE type=? AND id IN (SELECT value FROM json_each(?))")
+  .bind(kind,JSON.stringify(pageRows.map(row=>row.id))).all<{id:string;data:string}>()).results:[];
+ const work=new Map(stored.map(row=>[row.id,JSON.parse(row.data) as StoredWork]));
+ const people=pageRows.map(({id,name,firstAt,lastAt}):DailyWorkPerson=>{
+  const data=work.get(id),visits=data?.visits??{},seconds=data?.seconds??0;
+  for(const [key,status] of statuses.get(id)??[]){
+   if(visits[key]?.status!=='completed')visits[key]={...visits[key],status};
+  }
   const entries:{visit:StoredVisit[];buyer:StoredVisit[];service:StoredVisit[]}={visit:[],buyer:[],service:[]};
   for(const [key,entry] of Object.entries(visits??{})){
    const formKind=dailyWorkFormKind(key);
@@ -110,6 +207,5 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
    drafts:visit.drafts,measuredCompleted:visit.measuredCompleted,meanVisitSeconds:visit.meanSeconds,
    forms,allForms:formTotals([...entries.visit,...entries.buyer,...entries.service])};
  });
- const total=count?.total??0;
  return {day,people,total,page,pages:Math.ceil(total/pageSize)};
 }

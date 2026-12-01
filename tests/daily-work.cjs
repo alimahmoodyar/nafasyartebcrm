@@ -20,11 +20,12 @@ for(const file of fs.readdirSync(path.join(root,'drizzle')).filter(file=>file.en
 const db={
  prepare(sql){
   const stmt=sqlite.prepare(sql);
-  return {bind(...args){return {
+  const bind=(...args)=>({
    run:async()=>stmt.run(...args),
    all:async()=>({results:stmt.all(...args)}),
    first:async()=>stmt.get(...args)||null,
-  }}};
+  });
+  return {...bind(),bind};
  },
 };
 class AccessError extends Error{
@@ -120,6 +121,34 @@ async function test(){
  const result=await response.json();
  assert.equal(result.total,2);
  assert.ok(!JSON.stringify(result).includes('local:one'));
+ const historicalTime='2026-11-29T13:12:00.000Z';
+ sqlite.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES('history','history@example.test','همکار آزمون','فروش','active','{}',?,?)").run(historicalTime,historicalTime);
+ const audit=sqlite.prepare("INSERT INTO access_audit(id,actor,target,action,\"after\",at) VALUES(?,'local:history',?,?,?,?)");
+ audit.run('draft-audit','buyer-case','sales_rep_enrollment_save','sha256:hash',historicalTime);
+ audit.run('sent-audit','buyer-case','sales_rep_enrollment_submit','sha256:hash',historicalTime);
+ audit.run('replay-audit','buyer-case','sales_rep_enrollment_submit','sha256:another-hash',historicalTime);
+ audit.run('hospital-audit','wrong-target','hospital_complete',JSON.stringify({jobId:'job-report'}),historicalTime);
+ audit.run('service-audit','wrong-target','after_sales_report_submit',JSON.stringify({caseId:'repair-report'}),historicalTime);
+ audit.run('event-audit',visitId,'exhibition_visit_save',JSON.stringify({draft:false}),historicalTime);
+ audit.run('previous-day','excluded-case','sales_rep_enrollment_submit','sha256:hash','2026-11-28T20:29:59.999Z');
+ audit.run('next-day','excluded-case','sales_rep_enrollment_submit','sha256:hash','2026-11-29T20:30:00.000Z');
+ const oldVisit='visit-00000000-0000-4000-8000-000000000008';
+ const editedVisit='visit-00000000-0000-4000-8000-000000000009';
+ const visitRow=sqlite.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'booth_visit',?,?,?,?)");
+ visitRow.run(oldVisit,JSON.stringify({creator:'history',draft:false}),1,historicalTime,historicalTime);
+ visitRow.run(editedVisit,JSON.stringify({creator:'history',draft:false}),2,historicalTime,historicalTime);
+ await work.recordDailySignal(db,{userId:'local:history',name:'همکار آزمون'},{sample:true,formKey:visitId},new Date(historicalTime));
+ const recovered=(await report('day=2026-11-29')).people[0];
+ assert.equal(recovered.forms.buyer.completed,1);
+ assert.equal(recovered.forms.buyer.drafts,0);
+ assert.equal(recovered.forms.service.completed,2);
+ assert.equal(recovered.forms.visit.completed,2,'Recover the original legacy visit without attributing later edits');
+ assert.equal(recovered.allForms.completed,5);
+ assert.equal(recovered.allForms.measuredCompleted,1,'Operations history supplies counts and never fabricates timing');
+ assert.equal(recovered.allForms.meanSeconds,30);
+ const saveOnly=(await report('day=2026-11-30')).people.find(person=>person.name==='همکار آزمون');
+ assert.equal(saveOnly.allForms.completed,1,'Show colleagues whose save is verified even if activity was unmeasured');
+ assert.equal(saveOnly.allForms.meanSeconds,null);
 
  for(let index=0;index<31;index++){
   await work.recordDailySignal(db,{userId:'local:member-'+index,name:'همکار '+index},{sample:false},at('20:35:00'));

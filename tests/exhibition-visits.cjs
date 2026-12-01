@@ -12,9 +12,17 @@ for(const name of fs.readdirSync(path.join(repo,'drizzle')).filter(n=>n.endsWith
 const db={prepare(sql){const statement=sqlite.prepare(sql);return {bind(...args){return {
  all:async()=>({results:statement.all(...args)}),
  run:async()=>({meta:{changes:statement.run(...args).changes}})
-}}}}};
+}}}},async batch(statements){
+ sqlite.exec('BEGIN');
+ try{
+  const results=[];
+  for(const statement of statements)results.push(await statement.run());
+  sqlite.exec('COMMIT');
+  return results;
+ }catch(error){sqlite.exec('ROLLBACK');throw error;}
+}};
 const api={};
-vm.runInNewContext(ts.transpile(fs.readFileSync(path.join(repo,'lib/exhibition-visits.ts'),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}),{exports:api,require:id=>id==='./authorization'?{AccessError:Error}:{validDay:s=>/^\d{4}-\d{2}-\d{2}$/.test(s)}});
+vm.runInNewContext(ts.transpile(fs.readFileSync(path.join(repo,'lib/exhibition-visits.ts'),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}),{exports:api,crypto,require:id=>id==='./authorization'?{AccessError:Error}:{validDay:s=>/^\d{4}-\d{2}-\d{2}$/.test(s)}});
 async function test(){
  const actor={id:'seller',manager:false},other={id:'other',manager:false};
  const visit={id:'visit-'+crypto.randomUUID(),event:'غرفه الف',draft:true,revision:0,fields:{phone:'۰۹۱'}};
@@ -28,6 +36,8 @@ async function test(){
  await assert.rejects(api.saveVisit(db,other,edit,['other']));
  await api.saveVisit(db,actor,edit,['other']);
  await assert.rejects(api.saveVisit(db,actor,edit,['other']));
+ const audit=sqlite.prepare("SELECT actor,\"after\" AS result FROM access_audit WHERE action='exhibition_visit_save' AND target=? ORDER BY rowid").all(visit.id);
+ assert.deepEqual(audit.map(row=>[row.actor,JSON.parse(row.result)]),[['seller',{draft:true}],['seller',{draft:false}]],'Only committed visit writes contribute form outcomes');
  const saved=(await api.readVisits(db,other,visit.event)).visits;
  assert.equal(saved.length,1);assert.equal(saved[0].id,draft.id);assert.equal(saved[0].data.draft,false);assert.equal(saved[0].data.due,edit.fields.due);
  console.log('Exhibition draft, scoped list, completion, assignment and stale-write checks passed.');

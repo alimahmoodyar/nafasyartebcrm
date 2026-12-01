@@ -1,6 +1,6 @@
 'use client';
 
-import {FileText,Trash2,Upload} from 'lucide-react';
+import {Eye,FileText,Trash2,Upload} from 'lucide-react';
 import type {ReactNode} from 'react';
 import {MAX_BATCH_FILE_BYTES} from '@/lib/batch-files';
 import {defaultExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
@@ -24,7 +24,9 @@ export async function uploadExhibitionSettings(event:string,draft:SettingsDraft,
  return {enabled:draft.enabled,contact:draft.contact,catalogIds:draft.catalogs.map(item=>item.id)};
 }
 
-export function ExhibitionSettingsFields({value,onChange,onError,previewActions}:{value:SettingsDraft;onChange:(value:SettingsDraft)=>void;onError:(message:string)=>void;previewActions:ReactNode}){
+export function ExhibitionSettingsFields({value,onChange,onError,onPreviewCatalog,previewActions}:{
+ value:SettingsDraft;onChange:(value:SettingsDraft)=>void;onError:(message:string)=>void;onPreviewCatalog:(id:string)=>void;previewActions:ReactNode;
+}){
  const contact=value.contact;
  function update(field:keyof SettingsDraft['contact'],next:string){
   onChange({...value,contact:{...contact,[field]:next}});
@@ -56,6 +58,7 @@ export function ExhibitionSettingsFields({value,onChange,onError,previewActions}
   </label>
   {value.catalogs.map(file=><div className="exhibition-file-row" key={file.id}>
    <FileText size={18} aria-hidden="true"/><span>{file.title}</span>
+   <button className="btn" type="button" onClick={()=>onPreviewCatalog(file.id)} aria-label={'پیش‌نمایش '+file.title}><Eye size={15} aria-hidden="true"/> پیش‌نمایش</button>
    <button className="btn" type="button" onClick={()=>onChange({...value,catalogs:value.catalogs.filter(item=>item.id!==file.id)})} aria-label={'برداشتن '+file.title}><Trash2 size={15} aria-hidden="true"/> برداشتن</button>
   </div>)}
   {previewActions}

@@ -15,7 +15,7 @@ import React from 'react';import {createRoot} from 'react-dom/client';import {Ta
 import {ProjectDailyWork} from '${root.replaceAll('\\','/')}/components/trace/project-daily-work.tsx';
 import {DailyWorkPanel} from '${root.replaceAll('\\','/')}/app/admin/daily-work/daily-work-panel.tsx';
 import {BrowserQRCodeReader} from '${root.replaceAll('\\','/')}/node_modules/@zxing/browser/esm/index.js';
-import {exhibitionVCard} from '${root.replaceAll('\\','/')}/lib/exhibition-contract.ts';
+import {companyExhibitionWebsite,exhibitionVCard} from '${root.replaceAll('\\','/')}/lib/exhibition-contract.ts';
 import {roleProfiles} from '${root.replaceAll('\\','/')}/lib/role-profiles.ts';
 import {RoleTestingPanel} from '${root.replaceAll('\\','/')}/components/trace/role-testing-panel.tsx';
 import {LayoutAccountProvider,WorkspaceBackButton} from '${root.replaceAll('\\','/')}/components/trace/program-workspace.tsx';
@@ -53,7 +53,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(search)data={people:eventPeople.filter(person=>person.name.includes(search))};
  else if(options.method==='POST'){
   const command=JSON.parse(options.body);
-  eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name,cardToken:'12345678-1234-4234-8234-123456789abc',publicSettings:{...command.publicSettings,catalogs:[{id:'sample-catalog',title:'کاتالوگ محصول',filename:'catalog.pdf',size:10}]}};
+  eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name,cardToken:command.publicSettings.enabled?'12345678-1234-4234-8234-123456789abc':undefined,publicSettings:{...command.publicSettings,catalogs:[]}};
   data={id:eventSaved.id};
  }else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
  else data={manager:eventManager,events:eventSaved?[eventSaved]:boothShortcut?[boothEvent]:[],workAccount:'local:me'};
@@ -162,9 +162,23 @@ const phones=Array.from(settings.querySelectorAll<HTMLInputElement>('input[type=
 check(phones[1].value==='02145715000','Company landline is prefilled');
 check(settings.querySelector<HTMLInputElement>('input[type="url"]')?.value==='https://www.nafasyar.com/','Company website is prefilled');
 setEventInput(phones[0],'09123456789');
+const qrReader=new BrowserQRCodeReader();
+async function decodedPrintQr(){
+ const img=await wait(()=>{
+  const current=document.querySelector<HTMLImageElement>('[role=dialog] .expo-print-code img');
+  return current?.complete&&current.naturalWidth>0&&current;
+ });
+ const vector=new DOMParser().parseFromString(decodeURIComponent(img.src.split(',')[1]),'image/svg+xml');
+ const extent=Number(vector.documentElement.getAttribute('viewBox')?.split(' ')[2]);
+ const raster=document.createElement('canvas');
+ raster.width=raster.height=extent*3;
+ raster.getContext('2d')!.drawImage(img,0,0,raster.width,raster.height);
+ return qrReader.decodeFromCanvas(raster).getText();
+}
 (await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
-await wait(()=>document.querySelector('[role=dialog] .expo-print-code-placeholder'));
-check(button('چاپ / ذخیره PDF').disabled,'A draft print preview does not produce a public QR');
+check((await decodedPrintQr())===companyExhibitionWebsite,'The unsaved preview displays a scannable sample without an unpublished link');
+check(document.querySelector('[role=dialog] .expo-print-code')?.textContent?.includes('QR نمونه'),'The draft QR is visibly marked as a sample');
+check(button('چاپ / ذخیره PDF').disabled,'The sample QR cannot be printed as the public event card');
 button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
 const picked=new DataTransfer();
@@ -174,8 +188,8 @@ const fileInput=settings.querySelector<HTMLInputElement>('input[type="file"]')!;
 fileInput.files=picked.files;
 fileInput.dispatchEvent(new Event('change',{bubbles:true}));
 const pixel=()=>Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(20,20,1,1).data).join(',');
-async function checkCatalogPages(){
- (await wait(()=>button('مشاهدهٔ کاتالوگ'))).click();
+async function checkCatalogPages(openFromList=true){
+ if(openFromList)(await wait(()=>button('مشاهدهٔ کاتالوگ'))).click();
  const state=await wait(()=>document.querySelector('.exhibition-reader [role="alert"]')?.textContent||((button('بعدی')&&!button('بعدی').disabled)?'ready':''));
  check(state==='ready','Pinned PDF reader loads the actual file: '+state);
  check(pixel()==='0,0,255,255','Real page one rendered');
@@ -183,8 +197,8 @@ async function checkCatalogPages(){
  await wait(()=>button('قبلی')&&!button('قبلی').disabled);
  check(pixel()==='255,0,0,255','Real second page rendered');
 }
-(await wait(()=>button('پیش‌نمایش کاتالوگ‌ها'))).click();
-await checkCatalogPages();
+(await wait(()=>document.querySelector<HTMLButtonElement>('button[aria-label="پیش‌نمایش پیش‌نویس"]'))).click();
+await checkCatalogPages(false);
 check(document.querySelector('a[download]')?.getAttribute('href')?.startsWith('blob:'),'A picked PDF can be read locally before saving');
 button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .exhibition-reader'));
@@ -206,7 +220,6 @@ window.fetch=async (input,options)=>{
   ?new Response(exhibitionVCard(eventSaved.publicSettings.contact))
   :priorFetch(input,options);
 };
-const qrReader=new BrowserQRCodeReader();
 const appendToBody=document.body.appendChild.bind(document.body);
 let printedItems:DOMRect[]=[];
 document.body.appendChild=<T extends Node>(child:T):T=>{
@@ -222,30 +235,37 @@ document.body.appendChild=<T extends Node>(child:T):T=>{
  return appendToBody(child);
 };
 (await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
+check(eventSaved.publicSettings.catalogs.length===0,'The saved event has contact information and zero PDF files');
 const printCard=()=>document.querySelector('[role=dialog] .expo-print-card');
 for(const [size,count,width,height] of [['روی محصول',4,70,100],['روی میز',2,100,150]] as const){
  printedItems=[];
  (await wait(()=>button(size))).click();
- const img=await wait(()=>document.querySelector<HTMLImageElement>('[role=dialog] .expo-print-code img')?.complete&&document.querySelector<HTMLImageElement>('[role=dialog] .expo-print-code img'));
- const vector=new DOMParser().parseFromString(decodeURIComponent(img.src.split(',')[1]),'image/svg+xml');
- const extent=Number(vector.documentElement.getAttribute('viewBox')?.split(' ')[2]);
- const raster=document.createElement('canvas');
- raster.width=raster.height=extent*3;
- raster.getContext('2d')!.drawImage(img,0,0,raster.width,raster.height);
- check(qrReader.decodeFromCanvas(raster).getText()===new URL(publicCard,location.origin).href,'Each print size links to the same public catalog and contacts');
+ check((await decodedPrintQr())===new URL(publicCard,location.origin).href,'Both sizes link to the public event card even without a PDF');
  check(printCard()?.textContent?.includes('02145715000')&&printCard()?.textContent?.includes('09123456789'),'The print card shows configured contacts');
  (await wait(()=>{const print=button('چاپ / ذخیره PDF');return print&&!print.disabled&&print;})).click();
  await wait(()=>printedItems.length===count);
  check(printedItems.every(card=>Math.abs(card.width*25.4/96-width)<0.1&&Math.abs(card.height*25.4/96-height)<0.1),'Every print card uses the exact millimeter dimensions');
 }
 button('بستن').click();
+await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
+eventSaved={...eventSaved,cardToken:undefined,publicSettings:{...eventSaved.publicSettings,enabled:false,catalogs:[{id:'sample-catalog',title:'کاتالوگ محصول',filename:'catalog.pdf',size:10}]}};
+const oldEventSummary=document.querySelector('.exhibition-event-summary');
+history.replaceState(null,'','/events?event='+eventSaved.id);
+app.render(<EventDirectory key="saved-catalog"/>);
 await wait(()=>!printCard()&&!document.querySelector('iframe[title="برگهٔ چاپ رویداد"]'));
 document.body.appendChild=appendToBody;
-(await wait(()=>button('پیش‌نمایش کاتالوگ‌ها'))).click();
-await checkCatalogPages();
+const beforeCatalogPreview=calls.filter(c=>c.method==='POST').length;
+(await wait(()=>document.querySelector('.exhibition-event-summary')!==oldEventSummary&&button('کاتالوگ‌های عمومی'))).click();
+await checkCatalogPages(false);
+check(!document.querySelector('.exhibition-editor'),'Opening public catalogs does not open the editor');
+check(calls.filter(c=>c.method==='POST').length===beforeCatalogPreview,'Opening a catalog makes no changes');
 check(document.querySelector('a[download]')?.getAttribute('href')==='/api/events/catalogs?event='+eventSaved.id+'&catalog=sample-catalog','Manager preview downloads the exact saved catalog');
 button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .exhibition-reader'));
+button('ویرایش کاتالوگ‌ها و اطلاعات تماس').click();
+await wait(()=>document.querySelector('.exhibition-editor .exhibition-file-row'));
+button('انصراف').click();
+await wait(()=>button('کاتالوگ‌های عمومی'));
 window.fetch=priorFetch;
 app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0}]} asset="/pdf-fixture"/>);
 await checkCatalogPages();

@@ -75,6 +75,13 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  // Stage a PDF and publish only explicit files; company names and mobile/landline retain their own vCard fields.
  const publicEvent='event-'+crypto.randomUUID(),fileId='catalog-'+crypto.randomUUID();
  const upload=load('app/api/events/catalogs/route.ts'),asset=load('app/exhibition/[event]/[card]/asset/route.ts');
+ const contactOnly=(await deskPost(manager,{...eventForm,publicSettings:{enabled:true,contact:{landline:'02145715000'},catalogIds:[]}})).data.id;
+ const contactOnlyCard=(await deskGet(manager,'?event='+contactOnly)).data.event;
+ assert.ok(contactOnlyCard.cardToken,'An enabled event gets a public card with no PDF');
+ assert.equal(contactOnlyCard.publicSettings.catalogs.length,0);
+ const contactOnlyAsset=await asset.GET(req('/asset?contact=1'),{params:Promise.resolve({event:contactOnly,card:contactOnlyCard.cardToken})});
+ assert.equal(contactOnlyAsset.status,200);
+ assert.match(await contactOnlyAsset.text(),/TEL;TYPE=WORK,VOICE:02145715000/);
  async function uploadPdf(who,id=fileId,forEvent=publicEvent){
   const body=new FormData();body.set('event',forEvent);body.set('id',id);body.set('title','کاتالوگ رویداد');
   body.set('file',new File(['%PDF-1.4\nFixture\n%%EOF'],'catalog.pdf',{type:'application/pdf'}));

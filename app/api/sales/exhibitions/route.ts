@@ -21,7 +21,7 @@ export async function POST(req:Request){
   const {user,actor,members}=await context(),db=storage();
   const body=JSON.parse(new TextDecoder().decode(await boundedBody(req,20000)));
   if(!body.revision&&!(await readVisits(db,actor,body.event)).visits?.length)throw new AccessError('رویداد تازه را از «رویدادهای من» تعریف کنید.',403);
-  const saved=await saveVisit(db,actor,body,members.map(m=>m.id));
+  const saved=await saveVisit(db,actor,body,members.map(m=>m.id),user.userId);
   await recordDailyVisit(db,user,saved).catch(()=>{});
   return Response.json(saved);
  }catch(e){return fail(e)}

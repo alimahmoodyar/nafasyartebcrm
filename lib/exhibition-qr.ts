@@ -7,7 +7,8 @@ export async function exhibitionQrImage(value:string,kind:'page'|'contact'){
   parsefnc:contact,
   eclevel:'M',
   scale:3,
-  padding:4,
+  // BWIPP uses two drawing units per QR module. Leave four modules clear.
+  padding:8,
   backgroundcolor:'FFFFFF',
  };
  const svg=qrcode(options,drawingSVG());

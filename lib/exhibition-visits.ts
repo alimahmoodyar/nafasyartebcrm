@@ -15,7 +15,15 @@ export async function readVisits(db:D1Database,actor:Actor,event:string){
  const rows=await db.prepare(`SELECT id,data,revision,updated FROM flow_entities WHERE ${kind} AND json_extract(data,'$.event')=? AND ${visible} ORDER BY updated DESC,id`).bind(event,...scope(actor)).all<{id:string;data:string;revision:number;updated:string}>();
  return {visits:rows.results.map(r=>({...r,data:JSON.parse(r.data)}))};
 }
-export async function saveVisit(db:D1Database,actor:Actor,b:any,eligible:string[]){
+export async function commitVisit(db:D1Database,write:D1PreparedStatement,userId:string,id:string,draft:boolean,at:string){
+ const audit=db.prepare(`INSERT INTO access_audit(id,actor,target,action,"after",at)
+  SELECT ?,?,?,'exhibition_visit_save',?,? WHERE changes()=1`)
+  .bind(crypto.randomUUID(),userId,id,JSON.stringify({draft}),at);
+ const [result]=await db.batch([write,audit]);
+ if(!result.meta.changes)throw new AccessError('این بازدید تغییر کرده است. فهرست نمایشگاه را دوباره باز کنید.',409);
+}
+
+export async function saveVisit(db:D1Database,actor:Actor,b:any,eligible:string[],userId=actor.id){
  const event=typeof b?.event==='string'?b.event.trim():'';
  if(!event||event.length>120||!/^visit-[a-f0-9-]{36}$/.test(b.id)||!Number.isSafeInteger(b.revision)||b.revision<0)throw new AccessError('اطلاعات نمایشگاه معتبر نیست.',400);
  const fields={} as VisitData;
@@ -29,9 +37,9 @@ export async function saveVisit(db:D1Database,actor:Actor,b:any,eligible:string[
  const draft=b.draft!==false||!fields.person||!fields.company||!fields.position||!fields.specialty||!!fields.action&&(!fields.phone||!fields.assignee||!fields.due);
  const now=new Date().toISOString();
  const data=JSON.stringify({...fields,event,draft,creator:actor.id});
- const result=b.revision===0
-  ?await db.prepare("INSERT INTO flow_entities (id,type,data,revision,created,updated) VALUES (?,'exhibition_visit',?,1,?,?) ON CONFLICT(id) DO NOTHING").bind(b.id,data,now,now).run()
-  :await db.prepare(`UPDATE flow_entities SET data=json_set(?, '$.creator',json_extract(data,'$.creator')),revision=revision+1,updated=? WHERE id=? AND ${kind} AND revision=? AND json_extract(data,'$.event')=? AND ${visible}`).bind(data,now,b.id,b.revision,event,...scope(actor)).run();
- if(!result.meta.changes)throw new AccessError('این بازدید تغییر کرده است. فهرست نمایشگاه را دوباره باز کنید.',409);
+ const save=b.revision===0
+  ?db.prepare("INSERT INTO flow_entities (id,type,data,revision,created,updated) VALUES (?,'exhibition_visit',?,1,?,?) ON CONFLICT(id) DO NOTHING").bind(b.id,data,now,now)
+  :db.prepare(`UPDATE flow_entities SET data=json_set(?, '$.creator',json_extract(data,'$.creator')),revision=revision+1,updated=? WHERE id=? AND ${kind} AND revision=? AND json_extract(data,'$.event')=? AND ${visible}`).bind(data,now,b.id,b.revision,event,...scope(actor));
+ await commitVisit(db,save,userId,b.id,draft,now);
  return {id:b.id,revision:b.revision+1,draft};
 }

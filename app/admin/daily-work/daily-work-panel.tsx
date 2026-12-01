@@ -92,7 +92,7 @@ export function DailyWorkPanel({accountId}:{accountId:string}){
      </details>)}
     </div>}
    {result.pages>1&&<nav className="tools" aria-label="صفحه‌های گزارش"><button type="button" className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>صفحهٔ قبل</button><span>{nf.format(page)} از {nf.format(result.pages)}</span><button type="button" className="btn" disabled={page>=result.pages} onClick={()=>setPage(page+1)}>صفحهٔ بعد</button></nav>}
-   <p className="subtle">روزها به وقت تهران‌اند. میانگین از ثبت‌های نهایی دارای زمان اندازه‌گیری‌شده در روز گزارش محاسبه می‌شود.</p>
+   <p className="subtle">روزها به وقت تهران‌اند. تعداد فرم‌ها از ثبت‌های موفق در بازدید نمایشگاه، پروندهٔ خریدار و گزارش سرویس و تعمیر می‌آید. میانگین فقط از ثبت‌های نهایی دارای زمان اندازه‌گیری‌شده در همان روز محاسبه می‌شود.</p>
   </>}
  </>;
 }

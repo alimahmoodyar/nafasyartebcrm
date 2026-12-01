@@ -9,16 +9,17 @@ const pdfScript='/label-pdf/pdfjs-6.5.438/pdf.min.mjs';
 const nf=new Intl.NumberFormat('fa-IR');
 
 type CatalogEntry=ExhibitionCatalog&{file?:File};
-export function ExhibitionCatalogs({catalogs,asset}:{catalogs:CatalogEntry[];asset:string}){
- const [selected,setSelected]=useState<CatalogEntry>();
+export function ExhibitionCatalogs({catalogs,asset,initialCatalogId}:{catalogs:CatalogEntry[];asset:string;initialCatalogId?:string}){
+ const [selectedId,setSelectedId]=useState(initialCatalogId);
+ const selected=catalogs.find(catalog=>catalog.id===selectedId);
  const positions=useRef<Record<string,number>>({});
  const separator=asset.includes('?')?'&':'?';
  if(!catalogs.length)return null;
  return <section className="flow-card exhibition-catalogs" aria-label="کاتالوگ‌های رویداد">
   {selected?<CatalogReader key={selected.id} catalog={selected} assetUrl={asset+separator+'catalog='+encodeURIComponent(selected.id)}
-   initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}} onBack={()=>setSelected(undefined)}/>:
+   initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}} onBack={()=>setSelectedId(undefined)}/>:
    <><h2>کاتالوگ‌ها</h2>{catalogs.map(file=><div className="exhibition-catalog-row" key={file.id}>
-     <strong>{file.title}</strong><button type="button" className="btn" onClick={()=>setSelected(file)}>مشاهدهٔ کاتالوگ</button>
+     <strong>{file.title}</strong><button type="button" className="btn" onClick={()=>setSelectedId(file.id)}>مشاهدهٔ کاتالوگ</button>
     </div>)}</>}
  </section>;
 }

@@ -6,7 +6,7 @@ import {memberId,validDay,dayAt,addDay} from './duties';
 import {trainingContext} from './training-context';
 import {applyLead,leadEligible,leadOpen,leadPhone,leadStages} from './sales-leads';
 import {syncLeadTasks} from './sales-lead-tasks';
-import {visitFields} from './exhibition-visits';
+import {commitVisit,visitFields} from './exhibition-visits';
 import {recordDailyVisit} from './daily-work';
 import {coordinatePair,googleMapLocationLink,googleMapLinkPoint} from './hospital-location';
 import {eventIdPattern} from './exhibition-contract';
@@ -140,8 +140,11 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(!/^09\d{9}$/.test(fields.phone))fail('برای ثبت پرزنت، شمارهٔ همراه معتبر لازم است.');
  }
  const data={...old?.data,...fields,event:e.id,day:old?.data.day||(old?undefined:dayAt()),presented,creator:old?.data.creator||a.id,creatorName:old?.data.creatorName||a.name,assignee:old?.data.assignee||'',draft:b.draft!==false||!fields.person||!fields.company||!fields.position||!fields.specialty};
- if(!old)await insert('booth_visit',b.id,data);
- else {const r=await db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),new Date().toISOString(),b.id,b.revision).run();if(!r.meta.changes)fail('پرونده تغییر کرده است.',409)}
+ const now=new Date().toISOString();
+ const write=old?db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_visit' AND revision=?")
+  .bind(JSON.stringify(data),now,b.id,b.revision):db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'booth_visit',?,1,?,?) ON CONFLICT(id) DO NOTHING")
+  .bind(b.id,JSON.stringify(data),now,now);
+ await commitVisit(db,write,u.userId,b.id,data.draft,now);
  const saved={id:b.id,draft:data.draft};
  await recordDailyVisit(db,u,saved).catch(()=>{});
  return saved;
