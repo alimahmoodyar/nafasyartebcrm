@@ -50,6 +50,27 @@ const at=iso=>new Date('2026-11-30T'+iso+'Z');
 const report=(query='')=>work.dailyWorkReport(db,new URLSearchParams(query),at('20:40:00'));
 
 async function test(){
+ // Two mounted forms may be visible in one role's workspace. Only interaction
+ // with the marked form can claim an active sample.
+ const listeners={},signals=[];let tick;
+ class Element{
+  constructor(key){this.dataset={dailyWorkForm:key};this.isConnected=true}
+  closest(){return this.dataset.dailyWorkForm?this:null}
+  getClientRects(){return [1]}
+ }
+ const surface={visibilityState:'visible',hasFocus:()=>true,addEventListener:(event,fn)=>{listeners[event]=fn}};
+ const tracker={};
+ const jsx=ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/daily-work-tracker.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ vm.runInNewContext(jsx,{exports:tracker,require:id=>id==='react'?{useEffect:fn=>fn()}:id==='react/jsx-runtime'?{}:contract,
+  document:surface,window:surface,Element,AbortController,performance:{now:()=>1},clearTimeout(){},setTimeout:fn=>{tick=fn;return 1},
+  fetch:async(_,options)=>{signals.push(JSON.parse(options.body));return {status:204}}});
+ tracker.useDailyWorkTracker('test-user');
+ const clicked=new Element('buyer-test');
+ const interact=target=>listeners.pointerdown({isTrusted:true,target});
+ interact(clicked);tick();assert.equal(signals.at(-1).formKey,'buyer-test');
+ interact(new Element(''));tick();assert.equal(signals.at(-1).formKey,undefined);
+ interact(clicked);clicked.dataset.dailyWorkForm='buyer-another';tick();assert.equal(signals.at(-1).formKey,undefined);
+ interact(clicked);clicked.isConnected=false;tick();assert.equal(signals.at(-1).formKey,undefined);
  await work.recordDailySignal(db,first,{sample:false},at('20:28:20'));
  await work.recordDailySignal(db,first,{sample:true},at('20:28:50'));
  await work.recordDailySignal(db,first,{sample:true,visitId},at('20:28:51'));
@@ -71,6 +92,8 @@ async function test(){
  const yesterday=await report('day=2026-11-30'),sara=yesterday.people.find(person=>person.name===first.name);
  assert.equal(yesterday.total,2);
  assert.equal(sara.seconds,60,'same account and bucket count once across tabs');
+ assert.deepEqual(Array.from(sara.formRows,r=>r.label),['ثبت بازدید نمایشگاه']);
+ assert.equal(yesterday.people.find(p=>p.name===second.name).formRows.length,0,'Presence alone does not generate unrelated form rows');
  assert.equal(sara.visitSeconds,60);
  assert.equal(sara.completed,1);
  assert.equal(sara.drafts,1);
@@ -133,6 +156,7 @@ async function test(){
  audit.run('event-audit',visitId,'exhibition_visit_save',JSON.stringify({draft:false}),historicalTime);
  audit.run('previous-day','excluded-case','sales_rep_enrollment_submit','sha256:hash','2026-11-28T20:29:59.999Z');
  audit.run('next-day','excluded-case','sales_rep_enrollment_submit','sha256:hash','2026-11-29T20:30:00.000Z');
+ sqlite.prepare("UPDATE app_members SET subject='local:history' WHERE id='history'").run();
  const oldVisit='visit-00000000-0000-4000-8000-000000000008';
  const editedVisit='visit-00000000-0000-4000-8000-000000000009';
  const visitRow=sqlite.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'booth_visit',?,?,?,?)");
@@ -163,6 +187,15 @@ async function test(){
  assert.equal(business.activities.find(item=>item.label==='ثبت برنامهٔ کاری').count,2);
  assert.equal(business.allForms.meanSeconds,null);
  assert.equal(business.seconds,0);
+ assert.deepEqual(Array.from(business.formRows,r=>r.label).sort(),['ثبت تماس فروش','ثبت برنامهٔ کاری'].sort(),'A multi-role actor sees exactly their own saved form types');
+ const shiftRow=business.formRows.find(r=>r.label==='ثبت برنامهٔ کاری');
+ assert.equal(shiftRow.source,'audit');assert.equal(shiftRow.completed,1);assert.equal(shiftRow.saves,2);
+ await work.recordDailySignal(db,second,{sample:true,formKey:buyerKey},new Date(businessDay));
+ const timedOnly=(await report('day=2026-11-27')).people.find(p=>p.name===second.name);
+ assert.equal(timedOnly.formRows.length,1);
+ assert.equal(timedOnly.formRows[0].kind,'buyer');
+ assert.equal(timedOnly.formRows[0].totals.seconds,30);
+ assert.equal(timedOnly.formRows[0].totals.completed,0,'Working on a form is distinct from submitting it');
 
  for(let index=0;index<31;index++){
   await work.recordDailySignal(db,{userId:'local:member-'+index,name:'همکار '+index},{sample:false},at('20:35:00'));

@@ -1,6 +1,6 @@
 import {AccessError} from './authorization';
 import {committedWorkActions,type WorkAction} from './daily-work-actions';
-import {dailyWorkFormKey,dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
+import {dailyWorkFormLabels,dailyWorkFormKey,dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
 import {isIsoDay,localDay} from './persian-date';
 import type {Session} from './permissions';
 import {trainingContext} from './training-context';
@@ -165,7 +165,7 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
   for(const {actor,original} of [...saved,...actions]){
    const actorKey=original+':'+actor;
    if(actors.has(actorKey))continue;
-   const candidates=[actor,...(original?(aliases.get(actor)||[]):[])];
+   const candidates=[...new Set([actor,...(original?(aliases.get(actor)||[]):[])])];
    const keys=await Promise.all(candidates.map(async name=>start+await workKey(start,name)));
    const known=keys.filter(id=>rows.has(id));
    const index=known.length===1?keys.indexOf(known[0]):candidates.length===2?1:0;
@@ -220,11 +220,18 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
   const forms={visit:formTotals(entries.visit),buyer:formTotals(entries.buyer),service:formTotals(entries.service)};
   const {visit}=forms;
   const actions=activities.get(id)??[];
+  const formRows:DailyWorkPerson['formRows']=[];
+  for(const kind of Object.keys(entries) as (keyof typeof entries)[]){
+   if(entries[kind].length)formRows.push({source:'tracked',kind,label:dailyWorkFormLabels[kind],totals:forms[kind]});
+  }
+  for(const action of actions){
+   if(action.forms>0)formRows.push({source:'audit',label:action.label,completed:action.forms,saves:action.count,lastAt:action.lastAt});
+  }
   const allForms=formTotals([...entries.visit,...entries.buyer,...entries.service]);
   allForms.completed+=actions.reduce((sum,action)=>sum+action.forms,0);
   return {key:id.slice(start.length),name,firstAt,lastAt,seconds,visitSeconds:visit.seconds,completed:visit.completed,
    drafts:visit.drafts,measuredCompleted:visit.measuredCompleted,meanVisitSeconds:visit.meanSeconds,
-   forms,allForms,activities:actions};
+   forms,formRows,allForms,activities:actions};
  });
  return {day,people,total,page,pages:Math.ceil(total/pageSize)};
 }

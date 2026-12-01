@@ -8,6 +8,8 @@ const setupOnly=process.argv[3]==='--setup-only',offlineAssets=process.argv[3]==
 const firstStationId='station:'+firstKey;
 let setupFailure=setupOnly,linksAttempted=0,oldRevoked=false;
 let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0;
+let resumeCore;
+const firstCoreDownload=new Promise(resolve=>{resumeCore=resolve});
 function wav(frequency){
  const n=16000,buf=Buffer.alloc(44+n*2);
  buf.write('RIFF');buf.writeUInt32LE(buf.length-8,4);buf.write('WAVEfmt ',8);buf.writeUInt32LE(16,16);
@@ -25,6 +27,7 @@ const server=require('node:http').createServer(async(req,res)=>{
  if(route==='/attendance-station/index.html'){res.writeHead(307,{Location:'/attendance-station/'+url.search});return res.end();}
  if(route.startsWith('/attendance-station/speech/'))speechRequests++;
  if((missingCore&&route==='/brand/hamnafas-512.png')||(missingSpeech&&route==='/attendance-station/speech/fa-0.42.1.bin')){
+  if(missingCore&&route==='/brand/hamnafas-512.png')await firstCoreDownload;
   res.statusCode=404;return res.end('fixture asset missing');
  }
  if(route==='/api/personnel/stations')return res.end(JSON.stringify({station:{state:oldRevoked?'revoked':'active'}}));
@@ -54,7 +57,7 @@ const server=require('node:http').createServer(async(req,res)=>{
  const f=path.join(root,decodeURIComponent(route),route==='/attendance-station/'?'index.html':'');if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end('missing')}
  res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(res);
 });
-const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
+const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
 let ws;
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;
@@ -79,20 +82,28 @@ let ws;
  };
  await open(firstKey);
  if(offlineAssets){
-  await wait("document.querySelector('#offline')?.textContent.includes('hamnafas-512.png · HTTP 404')");
-  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
+  await wait("el('setup-files').textContent.includes('hamnafas-512.png')&&!el('listen').disabled");
+  await ev("el('listen').click()");
+  check(await ev("el('message').textContent.includes('آماده‌سازی آفلاین')&&el('listen').disabled"),'voice waits for the pending station installation');
+  resumeCore();
+  await wait("el('message').textContent.includes('hamnafas-512.png · HTTP 404')&&!el('listen').disabled");
   check(await ev("!document.getElementById('install').hidden&&!document.getElementById('offline-retry').hidden"),'connected station shows an install action and a separate offline retry after a missing file');
   check(await ev("!document.getElementById('tech').open&&document.getElementById('show-tech').classList.contains('attention')"),'technical details are collapsed with an offline warning on the settings icon');
   await ev("document.getElementById('show-tech').click()");
   check(await ev("document.getElementById('tech').open&&document.getElementById('offline-retry').getBoundingClientRect().height>0"),'settings dialog exposes the offline repair action');
   await ev("installPrompt=null;document.getElementById('install').click()");
   check(await ev("!document.getElementById('install-help').hidden"),'install action explains the browser menu when no prompt is offered');
+  await ev("document.querySelector('#tech form button').click();el('listen').click()");
+  await wait("el('message').textContent.includes('hamnafas-512.png · HTTP 404')&&!el('listen').disabled");
+  check(speechRequests===0,'voice activation reports the actual missing core file before requesting speech');
   missingCore=false;
-  await ev("document.getElementById('offline-retry').click()");
+  await ev("el('listen').click()");
+  await wait("el('message').textContent.includes('fa-0.42.1.bin · HTTP 404')&&!el('listen').disabled");
+  await ev("el('show-tech').click()");
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
-  check(links===1&&speechRequests===0,'offline shell retries without relinking and without downloading speech');
+  check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r128').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r129').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -116,6 +127,11 @@ let ws;
   await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
   check(await ev("!navigator.onLine&&installation.station.id==='station:"+firstKey+"'"),'station reopens offline with the same connection');
   check(await ev("prepareSpeech().then(async()=>{const model=await fetch('/attendance-station/speech/fa-0.42.tar.gz');await model.body?.cancel();return model.ok&&model.headers.get('content-type')==='application/gzip'})"),'previously downloaded speech is available offline');
+  await ev("el('listen').click()");
+  await wait("el('message').textContent.includes('بگویید')&&!el('listen').disabled");
+  await ev("el('listen').click()");
+  await wait("!stopWake&&!el('listen').disabled");
+  check(true,'voice listener starts offline with the cached Persian model and can be stopped');
   await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   const manifestId=base+'/attendance-station/index.html';
   let sequence=0;

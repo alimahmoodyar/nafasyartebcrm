@@ -41,6 +41,8 @@ export type DailyWorkPerson={
  measuredCompleted:number;
  meanVisitSeconds:number|null;
  forms:Record<DailyWorkFormKind,DailyWorkFormTotals>;
+ formRows:({source:'tracked';kind:DailyWorkFormKind;label:string;totals:DailyWorkFormTotals}
+  |{source:'audit';label:string;completed:number;saves:number;lastAt:string})[];
  allForms:DailyWorkFormTotals;
  activities:{label:string;count:number;forms:number;lastAt:string}[];
 };

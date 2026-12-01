@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=128;
+const stationBuild=129;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
@@ -169,7 +169,7 @@ el('install').onclick=async()=>{
  finally{el('install').disabled=false}
 };
 const clock=()=>{const now=new Date();el('clock').textContent=time.format(now);el('date').textContent=dateLabel.format(now)};clock();setInterval(clock,1000);
-let shellError='',preparingOffline=false,lastProgress=0;
+let shellError='',offlineSetup=null,shellVerified=false,lastProgress=0;
 navigator.serviceWorker?.addEventListener('message',event=>{
  if(event.source?.scriptURL!==workerUrl)return;
  if(event.data?.type==='station-file'){
@@ -179,17 +179,20 @@ navigator.serviceWorker?.addEventListener('message',event=>{
  shellError=event.data.detail;
  el('offline').textContent='دریافت فایل‌های آفلاین کامل نشد. '+shellError;
 });
-async function offlineReady(retry=false){
- if(preparingOffline)return;
+function offlineReady(retry=false){
+ if(!offlineSetup)offlineSetup=verifyOffline(retry).finally(()=>{offlineSetup=null});
+ return offlineSetup;
+}
+async function verifyOffline(retry){
  el('show-tech').classList.remove('attention');el('show-tech').setAttribute('aria-label','تنظیمات و وضعیت ایستگاه');
- preparingOffline=true;shellError='';el('offline-retry').hidden=true;
+ shellVerified=false;shellError='';el('offline-retry').hidden=true;
  el('offline').textContent='در حال دریافت فایل‌های اصلی ایستگاه برای کار آفلاین…';
  let step='setup-worker';el(step).textContent='در حال بررسی sw.js';
  el('setup-files').textContent='در انتظار بررسی';el('setup-check').textContent='در انتظار بررسی';
  try{
   if(!navigator.serviceWorker)throw Error('مرورگر امکان آماده‌سازی آفلاین را در این صفحه ندارد.');
   const registration=(!navigator.onLine&&await navigator.serviceWorker.getRegistration(location.href))||await navigator.serviceWorker.register(workerUrl,{updateViaCache:'none'});
-  if(!registration.installing&&!registration.waiting&&(retry||!registration.active))await registration.update();
+  if(!registration.installing&&!registration.waiting&&navigator.onLine&&(retry||!registration.active))await registration.update();
   const worker=registration.installing||registration.waiting||registration.active;
   if(!worker)throw Error('فایل راه‌اندازی آفلاین در دسترس نیست.');
   el(step).textContent='سرویس ایستگاه پیدا شد';step='setup-files';lastProgress=Date.now();
@@ -221,17 +224,22 @@ async function offlineReady(retry=false){
   });
   el(step).textContent='پاسخ سرویس و فایل‌های ذخیره‌شده تأیید شد';
   el('offline').textContent='ایستگاه برای کار آفلاین آماده است.';
+  shellVerified=true;return true;
  }catch(e){
   el(step).textContent='ناموفق · '+(shellError||e.message);
   el('offline').textContent=shellError?'دریافت فایل‌های آفلاین کامل نشد. '+shellError:e.message;
   el('show-tech').classList.add('attention');el('show-tech').setAttribute('aria-label','تنظیمات ایستگاه؛ بررسی خطای آماده‌سازی آفلاین');
   el('offline-retry').hidden=false;
- }finally{preparingOffline=false}
+  return false;
+ }
 }
 el('offline-retry').onclick=()=>void offlineReady(true);
-function prepareSpeech(){
- const worker=navigator.serviceWorker?.controller;
- if(!worker)throw Error('ابتدا آماده‌سازی آفلاین ایستگاه را کامل کنید.');
+async function prepareSpeech(){
+ if(!shellVerified||navigator.serviceWorker?.controller?.scriptURL!==workerUrl){
+  say('در حال آماده‌سازی آفلاین ایستگاه برای فرمان صوتی…');
+  if(!await offlineReady(true))throw Error(el('offline').textContent+' · برای تلاش دوباره، تنظیمات و وضعیت ایستگاه را باز کنید.');
+ }
+ const worker=navigator.serviceWorker.controller;
  say('در اولین استفاده، فایل‌های فرمان صوتی دریافت می‌شوند…');
  return new Promise((resolve,reject)=>{
   const channel=new MessageChannel();

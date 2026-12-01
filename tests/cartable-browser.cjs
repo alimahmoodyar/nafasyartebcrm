@@ -389,16 +389,16 @@ window.fetch=async (input,options={})=>{
  const savedAt='2026-11-30T10:00:00Z';
  return Response.json({day:url.searchParams.get('day')||savedAt.slice(0,10),total:1,page:1,pages:1,people:[{
  key:'person-summary',name:'کارشناس نمونه',seconds:90,firstAt:savedAt,lastAt:savedAt,
- forms:{visit:emptyForm,buyer:buyerForm,service:emptyForm},allForms:buyerForm,activities:[{label:'ویرایش شناسنامه',count:2,forms:0,lastAt:new Date().toISOString()}]
+ forms:{visit:emptyForm,buyer:buyerForm,service:emptyForm},allForms:buyerForm,formRows:[{source:'tracked',kind:'buyer',label:'پروندهٔ خریدار',totals:buyerForm}],activities:[{label:'ویرایش شناسنامه',count:2,forms:0,lastAt:new Date().toISOString()}]
  }]});
 };
 app.render(<DailyWorkPanel accountId="local:admin"/>);
 const dailySummary=await wait(()=>document.querySelector<HTMLElement>('.daily-work-person summary'));
-check(dailySummary.textContent?.includes('۱ فرم ثبت نهایی')&&dailySummary.textContent?.includes('میانگین فرم ۱ دقیقه'),'Daily form metrics are visible before expanding');
+check(dailySummary.textContent?.includes('۱ فرم ثبت‌شده')&&dailySummary.textContent?.includes('میانگین ۱ فرم زمان‌دار · ۱ دقیقه'),'Daily form metrics are visible before expanding');
 dailySummary.click();
 check(dailySummary.textContent?.includes('ویرایش شناسنامه (۲)')&&document.querySelector('.daily-work-detail')?.textContent?.includes('کارهای ثبت‌شده'),'Show the work done on the summary and in the expanded report');
 await wait(()=>document.querySelector('.daily-work-person[open]'));
-check(document.querySelector('.daily-work-detail')?.textContent?.includes('گزارش سرویس و تعمیر'),'Expanded report includes service, buyer and visit forms');
+check(Array.from(document.querySelectorAll('.daily-work-form h2'),heading=>heading.textContent).join(',')==='پروندهٔ خریدار','Expanded report shows only the form this person used');
 check(document.documentElement.scrollWidth<=innerWidth+1,'Daily report fits on mobile');
 window.fetch=priorFetch;
 const pendingStation={id:'station:pending-fixture',name:'ایستگاه ناتمام',state:'pending',location:'شرکت',mode:'both'};
@@ -408,8 +408,8 @@ let removedStation=false,blockRemoval=true,staleKiosk=true;
 window.fetch=async(input,options={})=>{
  const url=new URL(String(input),location.origin);
  if(url.pathname==='/attendance-station/index.html')return new Response('<main id="setup-files"></main>');
- if(url.pathname==='/attendance-station/sw.js')return new Response('attendance-station-shell-r128',{headers:{'Content-Type':'text/javascript'}});
- if(url.pathname==='/attendance-station/station.js')return new Response(staleKiosk?'old station':'const stationBuild=128;');
+ if(url.pathname==='/attendance-station/sw.js')return new Response('attendance-station-shell-r129',{headers:{'Content-Type':'text/javascript'}});
+ if(url.pathname==='/attendance-station/station.js')return new Response(staleKiosk?'old station':'const stationBuild=129;');
  if(url.pathname==='/api/personnel/stations/audio')return Response.json({in:null,out:null});
  if(url.pathname!=='/api/personnel/stations')return priorFetch(input,options);
  if(options.method==='PATCH'||options.method==='POST'){

@@ -1,5 +1,6 @@
 // Only committed business writes with a known meaning belong in the work report.
 const formLabels:Record<string,string>={
+ personnel_employee:'ثبت پروندهٔ پرسنلی',personnel_delegate:'ثبت جانشین مدیر',personnel_policy:'ثبت قواعد حقوق',
  personnel_request:'ثبت درخواست پرسنلی',personnel_shift:'ثبت برنامهٔ کاری',personnel_assignment:'تخصیص برنامهٔ کاری',
  sales_contact:'ثبت تماس فروش',sales_lead_save:'ثبت فرم سرنخ فروش',sales_order:'ثبت سفارش فروش',
  hospital_center:'ثبت شناسنامهٔ مرکز',hospital_asset:'ثبت شناسنامهٔ دستگاه بیمارستانی',hospital_request:'ثبت درخواست خدمات بیمارستانی',

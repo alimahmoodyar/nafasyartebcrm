@@ -4,12 +4,11 @@ import {useEffect,useState} from 'react';
 import {Activity,Clock3,RefreshCw,Users} from 'lucide-react';
 import {DailyWorkNotice,useDailyWorkTracker} from '@/components/trace/daily-work-tracker';
 import {SolarDate} from '@/components/trace/solar-date';
-import {dailyWorkFormLabels,type DailyWorkFormKind,type DailyWorkReport} from '@/lib/daily-work-contract';
+import {type DailyWorkReport} from '@/lib/daily-work-contract';
 import {calendarTimeZone,formatDate,localDay} from '@/lib/persian-date';
 
 const nf=new Intl.NumberFormat('fa-IR');
 const time=new Intl.DateTimeFormat('fa-IR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:calendarTimeZone});
-const formKinds=Object.keys(dailyWorkFormLabels) as DailyWorkFormKind[];
 function duration(seconds:number){
  const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60),remainder=seconds%60;
  return [hours&&nf.format(hours)+' ساعت',minutes&&nf.format(minutes)+' دقیقه',remainder&&nf.format(remainder)+' ثانیه'].filter(Boolean).join(' و ')||'کمتر از ۳۰ ثانیه';
@@ -71,20 +70,30 @@ export function DailyWorkPanel({accountId}:{accountId:string}){
       <summary>
        <strong>{person.name}</strong>
        <span><Activity size={16} aria-hidden="true"/> {person.seconds?duration(person.seconds)+' فعال':'زمان فعال ثبت نشده'}</span>
-       <span>{nf.format(person.allForms.completed)} فرم ثبت نهایی{person.allForms.drafts>0?' · '+nf.format(person.allForms.drafts)+' پیش‌نویس':''}</span>
-       <span>میانگین فرم {person.allForms.meanSeconds===null?'ثبت نشده':duration(person.allForms.meanSeconds)}</span>
+       <span>{nf.format(person.allForms.completed)} فرم ثبت‌شده{person.allForms.drafts>0?' · '+nf.format(person.allForms.drafts)+' پیش‌نویس':''}</span>
+       <span>{person.allForms.meanSeconds===null?'زمان تکمیل اندازه‌گیری نشده':('میانگین '+nf.format(person.allForms.measuredCompleted)+' فرم زمان‌دار · '+duration(person.allForms.meanSeconds))}</span>
        <small className="daily-work-breakdown">{[
-        ...formKinds.filter(kind=>person.forms[kind].completed||person.forms[kind].drafts).map(kind=>dailyWorkFormLabels[kind]+' ('+nf.format(person.forms[kind].completed+person.forms[kind].drafts)+')'),
-        ...(person.activities??[]).map(action=>action.label+' ('+nf.format(action.count)+')')
+        ...person.formRows.map(row=>{
+         const count=row.source==='audit'?row.completed:row.totals.completed+row.totals.drafts;
+         return count?row.label+' ('+nf.format(count)+')':row.label+' (فعالیت روی فرم)';
+        }),
+        ...person.activities.filter(action=>!action.forms).map(action=>action.label+' ('+nf.format(action.count)+')')
        ].join('، ')||'برای این حساب در این روز، فرم یا اقدام ثبت‌شده‌ای در گزارش پیدا نشد.'}</small>
       </summary>
       <div className="daily-work-detail">
        <p><Clock3 size={16} aria-hidden="true"/> اولین فعالیت {time.format(new Date(person.firstAt))} · آخرین فعالیت {time.format(new Date(person.lastAt))}</p>
-       {!!person.activities?.length&&<section><h2>کارهای ثبت‌شده</h2><ul>{person.activities.map(action=><li key={action.label}>{action.label} · {nf.format(action.count)} بار{action.forms>0?' روی '+nf.format(action.forms)+' فرم':''} · آخرین ثبت {time.format(new Date(action.lastAt))}</li>)}</ul></section>}
-       {formKinds.map(kind=>{
-        const totals=person.forms[kind];
-        return <section key={kind} className="daily-work-form">
-         <h2>{dailyWorkFormLabels[kind]}</h2>
+       {person.activities.some(action=>!action.forms)&&<section><h2>کارهای ثبت‌شده</h2><ul>{person.activities.filter(action=>!action.forms).map(action=><li key={action.label}>{action.label} · {nf.format(action.count)} بار · آخرین ثبت {time.format(new Date(action.lastAt))}</li>)}</ul></section>}
+       {person.formRows.map(row=>{
+        if(row.source==='audit')return <section key={row.label} className="daily-work-form">
+         <h2>{row.label}</h2><div className="daily-work-values">
+          <span>فرم ثبت‌شده <strong>{nf.format(row.completed)}</strong></span>
+          <span>دفعات ثبت <strong>{nf.format(row.saves)}</strong></span>
+          <span>آخرین ثبت <strong>{time.format(new Date(row.lastAt))}</strong></span>
+         </div>
+        </section>;
+        const totals=row.totals;
+        return <section key={row.kind} className="daily-work-form">
+         <h2>{row.label}</h2>
          <div className="daily-work-values">
           <span>زمان فعال روی فرم <strong>{totals.seconds?duration(totals.seconds):'ثبت نشده'}</strong></span>
           <span>ثبت نهایی <strong>{nf.format(totals.completed)}</strong></span>

@@ -6,18 +6,11 @@ import {dailyWorkFormKind,dailyWorkIdleMs,dailyWorkSampleMs} from '@/lib/daily-w
 const actions=['pointerdown','keydown','input','wheel'] as const;
 const formMarker='[data-daily-work-form],[data-daily-work-visit]';
 const formKey=(form:HTMLElement|null)=>form?.dataset.dailyWorkForm||form?.dataset.dailyWorkVisit||'';
-function currentForm(){
- for(const form of document.querySelectorAll<HTMLElement>(formMarker)){
-  const key=formKey(form);
-  if(dailyWorkFormKind(key)&&form.getClientRects().length>0)return key;
- }
- return '';
-}
-
 export function useDailyWorkTracker(accountId:string){
  useEffect(()=>{
   if(!accountId)return;
-  let timer:ReturnType<typeof setTimeout>|undefined,latest=-Infinity,activeForm='';
+  let timer:ReturnType<typeof setTimeout>|undefined,latest=-Infinity,activeForm:HTMLElement|null=null;
+  let activeKey='';
   const active=()=>document.visibilityState==='visible'&&document.hasFocus();
   const abort=new AbortController();
   function pause(){
@@ -34,9 +27,8 @@ export function useDailyWorkTracker(accountId:string){
   }
   function tick(){
    if(!active()||performance.now()-latest>=dailyWorkIdleMs){pause();return;}
-   const next=currentForm();
-   send(true,next===activeForm?activeForm:'');
-   activeForm=next;
+   const key=activeForm?.isConnected&&activeForm.getClientRects().length?formKey(activeForm):'';
+   send(true,key===activeKey&&dailyWorkFormKind(key)?key:'');
    timer=setTimeout(tick,dailyWorkSampleMs);
   }
   function interact(event:Event){
@@ -44,14 +36,9 @@ export function useDailyWorkTracker(accountId:string){
    const now=performance.now();
    if(timer!==undefined&&now-latest>=dailyWorkIdleMs)pause();
    latest=now;
-   if(timer!==undefined){
-    // Opening a form can follow the click that started this sampling window.
-    const form=event.target instanceof Element?event.target.closest<HTMLElement>(formMarker):null;
-    const key=formKey(form);
-    if(dailyWorkFormKind(key))activeForm=key;
-    return;
-   }
-   activeForm=currentForm();
+   activeForm=event.target instanceof Element?event.target.closest<HTMLElement>(formMarker):null;
+   activeKey=formKey(activeForm);
+   if(timer!==undefined)return;
    send(false);
    timer=setTimeout(tick,dailyWorkSampleMs);
   }
