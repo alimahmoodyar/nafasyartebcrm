@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {RefreshButton} from './refresh-button';
 import {useEffect,useState} from 'react';
 import {NumberInput} from './number-input';
@@ -16,7 +17,7 @@ export function PricingPanel({demo=false}:{demo?:boolean}){
  const field=(key:string,value:any)=>setDraft((d:any)=>({...d,[key]:value}));
  function cost(p:any){setError('');setDraft({mode:'cost',id:crypto.randomUUID(),confirmed:true,productId:p.id,revision:p.basis?.revision||0,sourceToken:data.sourceToken,method:p.standard?.complete?'standard':'documented',unitCost:'',reference:'',notes:'',product:p});}
  function policy(scope:string,productId='',group=''){const old=data.policies.find((r:any)=>r.data.scope===scope&&(scope==='product'?r.data.productId===productId:r.data.group===group));setError('');setDraft({mode:'policy',id:crypto.randomUUID(),confirmed:true,scope,productId,group,revision:old?.revision||0,targetPercent:old?old.data.targetProfitBps/100:'',minPercent:old?old.data.minProfitBps/100:'',roundTo:old?.data.roundTo||1000,notes:''});}
- async function save(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setError('');try{const {product,proposal,targetPercent,minPercent,...b}=draft;if(b.mode==='policy'){b.targetProfitBps=Math.round(Number(targetPercent)*100);b.minProfitBps=Math.round(Number(minPercent)*100);}const r=await fetch('/api/pricing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),d:any=await r.json();if(!r.ok)throw Error(d.error);setDraft(null);await load();}catch(e:any){setError(e.message)}finally{setBusy(false)}}
+ async function save(e:React.FormEvent){e.preventDefault();if(busy)return;setBusy(true);setError('');try{const {product,proposal,targetPercent,minPercent,...b}=draft;if(b.mode==='policy'){b.targetProfitBps=Math.round(Number(targetPercent)*100);b.minProfitBps=Math.round(Number(minPercent)*100);}const r=await dailyFormFetch('/api/pricing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),d:any=await r.json();if(!r.ok)throw Error(d.error);setDraft(null);await load();}catch(e:any){setError(e.message)}finally{setBusy(false)}}
  if(demo)return <p className="notice">پیشنهاد قیمت پس از ثبت و تأیید هزینه‌های واقعی شرکت فعال است.</p>;
  if(!data)return <p role="status">{error||'در حال دریافت پیشنهاد قیمت…'} <RefreshButton retry={!!error} className="btn" onRefresh={()=>load().catch(e=>setError(e.message))} /></p>;
  const groups=[...new Set<string>(data.products.map((p:any)=>p.group).filter(Boolean))];

@@ -159,3 +159,5 @@ export const trainingResetControl=sqliteTable('training_reset_control',{
 export const trainingResetJobs=sqliteTable('training_reset_jobs',{
  id:text('id').primaryKey(),owner:text('owner').notNull(),scope:text('scope').notNull(),state:text('state').notNull(),created:text('created').notNull(),expires:text('expires').notNull(),backupKey:text('backup_key'),backupHash:text('backup_hash'),byteSize:integer('byte_size'),summary:text('summary'),downloadedAt:text('downloaded_at'),completed:text('completed'),guard:integer('guard').notNull().default(1),
 },t=>[check('training_reset_job_guard',sql`${t.guard}=1`)]);
+
+export const trainingAttendanceFaces=sqliteTable('training_attendance_faces',{memberId:text('member_id').primaryKey().notNull(),vectors:text('vectors').notNull(),revision:integer('revision').notNull(),created:text('created').notNull(),updated:text('updated').notNull(),recordedBy:text('recorded_by').notNull()});

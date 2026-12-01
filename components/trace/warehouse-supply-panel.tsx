@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {DirectPurchaseStock,type DirectStockPreview} from './direct-purchase-stock';
 import {PurchaseRequestDelete} from './purchase-request-delete';
 import {RefreshButton} from './refresh-button';
@@ -20,7 +21,7 @@ export function WarehouseSupplyPanel({demo,onNavigate,initialId='',initialView='
  const seq=useRef(0),operation=useRef<{signature:string;id:string}|null>(null);
  async function load(id=selected){const epoch=++seq.current;try{setError('');const r=await fetch('/api/sourcing',{cache:'no-store'}),d=await r.json() as any;if(!r.ok)throw Error(d.error);if(epoch!==seq.current)return;setCatalog(d);if(id){const r=await fetch('/api/sourcing?id='+encodeURIComponent(id),{cache:'no-store'}),d=await r.json() as any;if(!r.ok)throw Error(d.error);if(epoch===seq.current)setDetail(d);}else setDetail(null)}catch(e){if(epoch===seq.current)setError(e instanceof Error?e.message:'دریافت ممکن نشد.')}}
  useEffect(()=>{if(!demo)void load(initialId);return()=>{seq.current++}},[demo,initialId]);
- async function submit(body:any){if(busy)return;setBusy(true);setError('');setMessage('');const signature=JSON.stringify(body);if(operation.current?.signature!==signature)operation.current={signature,id:crypto.randomUUID()};try{const r=await fetch('/api/sourcing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:operation.current.id})}),d=await r.json() as any;if(!r.ok)throw Error(d.error);operation.current=null;setCreating(false);setReview(false);setNotes('');setMessage('ثبت شد؛ درخواست در نیازهای باز قابل پیگیری است.');await load();window.dispatchEvent(new Event('nafasyar-tasks-changed'))}catch(e){setError(e instanceof Error?e.message:'ارسال انجام نشد.')}finally{setBusy(false)}}
+ async function submit(body:any){if(busy)return;setBusy(true);setError('');setMessage('');const signature=JSON.stringify(body);if(operation.current?.signature!==signature)operation.current={signature,id:crypto.randomUUID()};try{const r=await dailyFormFetch('/api/sourcing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:operation.current.id})}),d=await r.json() as any;if(!r.ok)throw Error(d.error);operation.current=null;setCreating(false);setReview(false);setNotes('');setMessage('ثبت شد؛ درخواست در نیازهای باز قابل پیگیری است.');await load();window.dispatchEvent(new Event('nafasyar-tasks-changed'))}catch(e){setError(e instanceof Error?e.message:'ارسال انجام نشد.')}finally{setBusy(false)}}
  if(demo)return <p>درخواست و تأیید تأمین در اطلاعات واقعی شرکت در دسترس است.</p>;
  const plans=catalog?.plans||[],open=plans.filter(isOpenSupply),history=plans.filter((p:any)=>!isOpenSupply(p));
  const material=catalog?.materials.find((m:any)=>m.id===materialId),plan=detail?.plan,lines=detail?.lines||[];

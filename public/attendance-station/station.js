@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=129;
+const stationBuild=130;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
@@ -18,9 +18,12 @@ function draw(){
  el('in').hidden=mode==='out';el('out').hidden=mode==='in';
  for(const key of ['in','out','listen'])el(key).disabled=!ready||busy;
  el('capture').disabled=!ready||busy||!el('consent').checked||!el('name').value;
- el('name').disabled=busy||samples.length>0;el('redo').hidden=!samples.length;el('redo').disabled=busy;
+ const selectedFace=roster.find(p=>p.id===el('name').value);
+ el('share-face').hidden=!selectedFace?.hasFace||!!selectedFace.faceRevision||samples.length>0||!!stream;
+ el('share-face').disabled=busy||!el('consent').checked;
+ el('face-search').disabled=el('name').disabled=busy||samples.length>0;el('redo').hidden=!samples.length;el('redo').disabled=busy;
  el('pose').textContent=samples.length===3?'سه نما آماده ثبت است':'نمای '+poses[samples.length];
- el('capture').textContent=samples.length===3?'ثبت چهره':stream?'گرفتن نمای '+poses[samples.length]:'روشن کردن وب‌کم';
+ el('capture').textContent=samples.length===3?'تأیید و ذخیرهٔ سه نما':stream?'گرفتن نمای '+poses[samples.length]:roster.find(p=>p.id===el('name').value)?.hasFace?'گرفتن دوبارهٔ تصاویر':'روشن کردن وب‌کم';
  el('camera-stop').hidden=!stream&&!busy;
 }
 async function perform(action){
@@ -68,13 +71,36 @@ async function loadRoster(){
  }while(after);
  return people;
 }
+function filterRoster(){
+ const select=el('name'),previous=select.value;
+ const normalize=s=>s.trim().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,'').toLocaleLowerCase();
+ const query=normalize(el('face-search').value),matches=roster.filter(p=>normalize(p.name).includes(query));
+ select.replaceChildren(new Option(matches.length?'انتخاب فرد':'همکاری پیدا نشد',''),...matches.map(p=>new Option(p.name+' — '+(p.faceRevision?'ثبت‌شده در شرکت':p.hasFace?'ثبت‌شده فقط در این ایستگاه':'بدون الگوی چهره'),p.id)));
+ select.value=matches.some(p=>p.id===previous)?previous:'';
+ if(previous!==select.value)el('consent').checked=false;
+ draw();
+}
+el('face-search').oninput=filterRoster;
 async function enrollment(){
  await perform(async ticket=>{
-  const staff=await loadRoster();assertCurrent(ticket);roster=staff;
-  const select=el('name');select.replaceChildren(new Option('انتخاب فرد',''),...staff.map(p=>new Option(p.name,p.id)));
+  const [staff,local]=await Promise.all([loadRoster(),people()]);assertCurrent(ticket);
+  const localIds=new Set(local.map(p=>p.id));roster=staff.map(p=>({...p,hasFace:!!p.faceRevision||localIds.has(p.id)}));
+  el('name').value='';el('face-search').value='';filterRoster();
   await turnOffWake();discard();stopCamera();el('consent').checked=false;view='enroll';say('فرد را انتخاب کنید و سه نما بگیرید.');
  });
 }
+async function publishFace(person,vectors,ticket){
+ const linked=await api('faces',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+installation.token},body:JSON.stringify({memberId:person.id,vectors,consent:true,revision:person.faceRevision||0})});
+  assertCurrent(ticket);if(linked.enrolled!==true)fail('ثبت چهره روی ایستگاه تأیید نشد.');
+  await storeSharedFaces(installation.station.id,[{id:person.id,name:person.name,vectors,revision:linked.revision}],[]);assertCurrent(ticket);discard();view='station';say('چهره '+person.name+' ثبت شد. ایستگاه‌های دیگر در همگام‌سازی بعدی آن را دریافت می‌کنند.');return;
+}
+el('share-face').onclick=()=>perform(async ticket=>{
+ const person=roster.find(p=>p.id===el('name').value);
+ if(view!=='enroll'||!person||!el('consent').checked||person.faceRevision)return;
+ const local=await read('people',person.id);assertCurrent(ticket);
+ if(!local||local.revision)fail('فهرست را دوباره باز کنید.');
+ await publishFace(person,local.vectors,ticket);
+});
 el('capture').onclick=()=>perform(async ticket=>{
  if(view!=='enroll'||!el('consent').checked)return;
  const person=roster.find(p=>p.id===el('name').value);if(!person)fail('فرد را انتخاب کنید.');
@@ -83,9 +109,7 @@ el('capture').onclick=()=>perform(async ticket=>{
   if(!active.some(p=>p.id===person.id))fail('پروندهٔ فعال یا دسترسی اداری تأیید نشد.');
   const known=await people();assertCurrent(ticket);
   if(known.some(p=>p.id!==person.id&&samples.filter(v=>score(v,p)<.50).length>=2))fail('این چهره قبلاً برای فرد دیگری ثبت شده است.');
-  const linked=await api('roster',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stationId:installation.station.id,memberId:person.id})});
-  assertCurrent(ticket);if(linked.enrolled!==true)fail('ثبت چهره روی ایستگاه تأیید نشد.');
-  await enroll(installation.station.id,person,samples.slice(),score);assertCurrent(ticket);discard();view='station';say('چهره '+person.name+' برای همین ایستگاه ثبت شد.');return;
+  await publishFace(person,samples.slice(),ticket);return;
  }
  if(!stream){await camera(ticket);say('نمای '+poses[samples.length]+' را بگیرید.');return}
  const shot=frame(),vector=await describe(shot);assertCurrent(ticket);
@@ -93,8 +117,12 @@ el('capture').onclick=()=>perform(async ticket=>{
  const fig=document.createElement('figure'),cap=document.createElement('figcaption');fig.className='thumb';cap.textContent=poses[samples.length];fig.append(shot,cap);el('previews').append(fig);samples.push(vector);
  if(samples.length===3){stopCamera();say('سه نما را بررسی و ثبت کنید.')}else say('نمای '+poses[samples.length]+' را بگیرید.');
 });
-async function syncQueue(){
- if(syncing||!installation)return;syncing=true;
+function syncQueue(){
+ if(!installation)return Promise.resolve();
+ if(!syncing)syncing=sendPending().finally(()=>{syncing=null});
+ return syncing;
+}
+async function sendPending(){
  try{
   const conflict=navigator.onLine?await flushQueue(event=>sendStationEvent(installation.token,event)):'';
   const count=await queueCount();
@@ -105,28 +133,28 @@ async function syncQueue(){
   el('queue').textContent='تردد در صف باقی ماند. '+e.message;
   if(e.status===401){ready=false;cancel();draw();say('اعتبار اتصال تغییر کرده است. صفحه را دوباره باز کنید یا از فهرست اداری اتصال مجدد را بزنید.',true);el('return-admin').hidden=false;}
  }
- finally{syncing=false}
 }
 async function punch(direction){
  await perform(async ticket=>{
-  const registered=await people();assertCurrent(ticket);if(!registered.length)fail('ابتدا اداری چهرهٔ فرد را روی این ایستگاه ثبت کند.');
+  let registered=await people();
+  if(!registered.length&&navigator.onLine){await refreshFaces();registered=await people()}assertCurrent(ticket);if(!registered.length)fail('ابتدا اداری چهرهٔ فرد را روی این ایستگاه ثبت کند.');
   say('در حال آماده‌سازی تصویر وب‌کم…');await camera(ticket);
   const id=await recognizePunch(ticket,registered);
   assertCurrent(ticket);stopCamera();
-  if(!direction){direction=await chooseDirection(ticket);assertCurrent(ticket)}
   const event=await record(installation.station.id,id,direction),name=registered.find(p=>p.id===id).name;
-  say(name+'، '+(direction==='in'?'ورود':'خروج')+' شما ساعت '+time.format(new Date(event.at))+' روی ایستگاه ثبت شد. وضعیت ارسال به سرور را کنار «همگام‌سازی» ببینید.');
   if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(registration=>registration.sync?.register('attendance-send')).catch(()=>{});
-  void syncQueue();try{await window.stationVoice?.announce(installation.station.id,direction)}catch{}
- });
-}
-function chooseDirection(ticket){
- say('شناسایی شدید. ورود یا خروج را انتخاب کنید.');
- return new Promise((resolve,reject)=>{
-  const buttons=['in','out'].map(id=>el(id));
-  const finish=(event)=>{if(event){event.stopImmediatePropagation();event.preventDefault()}clearInterval(timer);buttons.forEach(b=>b.removeEventListener('click',finish,true));event?resolve(event.currentTarget.id):reject(new Error('انتخاب تردد لغو شد.'))};
-  const expire=Date.now()+15000;const timer=setInterval(()=>{if(job!==ticket||Date.now()>=expire)finish()},200);
-  buttons.forEach(b=>{b.disabled=false;b.addEventListener('click',finish,true)});
+  const sending=syncQueue();
+  const clock=time.format(new Date(event.at));
+  if(event.automatic){
+   say(name+'، تردد ساعت '+clock+' روی ایستگاه ثبت شد.');
+   if(navigator.onLine)await Promise.race([sending,pause(3000)]);
+   assertCurrent(ticket);
+   const saved=await read('events',event.id);assertCurrent(ticket);
+   if(saved?.state!=='sent'){say(name+'، تردد ساعت '+clock+' در صف ارسال است. نوع تردد هنگام همگام‌سازی تعیین می‌شود.');return}
+   direction=saved.direction;
+  }
+  say(name+'، '+(direction==='in'?'ورود':'خروج')+' شما ساعت '+clock+' ثبت شد.');
+  try{await window.stationVoice?.announce(installation.station.id,direction)}catch{}
  });
 }
 async function turnOffWake(){const stop=stopWake;stopWake=null;if(stop)await stop();el('listen').textContent='فعال کردن «منو ببین»'}
@@ -135,15 +163,41 @@ el('listen').onclick=()=>perform(async ticket=>{
  window.stationVoice?.prepare();say('در حال آماده‌سازی شنیدن…');
  await prepareSpeech();assertCurrent(ticket);
  const {startWake}=await import('./speech/wake.js');
- const stop=await startWake(()=>{if(view==='station'&&!busy&&!document.hidden)return punch(installation.station.mode==='both'?null:installation.station.mode)},error=>{void turnOffWake();say(error.message||'شنیدن متوقف شد.',true)});
+ const stop=await startWake(()=>{if(view==='station'&&!busy&&!document.hidden)return punch(installation.station.mode==='both'?'auto':installation.station.mode)},error=>{void turnOffWake();say(error.message||'شنیدن متوقف شد.',true)});
  if(ticket!==job){await stop();return}stopWake=stop;el('listen').textContent='توقف شنیدن';say('آماده‌ام. بگویید «منو ببین».');
 });
 for(const dir of ['in','out'])el(dir).onclick=()=>{window.stationVoice?.prepare();void punch(dir)};
 el('redo').onclick=()=>{samples.pop();el('previews').lastElementChild?.remove();draw()};
 el('station-tab').onclick=()=>{cancel();discard();view='station';draw();say('نوع تردد را انتخاب کنید.')};
 el('enroll-tab').onclick=enrollment;el('camera-stop').onclick=()=>{cancel();say('دوربین خاموش شد.')};
-el('consent').onchange=()=>{if(!el('consent').checked){cancel();discard()}draw()};el('name').onchange=draw;
-function refreshStation(){void syncQueue();if(installation&&navigator.onLine)void window.stationVoice?.refresh(installation)}
+el('consent').onchange=()=>{if(!el('consent').checked){cancel();discard()}draw()};el('name').onchange=()=>{el('consent').checked=false;draw()};
+let faceRefresh;
+async function syncFaces(){
+ const station=installation,headers={Authorization:'Bearer '+station.token};
+ const existing=await people(),known=new Map(existing.map(p=>[p.id,p]));
+ const ids=new Set(),changes=[];let after='';
+ do{
+  const page=await api('faces?after='+encodeURIComponent(after),{headers});
+  if(!Array.isArray(page.people))throw Error('فهرست الگوها دریافت نشد.');
+  for(const row of page.people){
+   ids.add(row.id);
+   const local=known.get(row.id);
+   if(local?.revision===row.revision&&local.name===row.name)continue;
+   const updated=await api('faces?member='+encodeURIComponent(row.id),{headers});
+   if(updated.id!==row.id||!Number.isInteger(updated.revision)||!Array.isArray(updated.vectors)||updated.vectors.length!==3)throw Error('الگوی چهره ناقص است.');
+   changes.push(updated);
+  }
+  if(page.next&&page.next<=after)throw Error('دریافت فهرست کامل نشد.');
+  after=page.next||'';
+ }while(after);
+ const removed=existing.filter(p=>p.revision&&!ids.has(p.id));
+ if(changes.length||removed.length)await storeSharedFaces(station.station.id,changes,removed);
+}
+function refreshFaces(){
+ if(!faceRefresh&&installation&&navigator.onLine)faceRefresh=syncFaces().then(()=>{el('face-sync').textContent='الگوهای چهره به‌روزند.'}).catch(e=>{el('face-sync').textContent='دریافت الگوهای چهره کامل نشد. '+e.message}).finally(()=>{faceRefresh=null});
+ return faceRefresh;
+}
+function refreshStation(){void refreshFaces();void syncQueue();if(installation&&navigator.onLine)void window.stationVoice?.refresh(installation)}
 el('sync').onclick=refreshStation;window.addEventListener('online',refreshStation);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){cancel();discard();void turnOffWake();if(view==='enroll'){view='station';draw()}}});
 window.addEventListener('pagehide',()=>{cancel();window.stationVoice?.stop();void turnOffWake()});

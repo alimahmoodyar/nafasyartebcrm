@@ -1,5 +1,6 @@
 "use client";
 
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useRef,useState} from 'react';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {hospitalDirections,type HospitalPoint} from '@/lib/hospital-location';
@@ -56,7 +57,7 @@ export function PersonnelFieldWork({data,targetId='',onSaved,onBack}:{
    const position=withLocation?await currentPosition():undefined;
    // A new GPS reading needs a new operation identity. The record revision still prevents recording twice.
    const id=withLocation?crypto.randomUUID():retry.current.id;
-   const response=await fetch('/api/personnel',{
+   const response=await dailyFormFetch('/api/personnel',{
     method:'POST',headers:{'Content-Type':'application/json','x-assistant-account':data.accountId},
     body:JSON.stringify({...body,id,...(position?{position}:{})}),
    });

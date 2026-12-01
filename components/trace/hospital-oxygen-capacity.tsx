@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useState,type FormEvent} from 'react';
 import {Cylinder as OxygenIcon,Wind,Gauge} from 'lucide-react';
 import {estimateCylinderOxygen,groupedOxygenSections,oxygenSections,type OxygenSection,type OxygenEstimate} from '@/lib/hospital-oxygen';
@@ -94,7 +95,7 @@ function HtmForm({initial,onSubmit}:{initial?:HtmSurvey;onSubmit?:Questionnaire}
     return;
    }
    const rows=activeRows.map(row=>({kind:row.kind,count:Number(row.count),...(row.kind!=="maternityWard"&&row.department.trim()?{department:row.department}:{})}));
-   const response=await fetch('/api/build-intake/oxygen-capacity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows,specialUse,...(specialUse==='assessed'?{extraPeakLpm:Number(extra)}:{})})});
+   const response=await dailyFormFetch('/api/build-intake/oxygen-capacity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows,specialUse,...(specialUse==='assessed'?{extraPeakLpm:Number(extra)}:{})})});
    const data=await response.json() as OxygenEstimate&{error?:string};
    if(!response.ok)throw Error(data.error||'محاسبه انجام نشد.');
    setResult(data);

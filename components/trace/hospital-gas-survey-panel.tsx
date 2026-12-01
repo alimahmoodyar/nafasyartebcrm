@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {SurveyAnswers} from '@/lib/hospital-gas-survey-contract';
 
@@ -13,7 +14,7 @@ export function HospitalGasSurveyPanel({onAnswers}:{onAnswers:(answers:SurveyAns
  const [fresh,setFresh]=useState<Survey|null>(null);
  const createId=useRef('');
  async function relay(id:string,endpoint:{syncUrl:string;syncTicket:string},mode:'read'|'revoke'){
-  const response=await fetch(endpoint.syncUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ticket:endpoint.syncTicket,mode})});
+  const response=await dailyFormFetch(endpoint.syncUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,ticket:endpoint.syncTicket,mode})});
   const result=await response.json() as {receipt?:string;error?:string};
   if(!response.ok)throw Error(result.error||'ارتباط با پرسش‌نامه برقرار نشد.');
   if(result.receipt)await act({id,mode:'import',receipt:result.receipt});
@@ -32,7 +33,7 @@ export function HospitalGasSurveyPanel({onAnswers}:{onAnswers:(answers:SurveyAns
  }
  useEffect(()=>{if(open)void load().catch(error=>setError(error.message));},[open]);
  async function act<T>(body:object){
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,confirmed:true})}),next=await response.json() as T&{error?:string};
+  const response=await dailyFormFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,confirmed:true})}),next=await response.json() as T&{error?:string};
   if(!response.ok)throw Error(next.error);
   return next;
  }

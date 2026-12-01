@@ -1,5 +1,6 @@
 'use client';
 
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {formatDate} from '@/lib/persian-date';
 import {SolarDate} from './solar-date';
@@ -54,7 +55,7 @@ export function SupplierPurchaseHistory({linkId,unit,canWrite}:{linkId:string;un
   body.append('metadata',JSON.stringify({...Object.fromEntries(fields),id:operationId.current,linkId,day,deliveredOn}));
   setBusy(true);setError('');setMessage('');
   try{
-   const response=await fetch(url,{method:'POST',body}),data=await response.json() as {error?:string};
+   const response=await dailyFormFetch(url,{method:'POST',body}),data=await response.json() as {error?:string};
    if(!response.ok)throw new Error(data.error||'ثبت سابقه انجام نشد.');
    operationId.current='';setDay('');setDeliveredOn('');setShowForm(false);
    setMessage('سابقهٔ خرید ثبت شد.');setVersion(value=>value+1);

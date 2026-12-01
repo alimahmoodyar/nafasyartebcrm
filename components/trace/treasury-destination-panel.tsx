@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {IranIbanInput} from './iran-iban-input';
 
 import {useEffect,useRef,useState} from 'react';
@@ -30,7 +31,7 @@ export function TreasuryDestinationPanel({test,accountId}:{test:boolean;accountI
    const body={...payload,confirmed:true,...(test?{roleTest:true}:{})},signature=JSON.stringify(body);
    const request=pending.current?.signature===signature?pending.current:{signature,id:crypto.randomUUID()};
    pending.current=request;
-   const response=await fetch('/api/treasury',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:request.id})}),result=await response.json() as {error?:string};
+   const response=await dailyFormFetch('/api/treasury',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:request.id})}),result=await response.json() as {error?:string};
    if(!response.ok)throw Error(result.error||'ثبت حساب مقصد انجام نشد.');
    pending.current=null;setForm(emptyAccount);setReview(null);
    setMessage(payload.mode==='destination_account'?'حساب برای تأیید مدیر مالی ثبت شد.':'حساب مقصد تأیید شد.');

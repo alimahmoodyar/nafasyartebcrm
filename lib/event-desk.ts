@@ -105,8 +105,11 @@ export async function deskWrite(u:Session,a:Actor,b:any){
    publicCards:boothCards(e.data.manager,e.data.team,e.data.publicCards),
   };
   const data={...e.data,...changes};
-  const result=await db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_event' AND revision=?")
-   .bind(JSON.stringify(data),new Date().toISOString(),e.id,e.revision).run();
+  const at=new Date().toISOString();
+  const [result]=await db.batch([
+   db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_event' AND revision=?").bind(JSON.stringify(data),at,e.id,e.revision),
+   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(typeof b.operationId==='string'&&/^[0-9a-f-]{36}$/i.test(b.operationId)?b.operationId:crypto.randomUUID(),u.userId,e.id,'booth_event_'+b.mode,'{}',at),
+  ]);
   if(!result.meta.changes)fail('رویداد تغییر کرده است. فهرست را تازه کنید.',409);
   return eventView(a,e.id,e.revision+1,data);
  }

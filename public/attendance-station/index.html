@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#12654f">
-<title>ایستگاه تردد | نفس‌یار طب</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css?v=129"><link rel="icon" href="/brand/hamnafas-192.png"></head>
+<title>ایستگاه تردد | نفس‌یار طب</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css?v=130"><link rel="icon" href="/brand/hamnafas-192.png"></head>
 <body>
 <header><div class="topbar">
   <div class="brand"><img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب"><b>هم‌نفس</b></div>
@@ -12,9 +12,9 @@
   <div class="heading"><div><h1 id="title">ایستگاه تردد</h1><p id="location">ایستگاه حضور و غیاب</p></div><time id="date"></time></div>
   <div class="grid">
     <div class="operations">
-      <section class="panel" id="enroll" hidden><label class="field">پرسنل فعال<select id="name"><option value="">انتخاب فرد</option></select></label>
-<label><input id="consent" type="checkbox"> با نگهداری الگوی چهره‌ام روی این ایستگاه برای ثبت تردد موافقم.</label>
-<div class="previews" id="previews"></div><b id="pose"></b><div class="buttons"><button id="capture" class="primary">روشن کردن وب‌کم</button><button id="redo" hidden>تکرار آخرین نما</button></div></section>
+      <section class="panel" id="enroll" hidden><label class="field">جست‌وجوی همکار<input id="face-search" type="search" placeholder="نام یا نام خانوادگی" autocomplete="off"></label><label class="field">همکار و وضعیت چهره<select id="name"><option value="">انتخاب فرد</option></select></label>
+<label><input id="consent" type="checkbox"> با ذخیرهٔ الگوی چهره‌ام در سامانه و ایستگاه‌های فعال شرکت برای ثبت تردد موافقم. عکس‌ها ارسال نمی‌شوند.</label>
+<div class="previews" id="previews"></div><b id="pose"></b><div class="buttons"><button id="capture" class="primary">روشن کردن وب‌کم</button><button id="share-face" hidden>استفاده از الگوی قبلی در همهٔ ایستگاه‌ها</button><button id="redo" hidden>تکرار آخرین نما</button></div></section>
 
       <section id="station" class="panel">
         <small>ساعت تهران</small><div id="clock" class="clock" dir="ltr"></div>
@@ -33,7 +33,7 @@
   <div class="delivery"><span id="queue" role="status"></span><button id="sync"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M5.4 8a7.3 7.3 0 0 1 13.5-1l1 3M4 14l1 3a7.3 7.3 0 0 0 13.6-1"/></svg> همگام‌سازی</button></div>
 </main>
 <dialog id="tech" aria-labelledby="setup-title"><div class="dialog-head"><h2 id="setup-title">تنظیمات و وضعیت ایستگاه</h2><form method="dialog"><button class="icon-button" aria-label="بستن"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button></form></div>
-<p id="version"></p><ol><li>اتصال این مرورگر به ایستگاه — <span id="setup-link">در انتظار اتصال</span></li>
+<p id="version"></p><p id="face-sync" role="status"></p><ol><li>اتصال این مرورگر به ایستگاه — <span id="setup-link">در انتظار اتصال</span></li>
 <li>راه‌اندازی سرویس آفلاین — <span id="setup-worker">در انتظار اتصال</span></li>
 <li>دریافت فایل‌های اصلی — <span id="setup-files">در انتظار دریافت</span></li>
 <li>آزمون دسترسی به نسخهٔ آفلاین — <span id="setup-check">در انتظار بررسی</span></li>
@@ -43,4 +43,4 @@
 <p id="install-help" class="state" hidden>در Chrome از منوی سه‌نقطه به «Cast, save and share» و «Install page as app» بروید. در Edge از منوی سه‌نقطه، «More tools» و «Apps» و سپس «Install this site as an app» را انتخاب کنید.</p>
 <p id="offline" class="state" role="status"></p><button id="offline-retry" type="button" hidden>تلاش دوباره برای دریافت فایل‌های آفلاین</button>
 </dialog>
-<script defer src="face-api.min.js"></script><script defer src="storage.js?v=129"></script><script defer src="camera.js?v=129"></script><script type="module" src="acknowledge.js?v=129"></script><script defer src="station.js?v=129"></script></body></html>
+<script defer src="face-api.min.js"></script><script defer src="storage.js?v=130"></script><script defer src="camera.js?v=130"></script><script type="module" src="acknowledge.js?v=130"></script><script defer src="station.js?v=130"></script></body></html>

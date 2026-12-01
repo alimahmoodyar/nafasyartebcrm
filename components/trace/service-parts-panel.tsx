@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useState,useRef} from 'react';
 import {Search,Eye,Package,Minus,Plus,ShoppingCart,Trash2} from 'lucide-react';
 import {ServiceFields,seedServiceFields} from './service-fields';
@@ -12,7 +13,7 @@ export function ServicePartsPanel({target='',agencyId='',qualificationOnly=false
  function changeQuantity(item:any,quantity:string){checkout.current=null;setCart(old=>{const next={...old};for(const key of Object.keys(next))if(next[key].item.code===item.code)delete next[key];if(quantity!==''&&quantity!=='0')next[item.tariffId]={item,quantity};return next;});}
  async function refresh(a=agent,q=query,searched=false){const r=await fetch('/api/after-sales/parts?agent='+encodeURIComponent(a)+'&q='+encodeURIComponent(q),{cache:'no-store'}),d=await r.json() as any;if(!r.ok)throw Error(d.error);setData(d);setAgent(d.agentId);setLastSearch(searched?q.trim():null);return d;}
  useEffect(()=>{void refresh(agencyId).catch(e=>setError(e.message));},[agencyId]);
- async function send(path:string,payload:any){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json() as any;if(!r.ok)throw Error(d.error);return d;}
+ async function send(path:string,payload:any){const r=await dailyFormFetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),d=await r.json() as any;if(!r.ok)throw Error(d.error);return d;}
  async function run(action:()=>Promise<any>,refreshAfter=true){if(busy)return;setBusy(true);setError('');setMessage('');try{await action();if(refreshAfter)await refresh();window.dispatchEvent(new Event('nafasyar-tasks-changed'));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  function start(mode:string,row?:any){const d:any={...seedServiceFields(servicePartsForms[mode]),id:crypto.randomUUID(),domain:'home',mode,confirmed:true};if(mode==='catalog_decide')Object.assign(d,{requestId:row.id,revision:row.revision,approved:true});if(mode==='eligibility'){const a=data.agents.find((a:any)=>a.id===agent);if(!a){setError('نماینده را انتخاب کنید.');return;}Object.assign(d,{agentId:a.id,revision:a.revision,products:a.data.allowedServiceProducts.map((productId:string)=>({productId}))});}if(mode==='catalog_propose'&&row)Object.assign(d,{productId:row.data.productId,parts:row.data.partCodes.map((partCode:string)=>({partCode}))});setDraft(d);}
  if(!data)return <section className="panel"><h2>سفارش قطعه</h2><p role="status">{error||'در حال دریافت…'}</p></section>;

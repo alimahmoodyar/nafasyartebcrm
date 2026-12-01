@@ -8,6 +8,8 @@ export const dailyWorkFormLabels={
  buyer:'پروندهٔ خریدار',
  service:'گزارش سرویس و تعمیر',
 } as const;
+export const dailyOperationPattern=/^op-(?:(?:event|catalog)-)?[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+export const isDailyFormKey=(key:string)=>!!dailyWorkFormKind(key)||dailyOperationPattern.test(key);
 export type DailyWorkFormKind=keyof typeof dailyWorkFormLabels;
 
 export function dailyWorkFormKind(key:string):DailyWorkFormKind|undefined{
@@ -42,9 +44,9 @@ export type DailyWorkPerson={
  meanVisitSeconds:number|null;
  forms:Record<DailyWorkFormKind,DailyWorkFormTotals>;
  formRows:({source:'tracked';kind:DailyWorkFormKind;label:string;totals:DailyWorkFormTotals}
-  |{source:'audit';label:string;completed:number;saves:number;lastAt:string})[];
+  |{source:'audit';action:string;measured:number;seconds:number;label:string;completed:number;saves:number;lastAt:string})[];
  allForms:DailyWorkFormTotals;
- activities:{label:string;count:number;forms:number;lastAt:string}[];
+ activities:{action:string;label:string;count:number;forms:number;lastAt:string}[];
 };
 
 export type DailyWorkReport={

@@ -93,6 +93,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    requestId.current='event-'+crypto.randomUUID();
    select(undefined);setManager([]);setTeam([]);setStart(localDay());setEnd(localDay());setSettings(exhibitionSettingsDraft());
   }
+  if(mode!=='create')requestId.current=crypto.randomUUID();
   if(mode==='public')setSettings(exhibitionSettingsDraft(active?.publicSettings));
  }
  async function save(form:HTMLFormElement){
@@ -107,7 +108,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
     setEdit('');await load(false,created.id);
    }else if(active){
     const publicSettings=edit==='public'?await uploadExhibitionSettings(active.id,settings,account):undefined;
-    const updated=await eventApi<Event>('',{...data,mode:edit==='public'?'public_settings':'location',event:active.id,revision:active.revision,publicSettings},undefined,account);
+    const updated=await eventApi<Event>('',{...data,operationId:requestId.current,mode:edit==='public'?'public_settings':'location',event:active.id,revision:active.revision,publicSettings},undefined,account);
     select(updated);setEdit('');
    }
   }catch(e){setError((e as Error).message);}
@@ -124,7 +125,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
   </header>}
   <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&(!entry||entry==='directory')&&!active&&!edit&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}</div>
   {error&&<p className="notice error" role="alert">{error}{!edit&&<button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button>}</p>}
-  {edit?<form className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
+  {edit?<form data-work-operation={requestId.current} className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
    <fieldset disabled={busy}>
     {edit==='create'&&<>
      <section className="flow-card"><h3>مشخصات و زمان رویداد</h3>

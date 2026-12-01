@@ -82,11 +82,12 @@ export function DailyWorkPanel({accountId}:{accountId:string}){
       </summary>
       <div className="daily-work-detail">
        <p><Clock3 size={16} aria-hidden="true"/> اولین فعالیت {time.format(new Date(person.firstAt))} · آخرین فعالیت {time.format(new Date(person.lastAt))}</p>
-       {person.activities.some(action=>!action.forms)&&<section><h2>کارهای ثبت‌شده</h2><ul>{person.activities.filter(action=>!action.forms).map(action=><li key={action.label}>{action.label} · {nf.format(action.count)} بار · آخرین ثبت {time.format(new Date(action.lastAt))}</li>)}</ul></section>}
+       {person.activities.some(action=>!action.forms)&&<section><h2>کارهای ثبت‌شده</h2><ul>{person.activities.filter(action=>!action.forms).map(action=><li key={action.action}>{action.label} · {nf.format(action.count)} بار · آخرین ثبت {time.format(new Date(action.lastAt))}</li>)}</ul></section>}
        {person.formRows.map(row=>{
-        if(row.source==='audit')return <section key={row.label} className="daily-work-form">
+        if(row.source==='audit')return <section key={row.action} className="daily-work-form">
          <h2>{row.label}</h2><div className="daily-work-values">
           <span>فرم ثبت‌شده <strong>{nf.format(row.completed)}</strong></span>
+          <span>میانگین زمان تکمیل <strong>{row.measured?duration(Math.round(row.seconds/row.measured)):'اندازه‌گیری نشده'}</strong>{row.measured>0&&<small>از {nf.format(row.measured)} فرم دارای اندازه‌گیری</small>}</span>
           <span>دفعات ثبت <strong>{nf.format(row.saves)}</strong></span>
           <span>آخرین ثبت <strong>{time.format(new Date(row.lastAt))}</strong></span>
          </div>

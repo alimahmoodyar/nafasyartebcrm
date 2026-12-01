@@ -1,5 +1,6 @@
 'use client';
 
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 
@@ -51,7 +52,7 @@ export function SalesResources({management=false}:{management?:boolean}){
   if(draft){body.set('id',draft.id);body.set('revision',String(draft.revision));}
   setBusy(true);setError('');setMessage('');
   try{
-   const response=await fetch(endpoint,{method:'POST',body});
+   const response=await dailyFormFetch(endpoint,{method:'POST',body});
    const data=await response.json() as {error?:string};
    if(!response.ok)throw Error(data.error);
    setDraft(null);setFormOpen(false);setMessage('فایل منتشر شد.');

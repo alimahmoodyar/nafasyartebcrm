@@ -3,7 +3,7 @@ const {DatabaseSync}=require('node:sqlite'),crypto=require('node:crypto');
 const root=path.join(__dirname,'..'),sql=new DatabaseSync(':memory:');
 for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(n=>n.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 function prepared(q){let args=[];return {bind(...values){args=values;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:sql.prepare(q).run(...args)}}}}
-const db={prepare:prepared,async batch(statements){sql.exec('BEGIN');try{for(const s of statements)await s.run();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}};
+const db={prepare:prepared,async batch(statements){sql.exec('BEGIN');try{const results=[];for(const s of statements)results.push(await s.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
 let user='hr';class AccessError extends Error{constructor(text,status){super(text);this.status=status}}
 const mock={
  './authorization':{AccessError,requireAccess:async()=>({userId:user})},
@@ -107,6 +107,47 @@ const stationFor=async mode=>{
   await assert.rejects(domain.renewStationTicket({id:station.id,confirmed:true}),e=>e.status===409);
  }
  assert.equal(sql.prepare("SELECT COUNT(*) c FROM flow_entities WHERE type='hr_punch'").get().c,2);
+ const both=await stationFor('both');
+ await domain.enrollMember({stationId:both.station.id,memberId:'person-a'});
+ sql.prepare("UPDATE flow_entities SET created='2020-01-01T00:00:00.000Z' WHERE type='attendance_station_member'").run();
+ const firstAuto=event('2024-05-20','05:00','auto');
+ assert.equal((await send(both,firstAuto)).direction,'in');
+ assert.equal((await send(both,event('2024-05-20','12:00','auto'))).direction,'out');
+ assert.equal((await send(both,firstAuto)).direction,'in');
+ const early=event('2024-05-21','08:00','auto');
+ assert.equal((await send(both,early)).direction,'in');
+ assert.equal((await send(both,event('2024-05-22','05:00','auto'))).direction,'in','new workday after missed exit');
+ seed('night-shift','hr_shift',{weekdays:[3],startTime:'21:00',endTime:'06:00'});
+ seed('night-assignment','hr_assignment',{memberId:'person-a',start:'2024-05-22',end:'2024-05-23',shiftId:'night-shift'});
+ assert.equal((await send(both,event('2024-05-23','01:00','auto'))).direction,'out','after midnight during assigned overnight shift');
+ assert.equal((await send(both,event(days[0],'10:00','auto'))).direction,'out','historical entry from another station');
+ const fixed=await stationFor('in');
+ await assert.rejects(send(fixed,early),e=>e.status===403);
+ console.log('PASS automatic attendance direction, replay, offline original time, overnight and fixed modes');
+ const faces={};
+ new Function('exports','require',ts.transpileModule(fs.readFileSync(path.join(root,'lib/station-faces.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(faces,n=>n==='./personnel-stations'?domain:mock[n]);
+ const faceReq=(station,query='')=>new Request('https://test.invalid/faces?'+query,{headers:{Authorization:'Bearer '+station.token}});
+ const samples=Array.from({length:3},(_,j)=>Array.from({length:128},(_,i)=>(i%10+j*.01)/55));
+ const capture={memberId:'person-a',revision:0,consent:true,vectors:samples};
+ await assert.rejects(faces.saveStationFace(faceReq(both),{...capture,consent:false}),e=>e.status===400);
+ await assert.rejects(faces.saveStationFace(faceReq(both),{...capture,vectors:[[]]}),e=>e.status===400);
+ user='employee';await assert.rejects(faces.saveStationFace(faceReq(both),capture),e=>e.status===403);user='hr';
+ assert.equal((await faces.saveStationFace(faceReq(both),capture)).revision,1);
+ assert.equal((await domain.employeeRoster(req('stationId='+both.station.id))).people[0].faceRevision,1);
+ assert.equal((await faces.stationFaces(faceReq(fixed))).people[0].revision,1);
+ assert.deepEqual((await faces.stationFaces(faceReq(fixed,'member=person-a'))).vectors,samples);
+ seed('second-active','hr_employee',{memberId:'other',name:'Other',state:'active',start:'2020-01-01'});
+ await assert.rejects(faces.saveStationFace(faceReq(both),{...capture,memberId:'other'}),e=>e.status===409);
+ const replacementVectors=samples.map(v=>v.map(x=>x+.005));
+ assert.equal((await faces.saveStationFace(faceReq(both),{...capture,revision:1,vectors:replacementVectors})).revision,2);
+ await assert.rejects(faces.saveStationFace(faceReq(both),capture),e=>e.status===409);
+ assert.deepEqual((await faces.stationFaces(faceReq(fixed,'member=person-a'))).vectors,replacementVectors);
+ await assert.rejects(faces.stationFaces(faceReq(a)),e=>e.status===401);
+ sql.prepare("UPDATE attendance_faces SET created='2020-01-01' WHERE member_id='person-a'").run();
+ assert((await send(fixed,event('2024-05-25','05:00','in'))).saved,'second station accepts a punch with shared enrollment alone');
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','disabled') WHERE id='employee-a'").run();
+ assert.equal((await faces.stationFaces(faceReq(fixed))).people.length,0);
+ console.log('PASS shared face, cross-station punch, active employees, replacement, revision conflict, HR authorization and duplicate rejection');
  console.log('PASS HR removal of active, pending and revoked stations, repeat removal and retention of punches');
  console.log('PASS station access, one-use/expired tickets, scoped roster, credential secrecy, cross-station out-of-order offline events, identity, retry/duplicate protection, payroll lock and revocation');
 })().catch(e=>{console.error(e);process.exitCode=1});

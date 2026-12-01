@@ -61,7 +61,7 @@ export function AssetEmployeeRequests({record,accountId,owner,reviewer,onSaved}:
    </div>
   </article>)}
   {message&&<p role="status">{message}</p>}{error&&<p className="notice error" role="alert">{error}</p>}
-  {draft&&<form className="panel inside" onSubmit={save} key={draft.formKey} onChange={()=>{if(error){setError('');setDraft(value=>value&&({...value,id:crypto.randomUUID(),fileId:crypto.randomUUID()}));}}}>
+  {draft&&<form data-work-operation={draft?.id} className="panel inside" onSubmit={save} key={draft.formKey} onChange={()=>{if(error){setError('');setDraft(value=>value&&({...value,id:crypto.randomUUID(),fileId:crypto.randomUUID()}));}}}>
    <fieldset disabled={busy} className="formgrid">
     {draft.mode==='employee_request'&&<>
      <label className="field">نوع درخواست<select name="kind" required defaultValue=""><option value="">انتخاب کنید</option>{options.map(([kind,label])=><option value={kind} key={kind}>{label}</option>)}</select></label>

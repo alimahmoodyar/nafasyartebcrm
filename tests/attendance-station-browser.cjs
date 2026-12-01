@@ -9,6 +9,7 @@ const firstStationId='station:'+firstKey;
 let setupFailure=setupOnly,linksAttempted=0,oldRevoked=false;
 let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0;
 let resumeCore;
+const sharedFaces=new Map();
 const firstCoreDownload=new Promise(resolve=>{resumeCore=resolve});
 function wav(frequency){
  const n=16000,buf=Buffer.alloc(44+n*2);
@@ -33,6 +34,17 @@ const server=require('node:http').createServer(async(req,res)=>{
  if(route==='/api/personnel/stations')return res.end(JSON.stringify({station:{state:oldRevoked?'revoked':'active'}}));
  if(route.startsWith('/api/personnel/stations/')){
   let raw='';for await(const chunk of req)raw+=chunk;const body=raw?JSON.parse(raw):{};res.setHeader('Content-Type','application/json');
+  if(route.endsWith('/faces')){
+   if(req.headers.authorization!=='Bearer station-test'){res.statusCode=401;return res.end('{}')}
+   if(req.method==='POST'){
+    if(deny||!body.consent){res.statusCode=403;return res.end('{}')}
+    const revision=(sharedFaces.get(body.memberId)?.revision||0)+1;
+    sharedFaces.set(body.memberId,{id:body.memberId,name:'Sample A',revision,vectors:body.vectors});
+    return res.end(JSON.stringify({enrolled:true,revision}));
+   }
+   if(url.searchParams.has('member'))return res.end(JSON.stringify(sharedFaces.get(url.searchParams.get('member'))));
+   return res.end(JSON.stringify({people:[...sharedFaces.values()].map(({id,name,revision})=>({id,name,revision})),next:null}));
+  }
   if(route.endsWith('/audio/sound')){
    if(req.headers.authorization!=='Bearer station-test'){res.statusCode=401;return res.end('{}')}
    if(url.searchParams.get('kind')==='out'||!audioVersion){res.statusCode=204;return res.end()}
@@ -50,9 +62,9 @@ const server=require('node:http').createServer(async(req,res)=>{
    const stationId='station:'+body.ticket.split('.')[0];links++;
    return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both'}}));
   }
-  if(route.endsWith('/roster')){if(deny){res.statusCode=403;return res.end('{}')}if(req.method==='POST')return res.end(JSON.stringify({enrolled:body.memberId==='Alice'}));return res.end(JSON.stringify(url.searchParams.has('after')?{people:[{id:'Alice',name:'Sample A'}],next:null}:{people:[{id:'Bob',name:'Sample B'}],next:'n'}))}
+  if(route.endsWith('/roster')){if(deny){res.statusCode=403;return res.end('{}')}if(req.method==='POST')return res.end(JSON.stringify({enrolled:body.memberId==='Alice'}));return res.end(JSON.stringify(url.searchParams.has('after')?{people:[{id:'Alice',name:'Sample A',faceRevision:sharedFaces.get('Alice')?.revision}],next:null}:{people:[{id:'Bob',name:'Sample B'}],next:'n'}))}
   if(failSync){res.statusCode=503;return res.end('{}')}
-  if(req.headers.authorization!=='Bearer station-test')throw Error('bearer');sent.set(body.id,body);return res.end(JSON.stringify({saved:true,id:body.id}));
+  if(req.headers.authorization!=='Bearer station-test')throw Error('bearer');sent.set(body.id,body);return res.end(JSON.stringify({saved:true,id:body.id,...(body.direction==='auto'?{direction:'out'}:{})}));
  }
  const f=path.join(root,decodeURIComponent(route),route==='/attendance-station/'?'index.html':'');if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end('missing')}
  res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(res);
@@ -103,7 +115,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r129').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r130').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -189,6 +201,17 @@ let ws;
   await ev("pending().then(rows=>acknowledge(rows[0].id))");
   await open(secondKey);
   await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
+  sharedFaces.set('Alice',{id:'Alice',name:'Sample A',revision:1,vectors:Array.from({length:3},()=>Array(128).fill(.1))});
+  await ev('refreshFaces()');await wait("people().then(rows=>rows.some(p=>p.id==='Alice'&&p.revision===1))");
+  await ev("el('enroll-tab').click()");await wait("!el('enroll').hidden");
+  await ev("el('face-search').value='sample a';el('face-search').dispatchEvent(new Event('input'))");
+  check(await ev("el('name').options.length===2&&el('name').options[1].text.includes('ثبت‌شده در شرکت')"),'staff search shows shared enrollment at second station');
+  await ev("el('name').value='Alice';el('name').dispatchEvent(new Event('change'))");
+  check(await ev("el('capture').textContent.includes('دوباره')"),'existing employee can start replacement capture');
+  await ev("el('station-tab').click()");
+  failSync=false;
+  await ev("camera=async()=>{};recognizePunch=async()=> 'Alice';punch('auto')");
+  check(await ev("el('message').textContent.includes('خروج')")&&[...sent.values()].some(e=>e.memberId==='Alice'&&e.direction==='auto'),'recognized voice punch confirms server direction without another selection');
   check(links===3&&await ev(`installation.station.id==='station:${secondKey}'`)&&await ev('queueCount()')===0,'revoked station with an empty queue can be replaced');
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')");
   await cmd('Network.enable',{});
@@ -228,6 +251,8 @@ let ws;
 
  check(await ev("!location.hash")&&links===1,'single-use ticket removed from address');
  await loadImg(one,'png','95,8,275,265');await enroll('Alice');
+ await enroll('Alice');check(sharedFaces.get('Alice').revision===2&&await ev("people().then(rows=>rows.length===1&&rows[0].revision===2)"),'recapture replaces three poses without duplicating employee');
+
  const multiple=await ev(`(async()=>{
    const pair=document.createElement('canvas');pair.width=640;pair.height=480;
    const pairCtx=pair.getContext('2d');pairCtx.fillStyle='#aaa';pairCtx.fillRect(0,0,640,480);

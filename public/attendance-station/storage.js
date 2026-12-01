@@ -46,14 +46,18 @@ function saveConnection(current,next){
 function people(){
  return transaction(['people'],'readonly',(tx,set)=>{const r=tx.objectStore('people').getAll();r.onsuccess=()=>set(r.result)});
 }
-function enroll(stationId,person,vectors,score){
- return transaction(['station','people'],'readwrite',(tx,set,abort)=>{
-  const items=tx.objectStore('people'),r=items.getAll();
-  r.onsuccess=()=>{
-   if(r.result.some(p=>p.id!==person.id&&vectors.filter(v=>score(v,p)<.50).length>=2))return abort('این چهره قبلاً برای فرد دیگری ثبت شده است.');
-   withStation(tx,stationId,abort,()=>items.put({id:person.id,name:person.name,vectors}));
-  };
- });
+function storeSharedFaces(stationId,updates,removed){
+ return transaction(['station','people'],'readwrite',(tx,set,abort)=>withStation(tx,stationId,abort,()=>{
+  const store=tx.objectStore('people');
+  for(const row of updates){
+   const current=store.get(row.id);
+   current.onsuccess=()=>{if((current.result?.revision||0)<=row.revision)store.put(row)};
+  }
+  for(const row of removed){
+   const current=store.get(row.id);
+   current.onsuccess=()=>{if(current.result?.revision===row.revision)store.delete(row.id)};
+  }
+ }));
 }
 function withStation(tx,id,abort,action){
  const connection=tx.objectStore('station').get('connection');
@@ -69,7 +73,8 @@ function record(stationId,memberId,direction){
   previous.onsuccess=()=>{
    const last=previous.result?.value;
    if(last&&Date.parse(at)-Date.parse(last.at)<60000)return abort('تردد نزدیک به هم قبلاً روی این ایستگاه ثبت شده است.');
-   const event={id:crypto.randomUUID(),at,memberId,direction,state:'pending'};
+   const automatic=direction==='auto';
+   const event={id:crypto.randomUUID(),at,memberId,direction,...(automatic?{automatic:true}:{}),state:'pending'};
    withStation(tx,stationId,abort,()=>{events.add(event);set(event)});
   };
  });
@@ -86,10 +91,10 @@ async function queueCount(){
   r.onsuccess=()=>set(r.result);
  });
 }
-async function acknowledge(id){
+async function acknowledge(id,direction){
  return transaction(['events'],'readwrite',(tx)=>{
   const events=tx.objectStore('events'),r=events.get(id);
-  r.onsuccess=()=>{if(r.result){events.put({...r.result,state:'sent'});const expire=new Date(Date.now()-86400000*7).toISOString();
+  r.onsuccess=()=>{if(r.result){events.put({...r.result,direction:direction||r.result.direction,state:'sent'});const expire=new Date(Date.now()-86400000*7).toISOString();
    const old=events.index('pending').openCursor(IDBKeyRange.bound(['sent',''],['sent',expire]));
    old.onsuccess=()=>{if(old.result){old.result.delete();old.result.continue()}};}};
  });
@@ -105,9 +110,10 @@ async function flushQueue(send){
     const {id,memberId,at,direction}=event;
     if(held.has(memberId))continue;
     try{
-     const result=await send({id,memberId,at,direction});
+     const result=await send({id,memberId,at,direction:event.automatic?'auto':direction});
      if(result.saved!==true||result.id!==id){throw new Error('ثبت تردد در سرور تأیید نشد.')};
-     await acknowledge(id);
+     if(event.automatic&&!['in','out'].includes(result.direction))throw new Error('سرور نوع تردد خودکار را تأیید نکرد.');
+     await acknowledge(id,result.direction);
     }catch(e){if(e.status!==409&&e.status!==400&&e.status!==422)throw e;held.add(memberId);conflict=e.message;}
    }
   }

@@ -8,7 +8,7 @@ export const records=sqliteTable("records",{id:text("id").primaryKey(),kind:text
 export const appIdentity=sqliteTable("app_identity",{id:text("id").primaryKey(),subject:text("subject").notNull().unique()});
 export const appMembers=sqliteTable("app_members",{id:text("id").primaryKey(),email:text("email").notNull().unique(),name:text("name").notNull(),unit:text("unit").notNull(),status:text("status").notNull(),subject:text("subject").unique(),permissions:text("permissions").notNull(),revision:integer("revision").notNull().default(1),created:text("created").notNull(),updated:text("updated").notNull()});
 export const rolePreviewSessions=sqliteTable("role_preview_sessions",{tokenHash:text("token_hash").primaryKey(),adminId:text("admin_id").notNull(),adminName:text("admin_name").notNull(),memberId:text("member_id").notNull().references(()=>appMembers.id),created:text("created").notNull(),expires:text("expires").notNull()},t=>[index("role_preview_sessions_expiry_idx").on(t.expires),index("role_preview_sessions_member_idx").on(t.memberId)]);
-export const accessAudit=sqliteTable("access_audit",{id:text("id").primaryKey(),actor:text("actor").notNull(),target:text("target").notNull(),action:text("action").notNull(),before:text("before"),after:text("after").notNull(),at:text("at").notNull()},t=>[index("idx_access_audit_action_at").on(t.action,t.at)]);
+export const accessAudit=sqliteTable("access_audit",{id:text("id").primaryKey(),actor:text("actor").notNull(),target:text("target").notNull(),action:text("action").notNull(),before:text("before"),after:text("after").notNull(),at:text("at").notNull()},t=>[index("idx_access_audit_action_at").on(t.action,t.at),index("idx_access_audit_at").on(t.at)]);
 
 export const firmwareFiles=sqliteTable("firmware_files",{
  versionId:text("version_id").primaryKey().references(()=>records.id),
@@ -82,7 +82,7 @@ export const inventoryBatches=sqliteTable('inventory_batches',{
 });
 export const inventoryOperations=sqliteTable('inventory_operations',{
  id:text('id').primaryKey(),kind:text('kind').notNull(),payload:text('payload').notNull(),actor:text('actor').notNull(),created:text('created').notNull(),guard:integer('guard').notNull(),
-},t=>[check('inventory_operation_guard',sql`${t.guard} = 1`)]);
+},t=>[index('idx_inventory_operations_created').on(t.created),index('idx_inventory_operations_actor_created_kind').on(t.actor,t.created,t.kind),check('inventory_operation_guard',sql`${t.guard} = 1`)]);
 export const inventoryBalances=sqliteTable('inventory_balances',{
  id:text('id').primaryKey(),itemId:text('item_id').notNull().references(()=>records.id),warehouse:text('warehouse').notNull(),quantity:integer('quantity').notNull(),
 },t=>[uniqueIndex('idx_inventory_balance').on(t.itemId,t.warehouse),check('inventory_nonnegative',sql`${t.quantity} >= 0`)]);
@@ -191,3 +191,5 @@ export const llmUsage=sqliteTable('llm_usage',{
 
 // Private owner-only reminders; separate from broadly readable workflow entities.
 export const personalReminders=sqliteTable('personal_reminders',{id:text('id').primaryKey(),owner:text('owner').notNull(),data:text('data').notNull(),revision:integer('revision').notNull().default(1),created:text('created').notNull(),updated:text('updated').notNull()},t=>[index('idx_personal_reminders_owner').on(t.owner,t.updated)]);
+
+export const attendanceFaces=sqliteTable('attendance_faces',{memberId:text('member_id').primaryKey().notNull(),vectors:text('vectors').notNull(),revision:integer('revision').notNull(),created:text('created').notNull(),updated:text('updated').notNull(),recordedBy:text('recorded_by').notNull()});

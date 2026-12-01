@@ -1,6 +1,6 @@
 import {AccessError} from './authorization';
 import {committedWorkActions,type WorkAction} from './daily-work-actions';
-import {dailyWorkFormLabels,dailyWorkFormKey,dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
+import {isDailyFormKey,dailyWorkFormLabels,dailyWorkFormKey,dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
 import {isIsoDay,localDay} from './persian-date';
 import type {Session} from './permissions';
 import {trainingContext} from './training-context';
@@ -15,7 +15,7 @@ export function tracksDailyWork(user:Session){
  return !user.rolePreview&&!user.profileReview&&!user.mustChangePassword&&!trainingContext.getStore();
 }
 
-type Signal={sample:boolean;visitId?:string;formKey?:string};
+type Signal={sample:boolean;visitId?:string;formKey?:string;seconds?:number};
 type SavedVisit={id:string;draft:boolean};
 type StoredVisit={seconds?:number;status?:'draft'|'completed'};
 type StoredWork=Pick<DailyWorkPerson,'name'|'firstAt'|'lastAt'|'seconds'>&{
@@ -44,7 +44,12 @@ async function record(db:D1Database,user:Session,fields:{sql?:string;values?:(st
 }
 
 export async function recordDailySignal(db:D1Database,user:Session,signal:Signal,time=new Date()){
- const formKey=signal.formKey??signal.visitId??'',formKind=dailyWorkFormKind(formKey);
+ const formKey=signal.formKey??signal.visitId??'',formKind=isDailyFormKey(formKey);
+ if(signal.seconds&&formKind){
+  const path='$.visits."'+formKey+'".seconds';
+  await record(db,user,{sql:'?,?',values:[path,signal.seconds]},['?,max(coalesce(json_extract(data,?),0),?)'],[path,path,signal.seconds],time);
+  return;
+ }
  if(!signal.sample){
   await record(db,user,{},[],[],time);
   return;
@@ -147,7 +152,7 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
  ]);
  const rows=new Map(records.results.map(row=>[row.id,row]));
  const statuses=new Map<string,Map<string,SavedForm['status']>>();
- const activities=new Map<string,WorkAction[]>();
+ const activities=new Map<string,(WorkAction & {opGroups:string})[]>();
  if(saved.length||actions.length){
   const [members,admins]=await Promise.all([
    db.prepare('SELECT id,name,subject FROM app_members').all<{id:string;name:string;subject:string|null}>(),
@@ -181,7 +186,8 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
     if(action.lastAt>row.lastAt)row.lastAt=action.lastAt;
    }
    const list=activities.get(actor.id)??[];
-   list.push({label:action.label,count:action.count,forms:action.forms,lastAt:action.lastAt});
+   const {label,count,forms,lastAt,opGroups}=action;
+   list.push({action:action.action,label,count,forms,lastAt,opGroups,seconds:0,measured:0});
    activities.set(actor.id,list);
   }
   for(const entry of saved){
@@ -219,15 +225,35 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
   }
   const forms={visit:formTotals(entries.visit),buyer:formTotals(entries.buyer),service:formTotals(entries.service)};
   const {visit}=forms;
-  const actions=activities.get(id)??[];
+  const used=new Set<string>();
+  const actions=(activities.get(id)??[]).map(({opGroups,...action})=>{
+   if(!action.forms)return action;
+   for(const keys of JSON.parse(opGroups) as string[][]){
+    let seconds=0;
+    for(const key of keys){
+     if(!key||used.has(key))continue;
+     used.add(key);
+     seconds+=visits['op-'+key]?.seconds??0;
+    }
+    if(seconds){action.seconds+=seconds;action.measured++}
+   }
+   return action;
+  });
   const formRows:DailyWorkPerson['formRows']=[];
   for(const kind of Object.keys(entries) as (keyof typeof entries)[]){
    if(entries[kind].length)formRows.push({source:'tracked',kind,label:dailyWorkFormLabels[kind],totals:forms[kind]});
   }
   for(const action of actions){
-   if(action.forms>0)formRows.push({source:'audit',label:action.label,completed:action.forms,saves:action.count,lastAt:action.lastAt});
+   if(action.forms>0)formRows.push({source:'audit',action:action.action,seconds:action.seconds,measured:action.measured,label:action.label,completed:action.forms,saves:action.count,lastAt:action.lastAt});
   }
-  const allForms=formTotals([...entries.visit,...entries.buyer,...entries.service]);
+  const tracked=[...entries.visit,...entries.buyer,...entries.service];
+  const allForms=formTotals(tracked);
+  const timed=actions.filter(action=>action.forms&&action.measured);
+  const savedSeconds=timed.reduce((sum,action)=>sum+action.seconds,0);
+  const trackedSeconds=tracked.reduce((sum,entry)=>sum+(entry.status==='completed'?(entry.seconds||0):0),0);
+  allForms.seconds+=savedSeconds;
+  allForms.measuredCompleted+=timed.reduce((sum,action)=>sum+action.measured,0);
+  allForms.meanSeconds=allForms.measuredCompleted?Math.round((trackedSeconds+savedSeconds)/allForms.measuredCompleted):null;
   allForms.completed+=actions.reduce((sum,action)=>sum+action.forms,0);
   return {key:id.slice(start.length),name,firstAt,lastAt,seconds,visitSeconds:visit.seconds,completed:visit.completed,
    drafts:visit.drafts,measuredCompleted:visit.measuredCompleted,meanVisitSeconds:visit.meanSeconds,

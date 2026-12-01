@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {RefreshButton} from './refresh-button';
 import {warehousePath} from '@/lib/warehouse-tree';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
@@ -15,7 +16,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
  const canRemoveTestStock=user.isAdmin&&!user.profileReview&&!user.rolePreview;
  const [cleanup,setCleanup]=useState<TestStockPreview|null>(null),[reason,setReason]=useState(''),[cleanupError,setCleanupError]=useState(''),[cleanupBusy,setCleanupBusy]=useState(false),[cleanupMessage,setCleanupMessage]=useState('');
  async function stockCleanup<Result>(payload:Record<string,unknown>){
-  const response=await fetch('/api/flow',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),mode:'remove_test_stock',...payload})});
+  const response=await dailyFormFetch('/api/flow',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),mode:'remove_test_stock',...payload})});
   const result=await response.json() as Result & {error?:string};
   if(!response.ok)throw Error(result.error||'پاک‌سازی موجودی انجام نشد.');
   return result;

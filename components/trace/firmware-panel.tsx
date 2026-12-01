@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {RefreshButton} from './refresh-button';
 import {NumberInput} from '@/components/trace/number-input';
 import {IconActions} from "./program-workspace";
@@ -25,8 +26,8 @@ export function FirmwarePanel({demo,write,onSaved}:{demo:boolean;write:boolean;o
   if(target&&!file){setFormError('فایل HEX را انتخاب کنید.');return;}
   setBusy(true);setFormError('');let version=target;
   try{
-   if(!version){setProgress('در حال ثبت نسخه…');const response=await fetch('/api/firmware',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)});const body=await response.json() as {record:Row;error?:string};if(!response.ok)throw new Error(body.error);version=body.record;saveRow(version);setTarget(version);}
-   if(file){setProgress('نسخه ثبت شده؛ در حال بارگذاری و بررسی فایل HEX…');const payload=new FormData();payload.set('file',file);const response=await fetch('/api/firmware/files?'+new URLSearchParams({version:version.id}),{method:'POST',body:payload});const body=await response.json() as {record:Row;error?:string};if(!response.ok)throw new Error(body.error);saveRow(body.record);}
+   if(!version){setProgress('در حال ثبت نسخه…');const response=await dailyFormFetch('/api/firmware',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)});const body=await response.json() as {record:Row;error?:string};if(!response.ok)throw new Error(body.error);version=body.record;saveRow(version);setTarget(version);}
+   if(file){setProgress('نسخه ثبت شده؛ در حال بارگذاری و بررسی فایل HEX…');const payload=new FormData();payload.set('file',file);const response=await dailyFormFetch('/api/firmware/files?'+new URLSearchParams({version:version.id}),{method:'POST',body:payload});const body=await response.json() as {record:Row;error?:string};if(!response.ok)throw new Error(body.error);saveRow(body.record);}
    setMessage(file?'نسخه و فایل HEX با موفقیت ذخیره شدند.':'نسخه ثبت شد؛ می‌توانید فایل HEX را بعداً کنارش بارگذاری کنید.');setOpen(false);
   }catch(e){setFormError((version?'نسخه ثبت شده و حفظ می‌شود؛ ':'')+((e as Error).message||'ذخیره تأیید نشد؛ فهرست را تازه کنید.'));}finally{setBusy(false);setProgress('');}
  }

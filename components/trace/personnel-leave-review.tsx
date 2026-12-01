@@ -1,5 +1,6 @@
 "use client";
 
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {personnelStates} from '@/lib/personnel-contract';
@@ -42,7 +43,7 @@ export function PersonnelLeaveReview({record,name,accountId,canReview,attachment
   setBusy(true);
   setError('');
   try{
-   const response=await fetch('/api/personnel',{
+   const response=await dailyFormFetch('/api/personnel',{
     method:'POST',
     headers:{'Content-Type':'application/json','x-assistant-account':accountId},
     body:JSON.stringify({...payload,id:retry.current.id}),

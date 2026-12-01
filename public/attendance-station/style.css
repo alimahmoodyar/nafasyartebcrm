@@ -16,7 +16,7 @@ header { background:#fff; border-bottom:1px solid var(--line) }
 .brand img { width:64px; height:46px; object-fit:contain }
 .brand b { border-inline-start:1px solid var(--line); padding-inline-start:12px; font-size:21px }
 nav { margin-inline-end:auto; background:#f0f4ee; padding:4px; border-radius:14px; gap:2px }
-button,select { font:inherit; color:inherit; background:white; border:1px solid var(--line); border-radius:12px; min-height:44px; padding:8px 16px }
+button,select,input[type=search] { font:inherit; color:inherit; background:white; border:1px solid var(--line); border-radius:12px; min-height:44px; padding:8px 16px }
 button { cursor:pointer; justify-content:center; font-weight:650 }
 button:hover:enabled { border-color:#659181 }
 button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid #aa7130; outline-offset:3px }
@@ -36,7 +36,7 @@ time { font-size:15px }
 .operations,.camera-card,.delivery { background:#fff; border:1px solid var(--line); border-radius:24px }
 .operations { display:flex; flex-direction:column; justify-content:center; gap:16px; padding:clamp(18px,3vw,38px) }
 .panel,.field { display:grid; gap:10px; min-width:0 }
-.field select { width:100% }
+.field select,.field input[type=search] { width:100% }
 .clock { font-size:clamp(48px,6vw,78px); font-weight:600; letter-spacing:-.045em; line-height:1.2; text-align:right; font-variant-numeric:tabular-nums }
 .punch { margin-top:14px }
 .punch button { flex:1; min-height:58px; font-size:19px; background:#e9f2eb; border-color:transparent }

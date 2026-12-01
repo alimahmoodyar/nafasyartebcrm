@@ -1,5 +1,6 @@
 'use client';
 
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useState} from 'react';
 import {callResultLabels,leadCallResults,partnerCallResults} from '@/lib/sales-call-results';
 import {ArrowDownLeft,ArrowUpRight,Phone,Users} from 'lucide-react';
@@ -26,7 +27,7 @@ export function SalesCallsPanel({buyer='',referralId='',compact=false,company=fa
   setBusy(true);setError('');setMessage('');
   try{
    const operation=id||crypto.randomUUID();setId(operation);
-   const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:operation,confirmed:true})});
+   const r=await dailyFormFetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:operation,confirmed:true})});
    const out=await r.json() as {error?:string;followupPending?:boolean};if(!r.ok){if(r.status<500)setId('');throw Error(out.error);}
    window.dispatchEvent(new Event('nafasyar-tasks-changed'));
    setId('');setMessage(out.followupPending?'ثبت شد. کارتابل در بررسی بعدی تازه می‌شود.':'ثبت شد.');return true;

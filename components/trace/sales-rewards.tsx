@@ -1,5 +1,6 @@
 'use client';
 
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useState,type FormEvent} from 'react';
 import {formatDate,latinDigits,solarParts} from '@/lib/persian-date';
 
@@ -61,7 +62,7 @@ export function SalesRewards({period,manage=false,focusId='',buyerId=''}:{period
   if(busy)return;
   setBusy(true);setError('');
   try{
-   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,...payload})});
+   const response=await dailyFormFetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,...payload})});
    if(!response.ok)throw Error(((await response.json()) as {error:string}).error);
    setFormOpen(false);setReview(null);
    window.dispatchEvent(new Event('nafasyar-tasks-changed'));

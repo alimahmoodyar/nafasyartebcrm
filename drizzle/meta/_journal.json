@@ -239,6 +239,20 @@
       "when": 1796126400000,
       "tag": "0033_daily_work_audit_index",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1796126401000,
+      "tag": "0034_daily_work_day",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1796126402000,
+      "tag": "0035_attendance_faces",
+      "breakpoints": true
     }
   ]
 }

@@ -23,8 +23,8 @@ export async function stationHr(){
  if(!actor.admin&&!actor.has('hr'))fail('مدیریت ایستگاه فقط برای واحد اداری است.',403);
  return user.userId;
 }
-export async function stationBody(req:Request){
- const raw=await boundedBody(req,4096);
+export async function stationBody(req:Request,limit=4096){
+ const raw=await boundedBody(req,limit);
  try{const body=JSON.parse(new TextDecoder().decode(raw));if(body&&typeof body==='object'&&!Array.isArray(body))return body}catch{}
  return fail('اطلاعات درخواست معتبر نیست.');
 }
@@ -102,10 +102,10 @@ export async function employeeRoster(request:Request){
  const id=input(new URL(request.url).searchParams.get('stationId'),100),row=await stationRow(id);
  if(!row||JSON.parse(row.data).state!=='active')fail('ایستگاه فعال پیدا نشد.',404);
  const today=dayAt();
- const rows=(await storage().prepare(`SELECT id,json_extract(data,'$.memberId') memberId,json_extract(data,'$.name') name FROM flow_entities WHERE type='hr_employee'
+ const rows=(await storage().prepare(`SELECT id,json_extract(data,'$.memberId') memberId,json_extract(data,'$.name') name, (SELECT revision FROM attendance_faces WHERE member_id=json_extract(data,'$.memberId')) faceRevision FROM flow_entities WHERE type='hr_employee'
  AND json_extract(data,'$.state')='active' AND json_extract(data,'$.start')<=? AND coalesce(nullif(json_extract(data,'$.end'),''),?)>=?
- AND id>? ORDER BY id LIMIT 101`).bind(today,today,today,cursor(request)).all<{id:string;memberId:string;name:string}>()).results;
- return {people:rows.slice(0,100).map(r=>({id:r.memberId,name:r.name})),next:rows.length>100?rows[99].id:null};
+ AND id>? ORDER BY id LIMIT 101`).bind(today,today,today,cursor(request)).all<{id:string;memberId:string;name:string;faceRevision:number|null}>()).results;
+ return {people:rows.slice(0,100).map(r=>({id:r.memberId,name:r.name,...(r.faceRevision?{faceRevision:r.faceRevision}:{})})),next:rows.length>100?rows[99].id:null};
 }
 
 const enrollmentId=async(stationId:string,memberId:string)=>'station-member:'+await digest(stationId+'|'+memberId);
@@ -127,9 +127,9 @@ const closedPeriod=`SELECT 1 FROM flow_entities p WHERE p.type='hr_period' AND j
  AND (NOT coalesce(json_extract(p.data,'$.payrollV2'),0) OR EXISTS(SELECT 1 FROM json_each(p.data,'$.work') WHERE key=?))`;
 function parseEvent(b:any){
  const id=input(b.id,36),memberId=input(b.memberId,220),at=input(b.at,32);
- if(!uuid.test(id)||!['in','out'].includes(b.direction))fail('شناسه یا جهت تردد معتبر نیست.');
+ if(!uuid.test(id)||!['in','out','auto'].includes(b.direction))fail('شناسه یا جهت تردد معتبر نیست.');
  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(at)||!Number.isFinite(Date.parse(at))||new Date(at).toISOString()!==at||Date.parse(at)>Date.now())fail('زمان تردد معتبر نیست؛ ساعت ایستگاه را بررسی کنید.');
- return {id,memberId,at,direction:b.direction as 'in'|'out'};
+ return {id,memberId,at,direction:b.direction as 'in'|'out'|'auto'};
 }
 // A night shift's after-midnight exit belongs to its starting day, including delayed uploads.
 async function workday(memberId:string,at:string,direction:string){
@@ -165,21 +165,30 @@ export async function stationConnection(request:Request){
 }
 export async function syncPunch(request:Request,b:any){
  const {row,station}=await authenticatedStation(request),db=storage();
- const event=parseEvent(b),{id,at,memberId,direction}=event;
- if(station.mode!=='both'&&station.mode!==direction)fail('جهت تردد برای این ایستگاه مجاز نیست.',403);
+ const event=parseEvent(b),{id,at,memberId}=event;
+ const automatic=event.direction==='auto';
+ if(station.mode!=='both'&&station.mode!==event.direction)fail('جهت تردد برای این ایستگاه مجاز نیست.',403);
  if(!station.linkedAt||at<station.linkedAt)fail('زمان تردد پیش از اتصال ایستگاه است.',409);
  const checkExisting=async()=>{
   const existing=await db.prepare('SELECT type,data FROM flow_entities WHERE id=?').bind(id).first<{type:string;data:string}>();
   if(!existing)return false;
   const d=JSON.parse(existing.data);
-  if(existing.type!=='hr_punch'||d.stationId!==row.id||d.memberId!==memberId||d.at!==at||d.direction!==direction)fail('شناسه تردد با رکورد دیگری تداخل دارد.',409);
-  return true;
+  if(existing.type!=='hr_punch'||d.stationId!==row.id||d.memberId!==memberId||d.at!==at||(automatic?!d.automatic:d.direction!==event.direction||d.automatic))fail('شناسه تردد با رکورد دیگری تداخل دارد.',409);
+  return {saved:true,id,repeated:true,...(automatic?{direction:d.direction}:{})};
  };
- if(await checkExisting())return {saved:true,id,repeated:true};
+ const replay=await checkExisting();if(replay)return replay;
  const membershipId=await enrollmentId(row.id,memberId);
- const membership=await db.prepare("SELECT id FROM flow_entities WHERE id=? AND type='attendance_station_member' AND created<=?").bind(membershipId,at).first();
+ const eligibleFace="SELECT id FROM flow_entities WHERE id=? AND type='attendance_station_member' AND created<=? UNION ALL SELECT member_id FROM attendance_faces WHERE member_id=? AND created<=?";
+ const faceArgs=[membershipId,at,memberId,at];
+ const membership=await db.prepare(eligibleFace).bind(...faceArgs).first();
  if(!membership)fail('ثبت چهرهٔ این فرد در زمان تردد برای این ایستگاه تأیید نشده است.',403);
- const day=await workday(memberId,at,direction);
+ // Match against the last punch before the original instant, including manual
+ // registrations and other stations. Late uploads keep their original timestamp.
+ const previousPunch=`SELECT id FROM flow_entities WHERE ${punchForMember} AND json_extract(data,'$.at')<? ORDER BY json_extract(data,'$.at') DESC,id DESC LIMIT 1`;
+ const last=automatic?await db.prepare(`SELECT id,data FROM flow_entities WHERE id=(${previousPunch})`).bind(memberId,at).first<{id:string;data:string}>():null;
+ const prior=last&&JSON.parse(last.data);
+ const day=await workday(memberId,at,automatic?'in':event.direction);
+ const direction=automatic?(prior?.direction==='in'&&prior.day===day?'out':'in'):event.direction;
  const employee=await db.prepare(`SELECT id,revision FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.state')='active' AND json_extract(data,'$.start')<=? AND coalesce(nullif(json_extract(data,'$.end'),''),?)>=? LIMIT 2`).bind(memberId,day,day,day).all<{id:string;revision:number}>();
  if(employee.results.length!==1)fail('پروندهٔ فعال و یکتای پرسنلی برای این روز پیدا نشد.',409);
  const before=new Date(Date.parse(at)-59999).toISOString(),after=new Date(Date.parse(at)+59999).toISOString();
@@ -188,21 +197,21 @@ export async function syncPunch(request:Request,b:any){
  const lockArgs=[day,day,memberId,memberId];
  if(await db.prepare(closedPeriod+' LIMIT 1').bind(...lockArgs).first())fail('کارکرد این دوره بسته شده است؛ واحد اداری باید تردد را بررسی کند.',409);
  const now=new Date().toISOString(),actor=row.id,signature=JSON.stringify(event);
- const data={memberId,day,at,direction,source:'station',stationId:row.id,stationName:station.name,location:station.location,reference:station.name+' · '+station.location,receivedAt:now,createdBy:actor,createdAt:now,state:'published',history:[{at:now,actor,name:station.name,mode:'station_punch',state:'published'}]};
+ const data={memberId,day,at,direction,...(automatic?{automatic:true}:{}),source:'station',stationId:row.id,stationName:station.name,location:station.location,reference:station.name+' · '+station.location,receivedAt:now,createdBy:actor,createdAt:now,state:'published',history:[{at:now,actor,name:station.name,mode:'station_punch',state:'published'}]};
  // A single batch also serializes with existing payroll close and manual punch commits.
  try{await db.batch([
   db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'personnel_station_punch',signature,actor,now),
   db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND revision=?)
    AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='hr_employee' AND revision=?)
-   AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='attendance_station_member' AND created<=?)
-   AND NOT EXISTS(${closedPeriod}) AND NOT EXISTS(${nearby}) THEN 1 ELSE 0 END WHERE id=?`).bind(row.id,kind,row.revision,employee.results[0].id,employee.results[0].revision,membershipId,at,...lockArgs,memberId,before,after,id),
+   AND EXISTS(${eligibleFace})
+   AND NOT EXISTS(${closedPeriod}) AND NOT EXISTS(${nearby}) ${automatic?"AND coalesce(("+previousPunch+"),'')=?":''} THEN 1 ELSE 0 END WHERE id=?`).bind(row.id,kind,row.revision,employee.results[0].id,employee.results[0].revision,...faceArgs,...lockArgs,memberId,before,after,...(automatic?[memberId,at,last?.id||'']:[]),id),
   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'hr_punch',?,1,?,?)").bind(id,JSON.stringify(data),now,now),
   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(id,actor,id,'personnel_station_punch',JSON.stringify({memberId,day,at,direction}),now)
  ])}catch(e){
-  if(await checkExisting())return {saved:true,id,repeated:true};
+  const replay=await checkExisting();if(replay)return replay;
   if(/CHECK constraint failed|UNIQUE constraint failed/i.test(String(e)))fail('هم‌زمان اطلاعات کارکرد تغییر کرد. تردد را دوباره ارسال کنید.',409);
   throw e;
  }
- return {saved:true,id,repeated:false};
+ return {saved:true,id,repeated:false,...(automatic?{direction}:{})};
 }
 

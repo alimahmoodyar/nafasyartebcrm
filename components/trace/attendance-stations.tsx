@@ -8,8 +8,8 @@ type Station={id:string;name:string;location:string;state:'active'|'pending'|'re
 type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
-const stationPage='/attendance-station/index.html?v=129';
-const stationWorker='/attendance-station/sw.js?v=129';
+const stationPage='/attendance-station/index.html?v=130';
+const stationWorker='/attendance-station/sw.js?v=130';
 const storageError='این مرورگر به فضای ذخیرهٔ ایستگاه دسترسی ندارد. تنظیمات مرورگر را بررسی کنید.';
 
 async function request<T>(url:string,method='GET',payload?:unknown):Promise<T>{
@@ -144,7 +144,7 @@ export function AttendanceStations({back}:{back:()=>void}){
    if(connected&&connected.id!==station?.id){
     if(state!=='revoked')throw Error('این مرورگر به «'+connected.name+'» متصل است. برای ایستگاه دیگر از یک نمایهٔ مرورگر دیگر استفاده کنید.');
     if(connected.pending)throw Error('ترددهای ارسال‌نشدهٔ «'+connected.name+'» باید پیش از نصب ایستگاه دیگر با واحد اداری بررسی شوند.');
-    if(!window.confirm('ایستگاه دیگری روی این مرورگر نصب شود؟ الگوهای چهرهٔ «'+connected.name+'» از این مرورگر پاک می‌شوند و برای ایستگاه جدید باید دوباره ثبت شوند.'))return;
+    if(!window.confirm('ایستگاه دیگری روی این مرورگر نصب شود؟ الگوهای چهرهٔ «'+connected.name+'» از این مرورگر پاک می‌شوند و الگوهای مشترک از سامانه دریافت می‌شوند.'))return;
    }
    if(station?.state==='active'){
     const replacing=connected?.id!==station.id;
@@ -153,8 +153,8 @@ export function AttendanceStations({back}:{back:()=>void}){
    }
    setPreparing('بررسی صفحه و فایل راه‌اندازی ایستگاه');
    if(!navigator.serviceWorker)throw Error('سرویس آفلاین در این مرورگر در دسترس نیست. هم‌نفس را با HTTPS در Chrome یا Edge باز کنید.');
-   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r129'],['station.js','const stationBuild=129;']]){
-    const path='/attendance-station/'+file+'?v=129';
+   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r130'],['station.js','const stationBuild=130;']]){
+    const path='/attendance-station/'+file+'?v=130';
     try{
      const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(20000)});
      if(!response.ok)throw Error('HTTP '+response.status);

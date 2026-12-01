@@ -1,4 +1,5 @@
 'use client';
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {BookOpen} from 'lucide-react';
 import {BatchLabelLink} from './batch-label-link';
@@ -52,7 +53,7 @@ export function OpeningLabelSetup({data,demo,onChanged,material,locationRevision
  async function post(body:Record<string,unknown>){
   const signature=JSON.stringify(body);
   if(request.current?.signature!==signature)request.current={signature,id:crypto.randomUUID()};
-  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:request.current.id,confirmed:true})});
+  const response=await dailyFormFetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:request.current.id,confirmed:true})});
   const value=await response.json() as PostResult;
   if(!response.ok)throw Error(value.error||'ثبت انجام نشد.');
   request.current=null;

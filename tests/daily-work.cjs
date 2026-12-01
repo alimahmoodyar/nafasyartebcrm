@@ -9,7 +9,7 @@ const root=path.resolve(__dirname,'..');
 function load(file,requireModule){
  const exports={};
  const source=fs.readFileSync(path.join(root,file),'utf8');
- vm.runInNewContext(ts.transpile(source,{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}),{exports,require:requireModule,Date,Intl,URL,Response,TextDecoder,TextEncoder,crypto});
+ vm.runInNewContext(ts.transpile(source,{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}),{exports,require:requireModule||((name)=>load(path.join(path.dirname(file),name+'.ts'))),Date,Intl,URL,Response,TextDecoder,TextEncoder,crypto});
  return exports;
 }
 
@@ -52,17 +52,17 @@ const report=(query='')=>work.dailyWorkReport(db,new URLSearchParams(query),at('
 async function test(){
  // Two mounted forms may be visible in one role's workspace. Only interaction
  // with the marked form can claim an active sample.
- const listeners={},signals=[];let tick;
+ const listeners={},signals=[];let tick,clock=1,measurement;
  class Element{
   constructor(key){this.dataset={dailyWorkForm:key};this.isConnected=true}
-  closest(){return this.dataset.dailyWorkForm?this:null}
+  closest(selector){return selector==='form'?(this.isForm?this:null):this.dataset.dailyWorkForm?this:null}
   getClientRects(){return [1]}
  }
  const surface={visibilityState:'visible',hasFocus:()=>true,addEventListener:(event,fn)=>{listeners[event]=fn}};
  const tracker={};
  const jsx=ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/daily-work-tracker.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- vm.runInNewContext(jsx,{exports:tracker,require:id=>id==='react'?{useEffect:fn=>fn()}:id==='react/jsx-runtime'?{}:contract,
-  document:surface,window:surface,Element,AbortController,performance:{now:()=>1},clearTimeout(){},setTimeout:fn=>{tick=fn;return 1},
+ vm.runInNewContext(jsx,{exports:tracker,require:id=>id==='react'?{useEffect:fn=>fn()}:id==='react/jsx-runtime'?{}:id==='@/lib/daily-form-request'?{observeFormRequests:fn=>{measurement=fn;return ()=>{}}}:contract,
+  document:surface,window:surface,Element,AbortController,performance:{now:()=>clock},clearTimeout(){},setTimeout:(fn,ms)=>{if(ms)tick=fn;return 1},
   fetch:async(_,options)=>{signals.push(JSON.parse(options.body));return {status:204}}});
  tracker.useDailyWorkTracker('test-user');
  const clicked=new Element('buyer-test');
@@ -70,6 +70,19 @@ async function test(){
  interact(clicked);tick();assert.equal(signals.at(-1).formKey,'buyer-test');
  interact(new Element(''));tick();assert.equal(signals.at(-1).formKey,undefined);
  interact(clicked);clicked.dataset.dailyWorkForm='buyer-another';tick();assert.equal(signals.at(-1).formKey,undefined);
+ const generic=new Element('');generic.isForm=true;
+ interact(generic);clock+=7000;listeners.submit({isTrusted:true,target:generic});
+ const operationSample=measurement();assert.equal(operationSample.seconds,7);
+ const requests={};
+ const transport=ts.transpile(fs.readFileSync(path.join(root,'lib/daily-form-request.ts'),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022});
+ let ok=false;vm.runInNewContext(transport,{exports:requests,require:()=>contract,FormData,window:{fetch:async()=>({ok})}});
+ requests.observeFormRequests(measurement);
+ const requestKey=crypto.randomUUID(),saveBody={method:'POST',body:JSON.stringify({id:requestKey,notes:'private text'})};
+ await requests.dailyFormFetch('/api/test',saveBody);assert(!signals.some(v=>v.formKey==='op-'+requestKey));
+ ok=true;await requests.dailyFormFetch('/api/test',saveBody);
+ assert.equal(signals.at(-1).seconds,7);assert.equal(signals.at(-1).formKey,'op-'+requestKey);
+ assert(!JSON.stringify(signals).includes('private text'));
+
  interact(clicked);clicked.isConnected=false;tick();assert.equal(signals.at(-1).formKey,undefined);
  await work.recordDailySignal(db,first,{sample:false},at('20:28:20'));
  await work.recordDailySignal(db,first,{sample:true},at('20:28:50'));
@@ -182,14 +195,24 @@ async function test(){
  audit.run('login-only','account','login','{}',businessDay);
  const business=(await report('day=2026-11-27')).people[0];
  assert.equal(business.name,'همکار آزمون');
- assert.equal(business.allForms.completed,2);
+ assert.equal(business.allForms.completed,3);
  assert.equal(business.activities.length,3);
  assert.equal(business.activities.find(item=>item.label==='ثبت برنامهٔ کاری').count,2);
  assert.equal(business.allForms.meanSeconds,null);
  assert.equal(business.seconds,0);
- assert.deepEqual(Array.from(business.formRows,r=>r.label).sort(),['ثبت تماس فروش','ثبت برنامهٔ کاری'].sort(),'A multi-role actor sees exactly their own saved form types');
+ assert.deepEqual(Array.from(business.formRows,r=>r.label).sort(),['ثبت تماس فروش','ثبت برنامهٔ کاری','ویرایش شناسنامه'].sort(),'A multi-role actor sees exactly their own saved form types');
  const shiftRow=business.formRows.find(r=>r.label==='ثبت برنامهٔ کاری');
  assert.equal(shiftRow.source,'audit');assert.equal(shiftRow.completed,1);assert.equal(shiftRow.saves,2);
+ const operation=crypto.randomUUID(),receiptTime='2026-11-27T15:00:00.000Z',person={userId:'local:history',name:'همکار آزمون'};
+ sqlite.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'flow_receipt','{}','local:history',?,1)").run(operation,receiptTime);
+ audit.run('warehouse-audit','receipt-new','flow_receipt','{}',receiptTime);
+ await work.recordDailySignal(db,person,{sample:true,formKey:'op-'+operation},new Date(receiptTime));
+ await work.recordDailySignal(db,person,{sample:true,formKey:'op-'+operation},new Date(receiptTime));
+ const afterReceipt=(await report('day=2026-11-27')).people.find(p=>p.name===person.name);
+ assert.equal(afterReceipt.allForms.completed,4);assert.equal(afterReceipt.allForms.measuredCompleted,1);
+ assert.equal(afterReceipt.allForms.meanSeconds,30);
+ assert(!JSON.stringify(afterReceipt).includes(operation));
+ assert(afterReceipt.formRows.some(r=>r.action==='flow_receipt'&&r.seconds===30));
  await work.recordDailySignal(db,second,{sample:true,formKey:buyerKey},new Date(businessDay));
  const timedOnly=(await report('day=2026-11-27')).people.find(p=>p.name===second.name);
  assert.equal(timedOnly.formRows.length,1);

@@ -1,4 +1,5 @@
 "use client";
+import {dailyFormFetch} from '@/lib/daily-form-request';
 import {useEffect,useState} from 'react';
 import {returnActions,type ReturnAction} from '@/lib/sales-return-contract';
 import {formatDate} from '@/lib/persian-date';
@@ -36,13 +37,13 @@ export function SalesReturnPanel({targetId='',demo=false}:{targetId?:string;demo
      const upload=new FormData();
      upload.append('metadata',JSON.stringify({id:crypto.randomUUID(),confirmed:true,title:'بارنامه مرجوعی',agentId:row.agentId,returnId:row.id}));
      upload.append('file',file);
-     const saved=await fetch('/api/sales/files',{method:'POST',body:upload}),result=await saved.json() as {id:string;error?:string};
+     const saved=await dailyFormFetch('/api/sales/files',{method:'POST',body:upload}),result=await saved.json() as {id:string;error?:string};
      if(!saved.ok)throw Error(result.error);
      fileId=result.id;setAction({...action,fileId});
     }
     body.fileId=fileId;
    }
-   const response=await fetch('/api/sales/returns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const response=await dailyFormFetch('/api/sales/returns',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    if(!response.ok)throw Error((await response.json() as {error:string}).error);
    window.dispatchEvent(new Event('nafasyar-tasks-changed'));
    setMessage('مرحلهٔ مرجوعی ثبت شد.');setAction(null);await load();
