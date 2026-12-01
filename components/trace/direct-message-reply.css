@@ -18,6 +18,14 @@
   white-space: nowrap;
 }
 
+.direct-message-receipt {
+  display: inline-flex;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+  color: #64748b;
+}
+.direct-message-receipt[data-state="read"] { color: #0876c9; }
+
 .direct-reply-message-meta {
   display: flex;
   align-items: center;

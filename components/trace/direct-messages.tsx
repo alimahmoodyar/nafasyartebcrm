@@ -1,7 +1,7 @@
 'use client';
 import {cartableUrl,directInboxUrl} from '@/lib/cartable-url';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Paperclip,Search,ArrowRight,FileText,MessageCircle,Reply,X} from 'lucide-react';
+import {Check,CheckCheck,Paperclip,Search,ArrowRight,FileText,MessageCircle,Reply,X} from 'lucide-react';
 import {VoiceMessageRecorder} from './voice-message-recorder';
 import {formatDate} from '@/lib/persian-date';
 import {inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
@@ -10,6 +10,9 @@ import './direct-message-reply.css';
 type Contact={id:string;name:string;active:boolean;positions?:string[];avatarUrl?:string|null};
 type Thread={id:string;title:string;kind:string;recipientType:string;sender:string;senderName:string;recipientId:string;recipientName:string;isSender:boolean;state:string;updated:string;revision:number;unread:boolean;lastMessage?:string;link?:unknown};
 type Message={id:string;author:string;authorName?:string;created:string;body:string;mode:string;sentRevision?:number;replyTo?:InboxReplyQuote};
+type SendPayload={id:string;body:string;expectedMailbox:string;replyToMessageId?:string} & (
+ {mode:'reply';threadId:string;revision:number}|{mode:'create';recipientId:string;recipientType:'person';kind:'message';priority:'normal';title:string});
+type Outgoing={payload:SendPayload;recipient:string;created:string;quote:InboxReplyQuote|null;status:'sending'|'sent'|'failed';error?:string;conflict?:boolean};
 type Conversation={me:string;thread:Thread;messages:Message[];nextOffset:number|null;peerReadRevision:number;files:{id:string;filename:string;purpose?:string;audioMime?:string;byteSize?:number;durationMs?:number}[]};
 type Mailbox={me:string;threads:Thread[];limited:boolean;directAccountName?:string};
 const clock=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'});
@@ -17,6 +20,17 @@ const direct=(t:Thread)=>t.kind==='message'&&t.recipientType==='person';
 const peer=(t:Thread)=>t.isSender?t.recipientId:t.sender;
 const open=(t:Thread)=>!['closed','cancelled','completed'].includes(t.state);
 const searchKey=(value:string)=>value.normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u0640\u200c\u200d]/g,'').toLocaleLowerCase('fa').trim();
+const receiptLabels={
+ sending:'در انتظار تأیید سرور',
+ sent:'ثبت‌شده در سرور',
+ read:'خوانده‌شده توسط گیرنده'
+};
+function MessageReceipt({state}:{state:keyof typeof receiptLabels}){
+ const Icon=state==='sending'?Check:CheckCheck;
+ return <span className="direct-message-receipt" data-state={state} role="img" aria-label={receiptLabels[state]} title={receiptLabels[state]}>
+  <Icon size={18} strokeWidth={2.2} aria-hidden="true"/>
+ </span>;
+}
 function ReplyExcerpt({quote}:{quote:InboxReplyQuote}){
  return <blockquote className="direct-reply-quote" aria-label="پیام اصلی">
   <strong dir="auto">{quote.authorName||'پیام اصلی'}</strong>
@@ -52,7 +66,7 @@ function DirectInbox({workspace,history}:{workspace:string;history:boolean}){
  const result:unknown=await response.json();
  if(!response.ok){
   const message=result&&typeof result==='object'&&'error' in result&&typeof result.error==='string'?result.error:'';
-  throw Error(message||'ارتباط با صندوق پیام انجام نشد.');
+  throw Object.assign(Error(message||'ارتباط با صندوق پیام انجام نشد.'),{status:response.status});
  }
  return result as T;
 }
@@ -61,10 +75,13 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
 
  const [box,setBox]=useState<Mailbox|null>(null),[directory,setDirectory]=useState<Contact[]>([]),[contactId,setContactId]=useState(''),[query,setQuery]=useState(''),[body,setBody]=useState(''),[details,setDetails]=useState<Conversation[]>([]),[limit,setLimit]=useState(8),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [voiceActive,setVoiceActive]=useState(false),[messageQuery,setMessageQuery]=useState(''),[showSearch,setShowSearch]=useState(false);
+ const [outgoing,setOutgoing]=useState<Outgoing[]>([]);
  const [replyTo,setReplyTo]=useState<InboxReplyQuote|null>(null);
  const voiceChange=useCallback((active:boolean)=>setVoiceActive(active),[]);
  const uploadOperation=useRef<{file:File;recipient:string;mailbox:string;replyToMessageId?:string;id:string;query:Record<string,string>}|null>(null);
  const composer=useRef<HTMLTextAreaElement>(null),list=useRef<HTMLDivElement>(null),contactRef=useRef(''),operation=useRef(false),refreshVersion=useRef(0);
+ const detailCache=useRef<Conversation[]>([]);
+ detailCache.current=details;
  const conversations=(box?.threads||[]).filter(direct);
  const contacts=new Map(directory.map(contact=>[contact.id,contact]));
  for(const thread of conversations){
@@ -109,14 +126,24 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   let active=true;
   if(!visible.length){setLoading(false);return;}
   setLoading(true);
-  void Promise.all(visible.map(t=>request<Conversation>('/api/inbox?thread='+encodeURIComponent(t.id)))).then(async result=>{
+  const cached=new Map(detailCache.current.filter(d=>d.me===box?.me).map(d=>[d.thread.id,d]));
+  const changed=visible.filter(t=>cached.get(t.id)?.thread.revision!==t.revision);
+  // A new message changes only its own thread. Unchanged polls also check read receipts.
+  const toLoad=changed.length?changed:visible;
+  const controller=new AbortController();
+  void Promise.all(toLoad.map(t=>request<Conversation>('/api/inbox?thread='+encodeURIComponent(t.id),{signal:controller.signal}))).then(async result=>{
    if(!active)return;
-   setDetails(previous=>result.map(next=>{
+   const fetched=new Map(result.map(d=>[d.thread.id,d]));
+   setDetails(previous=>visible.map(t=>{
+    const next=fetched.get(t.id);
+    if(!next)return previous.find(item=>item.thread.id===t.id)||cached.get(t.id)!;
     const old=previous.find(item=>item.thread.id===next.thread.id);
     if(!old||old.messages.length<=50)return next;
     const merged=new Map([...old.messages,...next.messages].map(message=>[message.id,message]));
     return {...next,messages:[...merged.values()],nextOffset:old.nextOffset===null?null:old.nextOffset+Math.max(0,next.thread.revision-old.thread.revision)};
    }));
+   const received=new Set(result.flatMap(d=>d.messages.map(m=>m.id)));
+   setOutgoing(previous=>previous.filter(row=>!received.has('inbox-msg:'+row.payload.id)));
    const unread=result.filter(d=>d.thread.unread);
    if(!document.hidden&&unread.length){
     await Promise.all(unread.map(d=>post({id:crypto.randomUUID(),mode:'read',threadId:d.thread.id,revision:d.thread.revision,expectedMailbox:d.me})));
@@ -126,7 +153,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
     }
    }
   }).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});
-  return()=>{active=false};
+  return()=>{active=false;controller.abort()};
  },[contactId,signature,box]);
  function select(id:string){
   if(contactRef.current===id)return;
@@ -135,7 +162,9 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  }
  const timeline=details.flatMap(d=>d.messages.map(m=>({m,d}))).sort((a,b)=>a.m.created.localeCompare(b.m.created)||a.m.id.localeCompare(b.m.id));
  const shownTimeline=messageQuery.trim()?timeline.filter(({m,d})=>searchKey(m.body+' '+(d.files.find(f=>m.id==='inbox-upload:'+f.id)?.filename||'')).includes(searchKey(messageQuery))):timeline;
- const lastMessage=timeline.at(-1)?.m.id;
+ const localRows=outgoing.filter(row=>row.payload.expectedMailbox===box?.me&&row.recipient===contactId&&
+  !timeline.some(({m})=>m.id==='inbox-msg:'+row.payload.id)&&searchKey(row.payload.body).includes(searchKey(messageQuery)));
+ const lastMessage=localRows.at(-1)?.payload.id||timeline.at(-1)?.m.id;
  useEffect(()=>{const input=composer.current;if(input){input.style.height='auto';input.style.height=Math.min(140,input.scrollHeight)+'px';}},[body,contactId]);
  useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[contactId,lastMessage]);
  const target=threads.find(t=>open(t)&&!t.link);
@@ -156,15 +185,44 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   catch(e){setError((e as Error).message);void refresh().catch(()=>{});return false;}
   finally{operation.current=false;setBusy(false)}
  }
- async function send(){
-  const text=body.trim();
-  if(!contact?.active||!box||!text)return;
-  await act(async()=>{
-   const id=crypto.randomUUID(),expectedMailbox=box.me,replyToMessageId=replyTo?.messageId;
-   if(target)await post({id,mode:'reply',threadId:target.id,revision:target.revision,body:text,expectedMailbox,replyToMessageId});
-   else await post({id,mode:'create',recipientId:contact.id,recipientType:'person',kind:'message',priority:'normal',title:contact.name,body:text,expectedMailbox,replyToMessageId});
-   if(contactRef.current===contact.id){setBody('');setReplyTo(null);}
-  });
+ function payloadFor(text:string,quote:InboxReplyQuote|null):SendPayload{
+  const common={id:crypto.randomUUID(),body:text,expectedMailbox:box!.me,replyToMessageId:quote?.messageId};
+  return target?{...common,mode:'reply',threadId:target.id,revision:target.revision}:
+   {...common,mode:'create',recipientId:contact!.id,recipientType:'person',kind:'message',priority:'normal',title:contact!.name};
+ }
+ async function send(previous?:Outgoing){
+  if(operation.current||!contact?.active||!box)return;
+  const text=previous?.payload.body||body.trim();
+  if(!text)return;
+  const quote=previous?previous.quote:replyTo;
+  const payload=previous&&!previous.conflict?previous.payload:payloadFor(text,quote);
+  const row:Outgoing={payload,recipient:contact.id,created:previous?.created||new Date().toISOString(),quote,status:'sending'};
+  operation.current=true;setBusy(true);setError('');
+  setOutgoing(rows=>[...rows.filter(item=>item.payload.id!==(previous?.payload.id||payload.id)),row]);
+  if(!previous){setBody('');setReplyTo(null);}
+  try{
+   const {threadId}=await post(payload);
+   setOutgoing(rows=>rows.map(item=>item.payload.id===payload.id?{...item,status:'sent'}:item));
+   // Advance the local revision after acknowledgement, so the next send can start immediately.
+   refreshVersion.current++;
+   setBox(current=>{
+    if(current?.me!==payload.expectedMailbox)return current;
+    const existing=current.threads.find(t=>t.id===threadId);
+    const revision=payload.mode==='reply'?payload.revision+1:1;
+    if(existing&&existing.revision>=revision)return current;
+    const thread:Thread=existing||(target?.id===threadId?target:null)||{id:threadId,title:contact.name,kind:'message',recipientType:'person',
+     sender:box.me,senderName:box.directAccountName||'',recipientId:contact.id,recipientName:contact.name,isSender:true,state:'open',updated:row.created,revision,unread:false};
+    return {...current,threads:[{...thread,revision,updated:row.created,lastMessage:text.slice(0,160),unread:false},...current.threads.filter(t=>t.id!==threadId)]};
+   });
+   window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+  }catch(e){
+   const failure=e as Error & {status?:number};
+   if(failure.status===409){
+    // A rejected revision needs the current thread before the user can resubmit.
+    await refresh().catch(()=>{});
+   }
+   setOutgoing(rows=>rows.map(item=>item.payload.id===payload.id?{...item,status:'failed',error:failure.message,conflict:failure.status===409}:item));
+  }finally{operation.current=false;setBusy(false)}
  }
  async function attach(file:File,durationMs?:number){
   if(!contact?.active||!box)throw Error('مخاطب فعال انتخاب کنید.');
@@ -211,10 +269,10 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
      <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact}/></h3><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{showSearch&&<label className="direct-message-search">جست‌وجو در پیام‌های بارگذاری‌شده<input type="search" value={messageQuery} placeholder="متن پیام یا نام فایل…" onChange={e=>setMessageQuery(e.target.value)}/></label>}
      <div className="inbox-messages" ref={list}>
       {(threads.length>limit||details.some(d=>d.nextOffset!==null))&&<button type="button" className="btn" disabled={busy||loading} onClick={()=>void older()}>پیام‌های قدیمی‌تر</button>}
-      {loading&&!timeline.length&&<p role="status">در حال دریافت پیام‌ها…</p>}
-      {!loading&&!timeline.length&&<p className="empty">هنوز پیامی در این گفت‌وگو نیست.</p>}
+      {loading&&!timeline.length&&!localRows.length&&<p role="status">در حال دریافت پیام‌ها…</p>}
+      {!loading&&!timeline.length&&!localRows.length&&<p className="empty">هنوز پیامی در این گفت‌وگو نیست.</p>}
       {shownTimeline.map(({m,d},i)=>{
-       const own=m.author===d.me,day=formatDate(m.created),read=own?(m.sentRevision!==undefined?d.peerReadRevision>=m.sentRevision:d.peerReadRevision>=d.thread.revision?true:null):null;
+       const own=m.author===d.me,day=formatDate(m.created),read=d.peerReadRevision>=(m.sentRevision??d.thread.revision);
        const file=m.mode==='attachment'?d.files.find(f=>m.id==='inbox-upload:'+f.id):null;
        const canReply=!history&&contact.active&&inboxQuotableThread(d.thread)&&inboxQuotableMessage(m.mode);
        return <div data-pair-row={JSON.stringify(m.id)} key={m.id} className={'direct-chat-row'+(own?' own':'')}>
@@ -223,14 +281,19 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
          {m.replyTo&&<ReplyExcerpt quote={m.replyTo}/>}
          {file?<div className="direct-chat-file">{file.purpose==='voice'?<><audio controls preload="none" src={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id)+'&view=play')} aria-label="پیام صوتی"/><a href={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id))}>دریافت پیام صوتی</a></>:<a href={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id))}><FileText size={28}/><span>{file.filename}{file.byteSize&&<small>{Math.ceil(file.byteSize/1024).toLocaleString('fa-IR')} کیلوبایت</small>}</span></a>}</div>:<p>{m.body}</p>}
          <div className="direct-reply-message-meta">
-          <small><time dateTime={m.created}>{clock.format(new Date(m.created))}</time>{read!==null&&(read?' · خوانده شده ✓✓':' · خوانده نشده ✓')}</small>
+          <small><time dateTime={m.created}>{clock.format(new Date(m.created))}</time>{own&&<MessageReceipt state={read?'read':'sent'}/>}</small>
           {canReply&&<button type="button" className="direct-reply-button" aria-label="پاسخ به این پیام" title="پاسخ به این پیام" disabled={busy||voiceActive} onClick={()=>chooseReply(m,d.thread)}><Reply size={16} aria-hidden="true"/></button>}
          </div>
         </article>
        </div>;
       })}
+      {localRows.map(row=><div key={row.payload.id} className="direct-chat-row own"><article className="inbox-message own">
+       {row.quote&&<ReplyExcerpt quote={row.quote}/>}<p>{row.payload.body}</p>
+       <small><time dateTime={row.created}>{clock.format(new Date(row.created))}</time>{row.status==='failed'?<span role="status"> · {row.error||'ارسال تأیید نشد.'}</span>:<MessageReceipt state={row.status}/>}</small>
+       {row.status==='failed'&&<button type="button" className="btn" disabled={busy||voiceActive} onClick={()=>void send(row)}>ارسال دوباره</button>}
+      </article></div>)}
      </div>
-     {showSearch&&!shownTimeline.length&&<p className="direct-search-empty">در پیام‌های بارگذاری‌شده نتیجه‌ای پیدا نشد.</p>}
+     {showSearch&&!shownTimeline.length&&!localRows.length&&<p className="direct-search-empty">در پیام‌های بارگذاری‌شده نتیجه‌ای پیدا نشد.</p>}
      {contact.active&&<div className={'direct-chat-composer'+(voiceActive?' voice-active':'')}>
       {replyTo&&<div className="direct-reply-draft" role="group" aria-label="پیش‌نمایش پاسخ">
        <ReplyExcerpt quote={replyTo}/>
