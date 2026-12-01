@@ -35,7 +35,7 @@ const actionLabels:Record<string,string>={
  attach_material_photo:'افزودن عکس کالا',attach_material_file:'افزودن فایل کالا',
  inbox_reply:'پاسخ به پیام',inbox_close:'بستن کار کارتابل',
  personnel_shift_delete:'حذف برنامهٔ کاری',personnel_reject:'رد درخواست پرسنلی',personnel_withdraw:'پس گرفتن درخواست',
- personnel_punch:'ثبت تردد',personnel_holiday_calendar:'تنظیم تقویم کاری',personnel_close_period:'بستن دورهٔ کارکرد',
+ personnel_punch:'ثبت تردد',personnel_punch_edit:'اصلاح ساعت تردد',personnel_holiday_calendar:'تنظیم تقویم کاری',personnel_close_period:'بستن دورهٔ کارکرد',
  personnel_approve_payroll:'تأیید فیش حقوقی',personnel_payroll_edit:'اصلاح فیش حقوقی',
  sales_order_review:'بررسی سفارش فروش',sales_order_finance_review:'بررسی مالی سفارش',sales_order_cancel:'لغو سفارش فروش',
  sales_payment_review:'بررسی پرداخت فروش',sales_rep_enrollment_approve:'تأیید پروندهٔ خریدار',

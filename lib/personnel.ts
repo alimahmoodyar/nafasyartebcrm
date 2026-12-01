@@ -48,6 +48,12 @@ export function presentHr(r:any,a:HrActor,rows:any[]){const d=r.data||{};if(r.ty
 export async function hrAccess(u:Session,id:string){const a=await hrActor(u),rows=await hrRows(),r=findHr(rows,id);if(!hrVisible(r,a,rows))hrFail('پرونده در دسترس نیست.',404);return {a,rows,r};}
 export function range(start:unknown,end:unknown,max=366){const s=sday(start),e=sday(end);if(e<s||(Date.parse(e)-Date.parse(s))/86400000>=max)hrFail('بازه تاریخ معتبر نیست.');return {start:s,end:e};}
 export function clock(v:unknown){const s=sreq(v,5);if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(s))hrFail('ساعت معتبر لازم است.');return s;}
+function punchTime(value:unknown,day:string){
+ const at=timestamp(value),instant=Date.parse(at);
+ if(instant>Date.now()||instant<Date.parse(day+'T00:00:00+03:30')||instant>=Date.parse(addDay(day,2)+'T00:00:00+03:30'))
+  hrFail('زمان تردد نسبت به روز کاری معتبر نیست.');
+ return at;
+}
 export function timestamp(v:unknown){const s=sreq(v,40);if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(s)||!Number.isFinite(Date.parse(s)))hrFail('زمان با منطقه زمانی لازم است.');sday(s.slice(0,10));return new Date(s).toISOString();}
 export function scheduled(rows:any[],mid:string,day:string){const assignments=rows.filter(r=>r.type==='hr_assignment'&&r.data.memberId===mid&&r.data.start<=day&&r.data.end>=day);if(assignments.length!==1)hrFail('برنامه کاری یکتا برای '+day+' لازم است.');let shiftId=assignments[0].data.shiftId;const changes=rows.filter(r=>r.type==='hr_request'&&r.data.memberId===mid&&r.data.kind==='shift'&&r.data.state==='approved'&&r.data.start<=day&&r.data.end>=day);if(changes.length)shiftId=changes[changes.length-1].data.shiftId;let d=findHr(rows,shiftId,'hr_shift').data;if(d.dayRules){const rule=d.dayRules.find((r:any)=>r.weekday===new Date(day+'T12:00:00Z').getUTCDay());if(!rule)hrFail('برنامه روز ناقص است.');d={...d,...rule,weekdays:rule.working?[rule.weekday]:[],breakMinutes:rule.paidBreak?0:rule.breakMinutes};}const location=rows.find(r=>r.type==='hr_employee'&&r.data.memberId===mid)?.data.location||'';const working=calendarWorking(rows,day,shiftId,d.weekdays.includes(new Date(day+'T12:00:00Z').getUTCDay()),d.holidays.includes(day),location);const start=Date.parse(day+'T'+d.startTime+':00+03:30'),end=Date.parse((d.endTime<=d.startTime?addDay(day,1):day)+'T'+d.endTime+':00+03:30');return {start,end,minutes:working?(end-start)/60000-d.breakMinutes:0,breakMinutes:d.breakMinutes,working,shiftId};}
 export function shiftClock(day:string,time:string,s:{start:number}){let t=Date.parse(day+'T'+time+':00+03:30');if(t<s.start)t+=86400000;return t;}
@@ -137,7 +143,7 @@ export async function applyPersonnel(u:Session,b:any){
  const isType=(t:string)=>{if(!old||type!==t)hrFail('نوع پرونده معتبر نیست.')};
  const independent=()=>{if(d.memberId===a.id||d.createdBy===u.userId)hrFail('تهیه‌کننده یا صاحب پرونده نمی‌تواند تأییدکننده باشد.',403)};
  const put=(r:any,data:any)=>changes.push({...r,data});
- const history=(prev:any,data:any)=>{if((prev?.history||[]).length>=500)hrFail('سقف تاریخچه پرونده پر شده است؛ پرونده جایگزین بسازید.');return ({...data,history:[...(prev?.history||[]),{at:now,actor:u.userId,name:u.name,mode,notes:note,state:data.state,...(['employee','contract_save','contract_finalize','contract_edit'].includes(mode)&&prev?{previous:{...prev,history:undefined}}:{})}]});};
+ const history=(prev:any,data:any)=>{if((prev?.history||[]).length>=500)hrFail('سقف تاریخچه پرونده پر شده است؛ پرونده جایگزین بسازید.');return ({...data,history:[...(prev?.history||[]),{at:now,actor:u.userId,name:u.name,mode,notes:note,state:data.state,...(mode==='punch_edit'?{previousAt:prev.at,newAt:data.at}:{}),...(['employee','contract_save','contract_finalize','contract_edit'].includes(mode)&&prev?{previous:{...prev,history:undefined}}:{})}]});};
  if(mode==='pay'&&old?.data.engine==='contract-v2')hrFail('پرداخت این فیش باید از گزارش موفق بانک تطبیق داده شود؛ قالب بانک هنوز پیکربندی نشده است.',409);
  if((payrollModes as readonly string[]).includes(mode)||mode==='approve_payroll'&&old?.data.engine==='contract-v2'){
   const period=old?.type==='hr_period'?old:rows.find(r=>r.id===old?.data.periodId&&r.type==='hr_period');
@@ -282,7 +288,22 @@ export async function applyPersonnel(u:Session,b:any){
  }else if(mode==='ruling'||mode==='document'){
   role('hr');type=mode==='ruling'?'hr_ruling':'hr_document';const mid=member(sreq(b.memberId));emp(mid);d={memberId:mid,title:sreq(b.title,200),text:sreq(b.text,12000),state:'draft',effective:sday(b.effective),acknowledgedAt:''};if(mode==='ruling'){assertUnlocked(rows,mid,d.effective,'9999-12-31');if(rows.some(r=>r.type===type&&r.data.memberId===mid&&r.data.effective===d.effective&&r.data.state!=='rejected'))hrFail('حکم با این تاریخ اثر وجود دارد.');d={...d,monthlyBase:money(b.monthlyBase),monthlyAllowance:money(b.monthlyAllowance),overtimeHourly:money(b.overtimeHourly),policyId:findHr(rows,sreq(b.policyId),'hr_policy').id};if(findHr(rows,d.policyId).data.state!=='published')hrFail('قواعد حقوق ابتدا باید تأیید و منتشر شوند.');}
  }else if(mode==='punch'){
-  role('hr');type='hr_punch';const mid=member(sreq(b.memberId));emp(mid);const day=sday(b.day);assertUnlocked(rows,mid,day,day);const at=timestamp(b.at);if(Date.parse(at)>Date.now()||Date.parse(at)<Date.parse(day+'T00:00:00+03:30')||Date.parse(at)>=Date.parse(addDay(day,2)+'T00:00:00+03:30'))hrFail('زمان تردد نسبت به روز کاری معتبر نیست.');if(!['in','out'].includes(b.direction))hrFail('نوع تردد معتبر نیست.');const previous=rows.filter(r=>r.type===type&&r.data.memberId===mid).sort((x,y)=>x.data.at.localeCompare(y.data.at)).at(-1);if(previous&&(at<=previous.data.at||previous.data.direction===b.direction)||!previous&&b.direction!=='in')hrFail('ترتیب ورود و خروج معتبر نیست؛ برای سابقه قدیمی درخواست اصلاح ثبت کنید.');if(previous&&Date.parse(at)-Date.parse(previous.data.at)<60000)hrFail('تردد تکراری در فاصله کمتر از یک دقیقه.');d={memberId:mid,day,at,direction:b.direction,location:emp(mid).data.location,source:'manual',reference:sreq(b.reference,200),state:'published'};
+  role('hr');type='hr_punch';const mid=member(sreq(b.memberId));emp(mid);const day=sday(b.day);assertUnlocked(rows,mid,day,day);const at=punchTime(b.at,day);if(!['in','out'].includes(b.direction))hrFail('نوع تردد معتبر نیست.');const previous=rows.filter(r=>r.type===type&&r.data.memberId===mid).sort((x,y)=>x.data.at.localeCompare(y.data.at)).at(-1);if(previous&&(at<=previous.data.at||previous.data.direction===b.direction)||!previous&&b.direction!=='in')hrFail('ترتیب ورود و خروج معتبر نیست؛ برای سابقه قدیمی درخواست اصلاح ثبت کنید.');if(previous&&Date.parse(at)-Date.parse(previous.data.at)<60000)hrFail('تردد تکراری در فاصله کمتر از یک دقیقه.');d={memberId:mid,day,at,direction:b.direction,location:emp(mid).data.location,source:'manual',reference:sreq(b.reference,200),state:'published'};
+ }else if(mode==='punch_edit'){
+  role('hr');isType('hr_punch');
+  if(d.memberId===a.id)hrFail('برای اصلاح ساعت تردد خودتان، درخواست اصلاح ثبت کنید.',403);
+  assertUnlocked(rows,d.memberId,d.day,d.day);
+  if(rows.some(r=>r.type==='hr_request'&&r.data.memberId===d.memberId&&r.data.kind==='correction'&&r.data.state==='approved'&&r.data.start<=d.day&&r.data.end>=d.day))
+   hrFail('کارکرد این روز بر اساس درخواست اصلاح تأییدشده محاسبه می‌شود. آن درخواست را تعیین تکلیف کنید.',409);
+  const from=Date.parse(d.at),at=punchTime(b.at,d.day),to=Date.parse(at);
+  if(from===to)hrFail('ساعت جدید باید با ساعت فعلی متفاوت باشد.');
+  const crossesPunch=rows.some(r=>{
+   if(r.type!=='hr_punch'||r.id===id||r.data.memberId!==d.memberId)return false;
+   const other=Date.parse(r.data.at);
+   return other===to||(other>Math.min(from,to)&&other<Math.max(from,to));
+  });
+  if(crossesPunch)hrFail('ساعت جدید با تردد دیگری تداخل دارد یا ترتیب ترددها را تغییر می‌دهد.',409);
+  d={...d,originalAt:d.originalAt||d.at,at};
  }else if(mode==='request'){
   type='hr_request';const mid=member(b.memberId||a.id);if(mid!==a.id)role('hr');const e=emp(mid);if(!Object.hasOwn(personnelKinds,b.kind))hrFail('نوع درخواست معتبر نیست.');d={memberId:mid,kind:b.kind,title:personnelKinds[b.kind],description:note,state:financialKinds.includes(b.kind)||b.kind==='certificate'?'hr':b.kind==='shift'&&b.substituteId?'substitute':'manager',due:addDay(dayAt(),2)};
   if(['leave','mission','correction','overtime','shift'].includes(b.kind)){

@@ -1,0 +1,9 @@
+.service-contract-print {width:min(48rem,94vw);max-height:90vh;padding:2rem;color:#192539;background:white;border:1px solid #ccd5de;border-radius:1rem}
+.service-contract-print::backdrop {background:#16263b80}
+.service-contract-terms {white-space:pre-wrap;overflow-wrap:anywhere;line-height:2}
+.service-contract-print footer {display:flex;justify-content:space-between;margin-top:3rem;padding-bottom:3rem;break-inside:avoid}
+@media print {
+ body:has(.service-contract-print)>:not(.service-contract-print),.service-contract-print nav {display:none!important}
+ .service-contract-print[open] {position:static;inset:auto;display:block;width:auto;height:auto;max-height:none;max-width:none;overflow:visible;margin:0;padding:0;border:0}
+ .service-contract-print::backdrop {background:transparent}
+}

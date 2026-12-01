@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useId,useState} from 'react';
+import {useId,useState} from 'react';
 import {Activity,Bell,CalendarDays,CalendarPlus,CalendarRange,ChartColumn,ChartNoAxesCombined,ChevronLeft,ClipboardCheck,ContactRound,CreditCard,FilePlus,Files,Flag,FolderOpen,Funnel,History,Inbox,ListChecks,MapPin,Package,Phone,QrCode,Receipt,RotateCcw,Settings,Tag,Target,UserCheck,Users,Wallet,type LucideIcon} from 'lucide-react';
 import {searchBuyers} from '@/lib/buyer-search';
 import {canAccessSection} from '@/lib/navigation-access';
@@ -52,6 +52,9 @@ type Props={
 
 const routeKey=(section:string,target='')=>section+'|'+target;
 const listedRoutes=new Set(tools.map(tool=>routeKey(tool.section,tool.target)));
+// Keep the filter when returning from a tool in the current page. A new page
+// load starts with all tools visible, even if an old browser filter was saved.
+let lastSearch:{scope:string;value:string}|undefined;
 
 function WorkRows({work,onNavigate}:{work:readonly Work[];onNavigate:Props['onNavigate']}){
  return <div className="line-manager-queue">{work.slice(0,5).map(row=><div className="line-manager-job" key={row.id}>
@@ -62,17 +65,12 @@ function WorkRows({work,onNavigate}:{work:readonly Work[];onNavigate:Props['onNa
 
 export function SalesManagerHome({user,profile,work,count,loading,error,limited,onNavigate}:Props){
  const titleId=useId(), toolsId=useId(), searchId=useId();
- const accountSearch='hamnafas-sales-manager-search:'+user.userId+':'+(user.profileReview?'review':'role');
- const [search,setSearch]=useState('');
- useEffect(()=>{
-  try{setSearch(sessionStorage.getItem(accountSearch)||'');}catch{setSearch('');}
- },[accountSearch]);
+ const scope=user.userId+':'+(user.profileReview?'review':'role');
+ const [filter,setFilter]=useState(()=>lastSearch);
+ const search=filter?.scope===scope?filter.value:'';
  function updateSearch(value:string){
-  setSearch(value);
-  try{
-   if(value)sessionStorage.setItem(accountSearch,value);
-   else sessionStorage.removeItem(accountSearch);
-  }catch{}
+  lastSearch=value?{scope,value}:undefined;
+  setFilter(lastSearch);
  }
  const existing=profile.links.filter(link=>!link.taskOnly&&!listedRoutes.has(routeKey(link.section,link.target)))
   .map(link=>({...link,target:link.target||'',icon:CalendarDays}));
@@ -88,7 +86,7 @@ export function SalesManagerHome({user,profile,work,count,loading,error,limited,
    <div className="sales-manager-search" role="search">
     <label className="field" htmlFor={searchId}>جست‌وجوی ابزار<input id={searchId} type="search" maxLength={160} value={search} placeholder="مثلاً رویداد یا قیمت فروش" onChange={event=>updateSearch(event.target.value)}/></label>
     {search&&<button type="button" className="btn" onClick={()=>{updateSearch('');document.getElementById(searchId)?.focus();}}>پاک‌کردن جست‌وجو</button>}
-    <p role="status" className="subtle">{search.trim()&&(displayed.length?displayed.length.toLocaleString('fa-IR')+' ابزار پیدا شد':'ابزاری پیدا نشد.')}</p>
+    <p role="status" className="subtle">{search.trim()&&(displayed.length?displayed.length.toLocaleString('fa-IR')+' از '+available.length.toLocaleString('fa-IR')+' ابزار':'ابزاری پیدا نشد.')}</p>
    </div>
    <div className="line-manager-grid sales-manager-grid">
     {displayed.map(({section,target,title,icon:Icon,...tool})=><button type="button" className="line-manager-tile line-warehouse-tile sales-manager-tile" key={routeKey(section,target)} onClick={()=>onNavigate(section,target)}>

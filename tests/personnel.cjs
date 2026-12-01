@@ -241,6 +241,42 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal(mine.length,1);assert.equal(mine[0].data.direction,'in');assert.equal(mine[0].data.day,today);assert.equal(mine[0].data.at,event.at);
  assert(!(await monthFor(bob)).punches.some(p=>p.id===event.id));
  console.log('PASS synced station entry appears once in the employee profile before exit, including without a shift, and is private to the employee');
+ const correctionDate=duties.addDay(today,-2),entered=correctionDate+'T08:00:00+03:30',exited=correctionDate+'T16:00:00+03:30';
+ const effective=(time)=>new Date(correctionDate+'T'+time+':00+03:30').toISOString();
+ for(const [id,direction,at] of [['old-entry','in',entered],['old-exit','out',exited]])
+  seed(id,'hr_punch',{memberId:colleague.userId.slice(6),day:correctionDate,direction,at:new Date(at).toISOString(),state:'published',source:'station'});
+ seed('station-colleague-assignment','hr_assignment',{memberId:'station-colleague',shiftId:sid,start:correctionDate,end:correctionDate,state:'published'});
+ const rangeQuery='?from='+correctionDate+'&to='+correctionDate;
+ const duration=async()=> (await get(hr,rangeQuery)).data.summaries.find(s=>s.memberId==='station-colleague').worked;
+ assert.equal(await duration(),480);
+ const first={id:crypto.randomUUID(),recordId:'old-entry',mode:'punch_edit',revision:1,at:correctionDate+'T09:00:00+03:30',notes:'Clock corrected from reception log'};
+ for(const account of [colleague,payroll])assert.equal((await post(account,first)).status,403);
+ assert.equal((await post(hr,{...first,notes:'   '})).status,400);
+ assert.equal((await post(hr,{...first,at:correctionDate+'T16:01:00+03:30'})).status,409);
+ assert.equal((await post(hr,first)).status,200);
+ assert.equal((await post(hr,first)).data.repeated,true);
+ assert.equal((await post(hr,{...first,id:crypto.randomUUID()})).status,409);
+ await success(hr,'old-exit','punch_edit',{at:correctionDate+'T15:00:00+03:30'});
+ await success(hr,'old-entry','punch_edit',{at:correctionDate+'T09:15:00+03:30',notes:'Updated source record'});
+ assert.equal(await duration(),345);
+ const corrected=row('old-entry').data;
+ assert.equal(corrected.originalAt,effective('08:00'));
+ assert.equal(corrected.at,effective('09:15'));
+ assert.deepEqual(corrected.history.map(h=>[h.previousAt,h.newAt,h.actor,h.notes]),[
+  [effective('08:00'),effective('09:00'),hr.userId,first.notes],
+  [effective('09:00'),effective('09:15'),hr.userId,'Updated source record'],
+ ]);
+ seed('locked-attendance-correction','hr_period',{start:correctionDate,end:correctionDate,memberIds:['station-colleague'],state:'approved',work:{}});
+ assert.equal((await apply(hr,'old-exit','punch_edit',{at:correctionDate+'T14:00:00+03:30'})).status,409);
+ assert.equal(row('old-exit').data.at,effective('15:00'));
+ const stationAt=new Date(Date.parse(event.at)-1000).toISOString().replace(/\.\d{3}Z$/,'Z');
+ if(duties.dayAt(new Date(stationAt))===today){
+  await success(hr,event.id,'punch_edit',{at:stationAt,notes:'Station clock verification'});
+  assert.equal((await send()).status,200,'Station can safely replay the original payload after attendance correction');
+  assert.equal((await monthFor(colleague)).punches.find(p=>p.id===event.id).data.at,new Date(stationAt).toISOString());
+ }
+ console.log('PASS HR direct time edits, correction history, partial permissions, work summary, locked periods and station replay');
+
  sql.prepare("UPDATE reset_control SET phase='maintenance',internal=0 WHERE id=1").run();assert.equal((await post(alice,{mode:'request',kind:'certificate'})).status,423);assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);
  console.log('Personnel passed: scoped identity/roles, salary and file privacy, no self approval, leave reservation/cancellation/concurrency, tasks, correction, payroll snapshots/tax/loan/partial payment, closed period, rollback/idempotency, MCP, CSRF, training and maintenance.');
 })().catch(e=>{console.error(e);process.exit(1)});

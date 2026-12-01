@@ -40,7 +40,7 @@ async function post(request:Request){
    validateBatchFile(file.name,file.size);
    if(!/\.(pdf|docx?|png|jpe?g|webp)$/i.test(file.name))throw new AccessError('فایل قرارداد باید PDF، Word یا تصویر باشد.',400);
    const body=JSON.parse(input),bytes=await file.arrayBuffer(),hash=await sha256(bytes);
-   id=body.id;
+   id=body.mode==='receive'?body.contractId:body.id;
    result=await applyServiceContract(user,body,{filename:file.name,size:file.size,sha256:hash},async()=>{
     objectKey='service-contract/'+id+'/'+crypto.randomUUID();
     await firmwareBucket().put(objectKey,bytes,{httpMetadata:{contentType:'application/octet-stream'},sha256:hash});

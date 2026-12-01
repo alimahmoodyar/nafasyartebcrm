@@ -1,9 +1,10 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),React=require('react'),{webcrypto}=require('node:crypto');
 const listeners=new Map();const win={addEventListener:(k,fn)=>listeners.set(k,fn),removeEventListener:k=>listeners.delete(k),dispatchEvent:e=>listeners.get(e.type)?.(e),location:{origin:'https://test.local'}};
 const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,postReply=null,calls=[];
+win.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
 const react={...React,useId:()=>':declaration-review:',useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef:init=>{const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect:(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old[j]))effects.push(fn);slots[i]=deps}};
 function leaf(name){return leaves[name]||(leaves[name]=function TestLeaf(){return null})}
-function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});if(n.startsWith('./')||n.includes('components/')||n.startsWith('./')&&/(warehouse-(hub|returns-panel|stock-panel)|personal-home|production-panel|material-flow)\.tsx$/.test(file))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(fs.existsSync(p+'.ts')?p+'.ts':p+'.tsx')},fetch:async (url,options={})=>{calls.push({url,...options});return options.method?postReply||reply:reply},crypto:webcrypto,URL,URLSearchParams,Date,Intl,JSON,Map,Set,BigInt,console,window:win,Event,CustomEvent,localStorage:{getItem:()=>JSON.stringify(['sales','flow','inventory','batch','fulfillment','personnel']),setItem(){}}},{filename:file});return exports;}
+function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});if(n.startsWith('./')||n.includes('components/')||n.startsWith('./')&&/(warehouse-(hub|returns-panel|stock-panel)|personal-home|production-panel|material-flow)\.tsx$/.test(file))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(fs.existsSync(p+'.ts')?p+'.ts':p+'.tsx')},fetch:async (url,options={})=>{calls.push({url,...options});return options.method?postReply||reply:reply},crypto:webcrypto,AbortController,URL,URLSearchParams,Date,Intl,JSON,Map,Set,BigInt,console,window:win,Event,CustomEvent,localStorage:{getItem:()=>JSON.stringify(['sales','flow','inventory','batch','fulfillment','personnel']),setItem(){}}},{filename:file});return exports;}
 
 
 
@@ -25,6 +26,27 @@ function button(t,name){const b=nodes(t).find(n=>n.type==='button'&&text(n).incl
  // A late search cannot repopulate a cleared selection/query.
  nodes(t).find(n=>n.props['aria-label']==='نام شخص').props.onChange({target:{value:'قدیمی'}});t=tree();let resolve;reply={ok:true,json:()=>new Promise(r=>resolve=r)};const pending=nodes(t).find(n=>n.type==='form'&&text(n).includes('جست‌وجوی شخص')).props.onSubmit({preventDefault(){}});await idle();nodes(tree()).find(n=>n.props['aria-label']==='نام شخص').props.onChange({target:{value:'جدید'}});resolve({people:[{id:'stale',name:'Stale person'}],hasMore:false});await pending;await idle();assert.ok(!text(tree()).includes('Stale person'));
  assert.ok(calls.every(c=>!c.method),'Dashboard search/history never writes');
+ button(tree(),'پیگیری درخواست‌های برگشتی من').props.onClick();
+ const report=tree();
+ assert.equal(report.type,leaf('AssetReturnReport'));
+ assert.equal(report.props.accountId,'custodian');
+ report.props.onBack();
+ assert.match(text(tree()),/All asset/);
+ const {AssetReturnReport}=load('components/trace/asset-return-report.tsx');
+ slots=[];effects=[];calls=[];
+ const entry={id:'decl-1',person:'مریم',reason:'عکس ناخوانا',items:['نمایشگر'],returnedAt:'2026-12-01T10:00:00Z',returnCount:1,state:'returned'};
+ reply={ok:true,json:async()=>({records:[entry,{...entry,id:'decl-2',person:'علی',state:'approved'}]})};
+ const reportTree=()=>{cursor=0;return AssetReturnReport(report.props)};
+ reportTree();flush();await idle();let list=reportTree();
+ assert.equal(calls[0].headers['x-asset-account'],'custodian');
+ nodes(list).find(n=>n.type==='input').props.onChange({target:{value:'مریم'}});
+ list=reportTree();assert.match(text(list),/عکس ناخوانا/);assert.doesNotMatch(text(list),/علی/);
+ button(list,'باز کردن درخواست').props.onClick();
+ const detailView=reportTree();assert.equal(detailView.props.initialId,entry.id);
+ detailView.props.onBack();reportTree();flush();await idle();list=reportTree();
+ assert.equal(nodes(list).find(n=>n.type==='input').props.value,'مریم');
+ nodes(list).find(n=>n.type==='select').props.onChange({target:{value:'approved'}});
+ assert.match(text(reportTree()),/درخواستی با این مشخصات پیدا نشد/);
  const {AssetDeclarationsPanel}=load('components/trace/asset-declarations-panel.tsx');
  slots=[];effects=[];calls=[];listeners.clear();
  const first={id:'decl-1',revision:2,updated:'2026-11-25T09:00:00Z',files:[],data:{memberId:'alice',memberName:'First employee',state:'submitted',items:[],noAssets:true}};

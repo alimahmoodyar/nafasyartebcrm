@@ -14,6 +14,7 @@ samplePdf+='xref\n0 7\n0000000000 65535 f \n'+pdfOffsets.map(offset=>String(offs
  const entry=path.join(out,'fixture.tsx');fs.writeFileSync(entry,String.raw`
 import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';import {BoothIntakeLink} from '${root.replaceAll('\\','/')}/components/trace/booth-intake-link.tsx';import {EventDirectory} from '${root.replaceAll('\\','/')}/components/trace/event-directory.tsx';import '${root.replaceAll('\\','/')}/app/events/events.css';
 import {ProjectDailyWork} from '${root.replaceAll('\\','/')}/components/trace/project-daily-work.tsx';
+import {ServiceContractsPanel} from '${root.replaceAll('\\','/')}/components/trace/service-contracts-panel.tsx';
 import {DailyWorkPanel} from '${root.replaceAll('\\','/')}/app/admin/daily-work/daily-work-panel.tsx';
 import {BrowserQRCodeReader} from '${root.replaceAll('\\','/')}/node_modules/@zxing/browser/esm/index.js';
 import {DecodeHintType} from '${qrDecoderDir.replaceAll('\\','/')}/esm/index.js';
@@ -124,6 +125,48 @@ button('ثبت پایان و موقعیت').click();
 await wait(()=>document.querySelector('.hr-field-work [role="status"]')?.textContent?.includes('تأیید مدیر'));
 const fieldWrites=calls.filter(c=>c.body?.mode==='field_start'||c.body?.mode==='field_end');
 check(fieldWrites.length===2&&fieldWrites[0].body.revision===1&&fieldWrites[1].body.revision===2&&fieldWrites.every(c=>c.body.position.latitude===35.7461),'Start and finish send a fresh GPS point for the exact record revision');
+const realAttendanceFetch=window.fetch;
+const punch:any={id:'ui-entry',revision:4,type:'hr_punch',reviewers:[],data:{memberId:'attendance-worker',day:'2026-11-30',direction:'in',at:'2026-11-30T04:30:00Z',state:'published',history:[]}};
+let attendanceRole='hr',attendanceWrite:any;
+window.fetch=async(input,options={})=>{
+ const attendancePath=new URL(String(input),location.origin).pathname;
+ if(attendancePath==='/api/personnel/onboarding')return Response.json({people:[]});
+ if(attendancePath!=='/api/personnel')return realAttendanceFetch(input,options);
+ if(options.method==='POST'){
+  attendanceWrite=JSON.parse(String(options.body));
+  const previousAt=punch.data.at,newAt=new Date(attendanceWrite.at).toISOString();
+  punch.revision++;punch.data.at=newAt;punch.data.originalAt=previousAt;
+  punch.data.history.push({mode:'punch_edit',at:'2026-11-30T10:00:00Z',name:'مسئول اداری نمونه',notes:attendanceWrite.notes,previousAt,newAt});
+  return Response.json({saved:true,id:punch.id});
+ }
+ return Response.json({accountId:'local:attendance-admin',me:'attendance-admin',roles:[attendanceRole],start:'2026-11-01',end:'2026-11-30',today:'2026-11-30',records:[punch,{id:'employee-report',type:'hr_employee',data:{memberId:'attendance-worker',name:'کارمند نمونه',state:'active'},reviewers:[]}],members:[{id:'attendance-worker',name:'کارمند نمونه'}],summaries:[],balances:[],contractAlerts:[],device:{message:'تردد ثبت‌شده'}});
+};
+const attendanceErrors:string[]=[];
+const attendanceError=(event:ErrorEvent)=>attendanceErrors.push(event.message);
+window.addEventListener('error',attendanceError);
+app.render(<PersonnelPanel key="admin-attendance" targetId="hr-admin:"/>);
+const openAttendance=await wait(()=>button('گزارش تردد و کارکرد')).catch(()=>{throw Error('Missing HR attendance button: '+attendanceErrors.join(', ')+' '+document.body.textContent?.slice(0,800))});
+openAttendance.click();
+await wait(()=>button('اصلاح ساعت')).catch(()=>{throw Error('Missing attendance report: '+attendanceErrors.join(', ')+' '+document.body.textContent?.slice(0,800))});
+(await wait(()=>button('اصلاح ساعت'))).click();
+const timeInput=await wait(()=>document.querySelector<HTMLInputElement>('[role="dialog"] input[type="time"]'));
+check(timeInput.value==='08:00:00'||timeInput.value==='08:00','Existing punch prefills Tehran time');
+Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(timeInput,'08:30');
+timeInput.dispatchEvent(new Event('input',{bubbles:true}));
+const reasonInput=await wait(()=>document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea'));
+Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(reasonInput,'طبق دفتر ورود شرکت');
+reasonInput.dispatchEvent(new Event('input',{bubbles:true}));
+button('تأیید و ثبت').click();
+await wait(()=>attendanceWrite&&document.body.textContent?.includes('ساعت قبلی')&&document.body.textContent?.includes('طبق دفتر ورود شرکت'));
+check(attendanceWrite.mode==='punch_edit'&&attendanceWrite.recordId==='ui-entry'&&attendanceWrite.revision===4&&attendanceWrite.at==='2026-11-30T08:30:00+03:30','Report edits only the chosen revision with the reason and Tehran time');
+(await wait(()=>button('بازگشت به مسئول اداری'))).click();
+await wait(()=>button('گزارش تردد و کارکرد'));
+attendanceRole='payroll';
+app.render(<PersonnelPanel key="readonly-attendance" targetId="management:attendance"/>);
+await wait(()=>document.querySelector('tbody')?.textContent?.includes('کارمند نمونه'));
+check(!button('اصلاح ساعت'),'Payroll attendance stays read-only');
+window.removeEventListener('error',attendanceError);
+window.fetch=realAttendanceFetch;
 app.render(<ProjectDailyWork workersOnly targetId="project-daily:build:project-1:work-1"/>);
 await wait(()=>button('ثبت نتیجه کار روزانه'));
 check(!document.body.textContent?.includes('کار مجاور'),'Only the chosen daily-work record opens');
@@ -302,6 +345,7 @@ function SalesManagerFixture(){
    <EmployeeHome user={{...managerIdentity,assignedWorkspaces:managerWorkspaces}} apps={[]} onNavigate={(section,destination='')=>{managerRoutes.push([section,destination]);setTarget(destination||section);}}/>}
  </LayoutAccountProvider>;
 }
+sessionStorage.setItem('hamnafas-sales-manager-search:'+managerIdentity.userId+':role','رویداد');
 app.render(<SalesManagerFixture/>);
 const salesToolSearch=()=>document.querySelector<HTMLInputElement>('.sales-manager-search input')!;
 const salesTiles=()=>Array.from(document.querySelectorAll<HTMLButtonElement>('.sales-manager-tile'));
@@ -343,7 +387,8 @@ button('پاک‌کردن جست‌وجو').click();
 await wait(()=>salesTiles().length===29);
 check(document.documentElement.scrollWidth<=innerWidth+1,'The searchable manager home fits on mobile');
 
-const previewManager={...managerIdentity,userId:'local:admin',profileReview:{id:'sales-manager',title:'مدیر فروش'}};
+const previewManager={...managerIdentity,userId:'local:admin',permissions:{...managerIdentity.permissions,supplyRoles:['sales'],manualPrograms:[...new Set(salesManagerProfile.links.map(link=>link.section))]},profileReview:{id:'sales-manager',title:'مدیر فروش'}};
+sessionStorage.setItem('hamnafas-sales-manager-search:'+previewManager.userId+':review','رویداد');
 window.fetch=async(input,options={})=>{
  const url=new URL(String(input),location.origin);
  if(url.pathname==='/api/role-profiles')return Response.json({activeProfile:'sales-manager',profile:salesManagerProfile,work:[],unverified:[],personalPreview:false});
@@ -460,6 +505,17 @@ const finishRemoval=await wait(()=>button('تکمیل حذف از این مرو�
 finishRemoval.click();await wait(()=>document.querySelector('[role=status]')?.textContent?.includes('حذف شد'));
 check(removedStation&&!Array.from(document.querySelectorAll('article')).some(card=>card.textContent?.includes(activeStation.name)),'Selected station disappears after retry');
 check(await new Promise<boolean>(resolve=>{const open=indexedDB.open('hamnafas-attendance-station');open.onsuccess=()=>{const db=open.result,tx=db.transaction(['station','people']);const conn=tx.objectStore('station').count(),people=tx.objectStore('people').count();tx.oncomplete=()=>{db.close();resolve(!conn.result&&!people.result)};};}),'Removal frees this browser and clears its face templates');
+window.fetch=priorFetch;
+const signedCopy={number:'HS-000132',agentId:'paper-agent',agentName:'نماینده نمونه',startsOn:'2026-01-01',endsOn:'2027-01-01',terms:'متن مصوب برای امضا',paperState:'issued',state:'active'};
+window.fetch=async (input,options)=>String(input).startsWith('/api/after-sales/contracts')?Response.json({rights:{ownAgent:'paper-agent',manage:false},agents:[{id:'paper-agent',name:signedCopy.agentName,currentContractId:'paper-id',active:true}],contracts:[{id:'paper-id',data:signedCopy,status:{state:'awaiting_signature'}}]}):priorFetch(input,options);
+app.render(<ServiceContractsPanel/>);
+(await wait(()=>button('نسخهٔ چاپی قرارداد'))).click();
+const printDialog=await wait(()=>document.querySelector<HTMLDialogElement>('dialog.service-contract-print[open]'));
+check(printDialog.textContent?.includes(signedCopy.number)&&printDialog.textContent?.includes(signedCopy.terms)&&printDialog.textContent?.includes(signedCopy.agentName),'Representative print copy keeps contract number, terms and identity');
+let printInvoked=false;window.print=()=>{printInvoked=true};
+printDialog.querySelector<HTMLButtonElement>('button')!.click();check(printInvoked,'Print action opens browser printing');
+Array.from(printDialog.querySelectorAll('button')).find(b=>b.textContent==='بازگشت')!.click();
+await wait(()=>!document.querySelector('dialog.service-contract-print')&&button('امضا کردم و پست کردم'));
 window.fetch=priorFetch;
 document.getElementById('result')!.textContent=JSON.stringify({passed:true,width:innerWidth,layouts,reviewWidth:frame.width,readCalls:calls.filter(c=>c.method==='GET').length,postCount:written.length});await nativeFetch('/done',{method:'POST'});
 })().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});

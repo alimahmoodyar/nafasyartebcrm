@@ -70,6 +70,25 @@ function checkPhotos(items:any[],r:any,rows:any[],required=true){
  if(used.size>40)assetFail('حداکثر چهل عکس در هر اعلام مجاز است.');
 }
 export async function readAssetDeclarations(u:Session,q:URLSearchParams){
+ if(q.get('report')==='myReturns'){
+  if(!(await assetActor(u)).custodian)assetFail('گزارش برگشت درخواست‌ها فقط برای اموالدار است.',403);
+  const page=Number(q.get('page')||1),status=q.get('status')||'',term=text(q.get('q'),150);
+  if(!Number.isSafeInteger(page)||page<1||page>1000000||!['','draft','returned','submitted','approved'].includes(status))assetFail('فیلتر یا صفحه گزارش معتبر نیست.');
+  const result=await storage().prepare(`SELECT d.id,d.data,MAX(json_extract(h.value,'$.at')) AS returnedAt,COUNT(*) AS returnCount
+   FROM flow_entities d JOIN json_each(d.data,'$.history') h
+   WHERE d.type='asset_declaration' AND json_extract(d.data,'$.state')<>'withdrawn'
+    AND json_extract(h.value,'$.mode')='return' AND json_extract(h.value,'$.actor')=?
+    AND (?='' OR json_extract(d.data,'$.state')=?)
+    AND (?='' OR instr(json_extract(d.data,'$.memberName'),?)>0 OR EXISTS(
+     SELECT 1 FROM json_each(d.data,'$.items') i WHERE instr(json_extract(i.value,'$.name'),?)>0))
+   GROUP BY d.id ORDER BY returnedAt DESC,d.id LIMIT 31 OFFSET ?`).bind(u.userId,status,status,term,term,term,(page-1)*30).all<{id:string;data:string;returnedAt:string;returnCount:number}>();
+  const records=result.results.slice(0,30).map(row=>{
+   const d=JSON.parse(row.data),latest=d.history.filter((event:{mode:string;actor:string})=>event.mode==='return'&&event.actor===u.userId).at(-1);
+   return {id:row.id,person:d.memberName,items:(d.items||[]).map((item:{name:string})=>item.name).filter(Boolean),
+    noAssets:!!d.noAssets,state:d.state,returnedAt:row.returnedAt,reason:latest.notes,returnCount:row.returnCount};
+  });
+  return {accountId:u.userId,records,hasMore:result.results.length>30};
+ }
  const {a,rows,members}=await context(u),review=q.get('review')==='true';if(review&&!a.custodian)assetFail('بررسی اعلام‌ها فقط برای اموالدار است.',403);
  if(q.has('assetSearch')){if(!a.custodian)assetFail('جست‌وجوی دفتر اموال فقط برای اموالدار است.',403);const term=text(q.get('assetSearch'),100).toLocaleLowerCase();return {accountId:u.userId,assets:term?rows.filter(r=>r.type==='asset_item'&&r.data.lifecycle!=='disposed'&&(r.data.code+' '+r.data.name+' '+(r.data.serial||'')).toLocaleLowerCase().includes(term)).slice(0,30).map(r=>({id:r.id,revision:r.revision,name:r.data.name,code:r.data.code,holderName:r.data.holderName,holderKind:r.data.holderKind,holderId:r.data.holderId})):[]};}
  const reviewStates=q.get('queue')==='true'?['submitted']:['submitted','returned','approved'];

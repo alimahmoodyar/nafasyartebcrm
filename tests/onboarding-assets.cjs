@@ -127,6 +127,22 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
  result=await call(custodian,op('return',{recordId:record.id,revision:record.revision,notes:'Check second photo'}));assert.equal(result.status,200);record=(await result.json()).record;assert.equal(record.data.state,'returned');await load('lib/asset-declaration-tasks.ts').syncDeclarationTasks();assert.ok(sql.prepare("SELECT id FROM duty_runs WHERE template_id='asset-declarations' AND assignee=? AND state='open'").get(mid),'return routed to self');
  assert.ok(!(await (await read(custodian,'?review=true&queue=true')).json()).records.some(r=>r.id===record.id));
  const returnedTask=(await inbox(staff)).find(t=>t.data.sourceId===record.id&&t.state==='open');
+ const returnedReport=async user=>(await (await read(user,'?report=myReturns')).json()).records;
+ const reportRow=async ()=>(await returnedReport(custodian)).find(r=>r.id===record.id);
+ assert.equal((await read(staff,'?report=myReturns')).status,403);
+ assert.equal((await returnedReport({...newCustodian,permissions:preview.after})).length,0);
+ assert.equal((await reportRow()).reason,'Check second photo');
+ assert.equal((await reportRow()).state,'returned');
+ const datedCopy=sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) SELECT ?,type,json_set(data,'$.memberName',?),revision,created,updated FROM flow_entities WHERE id=?");
+ sql.exec('SAVEPOINT report_pages');
+ try{
+  for(let i=0;i<31;i++)datedCopy.run(crypto.randomUUID(),'Page fixture',record.id);
+  const readPage=async page=>(await (await read(custodian,'?report=myReturns&q=Page&status=returned&page='+page)).json());
+  const first=await readPage(1),second=await readPage(2);
+  assert.equal(first.records.length,30);assert.equal(first.hasMore,true);
+  assert.equal(second.records.length,1);assert.equal(second.hasMore,false);
+  assert.ok(!first.records.some(r=>r.id===second.records[0].id));
+ }finally{sql.exec('ROLLBACK TO report_pages; RELEASE report_pages');}
  assert.ok(returnedTask,'The original employee sees the correction without custodian rights.');
  assert.equal(returnedTask.data.sourceSection,'personnel');
  assert.equal((await (await read(staff,'?id='+record.id)).json()).records[0].data.reviewNotes,'Check second photo');
@@ -151,12 +167,14 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
  result=await call(staff,op('save',{recordId:record.id,revision:record.revision,items:removeFromLast}));assert.equal(result.status,200);
  record=(await result.json()).record;
  assert.equal((await downloadPhoto(removeId)).status,404);
+ assert.equal((await reportRow()).state,'draft');
  result=await upload(staff,record,record.data.items.length);assert.equal(result.status,200);
  record=(await result.json()).record;
  result=await call(staff,op('submit',{recordId:record.id,revision:record.revision,items:record.data.items,holderConfirmed:true}));assert.equal(result.status,200);record=(await result.json()).record;
  assert.ok((await (await read(custodian,'?review=true&queue=true')).json()).records.some(r=>r.id===record.id));
  assert.equal((await read(other,'?review=true&queue=true')).status,403);
  const multiKeeper={...newCustodian,permissions:preview.after};
+ assert.equal((await reportRow()).state,'submitted');
  const isOpenReview=t=>t.data.sourceId===record.id&&t.state==='open';
  assert.equal((await inbox(multiKeeper,'custodian')).filter(isOpenReview).length,1);
  assert.ok(!(await inbox(multiKeeper,'personal')).some(isOpenReview));
@@ -183,6 +201,7 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
  result=await call(custodian,approveDecl);assert.equal(result.status,200,await result.clone().text());record=(await result.json()).record;assert.equal(record.data.approvedItems.length,2);assert.equal(record.data.state,'approved');const official=record.data.approvedItems.map(v=>row(v.assetId));for(const a of official){assert.equal(a.data.holderId,mid);assert.equal(a.data.holderKind,'employee');assert.equal(a.data.registrationBasis,'opening_inventory');assert.equal(a.data.handedDay,'');assert.equal(a.data.history[0].mode,'opening_inventory');}assert.notEqual(official[0].data.code,official[1].data.code);assert.equal(record.data.approvedItems[0].copies,2);assert.equal(row(newPhoto).data.purpose,'asset_photo');assert.equal(row(fileId).data.purpose,'declaration_photo');
  assert.deepEqual(record.data.items.map(v=>v.existingCode),['002877','AM-009998'],'Employee label text survives approval for audit.');
  const completedId=record.id;
+ assert.equal((await reportRow()).state,'approved');
  assert.ok(!(await (await read(custodian,'?review=true&queue=true')).json()).records.some(r=>r.id===completedId));
  assert.equal((await (await read(custodian,'?review=true&queue=true&id='+completedId)).json()).records[0].data.groupId,record.data.groupId);
  assert.equal((await (await read(staff)).json()).records.find(r=>r.id===completedId).data.state,'approved');

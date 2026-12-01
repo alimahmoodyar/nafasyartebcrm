@@ -173,7 +173,7 @@ export async function syncPunch(request:Request,b:any){
   const existing=await db.prepare('SELECT type,data FROM flow_entities WHERE id=?').bind(id).first<{type:string;data:string}>();
   if(!existing)return false;
   const d=JSON.parse(existing.data);
-  if(existing.type!=='hr_punch'||d.stationId!==row.id||d.memberId!==memberId||d.at!==at||(automatic?!d.automatic:d.direction!==event.direction||d.automatic))fail('شناسه تردد با رکورد دیگری تداخل دارد.',409);
+  if(existing.type!=='hr_punch'||d.stationId!==row.id||d.memberId!==memberId||(d.originalAt||d.at)!==at||(automatic?!d.automatic:d.direction!==event.direction||d.automatic))fail('شناسه تردد با رکورد دیگری تداخل دارد.',409);
   return {saved:true,id,repeated:true,...(automatic?{direction:d.direction}:{})};
  };
  const replay=await checkExisting();if(replay)return replay;
@@ -192,8 +192,8 @@ export async function syncPunch(request:Request,b:any){
  const employee=await db.prepare(`SELECT id,revision FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.state')='active' AND json_extract(data,'$.start')<=? AND coalesce(nullif(json_extract(data,'$.end'),''),?)>=? LIMIT 2`).bind(memberId,day,day,day).all<{id:string;revision:number}>();
  if(employee.results.length!==1)fail('پروندهٔ فعال و یکتای پرسنلی برای این روز پیدا نشد.',409);
  const before=new Date(Date.parse(at)-59999).toISOString(),after=new Date(Date.parse(at)+59999).toISOString();
- const nearby=`SELECT 1 FROM flow_entities WHERE ${punchForMember} AND json_extract(data,'$.at') BETWEEN ? AND ?`;
- if(await db.prepare(nearby+' LIMIT 1').bind(memberId,before,after).first())fail('تردد دیگری در فاصله کمتر از یک دقیقه ثبت شده است.',409);
+ const nearby=`SELECT 1 FROM flow_entities WHERE ${punchForMember} AND (json_extract(data,'$.at') BETWEEN ? AND ? OR json_extract(data,'$.originalAt') BETWEEN ? AND ?)`;
+ if(await db.prepare(nearby+' LIMIT 1').bind(memberId,before,after,before,after).first())fail('تردد دیگری در فاصله کمتر از یک دقیقه ثبت شده است.',409);
  const lockArgs=[day,day,memberId,memberId];
  if(await db.prepare(closedPeriod+' LIMIT 1').bind(...lockArgs).first())fail('کارکرد این دوره بسته شده است؛ واحد اداری باید تردد را بررسی کند.',409);
  const now=new Date().toISOString(),actor=row.id,signature=JSON.stringify(event);
@@ -204,7 +204,7 @@ export async function syncPunch(request:Request,b:any){
   db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND revision=?)
    AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='hr_employee' AND revision=?)
    AND EXISTS(${eligibleFace})
-   AND NOT EXISTS(${closedPeriod}) AND NOT EXISTS(${nearby}) ${automatic?"AND coalesce(("+previousPunch+"),'')=?":''} THEN 1 ELSE 0 END WHERE id=?`).bind(row.id,kind,row.revision,employee.results[0].id,employee.results[0].revision,...faceArgs,...lockArgs,memberId,before,after,...(automatic?[memberId,at,last?.id||'']:[]),id),
+   AND NOT EXISTS(${closedPeriod}) AND NOT EXISTS(${nearby}) ${automatic?"AND coalesce(("+previousPunch+"),'')=?":''} THEN 1 ELSE 0 END WHERE id=?`).bind(row.id,kind,row.revision,employee.results[0].id,employee.results[0].revision,...faceArgs,...lockArgs,memberId,before,after,before,after,...(automatic?[memberId,at,last?.id||'']:[]),id),
   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'hr_punch',?,1,?,?)").bind(id,JSON.stringify(data),now,now),
   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(id,actor,id,'personnel_station_punch',JSON.stringify({memberId,day,at,direction}),now)
  ])}catch(e){

@@ -17,11 +17,13 @@ export async function memberBindings(user:Session):Promise<MemberBinding[]>{
  if(user.isAdmin||user.profileReview||user.mustChangePassword)return [];
  const mid=await memberId(user);
  const assignment=await storage().prepare("SELECT data FROM flow_entities WHERE type='member_role_assignment' AND id=?").bind('member-role-assignment:'+mid).first<{data:string}>();
- if(assignment)return JSON.parse(assignment.data).bindings;
+ const bindings:MemberBinding[]=assignment?JSON.parse(assignment.data).bindings:[];
+ if(!assignment&&hospitalRegistrySpecialist(user))bindings.push({profileId:hospitalSpecialistProfileId});
  const permissions=accessPermissions(user.permissions);
- const bindings:MemberBinding[]=[];
- if(hospitalRegistrySpecialist(user))bindings.push({profileId:hospitalSpecialistProfileId});
- if(mid&&!permissions.hospitalCenterId&&!permissions.salesAgentId&&!permissions.serviceAgentId&&salesManager(user)&&canOpenSection(user,'sales')){
+ const internal=!permissions.hospitalCenterId&&!permissions.salesAgentId&&!permissions.serviceAgentId;
+ // A role assignment can retain the account's existing sales-manager grants.
+ // Its profile list describes only assignments made through that form.
+ if(mid&&internal&&salesManager(user)&&canOpenSection(user,'sales')&&!bindings.some(binding=>binding.profileId===salesManagerProfileId)){
   bindings.push({profileId:salesManagerProfileId});
  }
  return bindings;

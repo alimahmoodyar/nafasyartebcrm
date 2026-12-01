@@ -76,5 +76,33 @@ const expertRevision=agent=>({agentRevision:entity(agent).revision});
  assert.ok(load('lib/reset-contract.ts').resetFlowCatalog.includes('as_service_contract'));
  const tools=load('lib/mcp/tools.ts').tools,readTool=tools.find(t=>t.name==='get_service_contracts'),writeTool=tools.find(t=>t.name==='service_contract_apply');assert.ok(readTool&&writeTool);const mcpRead=await context.run(rep,()=>readTool.run({},base,{}));assert.equal(mcpRead.agents.length,1);
  await assert.rejects(()=>context.run(rep,()=>writeTool.run({id:randomUUID(),confirmed:true,mode:'terminate',data:{contractId:second,revision:entity(second).revision,...expertRevision(agent),day:today,notes:'Forbidden'}},base,{})),/دسترسی|فقط|کارشناس/);
+ const metadata={agentId:otherAgent,...expertRevision(otherAgent),startsOn:today,endsOn:addDay(today,730),notes:'New signed paper workflow'};
+ const generated=await action('renew',{...metadata,contractId:afterReset.result.id,revision:entity(afterReset.result.id).revision,paperKind:'new',terms:'Approved company terms'});
+ const paperId=generated.result.id, paper=()=>entity(paperId).data;
+ assert.match(paper().number,/^HS-[0-9]{6}$/);
+ assert.equal(paper().paperState,'issued');
+ const number=paper().number;
+ const paperArgs=()=>({contractId:paperId,revision:entity(paperId).revision,...expertRevision(otherAgent)});
+ await action('dispatch',paperArgs(),403,rep);
+ await action('dispatch',{...paperArgs(),tracking:'POST-77'},200,other);
+ assert.equal(paper().paperState,'posted');
+ await action('dispatch',paperArgs(),409,other);
+ await action('receive',paperArgs(),400);
+ const objects=new Map();
+ env.BUCKET={put:async(k,v)=>objects.set(k,v),get:async k=>objects.has(k)?{arrayBuffer:async()=>objects.get(k)}:null,delete:async k=>objects.delete(k)};
+ const receipt={mode:'receive',id:randomUUID(),domain:'home',confirmed:true,...paperArgs()};
+ async function uploadReceipt(user){
+  const form=new FormData();form.set('metadata',JSON.stringify(receipt));form.set('file',new File(['signed contract'],'signed.pdf'));
+  return context.run(user,()=>contractsApi.POST(new Request(base+'/api/after-sales/contracts',{method:'POST',headers:{origin:base},body:form})));
+ }
+ assert.equal((await uploadReceipt(other)).status,403);
+ const received=await uploadReceipt(expert);assert.equal(received.status,200,await received.text());
+ assert.equal(paper().paperState,'received');assert.equal(paper().number,number);assert.equal(objects.size,1);
+ assert.equal((await (await uploadReceipt(expert)).json()).repeated,true);assert.equal(objects.size,1);
+ async function download(user){return context.run(user,()=>contractsApi.GET(new Request(base+'/api/after-sales/contracts?file='+paperId)));}
+ assert.equal(await (await download(other)).text(),'signed contract');assert.equal((await download(rep)).status,404);
+ const legacy=await action('renew',{...metadata,contractId:paperId,revision:entity(paperId).revision,...expertRevision(otherAgent),endsOn:addDay(today,900),paperKind:'legacy'});
+ assert.match(entity(legacy.result.id).data.number,/^HS-[0-9]{6}$/);assert.notEqual(entity(legacy.result.id).data.number,number);
+ console.log('PASS generated old/new numbers, scoped posting, required signed file, receipt, retry and download.');
  console.log('PASS service contract expiry: real registration, home-only roles, scoped validity/history, Persian month boundary, persistent shared warning IDs/countdown, overdue retention, no duplicate notices, no manual closure, atomic renewal/termination, inactive representative history, races and HTTP/MCP parity.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

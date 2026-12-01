@@ -314,7 +314,7 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  const activeUser=user=>({...user,permissions:JSON.parse(sql.prepare('SELECT permissions FROM app_members WHERE id=?').get(user.userId.slice(6)).permissions)});
  const {selectedEmployeeWorkspace}=load('components/trace/employee-home-policy.ts');
  const eventApi=load('app/api/events/route.ts'),salesApi=load('app/api/sales/route.ts');
- const verifySalesHome=async(id,hasHome,canManageEvents)=>{
+ const verifySalesHome=async(id,hasHome,canManageEvents,otherRole)=>{
   const token=passwordAuth.newToken();
   sql.prepare('INSERT INTO password_accounts(member_id,username,password_hash,version) VALUES(?,?,?,1)').run(id,id,'unused-by-session');
   sql.prepare('INSERT INTO password_sessions(hash,member_id,version,expires,created) VALUES(?,?,?,?,?)').run(await passwordAuth.digest(token),id,1,'2099-01-01',now);
@@ -322,13 +322,14 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
   try{
    const response=await sessionRoute.GET(),user=await response.json();
    assert.equal(response.status,200,JSON.stringify(user));assert.equal(user.isAdmin,false);
-   const home=selectedEmployeeWorkspace(user);
+   if(otherRole)assert.deepEqual(user.assignedWorkspaces.map(w=>w.id).sort(),[otherRole,'sales-manager'].sort());
+   const home=selectedEmployeeWorkspace(user,otherRole?{accountId:user.userId,id:'sales-manager'}:undefined);
    assert.equal(home?.id,hasHome?'sales-manager':undefined,`Unexpected sales home for ${id}`);
    const events=await eventApi.GET(request('GET','/api/events'));
    if(events.ok)assert.equal((await events.json()).manager,canManageEvents);
    else{assert.equal(events.status,403);assert.equal(canManageEvents,false);}
    if(hasHome){
-    assert.equal(selectedEmployeeWorkspace(user,{accountId:user.userId,id:'previous-role'})?.id,'sales-manager');
+    assert.equal(selectedEmployeeWorkspace(user,{accountId:user.userId,id:'previous-role'})?.id,otherRole?undefined:'sales-manager');
     assert.equal(selectedEmployeeWorkspace(user,{accountId:user.userId,id:'personal'}),undefined);
     assert.ok(home.links.some(link=>link.target==='sales-view:prices'));
     assert.ok(home.links.some(link=>link.section==='build-intake'));
@@ -343,6 +344,16 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  await verifySalesHome('legacy-sales-role',true,true);
  actor('legacy-sales-manager',{salesRoles:['manager'],manualPrograms:['sales','build-intake']});
  await verifySalesHome('legacy-sales-manager',true,true);
+ actor('legacy-sales-with-hr',{salesRoles:['manager'],manualPrograms:['sales','build-intake']});
+ approvedProfileFor('legacy-sales-with-hr','Manager with administrative role');
+ await assignProfile('legacy-sales-with-hr','personnel-hr');
+ await verifySalesHome('legacy-sales-with-hr',true,true,'personnel-hr');
+ const managerPreview=scopePolicy.profileSession(admin,'sales-manager',[]);
+ const {canOpenSection}=load('lib/navigation-access.ts');
+ assert.equal(managerPreview.isAdmin,false);
+ for(const section of ['sales','sales-returns','build-intake','oxygen-capacity','personnel'])
+  assert.ok(canOpenSection(managerPreview,section),'Managers have '+section+' in administrative preview');
+
  actor('sales-manager-without-sales-program',{salesRoles:['manager'],manualPrograms:[]});
  await verifySalesHome('sales-manager-without-sales-program',false,true);
  actor('sales-manager-assistant',{roleAssignment:{roles:['sales_manager_assistant']}});
