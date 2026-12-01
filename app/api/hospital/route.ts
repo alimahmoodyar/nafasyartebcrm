@@ -1,4 +1,6 @@
 import {hospitalRegistrySpecialist} from '@/lib/hospital-registry-policy';
+import {recordDailyForm} from '@/lib/daily-work';
+import {dailyWorkFormKey} from '@/lib/daily-work-contract';
 import {memberBindings} from '@/lib/member-cartable';
 import type {Session} from '@/lib/permissions';
 import {googleMapLocationLink,hospitalPoint} from '@/lib/hospital-location';
@@ -229,6 +231,7 @@ export async function POST(request:Request){try{
   need(own);const f=await get(hreq(b.formId),'hospital_form',true);if(f.data.state!=='published'||f.data.audience==='technician')fail('فرم منتشرشده مرکز معتبر لازم است.');const checked=qualityValues(f.data.fields,b.values);put(id,'hospital_check',{centerId:f.data.centerId,assetId:f.data.assetId,formId:f.id,formVersion:f.data.version,title:f.data.title,fields:f.data.fields,values:checked.values,failed:checked.failed,notes:htext(b.notes||''),submittedBy:u.userId,name:u.name,at:now});
  }else fail('عملیات ناشناخته است.');
  await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'hospital_action',?,?,?,1)").bind(id,signature,u.userId,now),...checks,...stmts,...holdChecks(db,id,touched),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,b.requestId||b.jobId||b.assetId||b.centerId||id,'hospital_'+mode,signature,now)]);
+ if(mode==='complete')await recordDailyForm(db,u,dailyWorkFormKey('service',b.jobId),false).catch(()=>{});
  const result={saved:true,id,...savedLocation(mode,b,id)};
  if(mode==='center_message')return json(result);
  try{await scanHospitalMaintenance(mode==='pm_scan'?'requested':'interactive');await syncHospitalTasks();if(mode==='pm_scan')await tickDuties(new Date(),'hospital-monitor');}catch{return json({...result,followupPending:true});}

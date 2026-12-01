@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {Referral} from './event-controls';
 import {SolarDate} from './solar-date';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
+import {useWorkspaceBack} from './program-workspace';
 import type {VisitData} from '@/lib/exhibition-visits';
 
 const blank:VisitData={person:'',phone:'',city:'',company:'',position:'',specialty:'',roles:'',subject:'',note:'',action:'',assignee:'',due:''};
@@ -23,6 +24,7 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
  const [form,setForm]=useState<VisitData>(blank),[id,setId]=useState(''),[revision,setRevision]=useState(0),[step,setStep]=useState(0);
  const [supervise,setSupervise]=useState(false),[presented,setPresented]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,refresh]=useState(0),[notice,setNotice]=useState('');
+ const backRef=useWorkspaceBack(()=>{if(!busy)setId('')},!!managed&&!!id&&!editorOnly,110);
  useEffect(()=>{if(!open||editorOnly)return;let active=true;setBusy(true);setError('');
  request<{supervise?:boolean;members:Member[];me:string;visits:Visit[];events:string[]}>(event?'?event='+encodeURIComponent(event):'',undefined,!!managed).then(r=>{if(!active)return;setSupervise(!!r.supervise);setMembers(r.members);setMe(r.me);if(event)setVisits(r.visits);else setEvents(r.events)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setBusy(false)});
  return ()=>{active=false};
@@ -46,7 +48,7 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
  const field=(key:keyof VisitData,label:string)=><label className="field">{label}<input value={form[key]} maxLength={200} type={key==='phone'?'tel':'text'} onChange={e=>change(key,e.target.value)}/></label>;
  if(editorOnly&&!id)return null;
  if(!open)return <button className="btn" onClick={()=>show(true)}>بازدیدهای قبلی نمایشگاه</button>;
- return <section className="flow-card" aria-label="غرفهٔ نمایشگاه"><h3>{managed?.name||event||'غرفهٔ نمایشگاه'}</h3>
+ return <section ref={backRef} className="flow-card" aria-label="غرفهٔ نمایشگاه"><h3>{managed?.name||event||'غرفهٔ نمایشگاه'}</h3>
  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error} {!id&&<button className="btn" onClick={()=>refresh(n=>n+1)}>تلاش دوباره</button>}</p>}
  {!event?<><div className="tools"><button className="btn" onClick={()=>show(false)}>بستن</button></div>{events.map(n=><button className="btn" key={n} onClick={()=>openEvent(n)}>{n}</button>)}</>
  :!id?<><div className="tools"><button className="btn primary" disabled={busy} onClick={()=>edit()}>ثبت بازدیدکننده</button><button className="btn" onClick={()=>managed?onExit?.():openEvent('')}>نمایشگاه‌ها</button></div>{busy?<p>در حال دریافت…</p>:!visits.length&&!error?<p>هنوز بازدیدی ثبت نشده است.</p>:null}

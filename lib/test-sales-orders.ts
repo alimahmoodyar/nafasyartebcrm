@@ -1,6 +1,8 @@
 import {AccessError,requireAdmin} from './authorization';
 import {digest} from './password-auth';
+import {localDay} from './persian-date';
 import {salesLock} from './sales';
+import {salesLateOrderReportSummary,salesOrderReportSummary} from './sales-monitor-contract';
 import {trainingContext} from './training-context';
 
 const action='cleanup_test_sales_orders';
@@ -55,15 +57,15 @@ export function testOrderSelection(body:Record<string,unknown>):Selection{
  return {agentId,orderIds:[...orderIds].sort()};
 }
 
-// Exact JSON references catch later-stage records without treating a substring of a
-// different order code as a link. Only the verified reservation rows are removable.
+// Exact JSON references distinguish operational links from report projections.
 const relatedFlow=`
- SELECT f.id FROM flow_entities f
- WHERE f.id NOT IN (SELECT value FROM json_each(?))
- AND EXISTS (SELECT 1 FROM json_each(?) target
-             WHERE instr(f.data,json_quote(target.value))>0
-             AND EXISTS (SELECT 1 FROM json_tree(f.data) ref WHERE ref.atom=target.value))
+ SELECT f.id,f.type,f.revision,target.value AS reference,ref.fullkey AS path
+ FROM flow_entities f CROSS JOIN json_each(?) target
+ CROSS JOIN json_tree(CASE WHEN instr(f.data,json_quote(target.value))>0 THEN f.data ELSE '{}' END) ref
+ WHERE f.id NOT IN (SELECT value FROM json_each(?)) AND ref.atom=target.value
 `;
+type Link=Revision&{type:string;reference:string;path:string};
+const dependencyLabels:Record<string,string>={sales_invoice:'فاکتور فروش',sales_payment:'پرداخت',sales_proforma_document:'پیش‌فاکتور صادرشده',build_intake:'پروندهٔ تولید',sale:'ارسال یا تحویل',sales_alert:'هشدار فروش'};
 const relatedEconomic=`
  SELECT e.id FROM economic_events e
  WHERE e.source_id IN (SELECT value FROM json_each(?))
@@ -85,6 +87,38 @@ const activeCounts=`
 `;
 const revisions=(rows:Revision[])=>rows.map(({id,revision})=>({id,revision})).sort((a,b)=>a.id.localeCompare(b.id));
 const selectIds="SELECT value FROM json_each(?)";
+
+type OrderTotals={newOrders:number;newOrderAmount:string;invoices:number};
+type ReportData={
+ start:string;end:string;previousStart:string;previousEnd:string;yearAgoStart?:string;yearAgoEnd?:string;
+ current:OrderTotals;previous:OrderTotals;yearAgo?:OrderTotals|null;
+ byAgent:(OrderTotals&{id:string})[];pipeline:{orderId:string;amount:string;late:boolean}[];
+ summary:string[];totals:{overdue:string};
+};
+function correctReport(row:FlowRow,orders:FlowRow[],agentId:string){
+ const report=JSON.parse(row.data) as ReportData, oldSummary=report.summary.slice(0,3);
+ const projected=new Map(report.pipeline.map(entry=>[entry.orderId,entry.amount]));
+ const removed=orders.flatMap(order=>projected.has(order.id)?[{id:order.id,day:localDay(order.created),amount:projected.get(order.id)!}]:[]);
+ const subtract=(totals:OrderTotals,start:string,end:string)=>{
+  for(const entry of removed.filter(item=>item.day>=start&&item.day<=end)){
+   totals.newOrders--;
+   totals.newOrderAmount=String(BigInt(totals.newOrderAmount)-BigInt(entry.amount));
+  }
+  if(totals.newOrders<0||BigInt(totals.newOrderAmount)<0)unavailable('شمار سفارش‌های گزارش فروش با ردیف‌های آن تطبیق ندارد. شناسهٔ گزارش '+row.id);
+ };
+ subtract(report.current,report.start,report.end);
+ subtract(report.previous,report.previousStart,report.previousEnd);
+ if(report.yearAgo&&report.yearAgoStart&&report.yearAgoEnd)subtract(report.yearAgo,report.yearAgoStart,report.yearAgoEnd);
+ const agent=report.byAgent.find(item=>item.id===agentId);
+ if(agent)subtract(agent,report.start,report.end);
+ const counts=({newOrders,newOrderAmount}:OrderTotals)=>({newOrders,newOrderAmount});
+ const removedIds=new Set(removed.map(item=>item.id));
+ const late=report.pipeline.filter(entry=>entry.late&&!removedIds.has(entry.orderId)).length;
+ return {id:row.id,revision:row.revision,totals:{current:counts(report.current),previous:counts(report.previous),...(report.yearAgo?{yearAgo:counts(report.yearAgo)}:{})},
+  agent:agent?{id:agent.id,...counts(agent)}:null,oldOrderSummary:oldSummary[0],oldLateSummary:oldSummary[2],
+  orderSummary:salesOrderReportSummary(report.start,report.end,report.current.newOrders,report.current.invoices),
+  lateSummary:salesLateOrderReportSummary(report.totals.overdue,late)};
+}
 
 async function cleanupPlan(db:D1Database,selection:Selection){
  const {agentId,orderIds}=selection, ids=JSON.stringify(orderIds);
@@ -126,10 +160,24 @@ async function cleanupPlan(db:D1Database,selection:Selection){
  }))unavailable('کار وابسته‌ای خارج از کارتابل خودکار سفارش وجود دارد.');
  const taskIds=JSON.stringify(tasks.map(task=>task.id));
  const references=JSON.stringify([...orderIds,...sales.map(s=>s.id),...orderIds.map(id=>'order:'+id)]);
- const affected=JSON.stringify([...orderIds,...sales.map(s=>s.id),...deviceSales.keys()]);
+ const affected=[...orderIds,...sales.map(s=>s.id),...deviceSales.keys()];
  const warehouses=JSON.stringify([...warehouseIds]);
+ const links=(await db.prepare(relatedFlow).bind(references,JSON.stringify(affected)).all<Link>()).results;
+ const orderSet=new Set(orderIds);
+ const reportIds=new Map<string,number>();
+ for(const link of links){
+  if(link.type==='sales_report'&&orderSet.has(link.reference)&&/^\$\.pipeline\[\d+\]\.orderId$/.test(link.path)){
+   reportIds.set(link.id,link.revision);
+   continue;
+  }
+  const order=orders.find(row=>link.reference===row.id||link.reference==='order:'+row.id||link.reference.startsWith(row.id+':secured:'));
+  unavailable('پاک‌سازی سفارش '+(order?presentOrder(order).code:link.reference)+' به‌دلیل اتصال به '+(dependencyLabels[link.type]||link.type)+' متوقف شد. شناسهٔ پروندهٔ وابسته '+link.id);
+ }
+ const reportRows=(await db.prepare("SELECT * FROM flow_entities WHERE type='sales_report' AND id IN ("+selectIds+") ORDER BY id").bind(JSON.stringify([...reportIds.keys()])).all<FlowRow>()).results;
+ if(reportRows.length!==reportIds.size||reportRows.some(row=>row.revision!==reportIds.get(row.id)))unavailable('گزارش فروش تغییر کرده است. پیش‌نمایش را دوباره بگیرید.');
+ const reports=reportRows.map(report=>correctReport(report,orders,agentId));
+ const flowGuardArgs=[references,JSON.stringify([...affected,...reportIds.keys()])];
  const noChanges=[
-  {query:relatedFlow,args:[affected,references],message:'سفارش به سند مالی، پرداخت، تولید، ارسال یا پروندهٔ دیگری وصل است.'},
   {query:relatedEconomic,args:[references,references],message:'رویداد حسابداری برای این سفارش ثبت شده است.'},
   {query:attachedTaskFiles,args:[taskIds],message:'به یکی از کارهای سفارش فایل مدرک پیوست شده است.'},
   {query:activeCounts,args:[warehouses],message:'انبار یکی از رزروها در حال انبارگردانی است.'},
@@ -138,10 +186,10 @@ async function cleanupPlan(db:D1Database,selection:Selection){
   if(await db.prepare(check.query+' LIMIT 1').bind(...check.args).first())unavailable(check.message);
  }
  const noticeCount=await db.prepare("SELECT COUNT(*) AS count FROM duty_notices WHERE task_id IN ("+selectIds+")").bind(taskIds).first<{count:number}>();
- const audit={agent,orders:orders.map(presentOrder),tasks:tasks.length,notices:noticeCount?.count||0,reservations:builds.length,
+ const audit={agent,orders:orders.map(presentOrder),tasks:tasks.length,notices:noticeCount?.count||0,reservations:builds.length,reports:reports.length,
   releasedCredit:String(orders.reduce((sum,row)=>sum+BigInt(JSON.parse(row.data).securedHold||0),BigInt(0)))};
- const token=await digest(JSON.stringify({snapshot:[agent,...revisions([...orders,...sales,...builds,...tasks])],audit}));
- return {audit,token,noChanges,agent,orders,sales,builds,deviceIds,tasks,taskIds};
+ const token=await digest(JSON.stringify({snapshot:[agent,...revisions([...orders,...sales,...builds,...tasks,...reports])],audit}));
+ return {audit,token,noChanges,flowGuardArgs,agent,orders,sales,builds,deviceIds,tasks,taskIds,reports};
 }
 
 export async function previewTestSalesOrders(db:D1Database,selection:Selection){
@@ -162,7 +210,7 @@ export async function removeTestSalesOrders(db:D1Database,actor:string,selection
  const plan=await cleanupPlan(db,selection);
  if(plan.token!==token)unavailable('سفارش‌ها یا اثرهای وابسته تغییر کرده‌اند. پیش‌نمایش را دوباره بگیرید.');
  const now=new Date().toISOString();
- const snapshot=JSON.stringify(revisions([plan.agent,...plan.orders,...plan.sales,...plan.builds]));
+ const snapshot=JSON.stringify(revisions([plan.agent,...plan.orders,...plan.sales,...plan.builds,...plan.reports]));
  const guard=(match:string,...args:(string|number)[])=>db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+match+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id);
  const sameRows=(table:'flow_entities'|'duty_runs',rows:string)=>guard(`NOT EXISTS (
   SELECT 1 FROM json_each(?) expected LEFT JOIN ${table} live ON live.id=json_extract(expected.value,'$.id')
@@ -170,10 +218,13 @@ export async function removeTestSalesOrders(db:D1Database,actor:string,selection
  const flowIds=JSON.stringify([...plan.orders,...plan.sales].map(row=>row.id));
  const taskSources=JSON.stringify(selection.orderIds.map(order=>'order:'+order));
  const ids=JSON.stringify(selection.orderIds);
+ const reportChanges=JSON.stringify(plan.reports);
+ const correctedReports="WITH correction AS (SELECT value->>'$.id' AS id,value AS patch FROM json_each(?)) ";
  await db.batch([
   db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)").bind(id,action,JSON.stringify(selection),actor,now),
   ...checks,
   sameRows('flow_entities',snapshot),sameRows('duty_runs',JSON.stringify(revisions(plan.tasks))),
+  guard('NOT EXISTS ('+relatedFlow+')',...plan.flowGuardArgs),
   ...plan.noChanges.map(check=>guard('NOT EXISTS ('+check.query+')',...check.args)),
   guard("NOT EXISTS (SELECT 1 FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesOrderId') IN ("+selectIds+") AND id NOT IN ("+selectIds+"))",ids,flowIds),
   guard("NOT EXISTS (SELECT 1 FROM json_each(?) d WHERE NOT EXISTS (SELECT 1 FROM inventory_balances b WHERE b.item_id=d.value AND b.warehouse='finished' AND b.quantity=1000))",plan.deviceIds),
@@ -182,6 +233,24 @@ export async function removeTestSalesOrders(db:D1Database,actor:string,selection
   db.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','finished','$.saleId',NULL),revision=revision+1,updated=? WHERE id IN ("+selectIds+")").bind(now,plan.deviceIds),
   db.prepare("DELETE FROM duty_notices WHERE task_id IN ("+selectIds+")").bind(plan.taskIds),
   db.prepare("DELETE FROM duty_runs WHERE id IN ("+selectIds+")").bind(plan.taskIds),
+  ...(plan.reports.length?[
+   db.prepare(correctedReports+`UPDATE flow_entities AS report SET
+    data=json_set(json_patch(report.data,patch->'$.totals'),
+      '$.pipeline',json((SELECT json_group_array(json(value)) FROM json_each(report.data,'$.pipeline')
+                         WHERE value->>'$.orderId' NOT IN (${selectIds}))),
+      '$.byAgent',json((SELECT json_group_array(json(CASE WHEN value->>'$.id'=patch->>'$.agent.id'
+                         THEN json_patch(value,patch->'$.agent') ELSE value END)) FROM json_each(report.data,'$.byAgent'))),
+      '$.summary[0]',patch->>'$.orderSummary','$.summary[2]',patch->>'$.lateSummary'),
+    updated=?,revision=report.revision+1
+    FROM correction WHERE report.id=correction.id`).bind(reportChanges,ids,now),
+   db.prepare(correctedReports+`UPDATE duty_runs AS task SET
+    data=json_set(task.data,'$.instructions',replace(replace(json_extract(task.data,'$.instructions'),
+     patch->>'$.oldOrderSummary',patch->>'$.orderSummary'),patch->>'$.oldLateSummary',patch->>'$.lateSummary')),
+    updated=?,revision=task.revision+1
+    FROM correction
+    WHERE json_extract(task.data,'$.salesReport')=1 AND json_extract(task.data,'$.salesReportId')=correction.id
+    AND json_type(task.data,'$.instructions')='text'`).bind(reportChanges,now),
+  ]:[]),
   db.prepare("DELETE FROM flow_entities WHERE id IN ("+selectIds+")").bind(flowIds),
   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)')
    .bind(id,actor,selection.agentId,action,JSON.stringify({...plan.audit,token}),now),

@@ -4,10 +4,13 @@ import {AssetsPanel} from './assets-panel';
 import {IncomingQcScanner} from './incoming-qc-scanner';
 import {warehouseTarget} from '@/lib/warehouse-workspace';
 import {HomeSalesDashboard} from './home-sales-dashboard';
+import {SalesManagerHome} from './sales-manager-home';
+import {salesManager} from '@/lib/sales-access';
+import {salesManagerProfileId} from '@/lib/sales-manager-navigation';
 import {ServiceExpertDashboard} from './service-expert-dashboard';
 import {DriverDashboard} from './driver-dashboard';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeftRight,Boxes,CalendarDays,ClipboardList,Search,UserRound} from 'lucide-react';
+import {ArrowLeftRight,Boxes,ClipboardList,Search,UserRound} from 'lucide-react';
 import {batchScanCode} from '@/lib/batch-qr';
 import type {CartableRow} from '@/lib/cartable-view';
 import {DomesticSupplyHome} from './domestic-supply-home';
@@ -94,6 +97,13 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   const work=assigned?(assigned.tasks||[]).map(row=>({id:row.id,title:row.title,section:row.kind==='position'?row.source.section||'tasks':row.source.data?.sourceSection||'tasks',target:row.kind==='position'?row.source.target:row.source.data?.sourceId})):snapshot.work;
   return <>{!assigned&&<div className="tools"><button className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button><button className="btn" onClick={()=>void open(snapshot.profile,true)}>{scopedBuyer||'انتخاب پرونده برای آزمون'}</button></div>}<HomeSalesDashboard links={snapshot.profile.links} work={work} count={assigned?.count??work.length} error={assigned?.error||error} loading={assigned?.loading} onNavigate={onNavigate}/></>;
  }
+ if(snapshot?.profile.id===salesManagerProfileId&&!choosing&&salesManager(user)){
+  const work=assigned?(assigned.tasks||[]).map(row=>({
+   id:row.id,title:row.title,context:row.context,section:'tasks',target:row.id,review:row.review,
+  })):snapshot.work.filter(row=>row.state!=='awaiting_other_reviewer');
+  return <SalesManagerHome user={user} profile={snapshot.profile} work={work} count={assigned?.count??work.length}
+   loading={assigned?.loading??loading} error={assigned?.error||error} limited={assigned?.limited||snapshot.workHasMore} onNavigate={onNavigate}/>;
+ }
  if(snapshot?.profile.id==='home-service'&&!choosing)return <ServiceExpertDashboard headerScan phoneActivation={snapshot.profile.links.some(link=>link.section==='phone-activation')} taskCount={assigned?.count??snapshot.work.length} user={user} onNavigate={onNavigate}/>;
  if(id==='home-service'&&!snapshot&&!error&&!choosing)return <section className="panel inside" role="status">در حال دریافت پنل کارشناس…</section>;
  if(snapshot?.profile.id==='personnel-hr'&&!choosing)return <PersonnelAdminPanel onNavigate={onNavigate}/>;
@@ -142,7 +152,7 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   {!assigned&&!salesScope&&snapshot.profile.id!=='home-service-representative'&&(snapshot.profile.buyerScope==='optional'||snapshot.profile.missionScope)&&<div className="tools"><p>{scopedBuyer||(snapshot.profile.missionScope?'کارتابل راننده':'پیش‌نمایش بدون پرونده خریدار')}</p><button className="btn" onClick={()=>void open(snapshot.profile,true)}>{snapshot.profile.missionScope?'انتخاب مأموریت برای بررسی':snapshot.buyerId?'تغییر پرونده خریدار':'انتخاب پرونده خریدار'}</button></div>}
   {!technical&&cartableButton}
   {snapshot.profile.pendingWorkflow?<p className="notice">پروفایل این نقش ایجاد شده است. پس از تعریف فرایندها، فرم‌ها، کارتابل و دسترسی‌های مربوط به همین نقش اضافه می‌شوند.</p>:!snapshot.profile.operational?<div className="inside"><h3>پروفایل شخصی</h3><p>کارکرد، فیش حقوقی، مرخصی، مساعده، شرح وظایف و اموال امانی در این پروفایل قرار می‌گیرند. نمایش اطلاعات شخصی پس از اتصال فرد انجام می‌شود؛ برای این جایگاه فعلاً کارتابل عملیاتی تعریف نشده است.</p></div>:<>
-  {centralWarehouseTools||<><h3><Boxes size={20} style={{display:'inline',marginLeft:8}}/>شروع کار و گزارش‌ها</h3><div className={technical?'technical-tool-grid':undefined} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}>{snapshot.profile.id==='sales-manager'&&<a className="btn" href="/events"><CalendarDays size={18} aria-hidden="true"/>رویدادها</a>}{snapshot.profile.links.map((a,i)=><button className="btn" key={i} disabled={loading} onClick={()=>onNavigate(a.section,a.target||(snapshot.profile.missionScope&&a.section==='transport'?snapshot.buyerId:undefined))}>{a.title}<ArrowLeftRight size={16}/></button>)}</div></>}{technical&&cartableButton}
+  {centralWarehouseTools||<><h3><Boxes size={20} style={{display:'inline',marginLeft:8}}/>شروع کار و گزارش‌ها</h3><div className={technical?'technical-tool-grid':undefined} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}>{snapshot.profile.links.map((a,i)=><button className="btn" key={i} disabled={loading} onClick={()=>onNavigate(a.section,a.target||(snapshot.profile.missionScope&&a.section==='transport'?snapshot.buyerId:undefined))}>{a.title}<ArrowLeftRight size={16}/></button>)}</div></>}{technical&&cartableButton}
   </>}
   </>}
   {!assigned&&(snapshot.profile.gaps.length>0||snapshot.unverified.length>0)&&<details style={{marginTop:24}}><summary>بخش‌های نیازمند تکمیل و آزمون</summary>{[...snapshot.profile.gaps,...snapshot.unverified].map((gap,i)=><p className="notice" key={i}>{gap}</p>)}</details>}

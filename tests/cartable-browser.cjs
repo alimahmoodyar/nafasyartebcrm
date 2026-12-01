@@ -13,10 +13,14 @@ samplePdf+='xref\n0 7\n0000000000 65535 f \n'+pdfOffsets.map(offset=>String(offs
  const entry=path.join(out,'fixture.tsx');fs.writeFileSync(entry,String.raw`
 import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';import {BoothIntakeLink} from '${root.replaceAll('\\','/')}/components/trace/booth-intake-link.tsx';import {EventDirectory} from '${root.replaceAll('\\','/')}/components/trace/event-directory.tsx';import '${root.replaceAll('\\','/')}/app/events/events.css';
 import {ProjectDailyWork} from '${root.replaceAll('\\','/')}/components/trace/project-daily-work.tsx';
+import {DailyWorkPanel} from '${root.replaceAll('\\','/')}/app/admin/daily-work/daily-work-panel.tsx';
 import {BrowserQRCodeReader} from '${root.replaceAll('\\','/')}/node_modules/@zxing/browser/esm/index.js';
 import {exhibitionVCard} from '${root.replaceAll('\\','/')}/lib/exhibition-contract.ts';
 import {roleProfiles} from '${root.replaceAll('\\','/')}/lib/role-profiles.ts';
 import {RoleTestingPanel} from '${root.replaceAll('\\','/')}/components/trace/role-testing-panel.tsx';
+import {LayoutAccountProvider,WorkspaceBackButton} from '${root.replaceAll('\\','/')}/components/trace/program-workspace.tsx';
+import {salesEventEntry} from '${root.replaceAll('\\','/')}/lib/sales-manager-navigation.ts';
+import {directSalesView} from '${root.replaceAll('\\','/')}/lib/sales-navigation.ts';
 import {TestSalesOrdersPanel} from '${root.replaceAll('\\','/')}/app/admin/test-sales-orders/test-sales-orders-panel.tsx';
 const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false,eventManager=false;
 import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-catalogs.tsx';import '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-public.css';
@@ -248,9 +252,66 @@ await checkCatalogPages();
 check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=test','Save points to the complete same PDF');
 const salesManagerProfile=roleProfiles.find(profile=>profile.id==='sales-manager')!;
 const managerIdentity={userId:'local:sales-manager',name:'مدیر فروش',isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:['manager']}};
-app.render(<RoleTestingPanel user={managerIdentity} targetId="sales-manager" assigned={{profile:salesManagerProfile,count:0,exit(){}}} onNavigate={()=>{}} onProfile={()=>{}}/>);
-const eventTile=await wait(()=>document.querySelector<HTMLAnchorElement>('a[href="/events"]'));
-check(eventTile.textContent?.trim()==='رویدادها'&&!!eventTile.querySelector('svg'),'The assigned sales manager has a direct event icon');
+const managerRoutes:string[][]=[];
+function SalesManagerFixture(){
+ const [target,setTarget]=React.useState('');
+ const entry=salesEventEntry(target);
+ return <LayoutAccountProvider accountId={managerIdentity.userId} onBack={()=>setTarget('')}>
+  <WorkspaceBackButton visible={!!target}/>
+  {entry?<EventDirectory key={entry} entry={entry}/>:target?<p data-sales-target={target}>{target}</p>:
+   <RoleTestingPanel user={managerIdentity} targetId="sales-manager" assigned={{profile:salesManagerProfile,count:0,exit(){}}} onNavigate={(section,destination='')=>{managerRoutes.push([section,destination]);setTarget(destination||section);}} onProfile={()=>{}}/>}
+ </LayoutAccountProvider>;
+}
+app.render(<SalesManagerFixture/>);
+const salesToolSearch=()=>document.querySelector<HTMLInputElement>('.sales-manager-search input')!;
+const salesTiles=()=>Array.from(document.querySelectorAll<HTMLButtonElement>('.sales-manager-tile'));
+await wait(()=>salesTiles().length===29);
+check(document.querySelector('.sales-manager-tools')?.nextElementSibling?.textContent?.includes('کارتابل مدیر فروش'),'Cartable is below the direct tool grid');
+check(salesTiles().every(tile=>!!tile.querySelector('svg')),'All 29 tools have their own icon');
+const titles=salesTiles().map(tile=>tile.querySelector('strong')!.textContent);
+for(const title of titles){
+ salesTiles().find(tile=>tile.querySelector('strong')?.textContent===title)!.click();
+ const [section,route]=managerRoutes.at(-1)!;
+ if(section==='sales'&&!salesEventEntry(route)&&route!=='sales-view:calls'){
+  check(!!directSalesView(route,{roles:{staff:true,manager:true,leads:true,reportRead:true}}),'Direct sales view exists for '+route);
+ }
+ await wait(()=>button('بازگشت'));
+ button('بازگشت').click();
+ await wait(()=>salesTiles().length===29);
+}
+check(new Set(managerRoutes.map(route=>route.join('|'))).size===29,'All 29 tools have distinct destinations');
+setEventInput(salesToolSearch(),'قيمت فروش');
+await wait(()=>salesTiles().length===1&&salesTiles()[0].textContent?.includes('قیمت فروش'));
+salesTiles()[0].click();
+await wait(()=>document.querySelector('[data-sales-target="sales-view:prices"]'));
+button('بازگشت').click();
+await wait(()=>salesToolSearch()?.value==='قيمت فروش'&&salesTiles().length===1);
+setEventInput(salesToolSearch(),'کاتالوگ');
+await wait(()=>salesTiles().length===1);
+salesTiles()[0].click();
+await wait(()=>button('باز کردن کاتالوگ و کارت'));
+button('باز کردن کاتالوگ و کارت').click();
+await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'));
+check(!document.querySelector('[aria-label="غرفهٔ نمایشگاه"]'),'Catalog shortcut opens the event materials instead of the visit editor');
+button('بازگشت').click();
+await wait(()=>button('باز کردن کاتالوگ و کارت'));
+button('بازگشت').click();
+await wait(()=>salesToolSearch()?.value==='کاتالوگ');
+setEventInput(salesToolSearch(),'ابزار ناموجود');
+await wait(()=>salesTiles().length===0&&document.querySelector('.sales-manager-search [role=status]')?.textContent==='ابزاری پیدا نشد.');
+setEventInput(salesToolSearch(),'');
+await wait(()=>salesTiles().length===29);
+check(document.documentElement.scrollWidth<=innerWidth+1,'The searchable manager home fits on mobile');
+
+const previewManager={...managerIdentity,userId:'local:admin',profileReview:{id:'sales-manager',title:'مدیر فروش'}};
+window.fetch=async(input,options={})=>{
+ const url=new URL(String(input),location.origin);
+ if(url.pathname==='/api/role-profiles')return Response.json({activeProfile:'sales-manager',profile:salesManagerProfile,work:[],unverified:[],personalPreview:false});
+ return priorFetch(input,options);
+};
+app.render(<RoleTestingPanel user={previewManager} targetId="sales-manager" onNavigate={()=>{}} onProfile={()=>{}}/>);
+await wait(()=>salesTiles().length===29);
+window.fetch=priorFetch;
 const cleanupRows=['one','two','untouched'].map(id=>({id,code:'SO-'+id,created:'2026-11-30T10:00:00Z',state:'submitted',amount:'1000',reference:'',lines:[],invoiced:false,channel:'portal'}));
 const cleanupAgent={id:'baran-fixture',name:'باران سلامت',city:'تهران'};
 const cleanupRequests:any[]=[];
@@ -263,7 +324,7 @@ window.fetch=async (input,options={})=>{
  return body.mode==='preview'?make({agent:cleanupAgent,orders:cleanupRows.filter(row=>body.orderIds.includes(row.id)),tasks:2,notices:1,reservations:0,releasedCredit:'0',token:'preview'}):make({removed:2});
 };
 app.render(<TestSalesOrdersPanel accountId="local:admin"/>);
-const orderSearch=await wait(()=>document.querySelector<HTMLInputElement>('input[type=search]'));
+const orderSearch=await wait(()=>document.querySelector<HTMLInputElement>('form input[type=search]'));
 setEventInput(orderSearch,'باران سلامت');
 (await wait(()=>!button('جست‌وجو')?.disabled&&button('جست‌وجو'))).click();
 const repButton=await wait(()=>document.querySelector<HTMLButtonElement>('[aria-label="نتیجهٔ جست‌وجوی نماینده"] button'));
@@ -273,12 +334,31 @@ orderChecks[0].click();orderChecks[1].click();
 (await wait(()=>!button('پیش‌نمایش پاک‌سازی')?.disabled&&button('پیش‌نمایش پاک‌سازی'))).click();
 const deleteOrders=await wait(()=>button('حذف سفارش‌های انتخابی'));
 check(deleteOrders.disabled&&cleanupRequests.length===1&&cleanupRequests[0].mode==='preview','No order is deleted during preview');
+await wait(()=>document.querySelector('dialog[open][aria-label="تأیید پاک‌سازی"]'));
 document.querySelector<HTMLInputElement>('[aria-label="تأیید پاک‌سازی"] input')!.click();
 (await wait(()=>!button('حذف سفارش‌های انتخابی')?.disabled&&button('حذف سفارش‌های انتخابی'))).click();
 await wait(()=>document.querySelector('[role=status]')?.textContent?.includes('سفارش آزمایشی'));
 check(cleanupRequests.length===2&&JSON.stringify(cleanupRequests[1].orderIds)==='["one","two"]','Only the confirmed orders are submitted for cleanup');
 check(document.querySelector('[aria-label="سفارش‌های باز نماینده"]')?.textContent?.includes('SO-untouched'),'Other orders stay visible');
 check(document.documentElement.scrollWidth<=innerWidth+1,'Admin order cleanup fits on mobile');
+const emptyForm={seconds:0,completed:0,drafts:0,measuredCompleted:0,meanSeconds:null};
+const buyerForm={seconds:60,completed:1,drafts:0,measuredCompleted:1,meanSeconds:60};
+window.fetch=async (input,options={})=>{
+ const url=new URL(String(input),location.origin);
+ if(url.pathname!=='/api/admin/daily-work')return priorFetch(input,options);
+ const savedAt='2026-11-30T10:00:00Z';
+ return Response.json({day:url.searchParams.get('day')||savedAt.slice(0,10),total:1,page:1,pages:1,people:[{
+ key:'person-summary',name:'کارشناس نمونه',seconds:90,firstAt:savedAt,lastAt:savedAt,
+ forms:{visit:emptyForm,buyer:buyerForm,service:emptyForm},allForms:buyerForm
+ }]});
+};
+app.render(<DailyWorkPanel accountId="local:admin"/>);
+const dailySummary=await wait(()=>document.querySelector<HTMLElement>('.daily-work-person summary'));
+check(dailySummary.textContent?.includes('۱ فرم ثبت نهایی')&&dailySummary.textContent?.includes('میانگین فرم ۱ دقیقه'),'Daily form metrics are visible before expanding');
+dailySummary.click();
+await wait(()=>document.querySelector('.daily-work-person[open]'));
+check(document.querySelector('.daily-work-detail')?.textContent?.includes('گزارش سرویس و تعمیر'),'Expanded report includes service, buyer and visit forms');
+check(document.documentElement.scrollWidth<=innerWidth+1,'Daily report fits on mobile');
 window.fetch=priorFetch;
 document.getElementById('result')!.textContent=JSON.stringify({passed:true,width:innerWidth,layouts,reviewWidth:frame.width,readCalls:calls.filter(c=>c.method==='GET').length,postCount:written.length});await nativeFetch('/done',{method:'POST'});
 })().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});

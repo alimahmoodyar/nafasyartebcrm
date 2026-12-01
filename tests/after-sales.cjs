@@ -213,6 +213,9 @@ await op('intake',{caseId:cid,day:today,hours:'100',deliverer:'Customer',deliver
  await op('labor',{caseId:cid,notes:'not without returns'},400,actor('coordinator'));assert.ok(!(await service.ledger(a)).some(r=>r.kind==='labor_credit'));
  await op('report_submit',{caseId:cid,confirmed:true,notes:'Complete report'},400,agent);
  evidencePurpose='after';await evidence(cid,agent);evidencePurpose='before';await op('report_submit',{caseId:cid,confirmed:true,notes:'Complete report'},200,agent);
+ const trackedServicePath='$.visits."service-'+cid+'".status';
+ assert.deepEqual(sql.prepare("SELECT json_extract(data,?) AS status FROM flow_entities WHERE type='daily_system_work' AND json_extract(data,?) IS NOT NULL")
+  .all(trackedServicePath,trackedServicePath).map(row=>row.status),['completed'],'Only the accepted service report counts');
  assert.equal(entity(cid).data.returnDispatchDays,7);assert.equal(entities('as_claim')[0].data.state,'awaiting_return');
  const collection=load('lib/service-collection.ts'),addDay=load('lib/duties.ts').addDay;
  assert.equal((await collection.serviceCollection(a,today)).heldWarrantyRial,'100');

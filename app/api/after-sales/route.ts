@@ -1,4 +1,6 @@
 import {drainAccountingQueue} from '@/lib/accounting';
+import {recordDailyForm} from '@/lib/daily-work';
+import {dailyWorkFormKey} from '@/lib/daily-work-contract';
 import {serviceWorkPerformer} from '@/lib/service-office';
 import {isUnassignedServiceProfile} from '@/lib/service-profile-scope';
 import {trainingContext} from '@/lib/training-context';
@@ -177,6 +179,7 @@ async function post(request:Request){try{
  if(d.state!==previousState)d.stageSince=now;history(txt(b.notes));put(c.id,'as_case',d,c);
  }
  await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'after_sales_'+mode,signature,u.userId,now),...checks,...await annualCountMovementStatements(db,id,b,countMovements),...stmts,...holdChecks(db,id,touched),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,target,'after_sales_'+mode,signature,now)]);
+ if(mode==='report_submit')await recordDailyForm(db,u,dailyWorkFormKey('service',b.caseId),false).catch(()=>{});
  await drainAccountingQueue().catch(()=>{});
  try{await syncServiceTasks()}catch{console.error('Service task projection deferred');}
  return json({saved:true,id:target,automaticAccount});

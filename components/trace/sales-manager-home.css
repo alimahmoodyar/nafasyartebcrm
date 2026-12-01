@@ -1,0 +1,11 @@
+.sales-manager-tools,.sales-manager-work{min-width:0}
+.sales-manager-search{width:min(100%,390px);margin-block-end:12px}
+.sales-manager-search .field{margin:0;min-width:0}
+.sales-manager-search .field input{width:100%}
+.sales-manager-search [role=status]:not(:empty){margin-block-start:4px}
+.line-manager-grid.sales-manager-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.line-manager-tile.sales-manager-tile{display:flex;flex-direction:row;align-items:center;min-height:76px;min-width:0}
+.sales-manager-tile .line-warehouse-tile-copy{flex:1;min-width:0;overflow-wrap:anywhere}
+.sales-manager-work .line-manager-job h3{overflow-wrap:anywhere}
+@media(max-width:680px){.line-manager-grid.sales-manager-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){.line-manager-grid.sales-manager-grid{grid-template-columns:minmax(0,1fr)}}

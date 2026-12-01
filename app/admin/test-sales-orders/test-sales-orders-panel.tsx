@@ -1,6 +1,6 @@
 'use client';
 
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {previewTestSalesOrders} from '@/lib/test-sales-orders';
 import {formatDateTime} from '@/lib/persian-date';
 
@@ -17,6 +17,10 @@ export function TestSalesOrdersPanel({accountId}:{accountId:string}){
  const [preview,setPreview]=useState<Preview>(),[confirmed,setConfirmed]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const inFlight=useRef(false),operation=useRef('');
+ const confirmation=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+  if(preview&&!confirmation.current?.open)confirmation.current?.showModal();
+ },[preview]);
 
  async function request<T>(query:string,body?:object):Promise<T>{
   const response=await fetch(endpoint+query,body?{
@@ -84,7 +88,7 @@ export function TestSalesOrdersPanel({accountId}:{accountId:string}){
    </button>):
     <p>نمایندهٔ فروش با این نام پیدا نشد.</p>}
   </div>}
-  {error&&<p className="notice error" role="alert">{error}</p>}
+  {error&&!preview&&<p className="notice error" role="alert">{error}</p>}
   {message&&<p className="notice" role="status">{message}</p>}
   {agent&&<section className="flow-card" aria-label="سفارش‌های باز نماینده">
    <h2>{agent.name}</h2>
@@ -102,19 +106,23 @@ export function TestSalesOrdersPanel({accountId}:{accountId:string}){
     <button className="btn" type="button" disabled={busy} onClick={()=>open(agent.id)}>تازه‌سازی سفارش‌ها</button>
    </div>
   </section>}
-  {preview&&<section className="flow-card" aria-label="تأیید پاک‌سازی">
+  {preview&&<dialog ref={confirmation} className="flow-card" dir="rtl"
+   aria-label="تأیید پاک‌سازی" style={{width:'min(92vw, 36rem)',maxHeight:'90vh',overflow:'auto',margin:'auto'}}
+   onCancel={event=>{event.preventDefault();if(!busy){setPreview(undefined);setConfirmed(false);}}}>
    <h2>تأیید پاک‌سازی</h2>
    <p>{preview.agent.name} · {preview.orders.map(order=>order.code).join('، ')}</p>
    <ul>
     <li>{number(preview.orders.length)} سفارش</li>
     <li>{number(preview.tasks)} کار کارتابل و {number(preview.notices)} اعلان وابسته</li>
     <li>آزادسازی {number(preview.reservations)} دستگاه رزروشده و {BigInt(preview.releasedCredit).toLocaleString('fa-IR')} ریال تعهد اعتبار</li>
+    {preview.reports>0&&<li>اصلاح آمار {number(preview.reports)} گزارش فروش</li>}
    </ul>
+   {error&&<p className="notice error" role="alert">{error}</p>}
    <label className="tools"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event=>setConfirmed(event.target.checked)}/>تأیید می‌کنم که سفارش‌های انتخابی آزمایشی‌اند.</label>
    <div className="tools">
     <button className="btn account-delete-btn" type="button" disabled={busy||!confirmed} onClick={remove}>حذف سفارش‌های انتخابی</button>
     <button className="btn" type="button" disabled={busy} onClick={()=>{setPreview(undefined);setConfirmed(false);}}>انصراف</button>
    </div>
-  </section>}
+  </dialog>}
  </>;
 }

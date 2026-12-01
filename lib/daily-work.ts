@@ -1,5 +1,5 @@
 import {AccessError} from './authorization';
-import {dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
+import {dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
 import {isIsoDay,localDay} from './persian-date';
 import type {Session} from './permissions';
 import {trainingContext} from './training-context';
@@ -14,10 +14,10 @@ export function tracksDailyWork(user:Session){
  return !user.rolePreview&&!user.profileReview&&!user.mustChangePassword&&!trainingContext.getStore();
 }
 
-type Signal={sample:boolean;visitId?:string};
+type Signal={sample:boolean;visitId?:string;formKey?:string};
 type SavedVisit={id:string;draft:boolean};
 type StoredVisit={seconds?:number;status?:'draft'|'completed'};
-type StoredWork=Omit<DailyWorkPerson,'key'|'completed'|'drafts'|'measuredCompleted'|'meanVisitSeconds'>&{
+type StoredWork=Pick<DailyWorkPerson,'name'|'firstAt'|'lastAt'|'seconds'>&{
  visits:Record<string,StoredVisit>;
 };
 
@@ -40,7 +40,7 @@ async function record(db:D1Database,user:Session,fields:{sql?:string;values?:(st
 }
 
 export async function recordDailySignal(db:D1Database,user:Session,signal:Signal,time=new Date()){
- const visitId=signal.visitId&&dailyWorkVisitPattern.test(signal.visitId)?signal.visitId:'';
+ const formKey=signal.formKey??signal.visitId??'',formKind=dailyWorkFormKind(formKey);
  if(!signal.sample){
   await record(db,user,{},[],[],time);
   return;
@@ -50,18 +50,18 @@ export async function recordDailySignal(db:D1Database,user:Session,signal:Signal
  const group=Math.floor(sample/samplesPerMask),bit=2**(sample%samplesPerMask);
  const slotPath='$.slots."'+group+'"';
  const visitSlotPath='$.visitSlots."'+group+'"';
- const path='$.visits."'+visitId+'".seconds';
- const insert=visitId
-  ?{sql:"'$.seconds',?,'$.visitSeconds',?, ?,?, ?,?, ?,?",values:[sampleSeconds,sampleSeconds,slotPath,bit,visitSlotPath,bit,path,sampleSeconds]}
+ const path='$.visits."'+formKey+'".seconds';
+ const insert=formKind
+  ?{sql:"'$.seconds',?, ?,?, ?,?, ?,?",values:[sampleSeconds,slotPath,bit,visitSlotPath,bit,path,sampleSeconds]}
   :{sql:"'$.seconds',?, ?,?",values:[sampleSeconds,slotPath,bit]};
  const uncounted='(coalesce(json_extract(data,?),0) & ?)=0';
  const mark='?,coalesce(json_extract(data,?),0) | ?';
  const patches=[`'$.seconds', json_extract(data,'$.seconds')+CASE WHEN ${uncounted} THEN ? ELSE 0 END`,mark];
  const args:(string|number)[]=[slotPath,bit,sampleSeconds,slotPath,slotPath,bit];
- if(visitId){
-  patches.push(`'$.visitSeconds', json_extract(data,'$.visitSeconds')+CASE WHEN ${uncounted} THEN ? ELSE 0 END`,mark,
+ if(formKind){
+  patches.push(mark,
    `CASE WHEN ${uncounted} THEN ? END,coalesce(json_extract(data,?),0)+?`);
-  args.push(visitSlotPath,bit,sampleSeconds,visitSlotPath,visitSlotPath,bit,visitSlotPath,bit,path,path,sampleSeconds);
+  args.push(visitSlotPath,visitSlotPath,bit,visitSlotPath,bit,path,path,sampleSeconds);
  }
  await record(db,user,insert,patches,args,time);
 }
@@ -70,9 +70,20 @@ export async function recordDailySignal(db:D1Database,user:Session,signal:Signal
 // distinct successful save by the real actor and keeps completion if it happened that day.
 export async function recordDailyVisit(db:D1Database,user:Session,visit:SavedVisit,time=new Date()){
  if(!dailyWorkVisitPattern.test(visit.id))return;
- const path='$.visits."'+visit.id+'".status',status=visit.draft?'draft':'completed';
+ await recordDailyForm(db,user,visit.id,visit.draft,time);
+}
+
+export async function recordDailyForm(db:D1Database,user:Session,key:string|undefined,draft:boolean,time=new Date()){
+ if(!key||!dailyWorkFormKind(key))return;
+ const path='$.visits."'+key+'".status',status=draft?'draft':'completed';
  await record(db,user,{sql:'?,?',values:[path,status]},
   ["?,CASE WHEN json_extract(data,?)='completed' THEN 'completed' ELSE ? END"],[path,path,status],time);
+}
+function formTotals(entries:StoredVisit[]):DailyWorkFormTotals{
+ const completed=entries.filter(entry=>entry.status==='completed'),measured=completed.filter(entry=>entry.seconds);
+ const sum=(records:StoredVisit[])=>records.reduce((seconds,entry)=>seconds+(entry.seconds??0),0);
+ return {seconds:sum(entries),completed:completed.length,drafts:entries.filter(entry=>entry.status==='draft').length,
+  measuredCompleted:measured.length,meanSeconds:measured.length?Math.round(sum(measured)/measured.length):null};
 }
 
 export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=new Date()):Promise<DailyWorkReport>{
@@ -87,12 +98,17 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
   db.prepare('SELECT id,data FROM flow_entities WHERE '+where+' ORDER BY updated DESC,id LIMIT ? OFFSET ?').bind(...params,pageSize,(page-1)*pageSize).all<{id:string;data:string}>(),
  ]);
  const people=records.results.map(({id,data}):DailyWorkPerson=>{
-  const {name,firstAt,lastAt,seconds,visitSeconds,visits}=JSON.parse(data) as StoredWork;
-  const entries=Object.values(visits),completed=entries.filter(visit=>visit.status==='completed');
-  const measured=completed.filter(visit=>visit.seconds);
-  return {key:id.slice(start.length),name,firstAt,lastAt,seconds,visitSeconds,completed:completed.length,
-   drafts:entries.filter(visit=>visit.status==='draft').length,measuredCompleted:measured.length,
-   meanVisitSeconds:measured.length?Math.round(measured.reduce((sum,visit)=>sum+(visit.seconds||0),0)/measured.length):null};
+  const {name,firstAt,lastAt,seconds,visits}=JSON.parse(data) as StoredWork;
+  const entries:{visit:StoredVisit[];buyer:StoredVisit[];service:StoredVisit[]}={visit:[],buyer:[],service:[]};
+  for(const [key,entry] of Object.entries(visits??{})){
+   const formKind=dailyWorkFormKind(key);
+   if(formKind)entries[formKind].push(entry);
+  }
+  const forms={visit:formTotals(entries.visit),buyer:formTotals(entries.buyer),service:formTotals(entries.service)};
+  const {visit}=forms;
+  return {key:id.slice(start.length),name,firstAt,lastAt,seconds,visitSeconds:visit.seconds,completed:visit.completed,
+   drafts:visit.drafts,measuredCompleted:visit.measuredCompleted,meanVisitSeconds:visit.meanSeconds,
+   forms,allForms:formTotals([...entries.visit,...entries.buyer,...entries.service])};
  });
  const total=count?.total??0;
  return {day,people,total,page,pages:Math.ceil(total/pageSize)};

@@ -1,4 +1,6 @@
 import {currentCustomPrice} from '@/lib/custom-cost-analysis';
+import {recordDailyForm} from '@/lib/daily-work';
+import {dailyWorkFormKey} from '@/lib/daily-work-contract';
 import {productionInstallments} from '@/lib/custom-production-contract';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {deferDispatchBalance} from '@/lib/sales-dispatch-terms';
@@ -390,6 +392,10 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  try{await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'sales_'+mode,signature,u.userId,now),...checks,...stmts,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,target,'sales_'+mode,signature,now)]);}catch(error){
   if(retry&&['agent','rep_enrollment_approve'].includes(mode)&&/unique.*password_accounts.username|check constraint.*guard/i.test(String(error)))return post(new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(b)}),false);
   throw error;
+ }
+ if(['rep_application_create','rep_enrollment_save','rep_enrollment_submit'].includes(mode)){
+  const draft=mode==='rep_enrollment_save'||(mode==='rep_application_create'&&b.submitForReview!==true);
+  await recordDailyForm(db,u,dailyWorkFormKey('buyer',target),draft).catch(()=>{});
  }
  await drainAccountingQueue().catch(()=>{});
  let followupPending=false;if(!trainingContext.getStore()?.salesBankTest)try{await syncSalesTasks();if(b.leadId)await syncLeadTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followupPending=true;}return json({saved:true,id:target,followupPending,automaticAccount,...(bankPaymentState?{bankPaymentState}:{})});

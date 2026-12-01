@@ -85,6 +85,23 @@ async function test(){
  assert.equal(today.total,1);
  assert.equal(today.people[0].seconds,30);
  assert.equal(today.people[0].meanVisitSeconds,null);
+ const buyerKey=contract.dailyWorkFormKey('buyer','buyer-123');
+ const serviceKey=contract.dailyWorkFormKey('service','job-123');
+ await work.recordDailySignal(db,second,{sample:true,formKey:buyerKey},at('20:31:00'));
+ await work.recordDailySignal(db,second,{sample:true,formKey:serviceKey},at('20:31:01'));
+ await work.recordDailyForm(db,second,buyerKey,true,at('20:31:02'));
+ await work.recordDailyForm(db,second,buyerKey,false,at('20:31:10'));
+ await work.recordDailyForm(db,second,buyerKey,false,at('20:31:11'));
+ await work.recordDailyForm(db,second,serviceKey,false,at('20:31:12'));
+ const tracked=(await report()).people[0];
+ assert.equal(tracked.visitSeconds,0);
+ assert.equal(tracked.forms.buyer.completed,1);
+ assert.equal(tracked.forms.buyer.meanSeconds,30);
+ assert.equal(tracked.forms.service.completed,1);
+ assert.equal(tracked.forms.service.meanSeconds,null,'A fast save counts without fabricating a duration');
+ assert.equal(tracked.allForms.completed,2);
+ assert.equal(tracked.allForms.drafts,0);
+ assert.equal(tracked.allForms.meanSeconds,30,'Exclude saves without an observed time sample');
  await assert.rejects(report('day=2026-12-02'),{status:400});
  await assert.rejects(report('page=-1'),{status:400});
 

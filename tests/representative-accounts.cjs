@@ -95,6 +95,9 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal((await post(sales,'/api/sales',createApplication,reader)).status,403);
  assert.equal((await post(sales,'/api/sales',createApplication,homeExpert)).status,200);
  assert.equal((await post(sales,'/api/sales',createApplication,homeExpert)).data.id,applicationId);
+ const trackedBuyer=()=>sql.prepare("SELECT json_extract(data,?) AS status FROM flow_entities WHERE type='daily_system_work' AND json_extract(data,?) IS NOT NULL")
+  .all('$.visits."buyer-'+applicationId+'".status','$.visits."buyer-'+applicationId+'".status').map(row=>row.status);
+ assert.deepEqual(trackedBuyer(),['draft']);
  const desk=async(actor)=>(await ctx.run(actor,()=>sales.GET(new Request(origin+'/api/sales')))).json();
  const before=await desk(homeExpert);assert.ok(before.applications.some(a=>a.id===applicationId));assert.ok(!before.agents.some(a=>a.id===applicationId));
  assert.ok(!(await desk(reader)).applications.some(a=>a.id===applicationId));
@@ -120,6 +123,7 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal(sql.prepare("SELECT 1 FROM password_accounts WHERE username=?").get(newFields.nationalId),undefined);
  setApplicationOwner.run('home-expert','home-expert',applicationId);
  assert.equal((await application('rep_enrollment_approve',3,manager)).status,200);
+ assert.deepEqual(trackedBuyer(),['completed'],'The submitter gets one completed buyer form even after replay, edits and approval');
  const after=await desk(homeExpert);assert.ok(!after.applications.some(a=>a.id===applicationId));assert.ok(after.agents.some(a=>a.id===applicationId&&a.data.active&&a.data.city==='تهران'));
  assert.equal((await login.POST(req('/api/auth/login',{username:newFields.nationalId,password:newFields.mobile}))).status,200);
  const docs=load('app/api/sales/files/route.ts');

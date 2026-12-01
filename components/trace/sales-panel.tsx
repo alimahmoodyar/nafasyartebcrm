@@ -1,4 +1,5 @@
 'use client';
+import {dailyWorkFormKey} from '@/lib/daily-work-contract';
 import {WordProformaPreview} from './word-template-panel';
 import {productionInstallments} from '@/lib/custom-production-contract';
 
@@ -102,9 +103,14 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
   if(!directView)return;
   setSelected(directView==='profiles'?targetId.slice('sales-view:profiles:'.length):directView==='custody'?targetId.split(':')[2]||'':'');
   setDraft(null);setQuote(null);setFile(null);setError('');
-  setView(directView==='new_order'?'orders':directView);
+  setView(directView==='new_order'?'orders':directView==='new_payment'?'account':directView);
   if(directView==='new_order')begin('order',{agentId:data.agents.find((a:any)=>a.canOperate!==false)?.id||''});
-  if(directView==='new_payment'&&targetId.split(':')[2]){const parts=targetId.split(':');const orderId=decodeURIComponent(parts.slice(3).join(':'));begin('payment',{agentId:decodeURIComponent(parts[2]),cashOrderId:orderId,method:'bank'});}
+  if(directView==='new_payment'){
+   const parts=targetId.split(':');
+   const agentId=parts[2]?decodeURIComponent(parts[2]):data.agents.find((a:any)=>a.canOperate!==false)?.id||'';
+   if(agentId)begin('payment',{agentId,cashOrderId:decodeURIComponent(parts.slice(3).join(':')),method:'bank'});
+   else setError('برای اعلام پرداخت، ابتدا یک خریدار قابل ثبت انتخاب کنید.');
+  }
  },[directView,targetId]);
  const agents=(data?.agents||[]).filter((a:any)=>(!selected||a.id===selected)&&(!province||a.data.province===province)),agentIds=new Set(agents.map((a:any)=>a.id));
  const acs=(data?.accounts||[]).filter((a:any)=>agentIds.has(a.agentId));const records=(kind:string)=>(data?.[kind]||[]).filter((r:any)=>agentIds.has(r.data.agentId)&&(kind!=='orders'||!targetId.startsWith('order:')||r.id===targetId.slice(6)));const agentName=(id:string)=>data?.agents.find((a:any)=>a.id===id)?.data.name||'—';const productName=(id:string)=>data?.products?.find((p:any)=>p.id===id)?.name||id;
@@ -552,7 +558,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  {!representativeTracking&&!group&&help}
  {representativeDashboard&&rep&&['representative','reseller'].includes(data.agents[0]?.data.kind)&&<RepresentativeResources/>}
  </div>
- <Dialog open={!!draft} onOpenChange={v=>{if(!busy&&!v){setDraft(null);setFile(null);setQuote(null)}}}><DialogContent className={draft?.mode==='payment'?'modal sm:max-w-2xl':'modal sm:max-w-4xl'}><DialogTitle>{salesActions[draft?.mode]||({agency_contract:'ثبت و تمدید قرارداد نمایندگی',rep_application_create:'ثبت خریدار جدید',account:'ساخت حساب نماینده',reserve:'رزرو از موجودی واقعی انبار',receipt:'دریافت محموله',file:'مدرک نماینده'} as any)[draft?.mode]}</DialogTitle><DialogDescription>{draft?.mode==='rep_application_create'?'اطلاعات ناقص را می‌توانید به‌صورت پیش‌نویس ذخیره کنید.':'مبلغ‌ها ریال هستند. ثبت با نام حساب شما و همراه سابقه انجام می‌شود.'}</DialogDescription>{draft&&<form onSubmit={save} onInvalid={draft.mode==='rep_application_create'?showBuyerFieldError:undefined}><fieldset disabled={busy} style={{border:0,padding:0}}><div className="formgrid">
+ <Dialog open={!!draft} onOpenChange={v=>{if(!busy&&!v){setDraft(null);setFile(null);setQuote(null)}}}><DialogContent className={draft?.mode==='payment'?'modal sm:max-w-2xl':'modal sm:max-w-4xl'}><DialogTitle>{salesActions[draft?.mode]||({agency_contract:'ثبت و تمدید قرارداد نمایندگی',rep_application_create:'ثبت خریدار جدید',account:'ساخت حساب نماینده',reserve:'رزرو از موجودی واقعی انبار',receipt:'دریافت محموله',file:'مدرک نماینده'} as any)[draft?.mode]}</DialogTitle><DialogDescription>{draft?.mode==='rep_application_create'?'اطلاعات ناقص را می‌توانید به‌صورت پیش‌نویس ذخیره کنید.':'مبلغ‌ها ریال هستند. ثبت با نام حساب شما و همراه سابقه انجام می‌شود.'}</DialogDescription>{draft&&<form onSubmit={save} data-daily-work-form={draft.mode==='rep_application_create'?dailyWorkFormKey('buyer',draft.id):undefined} onInvalid={draft.mode==='rep_application_create'?showBuyerFieldError:undefined}><fieldset disabled={busy} style={{border:0,padding:0}}><div className="formgrid">
  {draft.mode==='rep_application_create'&&<><RepresentativePartyFields value={draft} onChange={(partyType,partyNumber)=>setDraft((d:any)=>({...d,partyType,partyNumber}))}/>{pick('kind','نوع خریدار',partnerKinds)}{field('name','نام خریدار یا مجموعه')}{field('contact','نام مسئول تماس')}{field('nationalId','کد ملی')}{field('mobile','شماره همراه')}{field('address','نشانی',false)}<ProvinceCityFields province={draft.province} city={draft.city} onChange={(province,city)=>setDraft((d:any)=>({...d,province,city}))}/></>}
  {draft.mode==='agency_contract'&&<>{field('number','شماره قرارداد')}{solar('start','شروع قرارداد')}{solar('end','پایان قرارداد')}<label className="field">فایل قرارداد<input required type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={e=>setFile(e.target.files?.[0]||null)}/></label></>}
  {!rep&&draft.mode==='payment'&&<BuyerSelect key={draft.id} value={draft.agentId||''} onChange={v=>change('agentId',v)} choices={writableAgents.filter((a:any)=>a.data.kind!=='referrer').map((a:any)=>({id:a.id,name:a.data.name,detail:[({representative:'نماینده',reseller:'عامل',branch:'شعبه',end_customer:'مصرف‌کننده نهایی'} as Record<string,string>)[a.data.kind||'representative'],a.data.city,a.data.active===false?'غیرفعال':''].filter(Boolean).join(' · ')}))}/>}{!rep&&['order','return_request','target','opening','price'].includes(draft.mode)&&pick('agentId',draft.mode==='price'?'خریدار (خالی: قیمت عمومی)':'خریدار',Object.fromEntries(writableAgents.map((a:any)=>[a.id,a.data.name])),draft.mode!=='price')}

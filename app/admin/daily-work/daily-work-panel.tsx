@@ -4,11 +4,12 @@ import {useEffect,useState} from 'react';
 import {Activity,Clock3,RefreshCw,Users} from 'lucide-react';
 import {DailyWorkNotice,useDailyWorkTracker} from '@/components/trace/daily-work-tracker';
 import {SolarDate} from '@/components/trace/solar-date';
-import type {DailyWorkReport} from '@/lib/daily-work-contract';
+import {dailyWorkFormLabels,type DailyWorkFormKind,type DailyWorkReport} from '@/lib/daily-work-contract';
 import {calendarTimeZone,formatDate,localDay} from '@/lib/persian-date';
 
 const nf=new Intl.NumberFormat('fa-IR');
 const time=new Intl.DateTimeFormat('fa-IR',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:calendarTimeZone});
+const formKinds=Object.keys(dailyWorkFormLabels) as DailyWorkFormKind[];
 function duration(seconds:number){
  const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60),remainder=seconds%60;
  return [hours&&nf.format(hours)+' ساعت',minutes&&nf.format(minutes)+' دقیقه',remainder&&nf.format(remainder)+' ثانیه'].filter(Boolean).join(' و ')||'کمتر از ۳۰ ثانیه';
@@ -67,21 +68,31 @@ export function DailyWorkPanel({accountId}:{accountId:string}){
    {!result.total?<p className="flow-card">{search?'برای این نام در روز انتخاب‌شده فعالیتی ثبت نشده است.':'برای این روز فعالیتی ثبت نشده است.'}</p>:
     <div className="daily-work-people">
      {result.people.map(person=><details className="flow-card daily-work-person" key={person.key}>
-      <summary><strong>{person.name}</strong><span><Activity size={16} aria-hidden="true"/> {person.seconds?duration(person.seconds)+' فعال':'زمان کافی برای اندازه‌گیری ثبت نشده'}</span><span>آخرین فعالیت {time.format(new Date(person.lastAt))}</span></summary>
+      <summary>
+       <strong>{person.name}</strong>
+       <span><Activity size={16} aria-hidden="true"/> {person.seconds?duration(person.seconds)+' فعال':'زمان فعال ثبت نشده'}</span>
+       <span>{nf.format(person.allForms.completed)} فرم ثبت نهایی{person.allForms.drafts>0?' · '+nf.format(person.allForms.drafts)+' پیش‌نویس':''}</span>
+       <span>میانگین فرم {person.allForms.meanSeconds===null?'ثبت نشده':duration(person.allForms.meanSeconds)}</span>
+      </summary>
       <div className="daily-work-detail">
-       <p><Clock3 size={16} aria-hidden="true"/> اولین فعالیت {time.format(new Date(person.firstAt))}</p>
-       <h2>فرم ثبت بازدید نمایشگاه</h2>
-       <div className="daily-work-values">
-        <span>زمان فعال روی فرم <strong>{person.visitSeconds?duration(person.visitSeconds):'—'}</strong></span>
-        <span>تکمیل‌شده <strong>{nf.format(person.completed)}</strong></span>
-        <span>پیش‌نویس <strong>{nf.format(person.drafts)}</strong></span>
-        <span>میانگین زمان تکمیل <strong>{person.meanVisitSeconds===null?'—':duration(person.meanVisitSeconds)}</strong>{person.measuredCompleted>0&&<small>از {nf.format(person.measuredCompleted)} فرم دارای اندازه‌گیری</small>}</span>
-       </div>
+       <p><Clock3 size={16} aria-hidden="true"/> اولین فعالیت {time.format(new Date(person.firstAt))} · آخرین فعالیت {time.format(new Date(person.lastAt))}</p>
+       {formKinds.map(kind=>{
+        const totals=person.forms[kind];
+        return <section key={kind} className="daily-work-form">
+         <h2>{dailyWorkFormLabels[kind]}</h2>
+         <div className="daily-work-values">
+          <span>زمان فعال روی فرم <strong>{totals.seconds?duration(totals.seconds):'ثبت نشده'}</strong></span>
+          <span>ثبت نهایی <strong>{nf.format(totals.completed)}</strong></span>
+          <span>پیش‌نویس <strong>{nf.format(totals.drafts)}</strong></span>
+          <span>میانگین زمان تکمیل <strong>{totals.meanSeconds===null?'ثبت نشده':duration(totals.meanSeconds)}</strong>{totals.measuredCompleted>0&&<small>از {nf.format(totals.measuredCompleted)} فرم دارای اندازه‌گیری</small>}</span>
+         </div>
+        </section>;
+       })}
       </div>
      </details>)}
     </div>}
    {result.pages>1&&<nav className="tools" aria-label="صفحه‌های گزارش"><button type="button" className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>صفحهٔ قبل</button><span>{nf.format(page)} از {nf.format(result.pages)}</span><button type="button" className="btn" disabled={page>=result.pages} onClick={()=>setPage(page+1)}>صفحهٔ بعد</button></nav>}
-   <p className="subtle">روزها به وقت تهران‌اند. زمان فعال برآورد کار در صفحهٔ باز هم‌نفس است. پایش جداگانهٔ فرم فعلاً برای ثبت بازدید نمایشگاه فعال است.</p>
+   <p className="subtle">روزها به وقت تهران‌اند. میانگین از ثبت‌های نهایی دارای زمان اندازه‌گیری‌شده در روز گزارش محاسبه می‌شود.</p>
   </>}
  </>;
 }

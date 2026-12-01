@@ -13,6 +13,10 @@ import {SolarDate} from './solar-date';
 import {formatDate,localDay} from '@/lib/persian-date';
 import {googleMapLinkPoint,hospitalCenterMapLink} from '@/lib/hospital-location';
 import {defaultExhibitionContact,exhibitionCardPath,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
+import type {SalesEventEntry} from '@/lib/sales-manager-navigation';
+import {useWorkspaceBack} from './program-workspace';
+import '@/app/events/events.css';
+import '@/app/exhibition/[event]/[card]/exhibition-public.css';
 
 type Event=BoothEvent&{managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings};
 type Directory={manager:boolean;events:Event[];workAccount?:string};
@@ -38,14 +42,26 @@ function EventMapFields({event}:{event?:Event}){
  </div>;
 }
 
-export function EventDirectory(){
+const entryTitles:Record<SalesEventEntry,string>={
+ directory:'رویدادهای فروش',
+ visits:'غرفه‌داران و بازدیدها',
+ materials:'کاتالوگ، کارت تماس و چاپ QR',
+};
+
+export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const [list,setList]=useState<Directory>(),[active,select]=useState<Event>(),[edit,setEdit]=useState<Edit>('');
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[booth,setBooth]=useState(false);
  const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay),[end,setEnd]=useState(localDay);
  const [settings,setSettings]=useState(exhibitionSettingsDraft);
  const [preview,setPreview]=useState<''|'card'|'catalogs'>('');
  const requestId=useRef(''),saving=useRef(false);
- useDailyWorkTracker(list?.workAccount||'');
+ const backRef=useWorkspaceBack(()=>{
+  if(busy)return;
+  if(preview)setPreview('');
+  else if(edit)begin('');
+  else select(undefined);
+ },!!entry&&!!(active||edit||preview),80);
+ useDailyWorkTracker(entry?'':list?.workAccount||'');
  const mapLink=active&&hospitalCenterMapLink(active.mapLink,active.mapPoint);
  const publicPath=active?.cardToken?exhibitionCardPath(active.id,active.cardToken):'';
  const previewSettings=edit==='create'||edit==='public'?settings:active?.publicSettings;
@@ -64,6 +80,7 @@ export function EventDirectory(){
   }catch(e){setError((e as Error).message);}
  }
  useEffect(()=>{
+  if(entry){void load(false);return;}
   const query=new URLSearchParams(window.location.search),quick=query.get('booth')==='1';
   setBooth(quick);void load(quick,query.get('event')||'');
  },[]);
@@ -94,13 +111,15 @@ export function EventDirectory(){
   finally{setBusy(false);saving.current=false;}
  }
  if(booth&&active)return <BoothHome key={active.id} event={active} account={list?.workAccount||''} onExit={()=>select(undefined)}/>;
- const title=edit==='create'?'تعریف رویداد جدید':active?.name||(list?.manager?'رویدادهای فروش':'رویدادهای من');
- return <main dir="rtl" className="shell exhibition-workspace">
-  <header className="exhibition-header">
+ const showVisits=entry!=='materials',showMaterials=entry!=='visits';
+ const title=edit==='create'?'تعریف رویداد جدید':active?.name||(entry?entryTitles[entry]:list?.manager?'رویدادهای فروش':'رویدادهای من');
+ const Container=entry?'section':'main';
+ return <Container ref={backRef} dir="rtl" className={entry?'exhibition-workspace':'shell exhibition-workspace'}>
+  {!entry&&<header className="exhibition-header">
    <div className="exhibition-brand"><img src="/brand/nafasyar-icon.svg" width="33" height="37" alt=""/><strong>نفس‌یار طب</strong></div>
    <a href="/" className="btn">خانهٔ هم‌نفس</a>
-  </header>
-  <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&!active&&!edit&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}</div>
+  </header>}
+  <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&(!entry||entry==='directory')&&!active&&!edit&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}</div>
   {error&&<p className="notice error" role="alert">{error}{!edit&&<button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button>}</p>}
   {edit?<form className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
    <fieldset disabled={busy}>
@@ -134,22 +153,23 @@ export function EventDirectory(){
     <p>مسئول رویداد {active.managerName} · {active.team.length.toLocaleString('fa-IR')} عضو دیگر</p>
     <div className="tools">
      <button className="btn" type="button" onClick={()=>select(undefined)}>فهرست رویدادها</button>
-     <a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>
+     {showVisits&&<a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>}
      {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
-     {list?.manager&&<><button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button><button className="btn" type="button" onClick={()=>begin('public')}>کاتالوگ‌ها و اطلاعات تماس عمومی</button></>}
-     {list?.manager&&publicPath&&<a className="btn" href={publicPath} target="_blank" rel="noopener noreferrer">صفحهٔ بازدیدکننده</a>}
+     {list?.manager&&(!entry||entry==='directory')&&<button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button>}
+     {list?.manager&&showMaterials&&<button className="btn" type="button" onClick={()=>begin('public')}>کاتالوگ‌ها و اطلاعات تماس عمومی</button>}
+     {list?.manager&&showMaterials&&publicPath&&<a className="btn" href={publicPath} target="_blank" rel="noopener noreferrer">صفحهٔ بازدیدکننده</a>}
     </div>
-    {list?.manager&&<div className="exhibition-print-tools">
+    {list?.manager&&showMaterials&&<div className="exhibition-print-tools">
      <h2>پیش‌نمایش و چاپ برای غرفه</h2>
      {previewActions}
     </div>}
    </section>
-   <ExhibitionVisits key={active.id} managed={active} onExit={()=>select(undefined)}/>
+   {showVisits&&<ExhibitionVisits key={active.id} managed={active} account={list?.workAccount} onExit={()=>select(undefined)}/>}
   </>:<>
    {!list&&!error&&<p role="status">در حال دریافت رویدادها…</p>}
    {list?.events.map(event=><article className="flow-card exhibition-event-summary" key={event.id}>
     <strong>{event.name}</strong>{event.brief&&<p>{event.brief}</p>}<p>{formatDate(event.start)} تا {formatDate(event.end)}</p>
-    <button type="button" className="btn" onClick={()=>select(event)}>{booth?'خانهٔ غرفه‌دار':'باز کردن رویداد'}</button>
+    <button type="button" className="btn" onClick={()=>select(event)}>{booth?'خانهٔ غرفه‌دار':entry==='visits'?'باز کردن بازدیدها':entry==='materials'?'باز کردن کاتالوگ و کارت':'باز کردن رویداد'}</button>
    </article>)}
    {list&&!list.events.length&&<p>هنوز رویدادی برای شما تعریف نشده است.</p>}
   </>}
@@ -162,6 +182,6 @@ export function EventDirectory(){
     <div className="tools"><button className="btn" type="button" onClick={()=>setPreview('')}>بستن</button></div>
    </DialogContent>
   </Dialog>}
-  {list?.workAccount&&<DailyWorkNotice/>}
- </main>;
+  {!entry&&list?.workAccount&&<DailyWorkNotice/>}
+ </Container>;
 }

@@ -1,14 +1,15 @@
 'use client';
 
 import {useEffect} from 'react';
-import {dailyWorkIdleMs,dailyWorkSampleMs,dailyWorkVisitPattern} from '@/lib/daily-work-contract';
+import {dailyWorkFormKind,dailyWorkIdleMs,dailyWorkSampleMs} from '@/lib/daily-work-contract';
 
 const actions=['pointerdown','keydown','input','wheel'] as const;
-const visitMarker='[data-daily-work-visit]';
-function currentVisit(){
- for(const form of document.querySelectorAll<HTMLElement>(visitMarker)){
-  const id=form.dataset.dailyWorkVisit;
-  if(id&&dailyWorkVisitPattern.test(id)&&form.getClientRects().length>0)return id;
+const formMarker='[data-daily-work-form],[data-daily-work-visit]';
+const formKey=(form:HTMLElement|null)=>form?.dataset.dailyWorkForm||form?.dataset.dailyWorkVisit||'';
+function currentForm(){
+ for(const form of document.querySelectorAll<HTMLElement>(formMarker)){
+  const key=formKey(form);
+  if(dailyWorkFormKind(key)&&form.getClientRects().length>0)return key;
  }
  return '';
 }
@@ -16,7 +17,7 @@ function currentVisit(){
 export function useDailyWorkTracker(accountId:string){
  useEffect(()=>{
   if(!accountId)return;
-  let timer:ReturnType<typeof setTimeout>|undefined,latest=-Infinity,visitId='';
+  let timer:ReturnType<typeof setTimeout>|undefined,latest=-Infinity,activeForm='';
   const active=()=>document.visibilityState==='visible'&&document.hasFocus();
   const abort=new AbortController();
   function pause(){
@@ -24,18 +25,18 @@ export function useDailyWorkTracker(accountId:string){
    timer=undefined;
    latest=-Infinity;
   }
-  function send(sample:boolean,id=''){
+  function send(sample:boolean,key=''){
    void fetch('/api/daily-work/signal',{
     method:'POST',headers:{'Content-Type':'application/json','x-assistant-account':accountId},
-    body:JSON.stringify({sample,...(id?{visitId:id}:{})}),
+    body:JSON.stringify({sample,...(key?{formKey:key}:{})}),
     signal:abort.signal,
    }).then(response=>{if(response.status===401||response.status===403)pause()}).catch(()=>{});
   }
   function tick(){
    if(!active()||performance.now()-latest>=dailyWorkIdleMs){pause();return;}
-   const next=currentVisit();
-   send(true,next===visitId?visitId:'');
-   visitId=next;
+   const next=currentForm();
+   send(true,next===activeForm?activeForm:'');
+   activeForm=next;
    timer=setTimeout(tick,dailyWorkSampleMs);
   }
   function interact(event:Event){
@@ -45,12 +46,12 @@ export function useDailyWorkTracker(accountId:string){
    latest=now;
    if(timer!==undefined){
     // Opening a form can follow the click that started this sampling window.
-    const form=event.target instanceof Element?event.target.closest<HTMLElement>(visitMarker):null;
-    const id=form?.dataset.dailyWorkVisit;
-    if(id&&dailyWorkVisitPattern.test(id))visitId=id;
+    const form=event.target instanceof Element?event.target.closest<HTMLElement>(formMarker):null;
+    const key=formKey(form);
+    if(dailyWorkFormKind(key))activeForm=key;
     return;
    }
-   visitId=currentVisit();
+   activeForm=currentForm();
    send(false);
    timer=setTimeout(tick,dailyWorkSampleMs);
   }
@@ -73,6 +74,6 @@ export function useDailyWorkTracker(accountId:string){
 export function DailyWorkNotice(){
  return <details className="subtle daily-work-notice">
   <summary>ثبت زمان فعالیت در هم‌نفس</summary>
-  <p>هم‌نفس زمان تقریبی کار در صفحهٔ فعال و وضعیت ذخیرهٔ فرم بازدید نمایشگاه را برای گزارش مدیر سامانه ثبت می‌کند. با خروج از صفحه یا ۹۰ ثانیه بی‌فعالیتی، زمان‌سنج مکث می‌کند. متن تایپ‌شده برای این گزارش ذخیره نمی‌شود.</p>
+  <p>هم‌نفس زمان تقریبی کار در صفحهٔ فعال و وضعیت ذخیرهٔ فرم‌های بازدید نمایشگاه، پروندهٔ خریدار و گزارش سرویس و تعمیر را برای مدیر سامانه ثبت می‌کند. با خروج از صفحه یا ۹۰ ثانیه بی‌فعالیتی، زمان‌سنج مکث می‌کند. متن تایپ‌شده در این گزارش ذخیره نمی‌شود.</p>
  </details>;
 }

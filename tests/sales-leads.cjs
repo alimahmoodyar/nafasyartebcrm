@@ -208,6 +208,15 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  seed('unselected-test','sales_order',{...testOrder,code:'SO-KEEP'});
  seed('other-agent-test','sales_order',{...testOrder,agentId:'other-baran-test',code:'SO-OTHER'});
  seed('invoiced-test','sales_order',{...testOrder,code:'SO-INV',state:'approved',invoiceId:'existing-invoice'});
+ const reportId='sales-report:daily:cleanup-test';
+ const orderTotals={newOrders:3,newOrderAmount:'3000',invoices:4};
+ seed(reportId,'sales_report',{
+  start:today,end:today,previousStart:'2020-01-01',previousEnd:'2020-01-02',
+  current:orderTotals,previous:{newOrders:2,newOrderAmount:'1111',invoices:1},totals:{overdue:'9000'},
+  byAgent:[{id:'baran-test',...orderTotals}],
+  pipeline:[firstTest,secondTest,'unselected-test'].map(orderId=>({orderId,amount:'1000',late:false})),
+  summary:['Original order count','Historical financial totals','Original late order count']
+ });
  seed(saleId,'sale',{salesOrderId:firstTest,salesAgentId:'baran-test',state:'reserved',count:1,deviceIds:[device],handedOverDeviceIds:[]});
  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device','{}',?)").run(device,now);
  seed(device,'build',{state:'reserved',saleId});
@@ -216,6 +225,11 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  sql.prepare("INSERT INTO duty_runs(id,template_id,period,assignee,due,state,data,created,updated) VALUES(?,?,?,'manager',?,'open',?,?,?)")
   .run(taskId,'sales:order:'+secondTest+':submitted',today,now,JSON.stringify({salesWorkflow:true,salesAgentId:'baran-test',sourceId:'order:'+secondTest}),now,now);
  sql.prepare("INSERT INTO duty_notices(id,task_id,recipient,phase,message,created) VALUES(?,?,'manager','remind','Test order alert',?)").run(noticeId,taskId,now);
+ const reportTask='sales-report:'+reportId+':manager';
+ sql.prepare("INSERT INTO duty_runs(id,template_id,period,assignee,due,state,data,created,updated) VALUES(?,?,?,'manager',?,'open',?,?,?)")
+  .run(reportTask,'sales-report:'+reportId,today,now,JSON.stringify({
+   salesReport:true,salesReportId:reportId,instructions:'Original order count\nHistorical financial totals\nOriginal late order count\nOpen report'
+  }),now,now);
  assert.equal((await cleanupGet(manager,'?q=باران')).status,403);
  assert.equal((await cleanupGet(managerReview,'?q=باران')).status,403);
  assert.equal((await (await cleanupGet(admin,'?q=باران')).json()).agents.length,2,'Same-name representatives are listed separately');
@@ -227,11 +241,16 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  assert.equal(previewResult.status,200);
  const effect=await previewResult.json();
  assert.deepEqual([effect.orders.length,effect.tasks,effect.notices,effect.reservations,effect.releasedCredit],[2,1,1,1,'1000']);
+ assert.equal(effect.reports,1);
+ assert.equal(row(reportId).data.pipeline.length,3,'Preview preserves the report');
  assert.ok(row(firstTest)&&row(secondTest),'Preview makes no changes');
  const command={...selection,mode:'delete',confirmed:true,token:effect.token,id:crypto.randomUUID()};
  assert.equal((await cleanupPost(admin,{...command,confirmed:false})).status,400);
  assert.equal((await cleanupPost(admin,command,'local:other')).status,409);
  seed('linked-money-test','sales_payment',{agentId:'baran-test',cashOrderId:firstTest,state:'pending'});
+ const blocked=await cleanupPreview();
+ assert.equal(blocked.status,409);
+ assert.match((await blocked.json()).error,/SO-TEST-1.*پرداخت.*linked-money-test/);
  assert.equal((await cleanupPost(admin,command)).status,409);
  assert.ok(row(firstTest)&&row(secondTest)&&row('linked-money-test'));
  sql.prepare("DELETE FROM flow_entities WHERE id='linked-money-test'").run();
@@ -244,12 +263,22 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  assert.equal((await cleanupPost(admin,command)).status,409);
  db.batch=atomicBatch;
  assert.ok(row(firstTest)&&row(secondTest),'Late dependency rolls the whole batch back');
+ assert.equal(row(reportId).data.pipeline.length,3,'Report update rolls back when a dependency appears');
  assert.equal(row(device).data.state,'reserved');
  assert.ok(sql.prepare('SELECT id FROM duty_notices WHERE id=?').get(noticeId));
  sql.prepare("DELETE FROM flow_entities WHERE id='late-related-order'").run();
  const removed=await cleanupPost(admin,command);
- assert.equal(removed.status,200);assert.equal((await removed.json()).removed,2);
+ const removalResult=await removed.json();
+ assert.equal(removed.status,200,removalResult.error);assert.equal(removalResult.removed,2);
  assert.equal(row(firstTest),null);assert.equal(row(secondTest),null);assert.equal(row(saleId),null);
+ const corrected=row(reportId).data;
+ assert.deepEqual(corrected.pipeline.map(item=>item.orderId),['unselected-test']);
+ assert.deepEqual(corrected.current,{newOrders:1,newOrderAmount:'1000',invoices:4});
+ assert.equal(corrected.byAgent[0].newOrders,1);
+ assert.equal(corrected.previous.newOrderAmount,'1111');
+ assert.equal(corrected.summary[1],'Historical financial totals');
+ const reportTaskData=JSON.parse(sql.prepare('SELECT data FROM duty_runs WHERE id=?').get(reportTask).data);
+ assert.equal(reportTaskData.instructions,corrected.summary.join('\n')+'\nOpen report');
  assert.equal(row(device).data.state,'finished');assert.equal(row(device).data.saleId,null);
  assert.equal(sql.prepare("SELECT quantity FROM inventory_balances WHERE item_id=? AND warehouse='finished'").get(device).quantity,1000);
  assert.equal(sql.prepare('SELECT id FROM duty_notices WHERE id=?').get(noticeId),undefined);
