@@ -73,9 +73,14 @@ export function DailyWorkPanel({accountId}:{accountId:string}){
        <span><Activity size={16} aria-hidden="true"/> {person.seconds?duration(person.seconds)+' فعال':'زمان فعال ثبت نشده'}</span>
        <span>{nf.format(person.allForms.completed)} فرم ثبت نهایی{person.allForms.drafts>0?' · '+nf.format(person.allForms.drafts)+' پیش‌نویس':''}</span>
        <span>میانگین فرم {person.allForms.meanSeconds===null?'ثبت نشده':duration(person.allForms.meanSeconds)}</span>
+       <small className="daily-work-breakdown">{[
+        ...formKinds.filter(kind=>person.forms[kind].completed||person.forms[kind].drafts).map(kind=>dailyWorkFormLabels[kind]+' ('+nf.format(person.forms[kind].completed+person.forms[kind].drafts)+')'),
+        ...(person.activities??[]).map(action=>action.label+' ('+nf.format(action.count)+')')
+       ].join('، ')||'برای این حساب در این روز، فرم یا اقدام ثبت‌شده‌ای در گزارش پیدا نشد.'}</small>
       </summary>
       <div className="daily-work-detail">
        <p><Clock3 size={16} aria-hidden="true"/> اولین فعالیت {time.format(new Date(person.firstAt))} · آخرین فعالیت {time.format(new Date(person.lastAt))}</p>
+       {!!person.activities?.length&&<section><h2>کارهای ثبت‌شده</h2><ul>{person.activities.map(action=><li key={action.label}>{action.label} · {nf.format(action.count)} بار{action.forms>0?' روی '+nf.format(action.forms)+' فرم':''} · آخرین ثبت {time.format(new Date(action.lastAt))}</li>)}</ul></section>}
        {formKinds.map(kind=>{
         const totals=person.forms[kind];
         return <section key={kind} className="daily-work-form">
@@ -92,7 +97,7 @@ export function DailyWorkPanel({accountId}:{accountId:string}){
      </details>)}
     </div>}
    {result.pages>1&&<nav className="tools" aria-label="صفحه‌های گزارش"><button type="button" className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>صفحهٔ قبل</button><span>{nf.format(page)} از {nf.format(result.pages)}</span><button type="button" className="btn" disabled={page>=result.pages} onClick={()=>setPage(page+1)}>صفحهٔ بعد</button></nav>}
-   <p className="subtle">روزها به وقت تهران‌اند. تعداد فرم‌ها از ثبت‌های موفق در بازدید نمایشگاه، پروندهٔ خریدار و گزارش سرویس و تعمیر می‌آید. میانگین فقط از ثبت‌های نهایی دارای زمان اندازه‌گیری‌شده در همان روز محاسبه می‌شود.</p>
+   <p className="subtle">روزها به وقت تهران‌اند. ثبت تکراری همان فرم از یک نوع برای همان همکار در همان روز یک بار در تعداد فرم‌ها حساب می‌شود. میانگین زمان تکمیل از فرم‌های دارای زمان اندازه‌گیری‌شده محاسبه می‌شود.</p>
   </>}
  </>;
 }

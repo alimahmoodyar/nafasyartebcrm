@@ -42,6 +42,7 @@ export type DailyWorkPerson={
  meanVisitSeconds:number|null;
  forms:Record<DailyWorkFormKind,DailyWorkFormTotals>;
  allForms:DailyWorkFormTotals;
+ activities:{label:string;count:number;forms:number;lastAt:string}[];
 };
 
 export type DailyWorkReport={

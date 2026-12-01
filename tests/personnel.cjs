@@ -38,6 +38,11 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal(unauthorizedEdit.status,403,JSON.stringify(unauthorizedEdit));
  assert.equal((await success(hr,sid,'shift',editedShift)).data.id,sid);
  assert.equal(row(sid).revision,originalShift.revision+1);
+ const workReport=await load('lib/daily-work.ts').dailyWorkReport(db,new URLSearchParams({day:today}));
+ const hrWork=workReport.people.find(person=>person.name===hr.name);
+ const scheduleWork=hrWork.activities.find(activity=>activity.label==='ثبت برنامهٔ کاری');
+ assert.equal(scheduleWork.forms,1,'Creating and editing the same shift is one form');
+ assert.equal(scheduleWork.count,2,'Only successful writes by HR appear in the report');
  assert.equal(row(sid).data.startTime,'07:45');
  assert.equal(row(sid).data.createdBy,originalShift.data.createdBy);
  assert.equal(row(sid).data.createdAt,originalShift.data.createdAt);

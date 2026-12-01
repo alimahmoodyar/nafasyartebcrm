@@ -36,6 +36,7 @@ const persianDate=load('lib/persian-date.ts');
 let training=false;
 const work=load('lib/daily-work.ts',name=>({
  './daily-work-contract':contract,
+ './daily-work-actions':load('lib/daily-work-actions.ts'),
  './persian-date':persianDate,
  './training-context':{trainingContext:{getStore:()=>training}},
  './authorization':{AccessError},
@@ -149,6 +150,19 @@ async function test(){
  const saveOnly=(await report('day=2026-11-30')).people.find(person=>person.name==='همکار آزمون');
  assert.equal(saveOnly.allForms.completed,1,'Show colleagues whose save is verified even if activity was unmeasured');
  assert.equal(saveOnly.allForms.meanSeconds,null);
+ const businessDay='2026-11-27T10:00:00.000Z';
+ audit.run('shift-created','shift-one','personnel_shift','[]',businessDay);
+ audit.run('shift-changed','shift-one','personnel_shift','[]',businessDay);
+ audit.run('call-logged','call-one','sales_contact','{}',businessDay);
+ audit.run('record-edited','old-record','update_record','{}',businessDay);
+ audit.run('login-only','account','login','{}',businessDay);
+ const business=(await report('day=2026-11-27')).people[0];
+ assert.equal(business.name,'همکار آزمون');
+ assert.equal(business.allForms.completed,2);
+ assert.equal(business.activities.length,3);
+ assert.equal(business.activities.find(item=>item.label==='ثبت برنامهٔ کاری').count,2);
+ assert.equal(business.allForms.meanSeconds,null);
+ assert.equal(business.seconds,0);
 
  for(let index=0;index<31;index++){
   await work.recordDailySignal(db,{userId:'local:member-'+index,name:'همکار '+index},{sample:false},at('20:35:00'));

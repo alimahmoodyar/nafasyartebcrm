@@ -1,4 +1,5 @@
 import {AccessError} from './authorization';
+import {committedWorkActions,type WorkAction} from './daily-work-actions';
 import {dailyWorkFormKey,dailyWorkFormKind,dailyWorkSampleMs,dailyWorkVisitPattern,type DailyWorkFormTotals,type DailyWorkPerson,type DailyWorkReport} from './daily-work-contract';
 import {isIsoDay,localDay} from './persian-date';
 import type {Session} from './permissions';
@@ -138,14 +139,16 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
  if(!isIsoDay(day)||day>today||!Number.isSafeInteger(page)||page<1||page>1000)throw new AccessError('تاریخ یا شمارهٔ صفحه معتبر نیست.',400);
  const start=prefixFor(day),end=start.slice(0,-1)+';';
  const from=new Date(day+'T00:00:00+03:30'),until=new Date(from.getTime()+86400000);
- const [records,saved]=await Promise.all([
+ const [records,saved,actions]=await Promise.all([
   db.prepare("SELECT id,json_extract(data,'$.name') name,created firstAt,updated lastAt FROM flow_entities WHERE type=? AND id>=? AND id<?")
    .bind(kind,start,end).all<ReportRow>(),
   verifiedSaves(db,from.toISOString(),until.toISOString()),
+  committedWorkActions(db,from.toISOString(),until.toISOString()),
  ]);
  const rows=new Map(records.results.map(row=>[row.id,row]));
  const statuses=new Map<string,Map<string,SavedForm['status']>>();
- if(saved.length){
+ const activities=new Map<string,WorkAction[]>();
+ if(saved.length||actions.length){
   const [members,admins]=await Promise.all([
    db.prepare('SELECT id,name,subject FROM app_members').all<{id:string;name:string;subject:string|null}>(),
    db.prepare("SELECT id,subject FROM app_identity WHERE id IN ('owner','local_admin')").all<{id:string;subject:string}>(),
@@ -159,7 +162,7 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
   }
   for(const admin of admins.results)names.set(admin.id==='local_admin'?'local:'+admin.subject:admin.subject,'مدیر سامانه');
   const actors=new Map<string,{id:string;name?:string}>();
-  for(const {actor,original} of saved){
+  for(const {actor,original} of [...saved,...actions]){
    const actorKey=original+':'+actor;
    if(actors.has(actorKey))continue;
    const candidates=[actor,...(original?(aliases.get(actor)||[]):[])];
@@ -167,6 +170,19 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
    const known=keys.filter(id=>rows.has(id));
    const index=known.length===1?keys.indexOf(known[0]):candidates.length===2?1:0;
    actors.set(actorKey,{id:keys[index],name:names.get(candidates[index])});
+  }
+  for(const action of actions){
+   const actor=actors.get('0:'+action.actor)!;
+   const row=rows.get(actor.id);
+   if(!row&&!actor.name)continue;
+   if(!row)rows.set(actor.id,{id:actor.id,name:actor.name!,firstAt:action.firstAt,lastAt:action.lastAt});
+   else{
+    if(action.firstAt<row.firstAt)row.firstAt=action.firstAt;
+    if(action.lastAt>row.lastAt)row.lastAt=action.lastAt;
+   }
+   const list=activities.get(actor.id)??[];
+   list.push({label:action.label,count:action.count,forms:action.forms,lastAt:action.lastAt});
+   activities.set(actor.id,list);
   }
   for(const entry of saved){
    const key=entry.kind==='visit'?dailyWorkVisitPattern.test(entry.id)&&entry.id:dailyWorkFormKey(entry.kind,entry.id);
@@ -203,9 +219,12 @@ export async function dailyWorkReport(db:D1Database,query:URLSearchParams,time=n
   }
   const forms={visit:formTotals(entries.visit),buyer:formTotals(entries.buyer),service:formTotals(entries.service)};
   const {visit}=forms;
+  const actions=activities.get(id)??[];
+  const allForms=formTotals([...entries.visit,...entries.buyer,...entries.service]);
+  allForms.completed+=actions.reduce((sum,action)=>sum+action.forms,0);
   return {key:id.slice(start.length),name,firstAt,lastAt,seconds,visitSeconds:visit.seconds,completed:visit.completed,
    drafts:visit.drafts,measuredCompleted:visit.measuredCompleted,meanVisitSeconds:visit.meanSeconds,
-   forms,allForms:formTotals([...entries.visit,...entries.buyer,...entries.service])};
+   forms,allForms,activities:actions};
  });
  return {day,people,total,page,pages:Math.ceil(total/pageSize)};
 }

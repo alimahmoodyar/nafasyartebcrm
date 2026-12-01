@@ -3,19 +3,29 @@ import {PayrollSlipReview} from './payroll-slip-review';
 import {PayrollPaymentList} from './payroll-payment-list';
 import {useEffect,useRef,useState} from 'react';
 import {SolarDate} from './solar-date';
-import {formatDate,formatDateTime,fridayWeekday,iranWeekdays,localDay} from '@/lib/persian-date';
+import {formatDate,formatDateTime,fridayWeekday,iranWeekdays,localDay,solarMonthDays,solarParts,solarToIso,formatMonth} from '@/lib/persian-date';
 import {payrollComponentKinds} from '@/lib/personnel-payroll-contract';
 import {normalizeContractSalary} from '@/lib/personnel-contract-salary';
 import {ContractPayFields} from './personnel-payroll-fields';
 import {PersonnelHolidays} from './personnel-holidays';
+import {calendarWorking,holidayType} from '@/lib/personnel-holiday-calendar';
 import {weeklyScheduleMinutes,workScheduleInUse} from '@/lib/personnel-contract';
 const numbers=['fullDayMinutes','hourlyPaidOffMinutes','insuranceRequiredDays'];
 const rates=['insuranceBps','employerBps','unemploymentBps','taxInsuranceDeductionBps'];
 const policyLabels:Record<string,string>={minimumDaily:'حداقل مزد روزانه ریال',fullDayMinutes:'دقایق مبنای روز کامل',hourlyPaidOffMinutes:'دقایق مزد استراحت فرد ساعتی',insuranceRequiredDays:'سابقه بیمه لازم برای حق اولاد به روز',insuranceDailyCap:'سقف روزانه مبنای بیمه ریال',insuranceBps:'درصد بیمه سهم فرد',employerBps:'درصد بیمه کارفرما',unemploymentBps:'درصد بیمه بیکاری',taxExemption:'معافیت ماهانه مالیات ریال',taxInsuranceDeductionBps:'درصد بیمه فرد که از مبنای مالیات کم می‌شود'};
 const money=(v:unknown)=>typeof v==='string'&&/^\d+$/.test(v)?BigInt(v).toLocaleString('fa-IR')+' ریال':'—';
-function weeklyHours(days:Parameters<typeof weeklyScheduleMinutes>[0]){
- const total=weeklyScheduleMinutes(days);
- if(total===null)return 'تا تکمیل ساعت‌ها محاسبه نمی‌شود';
+function monthlyHours(plan:ReturnType<typeof shiftForm>,month:string,calendars:any[]){
+ const {year,month:number}=solarParts(month);
+ let total=0;
+ const days=solarMonthDays(year,number);
+ for(let day=1;day<=days;day++){
+  const date=solarToIso(year,number,day),weekday=new Date(date+'T12:00:00Z').getUTCDay();
+  const rule=plan.dayRules.find(row=>row.weekday===weekday)!;
+  if(!calendarWorking(calendars,date,plan.recordId||'',rule.working,plan.holidays.includes(date),''))continue;
+  const minutes=weeklyScheduleMinutes([{...rule,working:true}]);
+  if(minutes===null)return 'تا تکمیل ساعت‌ها محاسبه نمی‌شود';
+  total+=minutes;
+ }
  const hours=Math.floor(total/60).toLocaleString('fa-IR'),rest=total%60;
  return hours+' ساعت'+(rest?' و '+rest.toLocaleString('fa-IR')+' دقیقه':'');
 }
@@ -34,6 +44,13 @@ function shiftForm(shift?:any){
 export function PayrollWorkspace({data,onSaved,onBack,initialPeriodId='',initialSlipId='',initialShiftId}:{data:any;initialPeriodId?:string;initialSlipId?:string;initialShiftId?:string;onSaved:()=>Promise<any>;onBack:()=>void}){
  const has=(r:string)=>data.roles.includes(r),records=data.records||[],employees=records.filter((r:any)=>r.type==='hr_employee'&&r.data.state==='active');
  const shifts=records.filter((r:any)=>r.type==='hr_shift'&&r.data.state!=='deleted');
+ const [month,setMonth]=useState(()=>data.today||localDay());
+ const calendars=records.filter((row:any)=>row.type===holidayType);
+ function changeMonth(direction:number){
+  const parts=solarParts(month),offset=parts.month-1+direction;
+  const next=solarToIso(parts.year+Math.floor(offset/12),(offset+12)%12+1,1);
+  if(next)setMonth(next);
+ }
  const initialShift=shifts.find((r:any)=>r.id===initialShiftId);
  const showShiftInitially=has('hr')&&initialShiftId!==undefined&&(!initialShiftId||initialShift&&!workScheduleInUse(records,initialShiftId));
  const [tab,setTab]=useState(has('hr')?'work':has('payroll')?'calculate':has('treasury')&&!has('finance')?'payments':'slips'),[form,setForm]=useState<any>(()=>showShiftInitially?shiftForm(initialShift):blankPolicy()),[kind,setKind]=useState(showShiftInitially?'shift':''),[periodId,setPeriodId]=useState(initialPeriodId),[preview,setPreview]=useState<any[]>([]),[adjustments,setAdjustments]=useState<any[]>([]),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[warningsReviewed,setWarningsReviewed]=useState(false),[exceptionsOnly,setExceptionsOnly]=useState(true);
@@ -57,13 +74,13 @@ export function PayrollWorkspace({data,onSaved,onBack,initialPeriodId='',initial
  const menus=[...(has('hr')?[['work','کارکرد و تقویم']]:[]),...(has('payroll')||has('approver')?[['policy','قواعد دوره']]:[]),...(has('payroll')?[['calculate','محاسبه حقوق']]:[]),...(has('payroll')||has('approver')||has('finance')?[['slips','کنترل و فیش‌ها']]:[]),...(has('treasury')||has('finance')?[['payments','فهرست پرداخت']]:[])];
  return <section className="hr-payroll-workspace" dir="rtl"><header className="panel inside"><div className="tools"><h2>حقوق و کارکرد پرسنل</h2><button className="btn" onClick={onBack}>بازگشت</button></div><p>قرارداد مؤثر ← کارکرد تأییدشده ← قواعد مصوب ← کنترل مالی ← فیش و حسابداری ← تطبیق پرداخت</p><nav className="tools">{menus.map(([k,t])=><button type="button" className={'btn '+(tab===k?'primary':'')} key={k} onClick={()=>{setTab(k);setKind('');setSelectedSlip('')}}>{t}</button>)}</nav></header>
  {error&&<p role="alert" className="notice error">{error}</p>}{message&&<p role="status" className="notice">{message}</p>}
- {tab==='work'&&has('hr')&&<section className="panel inside"><h3>برنامه کاری و کارکرد ماهانه</h3><div className="tools">{[['shift','تعریف برنامه کاری'],['assignment','تخصیص برنامه'],['holidays','تقویم تعطیلی‌ها'],['period','دوره کارکرد جدید'],['amend','اصلاح مزد با تاریخ اثر']].map(([k,t])=><button className="btn" key={k} onClick={()=>newForm(k)}>{t}</button>)}</div><p className="muted">ثبت‌های کامل دسته‌ای تأیید می‌شوند؛ تردد ناقص و درخواست باز برای رسیدگی جدا می‌مانند. اتصال واقعی دستگاه حضور و غیاب هنوز پیکربندی نشده است.</p></section>}
+ {tab==='work'&&has('hr')&&<section className="panel inside"><h3>برنامه کاری و کارکرد ماهانه</h3><div className="tools"><button className="btn" type="button" onClick={()=>changeMonth(-1)}>ماه قبل</button><strong>{formatMonth(month)}</strong><button className="btn" type="button" onClick={()=>changeMonth(1)}>ماه بعد</button></div><div className="tools">{[['shift','تعریف برنامه کاری'],['assignment','تخصیص برنامه'],['holidays','تقویم تعطیلی‌ها'],['period','دوره کارکرد جدید'],['amend','اصلاح مزد با تاریخ اثر']].map(([k,t])=><button className="btn" key={k} onClick={()=>newForm(k)}>{t}</button>)}</div><p className="muted">ثبت‌های کامل دسته‌ای تأیید می‌شوند؛ تردد ناقص و درخواست باز برای رسیدگی جدا می‌مانند. اتصال واقعی دستگاه حضور و غیاب هنوز پیکربندی نشده است.</p></section>}
  {tab==='work'&&has('hr')&&shifts.length>0&&<section className="panel inside"><h3>برنامه‌های کاری ثبت‌شده</h3>
   <div className="flow-grid">{shifts.map((shift:any)=>{
    const inUse=workScheduleInUse(records,shift.id),canDelete=!inUse&&!workScheduleInUse(records,shift.id,'delete');
    return <article className="flow-card" key={shift.id}><h4>{shift.data.title}</h4>
     <p><bdi>{shift.data.startTime} – {shift.data.endTime}</bdi>{shift.created&&<> · ثبت {formatDateTime(shift.created)}</>}</p>
-    <p>مجموع ساعات کاری هفتگی <strong>{weeklyHours(shiftForm(shift).dayRules)}</strong></p>
+    <p>ساعات برنامه در {formatMonth(month)} <strong>{monthlyHours(shiftForm(shift),month,calendars)}</strong></p>
     {inUse?<p className="muted">در تخصیص یا درخواست تغییر شیفت استفاده شده</p>:<div className="tools">
      <button type="button" className="btn" disabled={busy} onClick={()=>newForm('shift',shift)}>ویرایش برنامه</button>
      {canDelete?<button type="button" className="btn" disabled={busy} onClick={()=>removeShift(shift)}>حذف برنامه</button>:<span className="muted">متصل به تقویم تعطیلی</span>}
@@ -79,7 +96,7 @@ export function PayrollWorkspace({data,onSaved,onBack,initialPeriodId='',initial
   void apply({mode:'shift',recordId,revision,title,holidays,notes:recordId?'ویرایش برنامه کاری':'تعریف برنامه کاری',
    startTime:active[0].startTime,endTime:active[0].endTime,breakMinutes:active[0].paidBreak?0:Number(active[0].breakMinutes),
    dayRules:form.dayRules.map((r:any)=>({...r,breakMinutes:Number(r.breakMinutes)})),weekdays:active.map((r:any)=>r.weekday)});
- }}><h3>{form.recordId?'ویرایش برنامه کاری':'تعریف برنامه کاری'}</h3>{field('title','نام برنامه')}<div className="hr-table-scroll"><table><thead><tr><th>روز</th><th>کاری</th><th>شروع</th><th>پایان</th><th>استراحت دقیقه</th><th>استراحت با حقوق</th></tr></thead><tbody>{form.dayRules.map((r:any,i:number)=><tr key={r.weekday}><td>{r.title}</td>{['working','startTime','endTime','breakMinutes','paidBreak'].map(k=><td key={k}><input aria-label={r.title+' '+k} type={['working','paidBreak'].includes(k)?'checkbox':k==='breakMinutes'?'number':'time'} checked={['working','paidBreak'].includes(k)?r[k]:undefined} value={['working','paidBreak'].includes(k)?undefined:r[k]} min={k==='breakMinutes'?0:undefined} max={k==='breakMinutes'?480:undefined} onChange={e=>setForm({...form,dayRules:form.dayRules.map((v:any,j:number)=>j===i?{...v,[k]:['working','paidBreak'].includes(k)?e.target.checked:e.target.value}:v)})}/></td>)}</tr>)}</tbody></table></div><p className="subtle">با تیک استراحت با حقوق، دقایق استراحت در ساعت کاری حساب می‌شوند.</p><p><strong>مجموع ساعات کاری هفتگی </strong><output aria-live="polite">{weeklyHours(form.dayRules)}</output></p><button className="btn primary" disabled={busy}>{form.recordId?'ذخیره تغییرات':'ذخیره برنامه'}</button><button type="button" className="btn" disabled={busy} onClick={()=>setKind('')}>انصراف</button></form>}
+ }}><h3>{form.recordId?'ویرایش برنامه کاری':'تعریف برنامه کاری'}</h3>{field('title','نام برنامه')}<div className="hr-table-scroll"><table><thead><tr><th>روز</th><th>کاری</th><th>شروع</th><th>پایان</th><th>استراحت دقیقه</th><th>استراحت با حقوق</th></tr></thead><tbody>{form.dayRules.map((r:any,i:number)=><tr key={r.weekday}><td>{r.title}</td>{['working','startTime','endTime','breakMinutes','paidBreak'].map(k=><td key={k}><input aria-label={r.title+' '+k} type={['working','paidBreak'].includes(k)?'checkbox':k==='breakMinutes'?'number':'time'} checked={['working','paidBreak'].includes(k)?r[k]:undefined} value={['working','paidBreak'].includes(k)?undefined:r[k]} min={k==='breakMinutes'?0:undefined} max={k==='breakMinutes'?480:undefined} onChange={e=>setForm({...form,dayRules:form.dayRules.map((v:any,j:number)=>j===i?{...v,[k]:['working','paidBreak'].includes(k)?e.target.checked:e.target.value}:v)})}/></td>)}</tr>)}</tbody></table></div><p className="subtle">با تیک استراحت با حقوق، دقایق استراحت در ساعت کاری حساب می‌شوند.</p><p><strong>ساعات برنامه در {formatMonth(month)} </strong><output aria-live="polite">{monthlyHours(form,month,calendars)}</output></p><button className="btn primary" disabled={busy}>{form.recordId?'ذخیره تغییرات':'ذخیره برنامه'}</button><button type="button" className="btn" disabled={busy} onClick={()=>setKind('')}>انصراف</button></form>}
  {kind==='holidays'&&has('hr')&&<PersonnelHolidays records={records} today={data.today||localDay()} busy={busy} onSave={apply}/>}
  {kind==='assignment'&&has('hr')&&<form className="panel inside" onSubmit={e=>{
   e.preventDefault();
