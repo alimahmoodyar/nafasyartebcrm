@@ -26,6 +26,7 @@ import {LayoutAccountProvider,WorkspaceBackButton} from '${root.replaceAll('\\',
 import {salesEventEntry} from '${root.replaceAll('\\','/')}/lib/sales-manager-navigation.ts';
 import {directSalesView} from '${root.replaceAll('\\','/')}/lib/sales-navigation.ts';
 import {TestSalesOrdersPanel} from '${root.replaceAll('\\','/')}/app/admin/test-sales-orders/test-sales-orders-panel.tsx';
+import {AttendanceStations} from '${root.replaceAll('\\','/')}/components/trace/attendance-stations.tsx';
 const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false,eventManager=false;
 import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-catalogs.tsx';import '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-public.css';
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
@@ -398,6 +399,40 @@ dailySummary.click();
 await wait(()=>document.querySelector('.daily-work-person[open]'));
 check(document.querySelector('.daily-work-detail')?.textContent?.includes('گزارش سرویس و تعمیر'),'Expanded report includes service, buyer and visit forms');
 check(document.documentElement.scrollWidth<=innerWidth+1,'Daily report fits on mobile');
+window.fetch=priorFetch;
+const pendingStation={id:'station:pending-fixture',name:'ایستگاه ناتمام',state:'pending',location:'شرکت',mode:'both'};
+const activeStation={...pendingStation,id:'station:active-fixture',name:'ایستگاه قبلی',state:'active'};
+const stationWrites:any[]=[];
+window.fetch=async(input,options={})=>{
+ const url=new URL(String(input),location.origin);
+ if(url.pathname==='/api/personnel/stations/audio')return Response.json({in:null,out:null});
+ if(url.pathname!=='/api/personnel/stations')return priorFetch(input,options);
+ if(options.method==='PATCH'||options.method==='POST'){
+  stationWrites.push({method:options.method,...JSON.parse(String(options.body))});
+  return Response.json({error:'خطای موقت آزمایشی'},{status:503});
+ }
+ return Response.json(url.searchParams.has('stationId')?{station:activeStation}:{stations:[pendingStation,activeStation]});
+};
+app.render(<AttendanceStations key="fresh-station" back={()=>{}}/>);
+const continueInstall=await wait(()=>!button('ادامهٔ نصب روی این سیستم')?.disabled&&button('ادامهٔ نصب روی این سیستم'));
+continueInstall.click();
+await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('خطای موقت آزمایشی'));
+check(stationWrites.length===1&&stationWrites[0].method==='PATCH'&&stationWrites[0].id===pendingStation.id,'HR continues the selected station instead of creating another one');
+await new Promise<void>((resolve,reject)=>{
+ const open=indexedDB.open('hamnafas-attendance-station',1);
+ open.onerror=()=>reject(open.error);
+ open.onupgradeneeded=()=>{
+  open.result.createObjectStore('station').add({station:activeStation,token:'local-fixture'},'connection');
+  open.result.createObjectStore('events',{keyPath:'id'}).createIndex('pending',['state','at','id']);
+ };
+ open.onsuccess=()=>{open.result.close();resolve()};
+});
+app.render(<AttendanceStations key="connected-station" back={()=>{}}/>);
+await wait(()=>document.querySelector('a[href="/attendance-station/index.html"]')?.textContent?.includes('باز کردن'));
+const stationForm=await wait(()=>document.querySelector<HTMLFormElement>('form'));
+for(const field of stationForm.querySelectorAll('input'))setEventInput(field,'آزمایشی');
+check(button('نصب و اتصال روی این سیستم').disabled&&button('ادامهٔ نصب روی این سیستم').disabled,'Connected browser blocks a second station before making a request');
+check(!button('اتصال مجدد روی این سیستم').disabled&&stationWrites.length===1,'The existing station remains recoverable');
 window.fetch=priorFetch;
 document.getElementById('result')!.textContent=JSON.stringify({passed:true,width:innerWidth,layouts,reviewWidth:frame.width,readCalls:calls.filter(c=>c.method==='GET').length,postCount:written.length});await nativeFetch('/done',{method:'POST'});
 })().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});

@@ -26,27 +26,49 @@ async function transaction(names,mode,operation){
 function read(store,key){
  return transaction([store],'readonly',(tx,set)=>{const r=tx.objectStore(store).get(key);r.onsuccess=()=>set(r.result)});
 }
-function people(){
- return transaction(['people'],'readonly',(tx,set)=>{const r=tx.objectStore('people').getAll();r.onsuccess=()=>set(r.result)});
-}
-function enroll(person,vectors,score){
- return transaction(['people'],'readwrite',(tx,set,abort)=>{
-  const items=tx.objectStore('people'),r=items.getAll();
-  r.onsuccess=()=>{
-   if(r.result.some(p=>p.id!==person.id&&vectors.filter(v=>score(v,p)<.50).length>=2))return abort('این چهره قبلاً برای فرد دیگری ثبت شده است.');
-   items.put({id:person.id,name:person.name,vectors});
+function saveConnection(current,next){
+ return transaction(['station','people','events'],'readwrite',(tx,set,abort)=>{
+  const settings=tx.objectStore('station'),connection=settings.get('connection');
+  connection.onsuccess=()=>{
+   if(connection.result?.token!==current?.token)return abort('اتصال این مرورگر در زبانهٔ دیگری تغییر کرده است. صفحه را دوباره باز کنید.');
+   if(!current||current.station.id===next.station.id){settings.put(next,'connection');return}
+   const events=tx.objectStore('events');
+   const pending=events.index('pending').count(IDBKeyRange.bound(['pending',''],['pending','\uffff']));
+   pending.onsuccess=()=>{
+    if(pending.result)return abort('ترددهای ارسال‌نشدهٔ ایستگاه قبلی باید با واحد اداری بررسی شوند.');
+    tx.objectStore('people').clear();events.clear();settings.clear();settings.put(next,'connection');
+   };
   };
  });
 }
-function record(memberId,direction){
- return transaction(['events'],'readwrite',(tx,set,abort)=>{
+function people(){
+ return transaction(['people'],'readonly',(tx,set)=>{const r=tx.objectStore('people').getAll();r.onsuccess=()=>set(r.result)});
+}
+function enroll(stationId,person,vectors,score){
+ return transaction(['station','people'],'readwrite',(tx,set,abort)=>{
+  const items=tx.objectStore('people'),r=items.getAll();
+  r.onsuccess=()=>{
+   if(r.result.some(p=>p.id!==person.id&&vectors.filter(v=>score(v,p)<.50).length>=2))return abort('این چهره قبلاً برای فرد دیگری ثبت شده است.');
+   withStation(tx,stationId,abort,()=>items.put({id:person.id,name:person.name,vectors}));
+  };
+ });
+}
+function withStation(tx,id,abort,action){
+ const connection=tx.objectStore('station').get('connection');
+ connection.onsuccess=()=>{
+  if(connection.result?.station?.id!==id)return abort('ایستگاه این مرورگر تغییر کرده است. صفحه را دوباره باز کنید.');
+  action();
+ };
+}
+function record(stationId,memberId,direction){
+ return transaction(['station','events'],'readwrite',(tx,set,abort)=>{
   const events=tx.objectStore('events'),at=new Date().toISOString(),range=IDBKeyRange.bound([memberId,''],[memberId,'\uffff']);
   const previous=events.index('member').openCursor(range,'prev');
   previous.onsuccess=()=>{
    const last=previous.result?.value;
    if(last&&Date.parse(at)-Date.parse(last.at)<60000)return abort('تردد نزدیک به هم قبلاً روی این ایستگاه ثبت شده است.');
    const event={id:crypto.randomUUID(),at,memberId,direction,state:'pending'};
-   events.add(event);set(event);
+   withStation(tx,stationId,abort,()=>{events.add(event);set(event)});
   };
  });
 }

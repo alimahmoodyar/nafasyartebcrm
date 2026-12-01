@@ -37,6 +37,12 @@ async function stationRow(id:string){
 }
 export async function listStations(request:Request){
  await stationHr();
+ const id=new URL(request.url).searchParams.get('stationId');
+ if(id!==null){
+  const row=await stationRow(input(id,100));
+  if(!row)return fail('ایستگاه پیدا نشد.',404);
+  return {station:safe(row.id,JSON.parse(row.data))};
+ }
  const rows=(await storage().prepare('SELECT id,data FROM flow_entities WHERE type=? AND id>? ORDER BY id LIMIT 101').bind(kind,cursor(request)).all<Row>()).results;
  return {stations:rows.slice(0,100).map(r=>safe(r.id,JSON.parse(r.data))),next:rows.length>100?rows[99].id:null};
 }
@@ -51,6 +57,19 @@ export async function createTicket(body:any){
  if(!result.meta.changes)fail('این ایستگاه قبلاً متصل شده است.',409);
  return {ticket:key+'.'+secret,station:safe(id,data),expiresAt};
 }
+export async function renewStationTicket(body:any){
+ await stationHr();
+ const id=input(body.id,100),row=await stationRow(id);
+ if(!row)return fail('ایستگاه پیدا نشد.',404);
+ const data:Station=JSON.parse(row.data);
+ if(data.state==='revoked')return fail('اتصال این ایستگاه قطع شده است.',409);
+ if(data.state==='active'&&body.confirmed!==true)return fail('اتصال مجدد ایستگاه را تأیید کنید.',400);
+ const secret=randomSecret(),now=new Date().toISOString(),expiresAt=new Date(Date.now()+600000).toISOString();
+ const result=await storage().prepare(`UPDATE flow_entities SET data=json_set(data,'$.ticketHash',?,'$.expiresAt',?),revision=revision+1,updated=?
+ WHERE id=? AND type=? AND revision=?`).bind(await digest(secret),expiresAt,now,id,kind,row.revision).run();
+ if(!result.meta.changes)return fail('وضعیت ایستگاه تغییر کرده است. فهرست را تازه کنید.',409);
+ return {ticket:id.slice('station:'.length)+'.'+secret,station:safe(id,data),expiresAt};
+}
 function credential(raw:unknown){
  const match=typeof raw==='string'&&/^([0-9a-f-]{36})\.([0-9a-f]{64})$/i.exec(raw);
  if(!match||!uuid.test(match[1]))return fail('اعتبار اتصال ایستگاه پذیرفته نشد.',401);
@@ -59,9 +78,9 @@ function credential(raw:unknown){
 export async function linkStation(body:any){
  const {id,key,secret}=credential(body.ticket),row=await stationRow(id);
  const data:Station|null=row?JSON.parse(row.data):null,now=new Date().toISOString();
- if(!data||!row||data.state!=='pending'||!data.expiresAt||data.expiresAt<=now||data.ticketHash!==await digest(secret))return fail('اجازهٔ نصب منقضی یا قبلاً استفاده شده است.',401);
+ if(!data||!row||data.state==='revoked'||!data.expiresAt||data.expiresAt<=now||data.ticketHash!==await digest(secret))return fail('اجازهٔ نصب منقضی یا قبلاً استفاده شده است. از فهرست ایستگاه‌ها دوباره ادامه دهید.',401);
  const token=randomSecret();delete data.ticketHash;delete data.expiresAt;
- Object.assign(data,{state:'active',linkedAt:now,tokenHash:await digest(token)});
+ Object.assign(data,{state:'active',linkedAt:data.linkedAt||now,tokenHash:await digest(token)});
  const changed=await storage().prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=?').bind(JSON.stringify(data),now,id,kind,row.revision).run();
  if(!changed.meta.changes)fail('اجازهٔ نصب قبلاً مصرف شده است.',409);
  return {station:safe(id,data),token:key+'.'+token};
@@ -132,6 +151,10 @@ export async function authenticatedStation(request:Request){
  const station:Station=JSON.parse(row.data);
  if(station.state!=='active'||station.tokenHash!==await digest(cred.secret))return fail('اتصال این ایستگاه فعال نیست.',401);
  return {row,station};
+}
+export async function stationConnection(request:Request){
+ const {row,station}=await authenticatedStation(request);
+ return {station:safe(row.id,station)};
 }
 export async function syncPunch(request:Request,b:any){
  const {row,station}=await authenticatedStation(request),db=storage();

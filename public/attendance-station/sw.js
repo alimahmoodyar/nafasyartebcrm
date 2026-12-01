@@ -1,5 +1,5 @@
 importScripts('./storage.js');
-const CACHE='attendance-station-shell-r73.2';
+const CACHE='attendance-station-shell-r122';
 const scope=new URL(self.registration.scope);
 const local=name=>new URL(name,scope).href;
 const files=['index.html','station.js','storage.js','camera.js','acknowledge.js','face-api.min.js','style.css','manifest.webmanifest','/brand/nafasyar-logo.png','/brand/hamnafas-192.png','/brand/hamnafas-512.png'];

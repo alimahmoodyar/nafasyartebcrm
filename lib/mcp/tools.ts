@@ -810,7 +810,7 @@ add({name:'download_payroll_mission_evidence',description:'Read an immutable pri
 
 api('get_attendance_sounds','HR only. Show configured entry and exit recording filenames.',obj({}),'/api/personnel/stations/audio','GET',stationSounds.GET);
 api('remove_attendance_sound','HR only. Remove selected attendance recording.',obj({kind:enumeration(['in','out'])}),'/api/personnel/stations/audio','DELETE',stationSounds.DELETE);
-api('list_attendance_stations','HR only. List registered attendance stations.',obj({after:text('',220)},[]),'/api/personnel/stations','GET',stations.GET,{},['after']);
+api('list_attendance_stations','HR only. List registered attendance stations, or read the status of one station by exact ID.',obj({after:text('',220),stationId:text('',100)},[]),'/api/personnel/stations','GET',stations.GET,{},['after','stationId']);
 api('list_attendance_station_staff','HR only. List active personnel for a linked station.',obj({stationId:text('',100),after:text('',220)},['stationId']),'/api/personnel/stations/roster','GET',stationRoster.GET,{},['stationId','after']);
 api('revoke_attendance_station','HR only. Revoke a named attendance station after explicit confirmation.',obj({id:text('',100)}),'/api/personnel/stations','DELETE',stations.DELETE);
 api('get_daily_system_work_report','Administrator only. Get per-account estimated active time and exhibition form stats for one Tehran day. Defaults to today. Optional name and page filters.',obj({day:text('',10),name:text('',100),page:integer(1,1000)},[]),'/api/admin/daily-work','GET',dailyWork.GET,{admin:true},['day','name','page']);

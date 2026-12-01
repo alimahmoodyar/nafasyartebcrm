@@ -28,15 +28,27 @@ async function api(path,options={}){
  if(!response.ok||!result||result.error){const error=new Error(result?.error||'پاسخ معتبر از هم‌نفس دریافت نشد.');error.status=response.status;throw error;}
  return result;
 }
-async function link(){
- let ticket=new URLSearchParams(location.hash.slice(1)).get('ticket');history.replaceState(null,'',location.pathname);
+const installTicket=new URLSearchParams(location.hash.slice(1)).get('ticket');
+if(installTicket)history.replaceState(null,'',location.pathname);
+async function link(ticket){
  const current=await read('station','connection');
- if(current&&ticket)fail('این مرورگر قبلاً به یک ایستگاه متصل شده است. برای ایستگاه دیگری از سیستم یا نمایهٔ دیگری استفاده کنید.');
- if(current)return current;
- if(!ticket)fail('از پروفایل اداری «نصب و اتصال ایستگاه» را باز کنید.');
+ if(!ticket){
+  if(!current)fail('از پروفایل اداری، ایستگاه را انتخاب و نصب را ادامه دهید.');
+  if(navigator.onLine){
+   try{await api('link',{credentials:'omit',headers:{Authorization:'Bearer '+current.token}})}
+   catch(e){if(e.status===401)fail('اتصال این مرورگر معتبر نیست. از فهرست ایستگاه‌های اداری، اتصال مجدد را بزنید.')}
+  }
+  return current;
+ }
+ if(current&&current.station.id!=='station:'+ticket.split('.')[0]){
+  const response=await fetch('/api/personnel/stations?stationId='+encodeURIComponent(current.station.id),{cache:'no-store'});
+  const result=await response.json().catch(()=>null);
+  if(!response.ok||result?.station?.state!=='revoked')fail('این مرورگر به «'+current.station.name+'» متصل است. برای ایستگاه دیگر از نمایهٔ دیگری استفاده کنید.');
+  if(await queueCount())fail('ترددهای ارسال‌نشدهٔ ایستگاه قبلی باید با واحد اداری بررسی شوند.');
+ }
  const result=await api('link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket})});
  if(!result.station?.id||!result.token)fail('اتصال کامل نشد.');
- await transaction(['station'],'readwrite',tx=>tx.objectStore('station').add(result,'connection'));
+ await saveConnection(current,result);
  return result;
 }
 async function loadRoster(){
@@ -67,7 +79,7 @@ el('capture').onclick=()=>perform(async ticket=>{
   if(known.some(p=>p.id!==person.id&&samples.filter(v=>score(v,p)<.50).length>=2))fail('این چهره قبلاً برای فرد دیگری ثبت شده است.');
   const linked=await api('roster',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stationId:installation.station.id,memberId:person.id})});
   assertCurrent(ticket);if(linked.enrolled!==true)fail('ثبت چهره روی ایستگاه تأیید نشد.');
-  await enroll(person,samples.slice(),score);assertCurrent(ticket);discard();view='station';say('چهره '+person.name+' برای همین ایستگاه ثبت شد.');return;
+  await enroll(installation.station.id,person,samples.slice(),score);assertCurrent(ticket);discard();view='station';say('چهره '+person.name+' برای همین ایستگاه ثبت شد.');return;
  }
  if(!stream){await camera(ticket);say('نمای '+poses[samples.length]+' را بگیرید.');return}
  const shot=frame(),vector=await describe(shot);assertCurrent(ticket);
@@ -81,7 +93,10 @@ async function syncQueue(){
   const conflict=navigator.onLine?await flushQueue(event=>sendStationEvent(installation.token,event)):'';
   const count=await queueCount();
   el('queue').textContent=count?count.toLocaleString('fa-IR')+' تردد در انتظار ارسال'+(conflict?' · نیازمند بررسی اداری: '+conflict:''):'همه ترددهای این ایستگاه ارسال شده‌اند.';
- }catch(e){el('queue').textContent='تردد در صف باقی ماند. '+e.message}
+ }catch(e){
+  el('queue').textContent='تردد در صف باقی ماند. '+e.message;
+  if(e.status===401){ready=false;cancel();draw();say('اعتبار اتصال تغییر کرده است. صفحه را دوباره باز کنید یا از فهرست اداری اتصال مجدد را بزنید.',true);el('return-admin').hidden=false;}
+ }
  finally{syncing=false}
 }
 async function punch(direction){
@@ -92,7 +107,7 @@ async function punch(direction){
   if(identify(await describe(frame()),registered)!==id)fail('چهره در دو تصویر یکسان تشخیص داده نشد.');
   assertCurrent(ticket);stopCamera();
   if(!direction){direction=await chooseDirection(ticket);assertCurrent(ticket)}
-  const event=await record(id,direction),name=registered.find(p=>p.id===id).name;
+  const event=await record(installation.station.id,id,direction),name=registered.find(p=>p.id===id).name;
   say(name+'، '+(direction==='in'?'ورود':'خروج')+' شما ساعت '+time.format(new Date(event.at))+' روی ایستگاه ثبت شد.');
   if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(registration=>registration.sync?.register('attendance-send')).catch(()=>{});
   void syncQueue();try{await window.stationVoice?.announce(installation.station.id,direction)}catch{}
@@ -137,10 +152,24 @@ async function offlineReady(){
  });
  el('offline').textContent='ایستگاه برای کار آفلاین آماده است.';
 }
-(async()=>{
- draw();installation=await link();el('location').textContent=installation.station.name+' · '+installation.station.location;
- el('offline').textContent='در حال ذخیره برنامه برای استفاده آفلاین…';
- offlineReady().catch(e=>el('offline').textContent=e.message);
- await Promise.all([faceapi.nets.tinyFaceDetector,faceapi.nets.faceLandmark68TinyNet,faceapi.nets.faceRecognitionNet].map(net=>net.loadFromUri('./models')));
- ready=true;draw();say('آماده ثبت تردد.');refreshStation();setInterval(refreshStation,30000);
-})().catch(e=>say(e.message,true));
+async function start(){
+ el('retry').hidden=true;el('return-admin').hidden=true;draw();
+ say(installation?'در حال آماده‌سازی تشخیص چهره…':'در حال بررسی اتصال ایستگاه…');
+ try{
+  if(!installation){
+   installation=await link(installTicket);
+   el('location').textContent=installation.station.name+' · '+installation.station.location;
+   el('offline').textContent='در حال ذخیره برنامه برای استفاده آفلاین…';
+   offlineReady().catch(e=>el('offline').textContent=e.message);
+  }
+  await Promise.all([faceapi.nets.tinyFaceDetector,faceapi.nets.faceLandmark68TinyNet,faceapi.nets.faceRecognitionNet].map(net=>net.loadFromUri('./models')));
+  ready=true;draw();say('آماده ثبت تردد.');refreshStation();setInterval(refreshStation,30000);
+ }catch(e){
+  say(installation?'ایستگاه متصل است. بارگیری فایل‌های تشخیص چهره کامل نشد.':e.status?e.message:e instanceof TypeError?'ارتباط با هم‌نفس برقرار نشد. دوباره تلاش کنید.':e.message,true);
+  el('retry').hidden=!installation&&(!installTicket||e.status===401);
+  el('return-admin').hidden=false;
+ }
+}
+el('retry').onclick=()=>void start();
+el('return-admin').onclick=()=>{if(history.length>1)history.back();else location.assign('/')};
+void start();
