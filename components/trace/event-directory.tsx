@@ -6,10 +6,13 @@ import {eventApi,PeoplePicker,type Person} from './event-controls';
 import {ExhibitionVisits} from './exhibition-visits';
 import {BoothHome,type BoothEvent} from './exhibition-booth-home';
 import {ExhibitionSettingsFields,exhibitionSettingsDraft,uploadExhibitionSettings} from './exhibition-settings-fields';
+import {ExhibitionPrint} from './exhibition-print';
+import {ExhibitionCatalogs} from '@/app/exhibition/[event]/[card]/exhibition-catalogs';
+import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {SolarDate} from './solar-date';
 import {formatDate,localDay} from '@/lib/persian-date';
 import {googleMapLinkPoint,hospitalCenterMapLink} from '@/lib/hospital-location';
-import type {ExhibitionPublicSettings} from '@/lib/exhibition-contract';
+import {defaultExhibitionContact,exhibitionCardPath,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
 
 type Event=BoothEvent&{managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings};
 type Directory={manager:boolean;events:Event[];workAccount?:string};
@@ -40,9 +43,18 @@ export function EventDirectory(){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[booth,setBooth]=useState(false);
  const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay),[end,setEnd]=useState(localDay);
  const [settings,setSettings]=useState(exhibitionSettingsDraft);
+ const [preview,setPreview]=useState<''|'card'|'catalogs'>('');
  const requestId=useRef(''),saving=useRef(false);
  useDailyWorkTracker(list?.workAccount||'');
  const mapLink=active&&hospitalCenterMapLink(active.mapLink,active.mapPoint);
+ const publicPath=active?.cardToken?exhibitionCardPath(active.id,active.cardToken):'';
+ const previewSettings=edit==='create'||edit==='public'?settings:active?.publicSettings;
+ const previewCatalogs=previewSettings?.catalogs||[];
+ const printPath=!edit&&previewCatalogs.length?publicPath:'';
+ const previewActions=<div className="tools">
+  <button className="btn" type="button" onClick={()=>setPreview('card')}>پیش‌نمایش کارت کاتالوگ و تماس</button>
+  {previewCatalogs.length>0&&<button className="btn" type="button" onClick={()=>setPreview('catalogs')}>پیش‌نمایش کاتالوگ‌ها</button>}
+ </div>;
  async function load(quick=booth,open=''){
   try{
    const result=await eventApi<Directory>(quick&&!open?'?booth=1':'');
@@ -109,7 +121,7 @@ export function EventDirectory(){
      </section>
     </>}
     {(edit==='create'||edit==='location')&&<section className="flow-card"><h3>پین محل رویداد</h3><EventMapFields key={active?.id||'new'} event={active}/></section>}
-    {(edit==='create'||edit==='public')&&<ExhibitionSettingsFields value={settings} onChange={setSettings} onError={setError}/>}
+    {(edit==='create'||edit==='public')&&<ExhibitionSettingsFields value={settings} onChange={setSettings} onError={setError} previewActions={previewActions}/>}
     <div className="exhibition-form-actions">
      <button type="submit" className="btn primary" disabled={busy}>{busy?'در حال ذخیره…':edit==='create'?'ایجاد رویداد':edit==='public'?'ذخیره تنظیمات رویداد':'ذخیرهٔ محل'}</button>
      <button className="btn" type="button" onClick={()=>begin('')}>انصراف</button>
@@ -125,8 +137,12 @@ export function EventDirectory(){
      <a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>
      {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
      {list?.manager&&<><button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button><button className="btn" type="button" onClick={()=>begin('public')}>کاتالوگ‌ها و اطلاعات تماس عمومی</button></>}
-     {list?.manager&&active.cardToken&&<a className="btn" href={'/exhibition/'+active.id+'/'+active.cardToken} target="_blank" rel="noopener noreferrer">صفحهٔ بازدیدکننده</a>}
+     {list?.manager&&publicPath&&<a className="btn" href={publicPath} target="_blank" rel="noopener noreferrer">صفحهٔ بازدیدکننده</a>}
     </div>
+    {list?.manager&&<div className="exhibition-print-tools">
+     <h2>پیش‌نمایش و چاپ برای غرفه</h2>
+     {previewActions}
+    </div>}
    </section>
    <ExhibitionVisits key={active.id} managed={active} onExit={()=>select(undefined)}/>
   </>:<>
@@ -137,6 +153,15 @@ export function EventDirectory(){
    </article>)}
    {list&&!list.events.length&&<p>هنوز رویدادی برای شما تعریف نشده است.</p>}
   </>}
+  {list?.manager&&preview==='card'&&<ExhibitionPrint path={printPath} contact={previewSettings?.contact||defaultExhibitionContact} onClose={()=>setPreview('')}/>}
+  {list?.manager&&preview==='catalogs'&&<Dialog open onOpenChange={open=>{if(!open)setPreview('')}}>
+   <DialogContent dir="rtl" className="exhibition-catalog-preview" style={{width:'min(94vw,740px)',maxWidth:'none',maxHeight:'90vh',overflowY:'auto'}}>
+    <DialogTitle style={{paddingInlineStart:24}}>پیش‌نمایش کاتالوگ‌های رویداد</DialogTitle>
+    <DialogDescription>کاتالوگ را انتخاب کنید و صفحه‌ها را ورق بزنید.</DialogDescription>
+    <ExhibitionCatalogs catalogs={previewCatalogs} asset={'/api/events/catalogs?event='+encodeURIComponent(active?.id||'')}/>
+    <div className="tools"><button className="btn" type="button" onClick={()=>setPreview('')}>بستن</button></div>
+   </DialogContent>
+  </Dialog>}
   {list?.workAccount&&<DailyWorkNotice/>}
  </main>;
 }

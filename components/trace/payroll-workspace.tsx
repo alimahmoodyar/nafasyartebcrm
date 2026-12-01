@@ -8,11 +8,17 @@ import {payrollComponentKinds} from '@/lib/personnel-payroll-contract';
 import {normalizeContractSalary} from '@/lib/personnel-contract-salary';
 import {ContractPayFields} from './personnel-payroll-fields';
 import {PersonnelHolidays} from './personnel-holidays';
-import {workScheduleInUse} from '@/lib/personnel-contract';
+import {weeklyScheduleMinutes,workScheduleInUse} from '@/lib/personnel-contract';
 const numbers=['fullDayMinutes','hourlyPaidOffMinutes','insuranceRequiredDays'];
 const rates=['insuranceBps','employerBps','unemploymentBps','taxInsuranceDeductionBps'];
 const policyLabels:Record<string,string>={minimumDaily:'حداقل مزد روزانه ریال',fullDayMinutes:'دقایق مبنای روز کامل',hourlyPaidOffMinutes:'دقایق مزد استراحت فرد ساعتی',insuranceRequiredDays:'سابقه بیمه لازم برای حق اولاد به روز',insuranceDailyCap:'سقف روزانه مبنای بیمه ریال',insuranceBps:'درصد بیمه سهم فرد',employerBps:'درصد بیمه کارفرما',unemploymentBps:'درصد بیمه بیکاری',taxExemption:'معافیت ماهانه مالیات ریال',taxInsuranceDeductionBps:'درصد بیمه فرد که از مبنای مالیات کم می‌شود'};
 const money=(v:unknown)=>typeof v==='string'&&/^\d+$/.test(v)?BigInt(v).toLocaleString('fa-IR')+' ریال':'—';
+function weeklyHours(days:Parameters<typeof weeklyScheduleMinutes>[0]){
+ const total=weeklyScheduleMinutes(days);
+ if(total===null)return 'تا تکمیل ساعت‌ها محاسبه نمی‌شود';
+ const hours=Math.floor(total/60).toLocaleString('fa-IR'),rest=total%60;
+ return hours+' ساعت'+(rest?' و '+rest.toLocaleString('fa-IR')+' دقیقه':'');
+}
 const blankPolicy=()=>({title:'',start:'',end:'',source:'',taxSource:'',taxConfirmed:false,allowanceDivisor:'30',restPay:'paid',baseInsured:true,baseTaxable:true,jobInsured:true,jobTaxable:true,welfareInsured:false,welfareTaxable:false,components:[],taxBands:[{upper:'',bps:''}],...Object.fromEntries(Object.keys(policyLabels).map(k=>[k,'']))});
 function shiftForm(shift?:any){
  const data=shift?.data;
@@ -57,6 +63,7 @@ export function PayrollWorkspace({data,onSaved,onBack,initialPeriodId='',initial
    const inUse=workScheduleInUse(records,shift.id),canDelete=!inUse&&!workScheduleInUse(records,shift.id,'delete');
    return <article className="flow-card" key={shift.id}><h4>{shift.data.title}</h4>
     <p><bdi>{shift.data.startTime} – {shift.data.endTime}</bdi>{shift.created&&<> · ثبت {formatDateTime(shift.created)}</>}</p>
+    <p>مجموع ساعات کاری هفتگی <strong>{weeklyHours(shiftForm(shift).dayRules)}</strong></p>
     {inUse?<p className="muted">در تخصیص یا درخواست تغییر شیفت استفاده شده</p>:<div className="tools">
      <button type="button" className="btn" disabled={busy} onClick={()=>newForm('shift',shift)}>ویرایش برنامه</button>
      {canDelete?<button type="button" className="btn" disabled={busy} onClick={()=>removeShift(shift)}>حذف برنامه</button>:<span className="muted">متصل به تقویم تعطیلی</span>}
@@ -72,7 +79,7 @@ export function PayrollWorkspace({data,onSaved,onBack,initialPeriodId='',initial
   void apply({mode:'shift',recordId,revision,title,holidays,notes:recordId?'ویرایش برنامه کاری':'تعریف برنامه کاری',
    startTime:active[0].startTime,endTime:active[0].endTime,breakMinutes:active[0].paidBreak?0:Number(active[0].breakMinutes),
    dayRules:form.dayRules.map((r:any)=>({...r,breakMinutes:Number(r.breakMinutes)})),weekdays:active.map((r:any)=>r.weekday)});
- }}><h3>{form.recordId?'ویرایش برنامه کاری':'تعریف برنامه کاری'}</h3>{field('title','نام برنامه')}<div className="hr-table-scroll"><table><thead><tr><th>روز</th><th>کاری</th><th>شروع</th><th>پایان</th><th>استراحت دقیقه</th><th>باحقوق</th></tr></thead><tbody>{form.dayRules.map((r:any,i:number)=><tr key={r.weekday}><td>{r.title}</td>{['working','startTime','endTime','breakMinutes','paidBreak'].map(k=><td key={k}><input aria-label={r.title+' '+k} type={['working','paidBreak'].includes(k)?'checkbox':k==='breakMinutes'?'number':'time'} checked={['working','paidBreak'].includes(k)?r[k]:undefined} value={['working','paidBreak'].includes(k)?undefined:r[k]} min={k==='breakMinutes'?0:undefined} max={k==='breakMinutes'?480:undefined} onChange={e=>setForm({...form,dayRules:form.dayRules.map((v:any,j:number)=>j===i?{...v,[k]:['working','paidBreak'].includes(k)?e.target.checked:e.target.value}:v)})}/></td>)}</tr>)}</tbody></table></div><button className="btn primary" disabled={busy}>{form.recordId?'ذخیره تغییرات':'ذخیره برنامه'}</button><button type="button" className="btn" disabled={busy} onClick={()=>setKind('')}>انصراف</button></form>}
+ }}><h3>{form.recordId?'ویرایش برنامه کاری':'تعریف برنامه کاری'}</h3>{field('title','نام برنامه')}<div className="hr-table-scroll"><table><thead><tr><th>روز</th><th>کاری</th><th>شروع</th><th>پایان</th><th>استراحت دقیقه</th><th>استراحت با حقوق</th></tr></thead><tbody>{form.dayRules.map((r:any,i:number)=><tr key={r.weekday}><td>{r.title}</td>{['working','startTime','endTime','breakMinutes','paidBreak'].map(k=><td key={k}><input aria-label={r.title+' '+k} type={['working','paidBreak'].includes(k)?'checkbox':k==='breakMinutes'?'number':'time'} checked={['working','paidBreak'].includes(k)?r[k]:undefined} value={['working','paidBreak'].includes(k)?undefined:r[k]} min={k==='breakMinutes'?0:undefined} max={k==='breakMinutes'?480:undefined} onChange={e=>setForm({...form,dayRules:form.dayRules.map((v:any,j:number)=>j===i?{...v,[k]:['working','paidBreak'].includes(k)?e.target.checked:e.target.value}:v)})}/></td>)}</tr>)}</tbody></table></div><p className="subtle">با تیک استراحت با حقوق، دقایق استراحت در ساعت کاری حساب می‌شوند.</p><p><strong>مجموع ساعات کاری هفتگی </strong><output aria-live="polite">{weeklyHours(form.dayRules)}</output></p><button className="btn primary" disabled={busy}>{form.recordId?'ذخیره تغییرات':'ذخیره برنامه'}</button><button type="button" className="btn" disabled={busy} onClick={()=>setKind('')}>انصراف</button></form>}
  {kind==='holidays'&&has('hr')&&<PersonnelHolidays records={records} today={data.today||localDay()} busy={busy} onSave={apply}/>}
  {kind==='assignment'&&has('hr')&&<form className="panel inside" onSubmit={e=>{
   e.preventDefault();

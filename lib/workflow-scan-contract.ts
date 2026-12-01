@@ -4,6 +4,7 @@ import {parseShippingQr} from './shipping-packages';
 import {parseReturnCarton} from './service-return-parcel-contract';
 import {driverReceiptId} from './driver-receipt-contract';
 import {parseServiceDeviceQr,serviceDeviceSerial} from './service-device-contract';
+import {isExhibitionCardPath} from './exhibition-contract';
 /** Labels identify objects, never a role, mutable action, permission or approval. */
 export const workflowLabelFamilies=['batch','device','shipping','return','receipt','asset'] as const;
 export type ScanAction={id:string;title:string;kind:'navigate'|'shipping'|'return'|'receipt'|'transfer'|'asset';section?:string;target?:string;sourceId?:string;code?:string;driver?:boolean;expert?:boolean;intake?:boolean;startOfficeIntake?:boolean;domain?:string;warehouseId?:string;detail?:string};
@@ -44,6 +45,8 @@ export function agencyCaseFormAvailable(mode:AgencyCaseForm,d:{agentId?:string;d
 export function parseWorkflowLabel(value:string,origin:string){
  const raw=typeof value==='string'?value.replace(/\r\n?/g,'\n').trim():'';
  if(!raw||raw.length>3000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(raw))throw Error('کد خوانده‌شده معتبر نیست.');
+ if(/^BEGIN:VCARD\n/i.test(raw)||/^https?:\/\//i.test(raw)&&isExhibitionCardPath(new URL(raw).pathname))
+  throw Error('برای باز کردن کاتالوگ یا ذخیرهٔ مخاطب رویداد، از دوربین گوشی استفاده کنید.');
  const batch=incomingQcCode(raw,origin);if(batch)return {kind:'batch' as const,code:batch,raw};
  if(assetLabelId(raw))return {kind:'asset' as const,code:assetLabelId(raw),raw};
  if(raw.startsWith('NAFASYAR-SHIP/1:')){parseShippingQr(raw);return {kind:'shipping' as const,code:raw,raw};}

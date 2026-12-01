@@ -1,13 +1,14 @@
 'use client';
 
 import {FileText,Trash2,Upload} from 'lucide-react';
+import type {ReactNode} from 'react';
 import {MAX_BATCH_FILE_BYTES} from '@/lib/batch-files';
 import {defaultExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
 
 type CatalogEntry=ExhibitionCatalog&{file?:File};
 export type SettingsDraft=Omit<ExhibitionPublicSettings,'catalogs'>&{catalogs:CatalogEntry[]};
 export function exhibitionSettingsDraft(value?:ExhibitionPublicSettings):SettingsDraft{
- return value?{...value,contact:{...value.contact},catalogs:[...value.catalogs]}:{enabled:false,contact:{...defaultExhibitionContact},catalogs:[]};
+ return value?{...value,contact:{...value.contact,website:value.contact.website||defaultExhibitionContact.website},catalogs:[...value.catalogs]}:{enabled:false,contact:{...defaultExhibitionContact},catalogs:[]};
 }
 export async function uploadExhibitionSettings(event:string,draft:SettingsDraft,account:string){
  for(const catalog of draft.catalogs){
@@ -23,7 +24,7 @@ export async function uploadExhibitionSettings(event:string,draft:SettingsDraft,
  return {enabled:draft.enabled,contact:draft.contact,catalogIds:draft.catalogs.map(item=>item.id)};
 }
 
-export function ExhibitionSettingsFields({value,onChange,onError}:{value:SettingsDraft;onChange:(value:SettingsDraft)=>void;onError:(message:string)=>void}){
+export function ExhibitionSettingsFields({value,onChange,onError,previewActions}:{value:SettingsDraft;onChange:(value:SettingsDraft)=>void;onError:(message:string)=>void;previewActions:ReactNode}){
  const contact=value.contact;
  function update(field:keyof SettingsDraft['contact'],next:string){
   onChange({...value,contact:{...contact,[field]:next}});
@@ -57,5 +58,6 @@ export function ExhibitionSettingsFields({value,onChange,onError}:{value:Setting
    <FileText size={18} aria-hidden="true"/><span>{file.title}</span>
    <button className="btn" type="button" onClick={()=>onChange({...value,catalogs:value.catalogs.filter(item=>item.id!==file.id)})} aria-label={'برداشتن '+file.title}><Trash2 size={15} aria-hidden="true"/> برداشتن</button>
   </div>)}
+  {previewActions}
  </section>;
 }

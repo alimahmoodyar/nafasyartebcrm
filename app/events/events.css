@@ -26,4 +26,7 @@
 .exhibition-visit-row p{margin:.25rem 0}
 .exhibition-card-view{display:grid;gap:10px}
 .exhibition-qr{display:block;margin:auto;width:min(100%,290px);height:auto;background:#fff}
+.exhibition-print-tools{border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
+.exhibition-print-tools h2{margin:0 0 6px;font-size:1.02rem}
+.exhibition-catalog-preview .exhibition-page-controls{position:sticky;bottom:0;background:var(--card);padding-block:6px;border-top:1px solid var(--border)}
 @media(max-width:480px){.exhibition-editor .formgrid,.exhibition-personal-report .formgrid{grid-template-columns:minmax(0,1fr)}.exhibition-report-counts dt{font-size:.8rem}}

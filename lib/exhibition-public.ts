@@ -24,7 +24,7 @@ function contactInput(value:Partial<ExhibitionContact>|undefined){
   landline:latinDigits(clean(value?.landline,30)).replace(/[ ()-]/g,''),
  };
  for(const number of Object.values(numbers))if(number&&!/^\+?\d{7,15}$/.test(number))fail('شمارهٔ موبایل یا تلفن ثابت را بررسی کنید.');
- const email=clean(value?.email,120),website=clean(value?.website,160);
+ const email=clean(value?.email,120),website=clean(value?.website,160)||defaultExhibitionContact.website;
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail('ایمیل شرکت معتبر نیست.');
  if(website){
   let url:URL;
@@ -108,17 +108,39 @@ export async function publicBoothCard(event:string,token:string){
  if(!active)return null;
  const permissions=storedAccessPermissions(active.permissions);
  if(permissions.salesAgentId||permissions.serviceAgentId||permissions.hospitalCenterId)return null;
- return {event:data.name,presenter:active.name,contact:data.publicSettings.contact,catalogs:data.publicSettings.catalogs};
+ const contact=data.publicSettings.contact;
+ return {event:data.name,presenter:active.name,contact:{...contact,website:contact.website||defaultExhibitionContact.website},catalogs:data.publicSettings.catalogs};
 }
 
 export async function publicBoothCatalog(event:string,token:string,id:string){
  const card=await publicBoothCard(event,token);
- if(!card||!catalogIdPattern.test(id)||!card.catalogs.some(file=>file.id===id))return null;
- const row=await fileRow(storage(),id);
+ if(!card||!card.catalogs.some(file=>file.id===id))return null;
+ return readBoothCatalog(storage(),event,id);
+}
+
+export async function savedBoothCatalog(db:D1Database,event:string,id:string){
+ if(!eventIdPattern.test(event)||!catalogIdPattern.test(id))return null;
+ const row=await db.prepare("SELECT data FROM flow_entities WHERE id=? AND type='booth_event'").bind(event).first<{data:string}>();
+ if(!row)return null;
+ const data=JSON.parse(row.data) as EventPublicData;
+ if(!data.publicSettings?.catalogs.some(file=>file.id===id))return null;
+ return readBoothCatalog(db,event,id);
+}
+
+async function readBoothCatalog(db:D1Database,event:string,id:string){
+ if(!catalogIdPattern.test(id))return null;
+ const row=await fileRow(db,id);
  if(!row)return null;
  const file=JSON.parse(row.data) as FileData;
  if(file.event!==event)return null;
  const object=await firmwareBucket().get(file.objectKey);
  if(!object||object.size!==file.size)return null;
  return {file,body:object.body};
+}
+
+export const exhibitionAssetHeaders={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"sandbox; default-src 'none'"};
+
+export function exhibitionPdfResponse(value:NonNullable<Awaited<ReturnType<typeof readBoothCatalog>>>,cacheControl='no-store'){
+ const filename=encodeURIComponent(value.file.filename).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+ return new Response(value.body,{headers:{...exhibitionAssetHeaders,'Cache-Control':cacheControl,'Content-Type':'application/pdf','Content-Disposition':"attachment; filename=catalog.pdf; filename*=UTF-8''"+filename,'Content-Length':String(value.file.size)}});
 }

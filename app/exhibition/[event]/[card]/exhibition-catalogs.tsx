@@ -8,12 +8,14 @@ type Pdf={numPages:number;getPage:(number:number)=>Promise<{getViewport:(options
 const pdfScript='/label-pdf/pdfjs-6.5.438/pdf.min.mjs';
 const nf=new Intl.NumberFormat('fa-IR');
 
-export function ExhibitionCatalogs({catalogs,asset}:{catalogs:ExhibitionCatalog[];asset:string}){
- const [selected,setSelected]=useState<ExhibitionCatalog>();
+type CatalogEntry=ExhibitionCatalog&{file?:File};
+export function ExhibitionCatalogs({catalogs,asset}:{catalogs:CatalogEntry[];asset:string}){
+ const [selected,setSelected]=useState<CatalogEntry>();
  const positions=useRef<Record<string,number>>({});
+ const separator=asset.includes('?')?'&':'?';
  if(!catalogs.length)return null;
  return <section className="flow-card exhibition-catalogs" aria-label="کاتالوگ‌های رویداد">
-  {selected?<CatalogReader key={selected.id} catalog={selected} url={asset+'?catalog='+encodeURIComponent(selected.id)}
+  {selected?<CatalogReader key={selected.id} catalog={selected} assetUrl={asset+separator+'catalog='+encodeURIComponent(selected.id)}
    initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}} onBack={()=>setSelected(undefined)}/>:
    <><h2>کاتالوگ‌ها</h2>{catalogs.map(file=><div className="exhibition-catalog-row" key={file.id}>
      <strong>{file.title}</strong><button type="button" className="btn" onClick={()=>setSelected(file)}>مشاهدهٔ کاتالوگ</button>
@@ -21,11 +23,20 @@ export function ExhibitionCatalogs({catalogs,asset}:{catalogs:ExhibitionCatalog[
  </section>;
 }
 
-function CatalogReader({catalog,url,initialPage,onPage,onBack}:{catalog:ExhibitionCatalog;url:string;initialPage:number;onPage:(page:number)=>void;onBack:()=>void}){
+function CatalogReader({catalog,assetUrl,initialPage,onPage,onBack}:{catalog:CatalogEntry;assetUrl:string;initialPage:number;onPage:(page:number)=>void;onBack:()=>void}){
  const [doc,setDoc]=useState<Pdf>(),[page,setPage]=useState(initialPage),[busy,setBusy]=useState(true),[error,setError]=useState('');
+ const [localUrl,setLocalUrl]=useState('');
+ const url=catalog.file?localUrl:assetUrl;
  const pageSurface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
  const swipe=useRef<{id:number;x:number;y:number}|null>(null);
  useEffect(()=>{
+  if(!catalog.file)return;
+  const objectUrl=URL.createObjectURL(catalog.file);
+  setLocalUrl(objectUrl);
+  return ()=>URL.revokeObjectURL(objectUrl);
+ },[catalog.file]);
+ useEffect(()=>{
+  if(!url)return;
   let live=true,task:{destroy:()=>Promise<unknown>}|undefined;
   async function load(){
    try{
@@ -36,7 +47,7 @@ function CatalogReader({catalog,url,initialPage,onPage,onBack}:{catalog:Exhibiti
     task=reading;
     const pdf=await reading.promise as Pdf;
     if(live){setPage(n=>Math.min(pdf.numPages,n));setDoc(pdf);}
-   }catch{if(live){setError('نمایش کاتالوگ ممکن نشد. فایل PDF برای ذخیره در دسترس است.');setBusy(false);}}
+   }catch{if(live){setError('نمایش کاتالوگ ممکن نشد. دریافت فایل PDF را امتحان کنید.');setBusy(false);}}
   }
   void load();
   return ()=>{live=false;void task?.destroy().catch(()=>{});};
@@ -70,7 +81,7 @@ function CatalogReader({catalog,url,initialPage,onPage,onBack}:{catalog:Exhibiti
   <h2>{catalog.title}</h2>
   <div className="exhibition-reader-actions">
    <button className="btn" type="button" onClick={onBack}>بازگشت به کاتالوگ‌ها</button>
-   <a className="btn primary" href={url} download={catalog.filename}>ذخیرهٔ PDF</a>
+   {url&&<a className="btn primary" href={url} download={catalog.filename}>ذخیرهٔ PDF</a>}
   </div>
   {error&&<p role="alert">{error}</p>}
   {busy&&<p role="status">در حال باز کردن صفحه…</p>}

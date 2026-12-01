@@ -27,6 +27,12 @@ async function scan(code,status=200,workspace=''){const before=snapshot(),r=awai
  user=inv;const rich=load('lib/batch-qr.ts').batchQrText({id:'batch',data:{code}},'https://test.local');assert.equal((await scan(rich)).kind,'batch');await scan(rich.replace(code,'11100001-14050822-002'),400);await scan('NAFASYAR-RETURN/1:bad',400);await scan('NAFASYAR-DEVICE/99:X',400);await scan('',400);await scan('x'.repeat(3001),400);
  entity('old','receipt',{identityHistory:[{from:{code:'11100001-14050822-999'}}]});await scan('11100001-14050822-999',410);await scan('11100001-14050822-888',404);
  const unknown=await scan('https://supplier.test/ref/123');assert.equal(unknown.kind,'unknown');assert.match(unknown.actions[0].target,/external-receipt/);user=other;await scan('supplier-123',404);user=driver;await scan('supplier-123',404);user=outsider;await scan('supplier-123',404);
+ user=inv;
+ const {exhibitionCardPath,exhibitionVCard,defaultExhibitionContact}=load('lib/exhibition-contract.ts');
+ const exhibitionPath=exhibitionCardPath('event-'+crypto.randomUUID(),crypto.randomUUID());
+ for(const code of ['https://test.local'+exhibitionPath,exhibitionVCard(defaultExhibitionContact)]){
+  assert.match((await scan(code,400)).error,/دوربین گوشی/);
+ }
  user=support;const device=load('lib/service-device-contract.ts').serviceDeviceQr('NF-01');assert.match((await scan(device)).actions[0].target,/serial/);entity('case','as_case',{domain:'home',agentId:'',serial:'NF-01',state:'received',customer:'Private customer'});assert.equal((await scan(device)).actions[0].target,'service-office:case:case');user=inv;await scan(device,404);await scan('NF-01',404);
  record('dev','device',{code:'NF-02',model:'Model'});entity('handoff','handoff',{warehouseId:wh.id,deviceIds:['dev'],pending:['dev'],received:[],state:'pending'});assert.match((await scan(load('lib/service-device-contract.ts').serviceDeviceQr('NF-02'))).actions[0].target,/handoff/);user=other;await scan('NF-02',404);
  const line=actor('line-manager',{flowRoles:['production']});

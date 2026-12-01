@@ -25,3 +25,17 @@ export function advanceSummary(rows:any[],memberId:string,day:string){
  const sum=(rs:any[])=>String(rs.reduce((n,r)=>n+whole(r.data.amount),BigInt(0)));
  return {memberId,month,limitStatus:'unconfigured',limit:null,remainingLimit:null,pending:sum(active.filter(r=>['hr','finance'].includes(r.data.state))),approved:sum(active.filter(r=>['payable','partial','paid'].includes(r.data.state))),paid:String(active.reduce((total,r)=>total+(r.data.payments||[]).reduce((n:bigint,p:any)=>n+whole(p.amount),BigInt(0)),BigInt(0))),requestCount:requests.length};
 }
+export function weeklyScheduleMinutes(days:readonly {working:boolean;startTime:string;endTime:string;breakMinutes:number|string;paidBreak:boolean}[]){
+ let total=0;
+ const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
+ const minute=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3));
+ for(const day of days){
+  if(!day.working)continue;
+  if(!clock.test(day.startTime)||!clock.test(day.endTime)||day.breakMinutes==='')return null;
+  const duration=(minute(day.endTime)-minute(day.startTime)+1440)%1440;
+  const rest=Number(day.breakMinutes);
+  if(!duration||!Number.isInteger(rest)||rest<0||rest>=duration||rest>480)return null;
+  total+=duration-(day.paidBreak?0:rest);
+ }
+ return total;
+}

@@ -1,9 +1,21 @@
 import {AccessError,accessResponse,checkOrigin,requireAccess} from '@/lib/authorization';
 import {MAX_BATCH_FILE_BYTES} from '@/lib/batch-files';
 import {deskActor} from '@/lib/event-desk';
-import {storeBoothCatalog} from '@/lib/exhibition-public';
+import {exhibitionPdfResponse,savedBoothCatalog,storeBoothCatalog} from '@/lib/exhibition-public';
 import {boundedBody} from '@/lib/firmware-storage';
 import {storage} from '@/lib/storage';
+
+export async function GET(request:Request){
+ const headers={'Cache-Control':'private, no-store'};
+ try{
+  const user=await requireAccess();
+  if(!(await deskActor(user)).manager)throw new AccessError('پیش‌نمایش کاتالوگ رویداد با مدیر فروش است.',403);
+  const query=new URL(request.url).searchParams;
+  const catalog=await savedBoothCatalog(storage(),query.get('event')||'',query.get('catalog')||'');
+  if(!catalog)return Response.json({error:'کاتالوگ در این رویداد پیدا نشد.'},{status:404,headers});
+  return exhibitionPdfResponse(catalog,headers['Cache-Control']);
+ }catch(error){return accessResponse(error)||Response.json({error:'کاتالوگ موقتاً در دسترس نیست.'},{status:503,headers});}
+}
 
 export async function POST(request:Request){
  try{

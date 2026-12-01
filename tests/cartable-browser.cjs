@@ -13,6 +13,11 @@ samplePdf+='xref\n0 7\n0000000000 65535 f \n'+pdfOffsets.map(offset=>String(offs
  const entry=path.join(out,'fixture.tsx');fs.writeFileSync(entry,String.raw`
 import React from 'react';import {createRoot} from 'react-dom/client';import {TasksPanel} from '${root.replaceAll('\\','/')}/components/trace/tasks-panel.tsx';import {RoleTaskTools} from '${root.replaceAll('\\','/')}/components/trace/role-task-tools.tsx';import {PersonnelPanel} from '${root.replaceAll('\\','/')}/components/trace/personnel-panel.tsx';import {BoothIntakeLink} from '${root.replaceAll('\\','/')}/components/trace/booth-intake-link.tsx';import {EventDirectory} from '${root.replaceAll('\\','/')}/components/trace/event-directory.tsx';import '${root.replaceAll('\\','/')}/app/events/events.css';
 import {ProjectDailyWork} from '${root.replaceAll('\\','/')}/components/trace/project-daily-work.tsx';
+import {BrowserQRCodeReader} from '${root.replaceAll('\\','/')}/node_modules/@zxing/browser/esm/index.js';
+import {exhibitionVCard} from '${root.replaceAll('\\','/')}/lib/exhibition-contract.ts';
+import {roleProfiles} from '${root.replaceAll('\\','/')}/lib/role-profiles.ts';
+import {RoleTestingPanel} from '${root.replaceAll('\\','/')}/components/trace/role-testing-panel.tsx';
+import {TestSalesOrdersPanel} from '${root.replaceAll('\\','/')}/app/admin/test-sales-orders/test-sales-orders-panel.tsx';
 const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false,eventManager=false;
 import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-catalogs.tsx';import '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-public.css';
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
@@ -44,7 +49,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(search)data={people:eventPeople.filter(person=>person.name.includes(search))};
  else if(options.method==='POST'){
   const command=JSON.parse(options.body);
-  eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name};
+  eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name,cardToken:'12345678-1234-4234-8234-123456789abc',publicSettings:{...command.publicSettings,catalogs:[{id:'sample-catalog',title:'کاتالوگ محصول',filename:'catalog.pdf',size:10}]}};
   data={id:eventSaved.id};
  }else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
  else data={manager:eventManager,events:eventSaved?[eventSaved]:boothShortcut?[boothEvent]:[],workAccount:'local:me'};
@@ -151,24 +156,130 @@ for(const [label,term,choice] of [['مسئول رویداد','کریمی','سا�
 const settings=document.querySelector('.exhibition-settings')!;
 const phones=Array.from(settings.querySelectorAll<HTMLInputElement>('input[type="tel"]'));
 check(phones[1].value==='02145715000','Company landline is prefilled');
+check(settings.querySelector<HTMLInputElement>('input[type="url"]')?.value==='https://www.nafasyar.com/','Company website is prefilled');
 setEventInput(phones[0],'09123456789');
+(await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
+await wait(()=>document.querySelector('[role=dialog] .expo-print-code-placeholder'));
+check(button('چاپ / ذخیره PDF').disabled,'A draft print preview does not produce a public QR');
+button('بستن').click();
+await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
+const picked=new DataTransfer();
+const samplePdfBlob=await (await nativeFetch('/pdf-fixture')).blob();
+picked.items.add(new File([samplePdfBlob],'پیش‌نویس.pdf',{type:'application/pdf'}));
+const fileInput=settings.querySelector<HTMLInputElement>('input[type="file"]')!;
+fileInput.files=picked.files;
+fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+const pixel=()=>Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(20,20,1,1).data).join(',');
+async function checkCatalogPages(){
+ (await wait(()=>button('مشاهدهٔ کاتالوگ'))).click();
+ const state=await wait(()=>document.querySelector('.exhibition-reader [role="alert"]')?.textContent||((button('بعدی')&&!button('بعدی').disabled)?'ready':''));
+ check(state==='ready','Pinned PDF reader loads the actual file: '+state);
+ check(pixel()==='0,0,255,255','Real page one rendered');
+ button('بعدی').click();
+ await wait(()=>button('قبلی')&&!button('قبلی').disabled);
+ check(pixel()==='255,0,0,255','Real second page rendered');
+}
+(await wait(()=>button('پیش‌نمایش کاتالوگ‌ها'))).click();
+await checkCatalogPages();
+check(document.querySelector('a[download]')?.getAttribute('href')?.startsWith('blob:'),'A picked PDF can be read locally before saving');
+button('بستن').click();
+await wait(()=>!document.querySelector('[role=dialog] .exhibition-reader'));
+button('برداشتن').click();
+await wait(()=>!settings.querySelector('.exhibition-file-row'));
 (settings.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
 check(document.documentElement.scrollWidth<=innerWidth+1,'Event creation must fit on mobile');
 button('ایجاد رویداد').click();
 await wait(()=>document.querySelector('h1')?.textContent==='نمایشگاه مدیر فروش');
 check(eventSaved.manager==='event-owner'&&eventSaved.team[0]==='booth-worker'&&eventSaved.publicSettings.enabled&&eventSaved.publicSettings.contact.mobile==='09123456789','Manager creates event with exact searched team and contact settings');
 check(!!document.querySelector('a[href^="/events?booth=1&event="]'),'Saved event exposes its booth link');
+const priorFetch=window.fetch;
+const publicCard='/exhibition/'+eventSaved.id+'/'+eventSaved.cardToken;
+window.fetch=async (input,options)=>{
+ const url=new URL(String(input),location.origin);
+ if(url.pathname==='/api/events/catalogs'&&url.searchParams.get('event')===eventSaved.id&&url.searchParams.get('catalog')==='sample-catalog')
+  return nativeFetch('/pdf-fixture');
+ return url.pathname===publicCard+'/asset'&&url.searchParams.get('contact')==='1'
+  ?new Response(exhibitionVCard(eventSaved.publicSettings.contact))
+  :priorFetch(input,options);
+};
+const qrReader=new BrowserQRCodeReader();
+const appendToBody=document.body.appendChild.bind(document.body);
+let printedItems:DOMRect[]=[];
+document.body.appendChild=<T extends Node>(child:T):T=>{
+ if(child instanceof HTMLIFrameElement&&child.title==='برگهٔ چاپ رویداد'){
+  const prepare=child.onload;
+  child.onload=event=>{
+   child.contentWindow!.print=()=>{
+    printedItems=Array.from(child.contentDocument!.querySelectorAll('main .expo-print-card'),card=>card.getBoundingClientRect());
+   };
+   prepare?.call(child,event);
+  };
+ }
+ return appendToBody(child);
+};
+(await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
+const printCard=()=>document.querySelector('[role=dialog] .expo-print-card');
+for(const [size,count,width,height] of [['روی محصول',4,70,100],['روی میز',2,100,150]] as const){
+ printedItems=[];
+ (await wait(()=>button(size))).click();
+ const img=await wait(()=>document.querySelector<HTMLImageElement>('[role=dialog] .expo-print-code img')?.complete&&document.querySelector<HTMLImageElement>('[role=dialog] .expo-print-code img'));
+ const vector=new DOMParser().parseFromString(decodeURIComponent(img.src.split(',')[1]),'image/svg+xml');
+ const extent=Number(vector.documentElement.getAttribute('viewBox')?.split(' ')[2]);
+ const raster=document.createElement('canvas');
+ raster.width=raster.height=extent*3;
+ raster.getContext('2d')!.drawImage(img,0,0,raster.width,raster.height);
+ check(qrReader.decodeFromCanvas(raster).getText()===new URL(publicCard,location.origin).href,'Each print size links to the same public catalog and contacts');
+ check(printCard()?.textContent?.includes('02145715000')&&printCard()?.textContent?.includes('09123456789'),'The print card shows configured contacts');
+ (await wait(()=>{const print=button('چاپ / ذخیره PDF');return print&&!print.disabled&&print;})).click();
+ await wait(()=>printedItems.length===count);
+ check(printedItems.every(card=>Math.abs(card.width*25.4/96-width)<0.1&&Math.abs(card.height*25.4/96-height)<0.1),'Every print card uses the exact millimeter dimensions');
+}
+button('بستن').click();
+await wait(()=>!printCard()&&!document.querySelector('iframe[title="برگهٔ چاپ رویداد"]'));
+document.body.appendChild=appendToBody;
+(await wait(()=>button('پیش‌نمایش کاتالوگ‌ها'))).click();
+await checkCatalogPages();
+check(document.querySelector('a[download]')?.getAttribute('href')==='/api/events/catalogs?event='+eventSaved.id+'&catalog=sample-catalog','Manager preview downloads the exact saved catalog');
+button('بستن').click();
+await wait(()=>!document.querySelector('[role=dialog] .exhibition-reader'));
+window.fetch=priorFetch;
 app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0}]} asset="/pdf-fixture"/>);
-await wait(()=>button('مشاهدهٔ کاتالوگ'));
-button('مشاهدهٔ کاتالوگ').click();
-const pdfState=await wait(()=>document.querySelector('.exhibition-reader [role="alert"]')?.textContent||((button('بعدی')&&!button('بعدی').disabled)?'ready':''));
-check(pdfState==='ready','Pinned PDF reader loads the actual file: '+pdfState);
-const pixel=()=>Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(20,20,1,1).data).join(',');
-check(pixel()==='0,0,255,255','Real page one rendered');
-button('بعدی').click();
-await wait(()=>button('قبلی')&&!button('قبلی').disabled);
-check(pixel()==='255,0,0,255','Real second page rendered');
+await checkCatalogPages();
 check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=test','Save points to the complete same PDF');
+const salesManagerProfile=roleProfiles.find(profile=>profile.id==='sales-manager')!;
+const managerIdentity={userId:'local:sales-manager',name:'مدیر فروش',isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:['manager']}};
+app.render(<RoleTestingPanel user={managerIdentity} targetId="sales-manager" assigned={{profile:salesManagerProfile,count:0,exit(){}}} onNavigate={()=>{}} onProfile={()=>{}}/>);
+const eventTile=await wait(()=>document.querySelector<HTMLAnchorElement>('a[href="/events"]'));
+check(eventTile.textContent?.trim()==='رویدادها'&&!!eventTile.querySelector('svg'),'The assigned sales manager has a direct event icon');
+const cleanupRows=['one','two','untouched'].map(id=>({id,code:'SO-'+id,created:'2026-11-30T10:00:00Z',state:'submitted',amount:'1000',reference:'',lines:[],invoiced:false,channel:'portal'}));
+const cleanupAgent={id:'baran-fixture',name:'باران سلامت',city:'تهران'};
+const cleanupRequests:any[]=[];
+window.fetch=async (input,options={})=>{
+ const url=new URL(String(input),location.origin);
+ if(url.pathname!=='/api/admin/test-sales-orders')return priorFetch(input,options);
+ const make=(data:any)=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
+ if(!options.body)return url.searchParams.has('agent')?make({agent:cleanupAgent,orders:cleanupRows}):make({agents:[cleanupAgent]});
+ const body=JSON.parse(String(options.body));cleanupRequests.push(body);
+ return body.mode==='preview'?make({agent:cleanupAgent,orders:cleanupRows.filter(row=>body.orderIds.includes(row.id)),tasks:2,notices:1,reservations:0,releasedCredit:'0',token:'preview'}):make({removed:2});
+};
+app.render(<TestSalesOrdersPanel accountId="local:admin"/>);
+const orderSearch=await wait(()=>document.querySelector<HTMLInputElement>('input[type=search]'));
+setEventInput(orderSearch,'باران سلامت');
+(await wait(()=>!button('جست‌وجو')?.disabled&&button('جست‌وجو'))).click();
+const repButton=await wait(()=>document.querySelector<HTMLButtonElement>('[aria-label="نتیجهٔ جست‌وجوی نماینده"] button'));
+repButton.click();
+const orderChecks=await wait(()=>{const items=document.querySelectorAll<HTMLInputElement>('[aria-label="سفارش‌های باز نماینده"] input[type=checkbox]');return items.length===3&&items;});
+orderChecks[0].click();orderChecks[1].click();
+(await wait(()=>!button('پیش‌نمایش پاک‌سازی')?.disabled&&button('پیش‌نمایش پاک‌سازی'))).click();
+const deleteOrders=await wait(()=>button('حذف سفارش‌های انتخابی'));
+check(deleteOrders.disabled&&cleanupRequests.length===1&&cleanupRequests[0].mode==='preview','No order is deleted during preview');
+document.querySelector<HTMLInputElement>('[aria-label="تأیید پاک‌سازی"] input')!.click();
+(await wait(()=>!button('حذف سفارش‌های انتخابی')?.disabled&&button('حذف سفارش‌های انتخابی'))).click();
+await wait(()=>document.querySelector('[role=status]')?.textContent?.includes('سفارش آزمایشی'));
+check(cleanupRequests.length===2&&JSON.stringify(cleanupRequests[1].orderIds)==='["one","two"]','Only the confirmed orders are submitted for cleanup');
+check(document.querySelector('[aria-label="سفارش‌های باز نماینده"]')?.textContent?.includes('SO-untouched'),'Other orders stay visible');
+check(document.documentElement.scrollWidth<=innerWidth+1,'Admin order cleanup fits on mobile');
+window.fetch=priorFetch;
 document.getElementById('result')!.textContent=JSON.stringify({passed:true,width:innerWidth,layouts,reviewWidth:frame.width,readCalls:calls.filter(c=>c.method==='GET').length,postCount:written.length});await nativeFetch('/done',{method:'POST'});
 })().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});
 `);
@@ -176,5 +287,5 @@ document.getElementById('result')!.textContent=JSON.stringify({passed:true,width
  const cssDir=path.join(root,'dist/client/_next/static/css'),css=fs.readdirSync(cssDir).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(cssDir,f),'utf8')).join('\n')+'\n'+fs.readdirSync(out).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(out,f),'utf8')).join('\n'),font=fs.readFileSync(path.join(root,'public/fonts/Vazirmatn.woff2')).toString('base64');
  fs.writeFileSync(path.join(out,'index.html'),'<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><style>@font-face{font-family:Vazirmatn;src:url(data:font/woff2;base64,'+font+');font-weight:100 900}body,button,input,select,textarea{font-family:Vazirmatn,sans-serif}body{padding:14px;margin:0;background:#f5f7fa}#root{max-width:1500px;margin:auto}#result{display:none}</style><body><img src="/hold" style="display:none" alt=""><div id="root"></div><pre id="result"></pre><script src="/fixture.js"></script></body></html>');
  const held=[],server=http.createServer((request,response)=>{const url=new URL(request.url,'http://localhost');if(url.pathname==='/pdf-fixture'){response.setHeader('Content-Type','application/pdf');response.end(samplePdf);return;}if(url.pathname==='/hold'){held.push(response);return;}if(url.pathname==='/done'){for(const h of held.splice(0)){h.setHeader('Content-Type','image/png');h.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=','base64'));}response.end('ok');return;}const file=/^\/(brand|label-pdf)\//.test(url.pathname)?path.join(root,'public',url.pathname):path.join(out,url.pathname==='/'?'index.html':path.basename(url.pathname));if(!fs.existsSync(file)){response.writeHead(404);response.end();return;}response.setHeader('Content-Type',/\.m?js$/.test(file)?'text/javascript':file.endsWith('.svg')?'image/svg+xml':'text/html');response.end(fs.readFileSync(file));});await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port,results=[];
- try{for(const width of [1440,820,500]){const output=await new Promise((resolve,reject)=>{let stdout='',stderr='';const p=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--disable-extensions','--no-first-run','--force-device-scale-factor=1','--window-size='+width+',1050','--user-data-dir='+path.join(out,'chrome-'+width),'--timeout=30000','--dump-dom','--screenshot='+path.join(out,'cartable-'+width+'.png'),'http://127.0.0.1:'+port],{windowsHide:true});const timer=setTimeout(()=>{p.kill();reject(Error('Browser timeout'))},60000);p.stdout.on('data',b=>stdout+=b);p.stderr.on('data',b=>stderr+=b);p.on('exit',()=>{clearTimeout(timer);resolve({stdout,stderr})});});fs.writeFileSync(path.join(out,'dom-'+width+'.html'),output.stdout);const raw=/<pre id="result">([\s\S]*?)<\/pre>/.exec(output.stdout)?.[1];assert.ok(raw,output.stderr);const data=JSON.parse(raw.replaceAll('&quot;','"').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>'));assert.ok(!data.error,data.error);assert.equal(data.passed,true);results.push(data);console.log('PASS actual React cartable '+data.width+'px: six roles, three tabs, exact form navigation, normalized search, shared history, messages, direct leave review, completed decision, event creation, PDF page rendering, and no overflow');}fs.writeFileSync(path.join(out,'results.json'),JSON.stringify(results,null,2));}finally{server.close();}
+ try{for(const width of [1440,820,500]){const output=await new Promise((resolve,reject)=>{let stdout='',stderr='';const p=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--disable-extensions','--no-first-run','--force-device-scale-factor=1','--window-size='+width+',1050','--user-data-dir='+path.join(out,'chrome-'+width),'--timeout=30000','--dump-dom','--screenshot='+path.join(out,'cartable-'+width+'.png'),'http://127.0.0.1:'+port],{windowsHide:true});const timer=setTimeout(()=>{p.kill();reject(Error('Browser timeout'))},60000);p.stdout.on('data',b=>stdout+=b);p.stderr.on('data',b=>stderr+=b);p.on('exit',()=>{clearTimeout(timer);resolve({stdout,stderr})});});fs.writeFileSync(path.join(out,'dom-'+width+'.html'),output.stdout);const raw=/<pre id="result"[^>]*>([\s\S]*?)<\/pre>/.exec(output.stdout)?.[1];assert.ok(raw,output.stderr);const data=JSON.parse(raw.replaceAll('&quot;','"').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>'));assert.ok(!data.error,data.error);assert.equal(data.passed,true);results.push(data);console.log('PASS actual React cartable '+data.width+'px: six roles, three tabs, exact form navigation, normalized search, shared history, messages, direct leave review, completed decision, event creation, QR decoding and print sheets, PDF page rendering, and no overflow');}fs.writeFileSync(path.join(out,'results.json'),JSON.stringify(results,null,2));}finally{server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

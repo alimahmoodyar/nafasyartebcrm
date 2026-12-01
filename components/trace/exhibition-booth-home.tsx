@@ -160,16 +160,15 @@ function BoothQR({path,onBack}:{path:string;onBack:()=>void}){
   const stop=new AbortController();
   setImage('');setError('');
   async function generate(){
-   const {qrcode,drawingSVG}=await import('@bwip-js/generic');
+   const {exhibitionQrImage}=await import('@/lib/exhibition-qr');
    let text=new URL(path,window.location.href).href;
    if(mode==='contact'){
     const res=await fetch(path+'/asset?contact=1',{cache:'no-store',signal:stop.signal});
     if(!res.ok)throw Error();
-    text='^ECI000026'+await res.text();
+    text=await res.text();
    }
-   const options={bcid:'qrcode',text,parsefnc:mode==='contact',eclevel:'M',scale:3,padding:12,backgroundcolor:'FFFFFF'};
-   const svg=qrcode(options,drawingSVG());
-   if(!stop.signal.aborted)setImage('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg));
+   const result=await exhibitionQrImage(text,mode);
+   if(!stop.signal.aborted)setImage(result);
   }
   generate().catch(()=>{if(!stop.signal.aborted)setError('ساخت QR ممکن نشد. تنظیمات عمومی رویداد را بررسی کنید.');});
   return ()=>stop.abort();

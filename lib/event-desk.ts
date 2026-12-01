@@ -18,8 +18,13 @@ const fail=(message:string,status=400):never=>{throw new AccessError(message,sta
 const text=(value:unknown,max:number)=>{if(typeof value!=='string'||value.length>max)fail('مقدار واردشده معتبر نیست.');return (value as string).trim()};
 const internal=(m:any)=>{if(m?.status!=='active')return false;const p=storedAccessPermissions(m.permissions);return !p.salesAgentId&&!p.serviceAgentId&&!p.hospitalCenterId};
 export async function deskActor(u:Session){
+ if(trainingContext.getStore()||u.rolePreview)fail('دسترسی کارکنان لازم است.',403);
+ if(u.profileReview){
+  if(u.profileReview.id!=='sales-manager'||!salesManager(u))fail('دسترسی کارکنان لازم است.',403);
+  return {id:u.userId,name:u.name,manager:true};
+ }
  const id=await memberId(u),m=id?await storage().prepare('SELECT * FROM app_members WHERE id=?').bind(id).first<any>():null;
- if(u.profileReview||u.rolePreview||trainingContext.getStore()||(!u.isAdmin&&!internal(m)))fail('دسترسی کارکنان لازم است.',403);
+ if(!u.isAdmin&&!internal(m))fail('دسترسی کارکنان لازم است.',403);
  return {id:id||u.userId,name:m?.name||u.name,manager:salesManager(m?{...u,permissions:storedAccessPermissions(m.permissions)}:u)};
 }
 type Actor=Awaited<ReturnType<typeof deskActor>>;

@@ -21,8 +21,8 @@ export default async function ExhibitionVisitorPage({params}:{params:Promise<{ev
    <h2>تماس با شرکت</h2>
    <dl>
     <dt>نام مخاطب</dt><dd>{value.contact.name}</dd>
-    {value.contact.mobile&&<><dt>موبایل</dt><dd><bdi>{value.contact.mobile}</bdi></dd></>}
-    {value.contact.landline&&<><dt>تلفن ثابت</dt><dd><bdi>{value.contact.landline}</bdi></dd></>}
+    {value.contact.mobile&&<><dt>موبایل</dt><dd><a href={'tel:'+value.contact.mobile}><bdi>{value.contact.mobile}</bdi></a></dd></>}
+    {value.contact.landline&&<><dt>تلفن ثابت</dt><dd><a href={'tel:'+value.contact.landline}><bdi>{value.contact.landline}</bdi></a></dd></>}
     {value.contact.email&&<><dt>ایمیل</dt><dd><bdi>{value.contact.email}</bdi></dd></>}
     {value.contact.website&&<><dt>وب‌سایت</dt><dd><a href={value.contact.website} rel="noopener noreferrer" target="_blank"><bdi>{value.contact.website}</bdi></a></dd></>}
    </dl>
