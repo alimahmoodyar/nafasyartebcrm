@@ -4,6 +4,12 @@
 <title>ایستگاه تردد | نفس‌یار طب</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css"><link rel="icon" href="/brand/hamnafas-192.png"></head>
 <body><header><img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب"><nav><button id="station-tab">ایستگاه تردد</button><button id="enroll-tab">ثبت چهره پرسنل</button></nav></header>
 <main><h1 id="title">ایستگاه تردد</h1><p id="location" class="station-info"></p>
+<section aria-labelledby="setup-title"><h2 id="setup-title">مراحل نصب ایستگاه</h2>
+<ol><li>اتصال این مرورگر به ایستگاه — <span id="setup-link">در انتظار اتصال</span></li>
+<li>راه‌اندازی سرویس آفلاین — <span id="setup-worker">در انتظار اتصال</span></li>
+<li>دریافت فایل‌های اصلی — <span id="setup-files">در انتظار دریافت</span></li>
+<li>آزمون دسترسی به نسخهٔ آفلاین — <span id="setup-check">در انتظار بررسی</span></li>
+<li>نصب برنامه روی سیستم — <span id="setup-app">در انتظار انتخاب نصب</span></li></ol></section>
 <div class="grid"><section><div class="screen"><span id="off">وب‌کم خاموش است</span><video id="live" autoplay muted playsinline hidden></video><div id="guide" class="guide" hidden></div></div><button id="camera-stop" hidden>خاموش کردن دوربین</button></section>
 <div class="panel"><section class="panel" id="enroll" hidden><label class="field">پرسنل فعال<select id="name"><option value="">انتخاب فرد</option></select></label>
 <label><input id="consent" type="checkbox"> با نگهداری الگوی چهره‌ام روی این ایستگاه برای ثبت تردد موافقم.</label>
@@ -15,4 +21,4 @@
 <p id="install-status" class="state" role="status"></p>
 <p id="install-help" class="state" hidden>در Chrome از منوی سه‌نقطه به «Cast, save and share» و «Install page as app» بروید. در Edge از منوی سه‌نقطه، «More tools» و «Apps» و سپس «Install this site as an app» را انتخاب کنید.</p>
 <p id="offline" class="state" role="status"></p><button id="offline-retry" type="button" hidden>تلاش دوباره برای دریافت فایل‌های آفلاین</button></section></main>
-<script defer src="face-api.min.js"></script><script defer src="storage.js"></script><script defer src="camera.js"></script><script type="module" src="acknowledge.js"></script><script defer src="station.js"></script></body></html>
+<script defer src="face-api.min.js"></script><script defer src="storage.js?v=124"></script><script defer src="camera.js"></script><script type="module" src="acknowledge.js"></script><script defer src="station.js?v=124"></script></body></html>

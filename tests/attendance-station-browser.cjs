@@ -16,6 +16,7 @@ function wav(frequency){
 }
 const server=require('node:http').createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),route=url.pathname;
+ if(route==='/attendance-station/index.html'){res.writeHead(307,{Location:'/attendance-station/'+url.search});return res.end();}
  if(route.startsWith('/attendance-station/speech/'))speechRequests++;
  if((missingCore&&route==='/brand/hamnafas-512.png')||(missingSpeech&&route==='/attendance-station/speech/fa-0.42.1.bin')){
   res.statusCode=404;return res.end('fixture asset missing');
@@ -44,10 +45,10 @@ const server=require('node:http').createServer(async(req,res)=>{
   if(failSync){res.statusCode=503;return res.end('{}')}
   if(req.headers.authorization!=='Bearer station-test')throw Error('bearer');sent.set(body.id,body);return res.end(JSON.stringify({saved:true,id:body.id}));
  }
- const f=path.join(root,decodeURIComponent(route));if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end('missing')}
+ const f=path.join(root,decodeURIComponent(route),route==='/attendance-station/'?'index.html':'');if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end('missing')}
  res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(res);
 });
-const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore',windowsHide:true});
+const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
 let ws;
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;
@@ -81,6 +82,12 @@ let ws;
   await ev("document.getElementById('offline-retry').click()");
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests===0,'offline shell retries without relinking and without downloading speech');
+  check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
+  await ev("caches.open('attendance-station-shell-r124').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("offlineReady()");
+  check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
+  await ev("offlineReady(true)");
+  check(await ev("el('setup-check').textContent.includes('تأیید شد')"),'retry restores a missing cached file');
   const {result:manifest}=await cmd('Page.getAppManifest',{});
   check(!manifest.errors.some(error=>error.critical)&&JSON.parse(manifest.data).start_url==='/attendance-station/index.html','Chrome reads the dedicated station app manifest');
   await ev(`window.promptCount=0;const offer=new Event('beforeinstallprompt',{cancelable:true});offer.prompt=async()=>{promptCount++};offer.userChoice=Promise.resolve({outcome:'accepted'});window.dispatchEvent(offer);document.getElementById('install').click()`);
@@ -97,6 +104,38 @@ let ws;
   await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
   check(await ev("!navigator.onLine&&installation.station.id==='station:"+firstKey+"'"),'station reopens offline with the same connection');
   check(await ev("prepareSpeech().then(async()=>{const model=await fetch('/attendance-station/speech/fa-0.42.tar.gz');await model.body?.cancel();return model.ok&&model.headers.get('content-type')==='application/gzip'})"),'previously downloaded speech is available offline');
+  await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  const manifestId=base+'/attendance-station/index.html';
+  let sequence=0;
+  function browserCommand(method,params){return new Promise((resolve,reject)=>{
+   let buffer='',id=++sequence;
+   const pipe=chrome.stdio[4],timer=setTimeout(()=>{pipe.off('data',receive);reject(Error('Browser timed out: '+method))},30000);
+   function receive(chunk){
+    buffer+=chunk;let end;
+    while((end=buffer.indexOf('\0'))!==-1){
+     const reply=JSON.parse(buffer.slice(0,end));buffer=buffer.slice(end+1);
+     if(reply.id===id){clearTimeout(timer);pipe.off('data',receive);reply.error?reject(Error(method+' '+reply.error.message)):resolve(reply.result);return;}
+    }
+   }
+   pipe.on('data',receive);chrome.stdio[3].write(JSON.stringify({id,method,params})+'\0');
+  });}
+  try{
+   await browserCommand('PWA.install',{manifestId,installUrlOrBundleUrl:base+'/attendance-station/'});
+   const launch=await browserCommand('PWA.launch',{manifestId});
+   check(!!launch.targetId,'Chrome installs and launches the station as a web app in the temporary profile');
+   const pages=await(await fetch('http://127.0.0.1:'+port+'/json')).json();
+   const appPage=pages.find(t=>t.type==='page'&&!tabs.some(old=>old.id===t.id)&&t.url.startsWith(base+'/attendance-station/'));
+   check(!!appPage,'installed station has a dedicated page');
+   const receive=ws.onmessage;ws.close();ws=new WebSocket(appPage.webSocketDebuggerUrl);
+   await new Promise(resolve=>ws.onopen=resolve);ws.onmessage=receive;
+   await cmd('Network.enable',{});
+   await cmd('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+   await cmd('Page.reload',{});
+   await wait("!navigator.onLine&&document.getElementById('in')?.disabled===false&&document.getElementById('setup-check')?.textContent.includes('تأیید شد')").catch(async error=>{
+    throw Error(error.message+' '+JSON.stringify(await ev("({online:navigator.onLine,mode:matchMedia('(display-mode: standalone)').matches,offline:el('offline').textContent,worker:el('setup-worker').textContent,check:el('setup-check').textContent,controller:navigator.serviceWorker.controller?.scriptURL})")));
+   });
+   check(true,'installed app reopens offline, verifies the stored files and enables punches');
+  }finally{await browserCommand('PWA.uninstall',{manifestId})}
   return;
  }
  if(setupOnly){

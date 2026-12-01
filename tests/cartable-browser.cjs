@@ -403,19 +403,32 @@ window.fetch=priorFetch;
 const pendingStation={id:'station:pending-fixture',name:'ایستگاه ناتمام',state:'pending',location:'شرکت',mode:'both'};
 const activeStation={...pendingStation,id:'station:active-fixture',name:'ایستگاه قبلی',state:'active'};
 const stationWrites:any[]=[];
+let removedStation=false,blockRemoval=true,staleKiosk=true;
 window.fetch=async(input,options={})=>{
  const url=new URL(String(input),location.origin);
+ if(url.pathname==='/attendance-station/index.html')return new Response('<main id="setup-files"></main>');
+ if(url.pathname==='/attendance-station/sw.js')return new Response('attendance-station-shell-r124',{headers:{'Content-Type':'text/javascript'}});
+ if(url.pathname==='/attendance-station/station.js')return new Response(staleKiosk?'old station':'const stationBuild=124;');
  if(url.pathname==='/api/personnel/stations/audio')return Response.json({in:null,out:null});
  if(url.pathname!=='/api/personnel/stations')return priorFetch(input,options);
  if(options.method==='PATCH'||options.method==='POST'){
   stationWrites.push({method:options.method,...JSON.parse(String(options.body))});
   return Response.json({error:'خطای موقت آزمایشی'},{status:503});
  }
- return Response.json(url.searchParams.has('stationId')?{station:activeStation}:{stations:[pendingStation,activeStation]});
+ if(options.method==='DELETE'){
+  if(blockRemoval){blockRemoval=false;return Response.json({error:'حذف موقتاً در دسترس نیست'},{status:503});}
+  const body=JSON.parse(String(options.body));
+  check(body.id===activeStation.id&&body.action==='remove'&&body.confirmed,'Confirmed removal targets the chosen station');
+  removedStation=true;
+ }
+ return Response.json(url.searchParams.has('stationId')?{station:activeStation}:{stations:removedStation?[pendingStation]:[pendingStation,activeStation]});
 };
 app.render(<AttendanceStations key="fresh-station" back={()=>{}}/>);
 const continueInstall=await wait(()=>!button('ادامهٔ نصب روی این سیستم')?.disabled&&button('ادامهٔ نصب روی این سیستم'));
 continueInstall.click();
+await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('station.js'));
+check(stationWrites.length===0,'Stale kiosk bundle is identified before any ticket is issued');
+staleKiosk=false;continueInstall.click();
 await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('خطای موقت آزمایشی'));
 check(stationWrites.length===1&&stationWrites[0].method==='PATCH'&&stationWrites[0].id===pendingStation.id,'HR continues the selected station instead of creating another one');
 await new Promise<void>((resolve,reject)=>{
@@ -423,16 +436,28 @@ await new Promise<void>((resolve,reject)=>{
  open.onerror=()=>reject(open.error);
  open.onupgradeneeded=()=>{
   open.result.createObjectStore('station').add({station:activeStation,token:'local-fixture'},'connection');
-  open.result.createObjectStore('events',{keyPath:'id'}).createIndex('pending',['state','at','id']);
+  const events=open.result.createObjectStore('events',{keyPath:'id'});
+  events.createIndex('pending',['state','at','id']);events.add({id:'waiting',at:'2026-12-01',state:'pending'});
+  open.result.createObjectStore('people').put('sample','p');
  };
  open.onsuccess=()=>{open.result.close();resolve()};
 });
 app.render(<AttendanceStations key="connected-station" back={()=>{}}/>);
-await wait(()=>document.querySelector('a[href="/attendance-station/index.html"]')?.textContent?.includes('باز کردن'));
+await wait(()=>document.querySelector('a[href^="/attendance-station/index.html"]')?.textContent?.includes('باز کردن'));
 const stationForm=await wait(()=>document.querySelector<HTMLFormElement>('form'));
 for(const field of stationForm.querySelectorAll('input'))setEventInput(field,'آزمایشی');
 check(button('نصب و اتصال روی این سیستم').disabled&&button('ادامهٔ نصب روی این سیستم').disabled,'Connected browser blocks a second station before making a request');
 check(!button('اتصال مجدد روی این سیستم').disabled&&stationWrites.length===1,'The existing station remains recoverable');
+const removeCurrent=()=>Array.from(document.querySelectorAll('article')).find(card=>card.textContent?.includes(activeStation.name))!.querySelector<HTMLButtonElement>('button')!;
+window.confirm=()=>true;
+removeCurrent().click();await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('ارسال‌نشده'));
+check(!removedStation&&blockRemoval,'Local unsent punches block deletion before the request');
+await new Promise<void>(resolve=>{const open=indexedDB.open('hamnafas-attendance-station');open.onsuccess=()=>{const db=open.result,tx=db.transaction('events','readwrite');tx.objectStore('events').put({id:'waiting',at:'2026-12-01',state:'sent'});tx.oncomplete=()=>{db.close();resolve()};};});
+removeCurrent().click();await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('حذف موقتاً'));
+const finishRemoval=await wait(()=>button('تکمیل حذف از این مرورگر'));
+finishRemoval.click();await wait(()=>document.querySelector('[role=status]')?.textContent?.includes('حذف شد'));
+check(removedStation&&!Array.from(document.querySelectorAll('article')).some(card=>card.textContent?.includes(activeStation.name)),'Selected station disappears after retry');
+check(await new Promise<boolean>(resolve=>{const open=indexedDB.open('hamnafas-attendance-station');open.onsuccess=()=>{const db=open.result,tx=db.transaction(['station','people']);const conn=tx.objectStore('station').count(),people=tx.objectStore('people').count();tx.oncomplete=()=>{db.close();resolve(!conn.result&&!people.result)};};}),'Removal frees this browser and clears its face templates');
 window.fetch=priorFetch;
 document.getElementById('result')!.textContent=JSON.stringify({passed:true,width:innerWidth,layouts,reviewWidth:frame.width,readCalls:calls.filter(c=>c.method==='GET').length,postCount:written.length});await nativeFetch('/done',{method:'POST'});
 })().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});

@@ -29,6 +29,8 @@ function read(store,key){
 function saveConnection(current,next){
  return transaction(['station','people','events'],'readwrite',(tx,set,abort)=>{
   const settings=tx.objectStore('station'),connection=settings.get('connection');
+  const retirement=settings.get('retiring');
+  retirement.onsuccess=()=>{if(retirement.result)abort('حذف این ایستگاه را از پروفایل اداری کامل کنید.')};
   connection.onsuccess=()=>{
    if(connection.result?.token!==current?.token)return abort('اتصال این مرورگر در زبانهٔ دیگری تغییر کرده است. صفحه را دوباره باز کنید.');
    if(!current||current.station.id===next.station.id){settings.put(next,'connection');return}

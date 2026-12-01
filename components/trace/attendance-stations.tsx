@@ -4,11 +4,12 @@ import {useEffect,useRef,useState} from 'react';
 import {StationSounds} from './station-sounds';
 
 type Mode='in'|'out'|'both';
-type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode};
-type LocalStation={id:string;name:string;pending:number};
+type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode;removed?:boolean};
+type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
-const stationPage='/attendance-station/index.html';
+const stationPage='/attendance-station/index.html?v=124';
+const stationWorker='/attendance-station/sw.js?v=124';
 const storageError='این مرورگر به فضای ذخیرهٔ ایستگاه دسترسی ندارد. تنظیمات مرورگر را بررسی کنید.';
 
 async function request<T>(url:string,method='GET',payload?:unknown):Promise<T>{
@@ -31,10 +32,11 @@ function browserStation(){
    try{
     const tx=db.transaction(['station','events'],'readonly');
     const connection=tx.objectStore('station').get('connection');
+    const retiring=tx.objectStore('station').get('retiring');
     const pending=tx.objectStore('events').index('pending').count(IDBKeyRange.bound(['pending',''],['pending','\uffff']));
     tx.oncomplete=()=>{
-     const station=connection.result?.station;
-     db.close();resolve(station?{id:station.id,name:station.name,pending:pending.result}:null);
+     const station=(connection.result||retiring.result)?.station;
+     db.close();resolve(station?{id:station.id,name:station.name,pending:pending.result,removing:!!retiring.result}:null);
     };
     tx.onabort=()=>{db.close();reject(Error(storageError))};
    }catch{db.close();reject(Error(storageError))}
@@ -42,27 +44,69 @@ function browserStation(){
  });
 }
 
-async function updateStationShell(){
- const registration=await navigator.serviceWorker?.getRegistration(stationPage);
- if(!registration)return;
- await registration.update();
+// Detach the credential before the server call so an open kiosk cannot queue a new punch.
+// Keep the local marker until a confirmed server response, including across a reload.
+async function removeLocalStation(id:string,finish=false){
+ return new Promise<void>((resolve,reject)=>{
+  const open=indexedDB.open('hamnafas-attendance-station');
+  open.onupgradeneeded=()=>open.transaction?.abort();
+  open.onerror=()=>reject(Error(storageError));
+  open.onsuccess=()=>{
+   const db=open.result;
+   try{
+    const tx=db.transaction(['station','events','people'],'readwrite');
+    const settings=tx.objectStore('station'),events=tx.objectStore('events');
+    const connection=settings.get('connection'),retiring=settings.get('retiring');
+    const pending=events.index('pending').count(IDBKeyRange.bound(['pending',''],['pending','\uffff']));
+    let problem=storageError;
+    pending.onsuccess=()=>{
+     const local=connection.result||retiring.result;
+     if(local?.station?.id!==id){problem='ایستگاه مرورگر تغییر کرده است. فهرست را تازه کنید.';tx.abort();return;}
+     if(pending.result){problem='ابتدا ترددهای ارسال‌نشده را از ایستگاه همگام‌سازی کنید.';tx.abort();return;}
+     if(finish){
+      if(!retiring.result||connection.result){tx.abort();return;}
+      tx.objectStore('people').clear();events.clear();settings.clear();
+     }else{settings.put(local,'retiring');settings.delete('connection');}
+    };
+    tx.oncomplete=()=>{db.close();resolve()};
+    tx.onabort=()=>{db.close();reject(Error(problem))};
+   }catch{db.close();reject(Error(storageError))}
+  };
+ });
+}
+
+async function updateStationShell(progress:(message:string)=>void){
+ const existing=await navigator.serviceWorker?.getRegistration(stationPage);
+ if(!existing||existing.scope!==new URL('/attendance-station/',location.origin).href)return;
+ const registration=await navigator.serviceWorker.register(stationWorker,{updateViaCache:'none'});
+ if(!registration.installing&&!registration.waiting)await registration.update();
  const worker=registration.installing||registration.waiting;
  if(!worker||worker.state==='activated')return;
  await new Promise<void>((resolve,reject)=>{
+  let detail='',updatedAt=Date.now();
+  const receive=(event:MessageEvent)=>{
+   if(event.source!==worker)return;
+   if(event.data?.type==='station-file'){
+    updatedAt=Date.now();detail=String(event.data.file);progress('فایل '+event.data.index+' از '+event.data.total+' · '+detail);
+   }else if(event.data?.type==='station-shell-error'){detail=String(event.data.detail);}
+  };
   const finish=()=>{
-   clearTimeout(timer);worker.removeEventListener('statechange',changed);
+   clearInterval(timer);worker.removeEventListener('statechange',changed);navigator.serviceWorker.removeEventListener('message',receive);
    if(worker.state==='activated')resolve();
-   else reject(Error('به‌روزرسانی صفحهٔ ایستگاه هنوز کامل نشده است. پس از اتصال اینترنت دوباره تلاش کنید.'));
+   else reject(Error('به‌روزرسانی آفلاین ایستگاه کامل نشد · '+(detail||'/attendance-station/sw.js')));
   };
   const changed=()=>{if(worker.state==='activated'||worker.state==='redundant')finish()};
-  const timer=setTimeout(finish,45000);
+  const timer=setInterval(()=>{if(Date.now()-updatedAt>120000)finish()},1000);
+  navigator.serviceWorker.addEventListener('message',receive);
+  if(worker.state!=='redundant')worker.postMessage({type:'observe-station-install'});
   worker.addEventListener('statechange',changed);changed();
  });
 }
 
 export function AttendanceStations({back}:{back:()=>void}){
  const [stations,setStations]=useState<Station[]>([]),[name,setName]=useState(''),[location,setLocation]=useState(''),[mode,setMode]=useState<Mode>('both');
- const [error,setError]=useState(''),[busy,setBusy]=useState(false),[next,setNext]=useState(''),[preparing,setPreparing]=useState(false);
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[next,setNext]=useState(''),[preparing,setPreparing]=useState('');
+ const [localRemoved,setLocalRemoved]=useState(false),[notice,setNotice]=useState('');
  const [local,setLocal]=useState<LocalStation|null>(),[localState,setLocalState]=useState<Station['state']>();
  const working=useRef(false),draft=useRef('');
  async function list(after=''){
@@ -73,7 +117,8 @@ export function AttendanceStations({back}:{back:()=>void}){
   if(!window.isSecureContext||!window.indexedDB)throw Error('برای نصب ایستگاه، هم‌نفس را در یک مرورگر با نشانی امن باز کنید.');
   const connected=await browserStation();
   setLocal(connected);setLocalState(undefined);
-  const state=connected&&(await request<{station:Station}>(endpoint+'?stationId='+encodeURIComponent(connected.id))).station.state;
+  const record=connected&&(await request<{station:Station}>(endpoint+'?stationId='+encodeURIComponent(connected.id))).station;
+  const state=record?.state;setLocalRemoved(!!record?.removed);
   if(state)setLocalState(state);
   return {connected,state};
  }
@@ -88,13 +133,14 @@ export function AttendanceStations({back}:{back:()=>void}){
  },[]);
  async function run(action:()=>Promise<void>){
   if(working.current)return;
-  working.current=true;setBusy(true);setError('');
+  working.current=true;setBusy(true);setError('');setNotice('');
   try{await action()}catch(e){setError((e as Error).message)}
-  finally{working.current=false;setBusy(false);setPreparing(false)}
+  finally{working.current=false;setBusy(false);setPreparing('')}
  }
  function install(station?:Station){
   return run(async()=>{
    const {connected,state}=await checkBrowser();
+   if(connected?.removing)throw Error('ابتدا حذف ایستگاه قبلی را کامل کنید.');
    if(connected&&connected.id!==station?.id){
     if(state!=='revoked')throw Error('این مرورگر به «'+connected.name+'» متصل است. برای ایستگاه دیگر از یک نمایهٔ مرورگر دیگر استفاده کنید.');
     if(connected.pending)throw Error('ترددهای ارسال‌نشدهٔ «'+connected.name+'» باید پیش از نصب ایستگاه دیگر با واحد اداری بررسی شوند.');
@@ -105,7 +151,19 @@ export function AttendanceStations({back}:{back:()=>void}){
     const prompt='اتصال مجدد «'+station.name+'» روی این مرورگر تأیید شود؟';
     if(!window.confirm(replacing?'ابتدا ترددهای ایستگاه را از مرورگر قبلی همگام‌سازی کنید. با تکمیل نصب، اتصال قبلی پایان می‌یابد. '+prompt:prompt))return;
    }
-   setPreparing(true);await updateStationShell();
+   setPreparing('بررسی صفحه و فایل راه‌اندازی ایستگاه');
+   if(!navigator.serviceWorker)throw Error('سرویس آفلاین در این مرورگر در دسترس نیست. هم‌نفس را با HTTPS در Chrome یا Edge باز کنید.');
+   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r124'],['station.js','const stationBuild=124;']]){
+    const path='/attendance-station/'+file+'?v=124';
+    try{
+     const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+     if(!response.ok)throw Error('HTTP '+response.status);
+     if(file==='sw.js'&&(response.redirected||!/(java|ecma)script/i.test(response.headers.get('Content-Type')||'')))throw Error('سرور باید فایل جاوااسکریپت را مستقیم برگرداند.');
+     if(!(await response.text()).includes(marker))throw Error('فایل نسخهٔ ۱۲۴ دریافت نشد. مسئول فنی فایل‌های نصب و حافظهٔ موقت سرور را بررسی کند.');
+    }catch(e){throw Error('بررسی فایل نصب ناموفق بود · '+path+' · '+(e as Error).message)}
+   }
+   setPreparing('به‌روزرسانی نسخهٔ قبلی ایستگاه');await updateStationShell(setPreparing);
+   setPreparing('دریافت مجوز اتصال از واحد اداری');
    let payload:{ticket:string};
    if(station){
     payload=await request(endpoint,'PATCH',{id:station.id,confirmed:station.state==='active'});
@@ -126,13 +184,28 @@ export function AttendanceStations({back}:{back:()=>void}){
    await request(endpoint,'DELETE',{id:station.id});await list();await checkBrowser();
   });
  }
- const canInstall=local===null||!!local&&localState==='revoked'&&!local.pending;
+ function remove(station:Pick<Station,'id'|'name'>){
+  return run(async()=>{
+   const connected=await browserStation(),same=connected?.id===station.id;
+   if(same&&connected.pending)throw Error('ابتدا ترددهای ارسال‌نشده را از ایستگاه همگام‌سازی کنید.');
+   const explanation=same?'اطلاعات نصب و الگوهای چهرهٔ این ایستگاه از همین مرورگر پاک می‌شوند.':'اگر این ایستگاه روی دستگاه دیگری است، ابتدا ترددهای آن را همگام‌سازی کنید.';
+   if(!window.confirm('ایستگاه «'+station.name+'» از فهرست شرکت حذف شود؟ '+explanation+' سوابق تردد ثبت‌شده در شرکت حفظ می‌شوند.'))return;
+   try{
+    if(same)await removeLocalStation(station.id);
+    await request(endpoint,'DELETE',{id:station.id,action:'remove',confirmed:true});
+    if(same)await removeLocalStation(station.id,true);
+    setNotice('ایستگاه «'+station.name+'» حذف شد.');
+   }finally{await list();await checkBrowser()}
+  });
+ }
+ const canInstall=local===null||!!local&&!local.removing&&localState==='revoked'&&!local.pending;
  return <section className="panel inside" dir="rtl">
   <header className="tools"><h2>ایستگاه‌های حضور و غیاب</h2><button className="btn" onClick={back}>بازگشت</button></header>
   {local&&<div className="notice">
    {localState==='revoked'?'اتصال قبلی این مرورگر قطع شده است.':'ایستگاه ثبت‌شده روی این مرورگر'} <strong>{local.name}</strong>
    {!!local.pending&&<p>{local.pending.toLocaleString('fa-IR')} تردد در انتظار ارسال</p>}
-   {localState!=='revoked'&&<a className="btn" href={stationPage}>باز کردن ایستگاه این مرورگر</a>}
+   {(local.removing||localRemoved)&&<button className="btn" disabled={busy} onClick={()=>void remove(local)}>تکمیل حذف از این مرورگر</button>}
+   {!local.removing&&localState!=='revoked'&&<a className="btn" href={stationPage}>باز کردن ایستگاه این مرورگر</a>}
    {localState==='active'&&<p>برای نصب ایستگاهی دیگر، از نمایهٔ مرورگر دیگری استفاده کنید.</p>}
    {localState==='revoked'&&!!local.pending&&<p>ترددهای این ایستگاه را با واحد اداری بررسی کنید تا پروندهٔ ترددها حفظ شود.</p>}
   </div>}
@@ -143,13 +216,15 @@ export function AttendanceStations({back}:{back:()=>void}){
    <button className="btn primary" disabled={busy||!canInstall||!name.trim()||!location.trim()}>نصب و اتصال روی این سیستم</button>
    <p className="subtle">پس از اتصال، گزینهٔ «نصب برنامه روی این سیستم» در صفحهٔ ایستگاه در دسترس است.</p>
   </form>
-  {preparing&&<p role="status">در حال آماده‌سازی صفحهٔ ایستگاه…</p>}
+  {preparing&&<p role="status">{preparing}…</p>}
+  {notice&&<p role="status">{notice}</p>}
   {error&&<p role="alert" className="notice error">{error} <button type="button" className="btn" disabled={busy} onClick={()=>void run(async()=>{await list();await checkBrowser()})}>تازه‌سازی</button></p>}
   <h3>ایستگاه‌های شرکت</h3>
   {stations.map(station=><article className="flow-card" key={station.id}>
    <strong>{station.name}</strong>
    <p>{station.location} · {labels[station.mode]} · {station.state==='active'?'متصل':station.state==='pending'?'در انتظار اتصال':'قطع‌شده'}</p>
    <div className="tools">
+    <button className="btn" disabled={busy} onClick={()=>void remove(station)}>حذف ایستگاه</button>
     {station.state==='active'&&local?.id===station.id&&<a className="btn" href={stationPage}>باز کردن ایستگاه</a>}
     {station.state!=='revoked'&&<>
      <button className="btn primary" disabled={busy||!(canInstall||local?.id===station.id)} onClick={()=>void install(station)}>{station.state==='pending'?'ادامهٔ نصب روی این سیستم':'اتصال مجدد روی این سیستم'}</button>

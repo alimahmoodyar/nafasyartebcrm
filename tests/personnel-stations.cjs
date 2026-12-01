@@ -97,6 +97,17 @@ const stationFor=async mode=>{
  assert.equal(sql.prepare("SELECT COUNT(*) c FROM flow_entities WHERE type='attendance_station_sound_chunk'").get().c,0);
  console.log('PASS HR-only station audio, upload bounds, format validation, authorized station playback, content/Etag, replace and delete');
  await domain.revokeStation({id:a.station.id});await assert.rejects(send(a,entry),e=>e.status===401);
+ for(const station of [a.station,b.station,(await domain.createTicket({name:'remove pending',location:'office',mode:'both'})).station]){
+  const args={id:station.id,action:'remove',confirmed:true};
+  user='employee';await assert.rejects(domain.revokeStation(args),e=>e.status===403);user='hr';
+  await assert.rejects(domain.revokeStation({...args,confirmed:false}),e=>e.status===400);
+  assert((await domain.revokeStation(args)).removed);assert((await domain.revokeStation(args)).removed);
+  assert(!(await domain.listStations(req(''))).stations.some(s=>s.id===station.id));
+  assert((await domain.listStations(req('stationId='+station.id))).station.removed);
+  await assert.rejects(domain.renewStationTicket({id:station.id,confirmed:true}),e=>e.status===409);
+ }
+ assert.equal(sql.prepare("SELECT COUNT(*) c FROM flow_entities WHERE type='hr_punch'").get().c,2);
+ console.log('PASS HR removal of active, pending and revoked stations, repeat removal and retention of punches');
  console.log('PASS station access, one-use/expired tickets, scoped roster, credential secrecy, cross-station out-of-order offline events, identity, retry/duplicate protection, payroll lock and revocation');
 })().catch(e=>{console.error(e);process.exitCode=1});
 

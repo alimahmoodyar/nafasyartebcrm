@@ -1,31 +1,45 @@
-importScripts('./storage.js');
-const CACHE='attendance-station-shell-r123';
+importScripts('./storage.js?v=124');
+const CACHE='attendance-station-shell-r124';
 const SPEECH_CACHE='attendance-station-speech-v1';
 const scope=new URL(self.registration.scope);
 const local=name=>new URL(name,scope).href;
 const speechParts=[0,1,2].map(i=>'speech/fa-0.42.'+i+'.bin');
 const speechFiles=['speech/wake.js','speech/vosk.js',...speechParts];
+let setupObserver,lastSetupMessage;
+async function reportSetup(message){
+ lastSetupMessage=message;
+ const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+ for(const client of windows)if(client.url.startsWith(scope.href)||client.id===setupObserver)client.postMessage(message);
+}
 const files=['index.html','station.js','storage.js','camera.js','acknowledge.js','face-api.min.js','style.css','manifest.webmanifest','/brand/nafasyar-logo.png','/brand/hamnafas-192.png','/brand/hamnafas-512.png'];
 for(const name of ['tiny_face_detector','face_landmark_68_tiny','face_recognition']){
  files.push('models/'+name+'_model-weights_manifest.json','models/'+name+'_model-shard1');
 }
 files.push('models/face_recognition_model-shard2');
 async function download(cache,file){
- const url=local(file);let response;
- try{response=await fetch(url,{cache:'reload'});}catch{throw Error(file+' · ارتباط برقرار نشد');}
+ const url=local(file),versioned=['index.html','station.js','storage.js'].includes(file);
+ const requestUrl=versioned?url+'?v=124':url;let response;
+ try{response=await fetch(requestUrl,{cache:'reload',signal:AbortSignal.timeout(120000)});}
+ catch(error){throw Error(file+(error.name==='TimeoutError'?' · مهلت دریافت فایل پایان یافت':' · ارتباط برقرار نشد'));}
  if(!response.ok)throw Error(file+' · HTTP '+response.status);
- if(response.redirected||(!file.endsWith('.html')&&response.headers.get('content-type')?.includes('text/html')))throw Error(file+' · پاسخ سرور فایل مورد انتظار نبود');
- if(file==='index.html'&&!(await response.clone().text()).includes('id="offline"'))throw Error(file+' · صفحهٔ ایستگاه دریافت نشد');
- try{await cache.put(url,response)}catch{throw Error(file+' · ذخیره در مرورگر کامل نشد');}
+ const target=new URL(response.url),canonicalPage=file==='index.html'&&target.origin===scope.origin&&target.pathname===scope.pathname;
+ if((response.redirected&&response.url!==requestUrl&&!canonicalPage)||(!file.endsWith('.html')&&response.headers.get('content-type')?.includes('text/html')))throw Error(file+' · پاسخ سرور فایل مورد انتظار نبود');
+ if(file==='index.html'&&!(await response.clone().text()).includes('id="setup-files"'))throw Error(file+' · صفحهٔ نصب جدید ایستگاه دریافت نشد');
+ if(file==='station.js'&&!(await response.clone().text()).includes('const stationBuild=124;'))throw Error(file+' · نسخهٔ فایل ایستگاه قدیمی است');
+ // Navigations with redirect mode "manual" cannot use a cached redirected Response.
+ if(response.redirected)response=new Response(response.body,{headers:response.headers,status:response.status});
+ try{await cache.put(url,response)}catch(error){throw Error(file+(error.name==='QuotaExceededError'?' · فضای مرورگر کافی نیست':' · دریافت یا ذخیرهٔ فایل کامل نشد'));}
 }
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  try{
   const cache=await caches.open(CACHE);
-  for(const file of files)await download(cache,file);
+  for(const [index,file] of files.entries()){
+   await reportSetup({type:'station-file',file,index:index+1,total:files.length});
+   await download(cache,file);
+  }
   await self.skipWaiting();
  }catch(error){
-  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
-  for(const client of windows)if(client.url.startsWith(scope.href))client.postMessage({type:'station-shell-error',detail:error.message});
+  await reportSetup({type:'station-shell-error',detail:error.message});
   throw error;
  }
 })()));
@@ -56,7 +70,20 @@ function prepareSpeech(){
  return speechDownload;
 }
 self.addEventListener('message',event=>{
+ if(event.data?.type==='observe-station-install'&&event.source?.type==='window'){
+  setupObserver=event.source.id;if(lastSetupMessage)event.source.postMessage(lastSetupMessage);return;
+ }
  const reply=event.ports[0];
+ if(event.data?.type==='station-check-shell'&&reply){
+  event.waitUntil((async()=>{
+   const cache=await caches.open(CACHE);
+   for(const file of files)if(!await cache.match(local(file))){
+    if(event.data.repair===true)await download(cache,file);
+    else{reply.postMessage({missing:file});return;}
+   }
+   reply.postMessage({ready:true});
+  })().catch(error=>reply.postMessage({missing:error.message})));return;
+ }
  if(event.data?.type!=='prepare-station-speech'||!reply)return;
  event.waitUntil(prepareSpeech().then(()=>reply.postMessage({ready:true}),error=>reply.postMessage({error:error.message})));
 });

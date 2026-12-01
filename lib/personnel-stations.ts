@@ -11,7 +11,7 @@ const headers={'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
 type Row={id:string;revision:number;data:string};
 type Station={name:string;location:string;mode:'in'|'out'|'both';state:'pending'|'active'|'revoked';ticketHash?:string;tokenHash?:string;expiresAt?:string;createdBy:string;linkedAt?:string;revokedAt?:string;revokedBy?:string};
-const safe=(id:string,s:Station)=>({id,name:s.name,location:s.location,mode:s.mode,state:s.state,linkedAt:s.linkedAt||null});
+const safe=(id:string,s:Station&{removedAt?:string})=>({id,name:s.name,location:s.location,mode:s.mode,state:s.state,linkedAt:s.linkedAt||null,...(s.removedAt?{removed:true}:{})});
 const digest=(value:string)=>sha256(new TextEncoder().encode(value));
 function randomSecret(){return Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')}
 function input(value:unknown,max:number){
@@ -43,7 +43,7 @@ export async function listStations(request:Request){
   if(!row)return fail('ایستگاه پیدا نشد.',404);
   return {station:safe(row.id,JSON.parse(row.data))};
  }
- const rows=(await storage().prepare('SELECT id,data FROM flow_entities WHERE type=? AND id>? ORDER BY id LIMIT 101').bind(kind,cursor(request)).all<Row>()).results;
+ const rows=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type=? AND id>? AND json_extract(data,'$.removedAt') IS NULL ORDER BY id LIMIT 101").bind(kind,cursor(request)).all<Row>()).results;
  return {stations:rows.slice(0,100).map(r=>safe(r.id,JSON.parse(r.data))),next:rows.length>100?rows[99].id:null};
 }
 export async function createTicket(body:any){
@@ -87,6 +87,13 @@ export async function linkStation(body:any){
 }
 export async function revokeStation(body:any){
  const actor=await stationHr(),id=input(body.id,100),now=new Date().toISOString();
+ if(body.action==='remove'){
+  if(body.confirmed!==true)return fail('حذف ایستگاه را تأیید کنید.');
+  const result=await storage().prepare(`UPDATE flow_entities SET data=json_set(json_remove(data,'$.tokenHash','$.ticketHash','$.expiresAt'),'$.state','revoked','$.removedAt',?,'$.removedBy',?),revision=revision+1,updated=?
+   WHERE id=? AND type=? AND json_extract(data,'$.removedAt') IS NULL`).bind(now,actor,now,id,kind).run();
+  if(!result.meta.changes&&!(await stationRow(id)))return fail('ایستگاه پیدا نشد.',404);
+  return {removed:true,id};
+ }
  const result=await storage().prepare(`UPDATE flow_entities SET data=json_set(json_remove(data,'$.tokenHash','$.ticketHash','$.expiresAt'),'$.state','revoked','$.revokedAt',?,'$.revokedBy',?),revision=revision+1,updated=? WHERE id=? AND type=? AND json_extract(data,'$.state')!='revoked'`).bind(now,actor,now,id,kind).run();
  if(!result.meta.changes)fail('ایستگاه فعالی پیدا نشد.',404);return {revoked:true,id};
 }

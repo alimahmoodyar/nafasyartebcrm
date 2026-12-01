@@ -13,7 +13,7 @@ const files=[...new Set(station.map(file=>'attendance-station/'+file)), 'brand/n
 const missing=files.filter(file=>{
  try{
   const built=statSync(join(output,file));
-  return !built.isFile()||!built.size||built.size!==statSync(join(source,file)).size;
+  return !built.isFile()||!built.size||!readFileSync(join(source,file)).equals(readFileSync(join(output,file)));
  }catch{return true;}
 });
 if(missing.length)throw Error('Attendance station files missing or incomplete in '+output+'\n'+missing.join('\n'));

@@ -1,4 +1,6 @@
 'use strict';
+const stationBuild=124;
+const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 const poses=['روبه‌رو','کمی به راست','کمی به چپ'],video=el('live');
 const time=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -143,12 +145,13 @@ window.addEventListener('pagehide',()=>{cancel();window.stationVoice?.stop();voi
 let installed=window.matchMedia('(display-mode: standalone)').matches;
 function installedStatus(){
  installed=true;installPrompt=null;el('install').hidden=true;el('install-help').hidden=true;
+ el('setup-app').textContent='نصب شد';
  el('install-status').textContent='برنامهٔ ایستگاه روی این سیستم نصب شده است.';
 }
 window.addEventListener('appinstalled',installedStatus);
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event});
 el('install').onclick=async()=>{
- if(!installPrompt){el('install-help').hidden=false;return}
+ if(!installPrompt){el('install-help').hidden=false;el('setup-app').textContent='نصب را از منوی مرورگر انجام دهید. راهنما پایین صفحه است.';return}
  const prompt=installPrompt;installPrompt=null;el('install').disabled=true;
  try{
   await prompt.prompt();
@@ -161,8 +164,12 @@ el('install').onclick=async()=>{
  finally{el('install').disabled=false}
 };
 const clock=()=>{el('clock').textContent=time.format(new Date())};clock();setInterval(clock,1000);
-let shellError='',preparingOffline=false;
+let shellError='',preparingOffline=false,lastProgress=0;
 navigator.serviceWorker?.addEventListener('message',event=>{
+ if(event.source?.scriptURL!==workerUrl)return;
+ if(event.data?.type==='station-file'){
+  lastProgress=Date.now();el('setup-files').textContent=event.data.index+' / '+event.data.total+' · '+event.data.file;return;
+ }
  if(event.data?.type!=='station-shell-error'||typeof event.data.detail!=='string')return;
  shellError=event.data.detail;
  el('offline').textContent='دریافت فایل‌های آفلاین کامل نشد. '+shellError;
@@ -171,23 +178,45 @@ async function offlineReady(retry=false){
  if(preparingOffline)return;
  preparingOffline=true;shellError='';el('offline-retry').hidden=true;
  el('offline').textContent='در حال دریافت فایل‌های اصلی ایستگاه برای کار آفلاین…';
+ let step='setup-worker';el(step).textContent='در حال بررسی sw.js';
+ el('setup-files').textContent='در انتظار بررسی';el('setup-check').textContent='در انتظار بررسی';
  try{
   if(!navigator.serviceWorker)throw Error('مرورگر امکان آماده‌سازی آفلاین را در این صفحه ندارد.');
-  const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+  const registration=(!navigator.onLine&&await navigator.serviceWorker.getRegistration(location.href))||await navigator.serviceWorker.register(workerUrl,{updateViaCache:'none'});
   if(!registration.installing&&!registration.waiting&&(retry||!registration.active))await registration.update();
   const worker=registration.installing||registration.waiting||registration.active;
   if(!worker)throw Error('فایل راه‌اندازی آفلاین در دسترس نیست.');
+  el(step).textContent='سرویس ایستگاه پیدا شد';step='setup-files';lastProgress=Date.now();
   await new Promise((resolve,reject)=>{
-   function finish(error){clearTimeout(timer);worker.removeEventListener('statechange',state);if(error)reject(error);else resolve()}
+   function finish(error){clearInterval(timer);worker.removeEventListener('statechange',state);if(error)reject(error);else resolve()}
    function state(){
     if(worker.state==='activated')finish();
     if(worker.state==='redundant')finish(Error('دریافت فایل‌های آفلاین کامل نشد.'));
    }
-   const timer=setTimeout(()=>finish(Error('دریافت فایل‌های آفلاین هنوز کامل نشده است.')),45000);
+   const timer=setInterval(()=>{if(Date.now()-lastProgress>120000)finish(Error('دریافت فایل طول کشید. '+el('setup-files').textContent))},1000);
    worker.addEventListener('statechange',state);state();
   });
+  el(step).textContent='دریافت کامل شد';step='setup-check';
+  await new Promise((resolve,reject)=>{
+   const container=navigator.serviceWorker;
+   const finish=()=>{clearTimeout(timer);container.removeEventListener('controllerchange',check)};
+   function check(){if(container.controller?.scriptURL===workerUrl){finish();resolve()}}
+   const timer=setTimeout(()=>{finish();reject(Error('کنترل صفحه به سرویس ایستگاه منتقل نشد. صفحهٔ ایستگاه را دوباره باز کنید.'))},12000);
+   container.addEventListener('controllerchange',check);check();
+  });
+  await new Promise((resolve,reject)=>{
+   const channel=new MessageChannel();
+   const timer=setTimeout(()=>{channel.port1.close();reject(Error('سرویس ایستگاه پاسخ نداد. هنگام اتصال به اینترنت دوباره تلاش کنید.'))},10000);
+   channel.port1.onmessage=({data})=>{
+    clearTimeout(timer);channel.port1.close();
+    if(data?.ready)resolve();else reject(Error('فایل ذخیره‌شده پیدا نشد. '+(data?.missing||'')));
+   };
+   navigator.serviceWorker.controller.postMessage({type:'station-check-shell',repair:retry},[channel.port2]);
+  });
+  el(step).textContent='پاسخ سرویس و فایل‌های ذخیره‌شده تأیید شد';
   el('offline').textContent='ایستگاه برای کار آفلاین آماده است.';
  }catch(e){
+  el(step).textContent='ناموفق · '+(shellError||e.message);
   el('offline').textContent=shellError?'دریافت فایل‌های آفلاین کامل نشد. '+shellError:e.message;
   el('offline-retry').hidden=false;
  }finally{preparingOffline=false}
@@ -211,6 +240,7 @@ async function start(){
  try{
   if(!installation){
    installation=await link(installTicket);
+   el('setup-link').textContent='متصل به '+installation.station.name;
    el('location').textContent=installation.station.name+' · '+installation.station.location;
    if(installed)installedStatus();else{
     el('install').hidden=false;
@@ -221,6 +251,7 @@ async function start(){
   await Promise.all([faceapi.nets.tinyFaceDetector,faceapi.nets.faceLandmark68TinyNet,faceapi.nets.faceRecognitionNet].map(net=>net.loadFromUri('./models')));
   ready=true;draw();say('آماده ثبت تردد.');refreshStation();setInterval(refreshStation,30000);
  }catch(e){
+  if(!installation)el('setup-link').textContent='ناموفق · '+e.message;
   say(installation?'ایستگاه متصل است. بارگیری فایل‌های تشخیص چهره کامل نشد.':e.status?e.message:e instanceof TypeError?'ارتباط با هم‌نفس برقرار نشد. دوباره تلاش کنید.':e.message,true);
   el('retry').hidden=!installation&&(!installTicket||e.status===401);
   el('return-admin').hidden=false;
