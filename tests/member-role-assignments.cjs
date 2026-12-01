@@ -312,6 +312,42 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  await assignProfile('hospital-manager','hospital-service-manager');
  assert.equal(JSON.parse(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(specialistDossier).data).managerId,'hospital-manager');
  const activeUser=user=>({...user,permissions:JSON.parse(sql.prepare('SELECT permissions FROM app_members WHERE id=?').get(user.userId.slice(6)).permissions)});
+ const {selectedEmployeeWorkspace}=load('components/trace/employee-home-policy.ts');
+ const eventApi=load('app/api/events/route.ts'),salesApi=load('app/api/sales/route.ts');
+ const verifySalesHome=async(id,hasHome,canManageEvents)=>{
+  const token=passwordAuth.newToken();
+  sql.prepare('INSERT INTO password_accounts(member_id,username,password_hash,version) VALUES(?,?,?,1)').run(id,id,'unused-by-session');
+  sql.prepare('INSERT INTO password_sessions(hash,member_id,version,expires,created) VALUES(?,?,?,?,?)').run(await passwordAuth.digest(token),id,1,'2099-01-01',now);
+  cookieValues[passwordAuth.cookieName]=token;
+  try{
+   const response=await sessionRoute.GET(),user=await response.json();
+   assert.equal(response.status,200,JSON.stringify(user));assert.equal(user.isAdmin,false);
+   const home=selectedEmployeeWorkspace(user);
+   assert.equal(home?.id,hasHome?'sales-manager':undefined,`Unexpected sales home for ${id}`);
+   const events=await eventApi.GET(request('GET','/api/events'));
+   if(events.ok)assert.equal((await events.json()).manager,canManageEvents);
+   else{assert.equal(events.status,403);assert.equal(canManageEvents,false);}
+   if(hasHome){
+    assert.equal(selectedEmployeeWorkspace(user,{accountId:user.userId,id:'previous-role'})?.id,'sales-manager');
+    assert.equal(selectedEmployeeWorkspace(user,{accountId:user.userId,id:'personal'}),undefined);
+    assert.ok(home.links.some(link=>link.target==='sales-view:prices'));
+    assert.ok(home.links.some(link=>link.section==='build-intake'));
+    assert.ok(home.links.some(link=>link.section==='oxygen-capacity'));
+    assert.equal((await salesApi.GET(request('GET','/api/sales?view=profiles'))).status,200);
+    assert.equal((await load('app/api/tasks/route.ts').GET(request('GET','/api/tasks?workspace=sales-manager'))).status,200);
+   }
+  }finally{delete cookieValues[passwordAuth.cookieName];}
+ };
+ await verifySalesHome('department-head',true,true);
+ actor('legacy-sales-role',{roleAssignment:{roles:['sales_manager']}});
+ await verifySalesHome('legacy-sales-role',true,true);
+ actor('legacy-sales-manager',{salesRoles:['manager'],manualPrograms:['sales','build-intake']});
+ await verifySalesHome('legacy-sales-manager',true,true);
+ actor('sales-manager-without-sales-program',{salesRoles:['manager'],manualPrograms:[]});
+ await verifySalesHome('sales-manager-without-sales-program',false,true);
+ actor('sales-manager-assistant',{roleAssignment:{roles:['sales_manager_assistant']}});
+ await verifySalesHome('sales-manager-assistant',false,false);
+ console.log('PASS sales manager: authenticated role and legacy account homes, sales navigation, scoped cartable, and no promotion of sales staff.');
  const assignedHead=activeUser(hospitalHead),assignedSpecialist=activeUser(hospitalSpecialist);
  assert.deepEqual(assignedHead.permissions.serviceRoles,['manager']);
  assert.deepEqual(assignedHead.permissions.serviceDomains,['hospital']);

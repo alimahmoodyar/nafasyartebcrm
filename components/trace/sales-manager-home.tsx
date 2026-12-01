@@ -87,6 +87,7 @@ export function SalesManagerHome({user,profile,work,count,loading,error,limited,
    <h2 id={toolsId}>ابزارهای فروش</h2>
    <div className="sales-manager-search" role="search">
     <label className="field" htmlFor={searchId}>جست‌وجوی ابزار<input id={searchId} type="search" maxLength={160} value={search} placeholder="مثلاً رویداد یا قیمت فروش" onChange={event=>updateSearch(event.target.value)}/></label>
+    {search&&<button type="button" className="btn" onClick={()=>{updateSearch('');document.getElementById(searchId)?.focus();}}>پاک‌کردن جست‌وجو</button>}
     <p role="status" className="subtle">{search.trim()&&(displayed.length?displayed.length.toLocaleString('fa-IR')+' ابزار پیدا شد':'ابزاری پیدا نشد.')}</p>
    </div>
    <div className="line-manager-grid sales-manager-grid">

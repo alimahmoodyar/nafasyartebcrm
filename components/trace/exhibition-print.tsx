@@ -4,7 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Printer} from 'lucide-react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {companyContactName,companyExhibitionWebsite,exhibitionVCard,type ExhibitionContact} from '@/lib/exhibition-contract';
-import {exhibitionQrImage} from '@/lib/exhibition-qr';
+import {exhibitionQrSvg} from '@/lib/exhibition-qr';
 
 export type ExhibitionPrintSize='product'|'table';
 export const exhibitionPrintSizes={
@@ -21,7 +21,8 @@ export const exhibitionPrintStyles=`
 .expo-print-brand img{width:11cqi;height:12.2cqi;object-fit:contain}
 .expo-print-heading{margin:0;color:#182b46;font-size:9.1cqi;line-height:1.3;font-weight:780}
 .expo-print-code{display:grid;justify-items:center;gap:2cqi;margin:0;min-width:0;width:100%}
-.expo-print-code img,.expo-print-code-placeholder{width:54cqi;height:54cqi;object-fit:contain;display:block;background:#fff}
+.expo-print-code-symbol,.expo-print-code-placeholder{width:54cqi;height:54cqi;display:block;background:#fff}
+.expo-print-code-symbol svg{display:block;width:100%;height:100%}
 .expo-print-code-placeholder{border:1px dashed #8797a6}
 .expo-print-code figcaption{font-size:4.7cqi;line-height:1.4;font-weight:560;color:#35546a}
 .expo-print-contacts{display:grid;gap:1.5cqi;width:100%;border-top:1px solid #cee2d9;padding-top:3cqi;color:#174e42}
@@ -30,8 +31,8 @@ export const exhibitionPrintStyles=`
 .expo-print-phones bdi{direction:ltr;unicode-bidi:isolate}
 `;
 
-export function ExhibitionPrintArtwork({size,contact,image,sample=false,logo='/brand/nafasyar-icon.svg'}:{
- size:ExhibitionPrintSize;contact:ExhibitionContact;image:string;sample?:boolean;logo?:string;
+function ExhibitionPrintArtwork({size,contact,symbol,sample=false,logo='/brand/nafasyar-icon.svg'}:{
+ size:ExhibitionPrintSize;contact:ExhibitionContact;symbol:string;sample?:boolean;logo?:string;
 }){
  const {width,height}=exhibitionPrintSizes[size];
  const normalizeName=(value:string)=>value.replace(/[\s\u200c]+/g,'');
@@ -40,7 +41,7 @@ export function ExhibitionPrintArtwork({size,contact,image,sample=false,logo='/b
    <span className="expo-print-brand"><img src={logo} alt=""/>{companyContactName}</span>
    <h2 className="expo-print-heading">کاتالوگ و تماس</h2>
    <figure className="expo-print-code">
-    {image?<img src={image} alt={sample?'QR نمونهٔ وب‌سایت نفس‌یار طب':'QR صفحهٔ کاتالوگ‌ها و اطلاعات تماس'}/>:<div className="expo-print-code-placeholder" aria-hidden="true"/>}
+    {symbol?<span className="expo-print-code-symbol" role="img" aria-label={sample?'QR نمونهٔ وب‌سایت نفس‌یار طب':'QR صفحهٔ کاتالوگ‌ها و اطلاعات تماس'} dangerouslySetInnerHTML={{__html:symbol}}/>:<div className="expo-print-code-placeholder" aria-hidden="true"/>}
     <figcaption>{sample?'QR نمونه · وب‌سایت نفس‌یار طب':'با دوربین گوشی اسکن کنید'}</figcaption>
    </figure>
    <div className="expo-print-contacts">
@@ -57,29 +58,42 @@ export function ExhibitionPrintArtwork({size,contact,image,sample=false,logo='/b
 
 export function ExhibitionPrint({path,contact,onClose}:{path:string;contact:ExhibitionContact;onClose:()=>void}){
  const [size,setSize]=useState<ExhibitionPrintSize>('product');
- const [result,setResult]=useState<{key:string;image?:string;error?:string}>();
+ const [art,setArt]=useState<{path:string;symbol?:string;error?:string}>();
+ const [verification,setVerification]=useState<{key:string;verified?:boolean;error?:string}>();
  const [printError,setPrintError]=useState(''),[busy,setBusy]=useState(false);
  const artwork=useRef<HTMLDivElement>(null),frame=useRef<HTMLIFrameElement|null>(null);
  const format=exhibitionPrintSizes[size];
  const expectedContact=path?exhibitionVCard(contact):'';
  const key=path+'\n'+expectedContact;
- const {image='',error=''}=result?.key===key?result:{};
- const canPrint=!!path&&!!image;
+ const {symbol='',error:artError=''}=art?.path===path?art:{};
+ const {verified=false,error:linkError=''}=verification?.key===key?verification:{};
+ const canPrint=!!path&&!!symbol&&verified;
  useEffect(()=>{
-  const stop=new AbortController();
-  async function prepare(){
+  try{
    const destination=path?new URL(path,window.location.origin):new URL(companyExhibitionWebsite);
-   if(path){
-    const response=await fetch(destination.pathname+'/asset?contact=1',{cache:'no-store',signal:stop.signal});
-    if(!response.ok)throw Error('صفحهٔ عمومی رویداد در دسترس نیست. تنظیمات رویداد را بررسی کنید.');
-    if(await response.text()!==expectedContact)throw Error('اطلاعات تماس تغییر کرده است. رویداد را تازه‌سازی کنید.');
+   // The renderer encodes the destination as QR geometry in an inline SVG.
+   setArt({path,symbol:exhibitionQrSvg(destination.href,'page')});
+  }catch{setArt({path,error:'آماده‌سازی QR انجام نشد.'});}
+ },[path]);
+ useEffect(()=>{
+  if(!path)return;
+  const stop=new AbortController();
+  const normalize=(card:string)=>card.replace(/\r\n/g,'\n').trim();
+  async function verify(){
+   try{
+    const response=await fetch(path+'/asset?contact=1',{cache:'no-store',signal:stop.signal});
+    const contactMatches=response.ok&&normalize(await response.text())===normalize(expectedContact);
+    if(!stop.signal.aborted)setVerification(contactMatches?{key,verified:true}:{key,error:response.ok
+     ?'اطلاعات تماس صفحهٔ عمومی با کارت یکسان نیست. رویداد را تازه‌سازی کنید.'
+     :'دسترسی به صفحهٔ عمومی تأیید نشد. برای چاپ، تنظیمات انتشار رویداد را بررسی کنید.'});
+   }catch{
+    if(!stop.signal.aborted)setVerification({key,error:'ارتباط با صفحهٔ عمومی برقرار نشد. پیش‌نمایش را دوباره باز کنید.'});
    }
-   const image=await exhibitionQrImage(destination.href,'page');
-   if(!stop.signal.aborted)setResult({key,image});
   }
-  void prepare().catch(e=>{if(!stop.signal.aborted)setResult({key,error:e.message||'آماده‌سازی QR انجام نشد.'})});
-  return ()=>{stop.abort();frame.current?.remove()};
+  void verify();
+  return ()=>stop.abort();
  },[expectedContact,key,path]);
+ useEffect(()=>()=>{frame.current?.remove()},[]);
  function print(){
   const content=artwork.current?.innerHTML;
   if(!content||!canPrint||busy)return;
@@ -128,10 +142,11 @@ export function ExhibitionPrint({path,contact,onClose}:{path:string;contact:Exhi
    </div>
    <p className="subtle" aria-live="polite"><bdi dir="ltr">{format.dimensions}</bdi> سانتی‌متر · {format.copiesLabel}</p>
    <div ref={artwork} style={{width:'100%',maxWidth:size==='product'?235:295,marginInline:'auto'}}>
-    <ExhibitionPrintArtwork size={size} contact={contact} image={image} sample={!path}/>
+    <ExhibitionPrintArtwork size={size} contact={contact} symbol={symbol} sample={!path}/>
    </div>
-   {!image&&!error&&<p role="status">در حال آماده‌سازی QR…</p>}
-   {(error||printError)&&<p role="alert" className="notice error">{error||printError}</p>}
+   {!symbol&&!artError&&<p role="status">در حال آماده‌سازی QR…</p>}
+   {!!path&&!!symbol&&!verified&&!linkError&&<p role="status">در حال بررسی صفحهٔ عمومی برای چاپ…</p>}
+   {(artError||linkError||printError)&&<p role="alert" className="notice error">{artError||linkError||printError}</p>}
    <div className="tools">
     <button className="btn primary" type="button" disabled={!canPrint||busy} onClick={print}><Printer size={18}/>{busy?'در حال آماده‌سازی…':'چاپ / ذخیره PDF'}</button>
     <button className="btn" type="button" onClick={onClose}>بستن</button>

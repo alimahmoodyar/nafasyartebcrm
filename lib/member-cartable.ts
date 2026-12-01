@@ -8,14 +8,23 @@ import {roleProfiles,type RoleProfile} from './role-profiles';
 import {accessPermissions,type Session} from './permissions';
 import {hospitalRegistrySpecialist} from './hospital-registry-policy';
 import {hospitalManagerProfileId,hospitalSpecialistProfileId} from './hospital-role-home';
+import {salesManagerProfileId} from './sales-manager-navigation';
+import {salesManager} from './sales-access';
+import {canOpenSection} from './navigation-access';
 
 type MemberBinding={profileId:string;warehouseIds?:string[]};
 export async function memberBindings(user:Session):Promise<MemberBinding[]>{
  if(user.isAdmin||user.profileReview||user.mustChangePassword)return [];
  const mid=await memberId(user);
  const assignment=await storage().prepare("SELECT data FROM flow_entities WHERE type='member_role_assignment' AND id=?").bind('member-role-assignment:'+mid).first<{data:string}>();
- return assignment?JSON.parse(assignment.data).bindings:
-  hospitalRegistrySpecialist(user)?[{profileId:'hospital-service'}]:[];
+ if(assignment)return JSON.parse(assignment.data).bindings;
+ const permissions=accessPermissions(user.permissions);
+ const bindings:MemberBinding[]=[];
+ if(hospitalRegistrySpecialist(user))bindings.push({profileId:hospitalSpecialistProfileId});
+ if(mid&&!permissions.hospitalCenterId&&!permissions.salesAgentId&&!permissions.serviceAgentId&&salesManager(user)&&canOpenSection(user,'sales')){
+  bindings.push({profileId:salesManagerProfileId});
+ }
+ return bindings;
 }
 export async function assignedInventoryWarehouses(user:Session,bindings:MemberBinding[]){
  const keeperBindings=bindings.filter(b=>isWarehouseKeeperProfile(b.profileId));

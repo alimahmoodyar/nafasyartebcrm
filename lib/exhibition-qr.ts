@@ -1,5 +1,6 @@
-export async function exhibitionQrImage(value:string,kind:'page'|'contact'){
- const {qrcode,drawingSVG}=await import('@bwip-js/generic');
+import {qrcode,drawingSVG} from '@bwip-js/generic';
+
+export function exhibitionQrSvg(value:string,kind:'page'|'contact'){
  const contact=kind==='contact';
  const options={
   bcid:'qrcode',
@@ -11,6 +12,9 @@ export async function exhibitionQrImage(value:string,kind:'page'|'contact'){
   padding:8,
   backgroundcolor:'FFFFFF',
  };
- const svg=qrcode(options,drawingSVG());
- return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+ return qrcode(options,drawingSVG());
+}
+
+export function exhibitionQrImage(value:string,kind:'page'|'contact'){
+ return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(exhibitionQrSvg(value,kind));
 }

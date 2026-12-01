@@ -2,7 +2,11 @@ import type {Session} from '@/lib/permissions';
 import {accessPermissions} from '@/lib/permissions';
 export function selectedEmployeeWorkspace(user:Session,selection?:{accountId:string;id:string}|null){
  const roles=user.assignedWorkspaces||[];
- if(selection?.accountId===user.userId)return roles.find(role=>role.id===selection.id);
+ if(selection?.accountId===user.userId){
+  if(selection.id==='personal')return undefined;
+  const selected=roles.find(role=>role.id===selection.id);
+  if(selected)return selected;
+ }
  return roles.length===1?roles[0]:undefined;
 }
 /** Presentation only; the existing section and domain policies remain authoritative. */

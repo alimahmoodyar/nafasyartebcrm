@@ -1,5 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'..'),out=path.resolve(process.env.CARTABLE_QA_DIR||path.join(root,'../cartable-runtime-preview'));fs.mkdirSync(out,{recursive:true});
+const qrDecoderDir=path.dirname(require.resolve('@zxing/library/package.json',{paths:[require.resolve('@zxing/browser')]}));
 const pdfObjects=[
  '<< /Type /Catalog /Pages 2 0 R >>',
  '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
@@ -15,9 +16,12 @@ import React from 'react';import {createRoot} from 'react-dom/client';import {Ta
 import {ProjectDailyWork} from '${root.replaceAll('\\','/')}/components/trace/project-daily-work.tsx';
 import {DailyWorkPanel} from '${root.replaceAll('\\','/')}/app/admin/daily-work/daily-work-panel.tsx';
 import {BrowserQRCodeReader} from '${root.replaceAll('\\','/')}/node_modules/@zxing/browser/esm/index.js';
+import {DecodeHintType} from '${qrDecoderDir.replaceAll('\\','/')}/esm/index.js';
 import {companyExhibitionWebsite,exhibitionVCard} from '${root.replaceAll('\\','/')}/lib/exhibition-contract.ts';
 import {roleProfiles} from '${root.replaceAll('\\','/')}/lib/role-profiles.ts';
 import {RoleTestingPanel} from '${root.replaceAll('\\','/')}/components/trace/role-testing-panel.tsx';
+import {EmployeeHome} from '${root.replaceAll('\\','/')}/components/trace/employee-home.tsx';
+import {employeeWorkspaces} from '${root.replaceAll('\\','/')}/lib/employee-workspaces.ts';
 import {LayoutAccountProvider,WorkspaceBackButton} from '${root.replaceAll('\\','/')}/components/trace/program-workspace.tsx';
 import {salesEventEntry} from '${root.replaceAll('\\','/')}/lib/sales-manager-navigation.ts';
 import {directSalesView} from '${root.replaceAll('\\','/')}/lib/sales-navigation.ts';
@@ -162,17 +166,17 @@ const phones=Array.from(settings.querySelectorAll<HTMLInputElement>('input[type=
 check(phones[1].value==='02145715000','Company landline is prefilled');
 check(settings.querySelector<HTMLInputElement>('input[type="url"]')?.value==='https://www.nafasyar.com/','Company website is prefilled');
 setEventInput(phones[0],'09123456789');
-const qrReader=new BrowserQRCodeReader();
+const qrReader=new BrowserQRCodeReader(new Map([[DecodeHintType.PURE_BARCODE,true]]));
 async function decodedPrintQr(){
- const img=await wait(()=>{
-  const current=document.querySelector<HTMLImageElement>('[role=dialog] .expo-print-code img');
-  return current?.complete&&current.naturalWidth>0&&current;
- });
- const vector=new DOMParser().parseFromString(decodeURIComponent(img.src.split(',')[1]),'image/svg+xml');
- const extent=Number(vector.documentElement.getAttribute('viewBox')?.split(' ')[2]);
+ const symbol=await wait(()=>document.querySelector<SVGSVGElement>('[role=dialog] .expo-print-code svg'));
+ const extent=symbol.viewBox.baseVal.width;
+ const vector=symbol.cloneNode(true) as SVGSVGElement;
+ vector.setAttribute('width',String(extent));vector.setAttribute('height',String(extent));
+ const img=new Image(),src=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(vector)],{type:'image/svg+xml'}));
  const raster=document.createElement('canvas');
  raster.width=raster.height=extent*3;
- raster.getContext('2d')!.drawImage(img,0,0,raster.width,raster.height);
+ try{img.src=src;await img.decode();raster.getContext('2d')!.drawImage(img,0,0,raster.width,raster.height);}
+ finally{URL.revokeObjectURL(src);}
  return qrReader.decodeFromCanvas(raster).getText();
 }
 (await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
@@ -212,14 +216,28 @@ check(eventSaved.manager==='event-owner'&&eventSaved.team[0]==='booth-worker'&&e
 check(!!document.querySelector('a[href^="/events?booth=1&event="]'),'Saved event exposes its booth link');
 const priorFetch=window.fetch;
 const publicCard='/exhibition/'+eventSaved.id+'/'+eventSaved.cardToken;
+let verifyContact=()=>Promise.resolve(new Response(exhibitionVCard(eventSaved.publicSettings.contact).replace(/\r\n/g,'\n')));
 window.fetch=async (input,options)=>{
  const url=new URL(String(input),location.origin);
  if(url.pathname==='/api/events/catalogs'&&url.searchParams.get('event')===eventSaved.id&&url.searchParams.get('catalog')==='sample-catalog')
   return nativeFetch('/pdf-fixture');
  return url.pathname===publicCard+'/asset'&&url.searchParams.get('contact')==='1'
-  ?new Response(exhibitionVCard(eventSaved.publicSettings.contact))
+  ?verifyContact()
   :priorFetch(input,options);
 };
+const validContact=verifyContact;
+let failContact:(response:Response)=>void=()=>{};
+verifyContact=()=>new Promise<Response>(resolve=>{failContact=resolve;});
+(await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
+check((await decodedPrintQr())===new URL(publicCard,location.origin).href,'The real QR renders while the public contact response is pending');
+check(button('چاپ / ذخیره PDF').disabled,'The public link must verify before printing');
+failContact(new Response(null,{status:404}));
+await wait(()=>document.querySelector('[role=dialog] [role=alert]')?.textContent?.includes('تأیید نشد'));
+check((await decodedPrintQr())===new URL(publicCard,location.origin).href,'An unavailable contact response keeps the saved QR visible');
+check(button('چاپ / ذخیره PDF').disabled,'An unavailable public link cannot be printed');
+button('بستن').click();
+await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
+verifyContact=validContact;
 const appendToBody=document.body.appendChild.bind(document.body);
 let printedItems:DOMRect[]=[];
 document.body.appendChild=<T extends Node>(child:T):T=>{
@@ -272,6 +290,7 @@ await checkCatalogPages();
 check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=test','Save points to the complete same PDF');
 const salesManagerProfile=roleProfiles.find(profile=>profile.id==='sales-manager')!;
 const managerIdentity={userId:'local:sales-manager',name:'مدیر فروش',isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:['manager']}};
+const managerWorkspaces=employeeWorkspaces(managerIdentity,['sales-manager']);
 const managerRoutes:string[][]=[];
 function SalesManagerFixture(){
  const [target,setTarget]=React.useState('');
@@ -279,7 +298,7 @@ function SalesManagerFixture(){
  return <LayoutAccountProvider accountId={managerIdentity.userId} onBack={()=>setTarget('')}>
   <WorkspaceBackButton visible={!!target}/>
   {entry?<EventDirectory key={entry} entry={entry}/>:target?<p data-sales-target={target}>{target}</p>:
-   <RoleTestingPanel user={managerIdentity} targetId="sales-manager" assigned={{profile:salesManagerProfile,count:0,exit(){}}} onNavigate={(section,destination='')=>{managerRoutes.push([section,destination]);setTarget(destination||section);}} onProfile={()=>{}}/>}
+   <EmployeeHome user={{...managerIdentity,assignedWorkspaces:managerWorkspaces}} apps={[]} onNavigate={(section,destination='')=>{managerRoutes.push([section,destination]);setTarget(destination||section);}}/>}
  </LayoutAccountProvider>;
 }
 app.render(<SalesManagerFixture/>);
@@ -319,7 +338,7 @@ button('بازگشت').click();
 await wait(()=>salesToolSearch()?.value==='کاتالوگ');
 setEventInput(salesToolSearch(),'ابزار ناموجود');
 await wait(()=>salesTiles().length===0&&document.querySelector('.sales-manager-search [role=status]')?.textContent==='ابزاری پیدا نشد.');
-setEventInput(salesToolSearch(),'');
+button('پاک‌کردن جست‌وجو').click();
 await wait(()=>salesTiles().length===29);
 check(document.documentElement.scrollWidth<=innerWidth+1,'The searchable manager home fits on mobile');
 
