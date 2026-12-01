@@ -215,6 +215,8 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  seed('unselected-test','sales_order',{...testOrder,code:'SO-KEEP'});
  seed('other-agent-test','sales_order',{...testOrder,agentId:'other-baran-test',code:'SO-OTHER'});
  seed('invoiced-test','sales_order',{...testOrder,code:'SO-INV',state:'approved',invoiceId:'existing-invoice'});
+ const alertId='sales-alert:late_delivery:'+secondTest;
+ seed(alertId,'sales_alert',{kind:'late_delivery',agentId:'baran-test',sourceId:secondTest,evidence:{orderId:secondTest},state:'open'});
  const reportId='sales-report:daily:cleanup-test';
  const orderTotals={newOrders:3,newOrderAmount:'3000',invoices:4};
  seed(reportId,'sales_report',{
@@ -222,7 +224,8 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
   current:orderTotals,previous:{newOrders:2,newOrderAmount:'1111',invoices:1},totals:{overdue:'9000'},
   byAgent:[{id:'baran-test',...orderTotals}],
   pipeline:[firstTest,secondTest,'unselected-test'].map(orderId=>({orderId,amount:'1000',late:false})),
-  summary:['Original order count','Historical financial totals','Original late order count']
+  priority:[{id:alertId}],pastAlerts:[{id:alertId},{id:'unrelated-alert'}],
+  summary:['Original order count','Historical financial totals','Original late order count','Original priority count']
  });
  seed(saleId,'sale',{salesOrderId:firstTest,salesAgentId:'baran-test',state:'reserved',count:1,deviceIds:[device],handedOverDeviceIds:[]});
  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device','{}',?)").run(device,now);
@@ -232,10 +235,14 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  sql.prepare("INSERT INTO duty_runs(id,template_id,period,assignee,due,state,data,created,updated) VALUES(?,?,?,'manager',?,'open',?,?,?)")
   .run(taskId,'sales:order:'+secondTest+':submitted',today,now,JSON.stringify({salesWorkflow:true,salesAgentId:'baran-test',sourceId:'order:'+secondTest}),now,now);
  sql.prepare("INSERT INTO duty_notices(id,task_id,recipient,phase,message,created) VALUES(?,?,'manager','remind','Test order alert',?)").run(noticeId,taskId,now);
+ const lateTemplate='sales-watch:'+alertId,lateTask=lateTemplate+':manager';
+ sql.prepare("INSERT INTO duty_runs(id,template_id,period,assignee,due,state,data,created,updated) VALUES(?,?,?,'manager',?,'open',?,?,?)")
+  .run(lateTask,lateTemplate,today,now,JSON.stringify({salesWorkflow:true,salesMonitorWorkflow:true,salesAlertId:alertId,salesAgentId:'baran-test'}),now,now);
+ sql.prepare("INSERT INTO duty_notices(id,task_id,recipient,phase,message,created) VALUES('late-notice',?,'manager','remind','Late shipment alert',?)").run(lateTask,now);
  const reportTask='sales-report:'+reportId+':manager';
  sql.prepare("INSERT INTO duty_runs(id,template_id,period,assignee,due,state,data,created,updated) VALUES(?,?,?,'manager',?,'open',?,?,?)")
   .run(reportTask,'sales-report:'+reportId,today,now,JSON.stringify({
-   salesReport:true,salesReportId:reportId,instructions:'Original order count\nHistorical financial totals\nOriginal late order count\nOpen report'
+   salesReport:true,salesReportId:reportId,instructions:'Original order count\nHistorical financial totals\nOriginal late order count\nOriginal priority count\nOpen report'
   }),now,now);
  assert.equal((await cleanupGet(manager,'?q=باران')).status,403);
  assert.equal((await cleanupGet(managerReview,'?q=باران')).status,403);
@@ -247,10 +254,24 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  const previewResult=await cleanupPreview();
  assert.equal(previewResult.status,200);
  const effect=await previewResult.json();
- assert.deepEqual([effect.orders.length,effect.tasks,effect.notices,effect.reservations,effect.releasedCredit],[2,1,1,1,'1000']);
- assert.equal(effect.reports,1);
+ assert.deepEqual([effect.orders.length,effect.tasks,effect.notices,effect.reservations,effect.releasedCredit],[2,2,2,1,'1000']);
+ assert.equal(effect.reports,1);assert.equal(effect.alerts,1);
  assert.equal(row(reportId).data.pipeline.length,3,'Preview preserves the report');
- assert.ok(row(firstTest)&&row(secondTest),'Preview makes no changes');
+ assert.ok(row(firstTest)&&row(secondTest)&&row(alertId),'Preview makes no changes');
+ const incompleteReportId='old-report-without-summary';
+ seed(incompleteReportId,'sales_report',{
+  start:today,end:today,previousStart:'2020-01-01',previousEnd:'2020-01-02',
+  current:{newOrders:1,newOrderAmount:'1000',invoices:0},previous:{newOrders:0,newOrderAmount:'0',invoices:0},
+  byAgent:[],pipeline:[{orderId:secondTest,amount:'1000',late:false}]
+ });
+ assert.equal((await cleanupPreview()).status,200,'Legacy report metadata does not abort preview');
+ sql.prepare("DELETE FROM flow_entities WHERE id=?").run(incompleteReportId);
+ const installedAccounting=db.prepare;
+ db.prepare=query=>installedAccounting(query.includes('FROM sqlite_master')?query.replace("table' AND","table' AND 0 AND"):query);
+ try{
+  const oldDatabase=await cleanupPreview();
+  assert.equal(oldDatabase.status,200,'Legacy installations without the accounting module can preview safe cleanup');
+ }finally{db.prepare=installedAccounting;}
  const command={...selection,mode:'delete',confirmed:true,token:effect.token,id:crypto.randomUUID()};
  assert.equal((await cleanupPost(admin,{...command,confirmed:false})).status,400);
  assert.equal((await cleanupPost(admin,command,'local:other')).status,409);
@@ -279,6 +300,11 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  assert.equal(removed.status,200,removalResult.error);assert.equal(removalResult.removed,2);
  assert.equal(row(firstTest),null);assert.equal(row(secondTest),null);assert.equal(row(saleId),null);
  const corrected=row(reportId).data;
+ assert.equal(row(alertId),null);
+ assert.deepEqual(corrected.priority,[]);
+ assert.deepEqual(corrected.pastAlerts,[{id:'unrelated-alert'}]);
+ assert.equal(sql.prepare("SELECT id FROM duty_runs WHERE id=?").get(lateTask),undefined);
+ assert.equal(sql.prepare("SELECT id FROM duty_notices WHERE id='late-notice'").get(),undefined);
  assert.deepEqual(corrected.pipeline.map(item=>item.orderId),['unselected-test']);
  assert.deepEqual(corrected.current,{newOrders:1,newOrderAmount:'1000',invoices:4});
  assert.equal(corrected.byAgent[0].newOrders,1);

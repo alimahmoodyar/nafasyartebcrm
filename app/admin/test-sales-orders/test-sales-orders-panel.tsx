@@ -115,6 +115,7 @@ export function TestSalesOrdersPanel({accountId}:{accountId:string}){
     <li>{number(preview.orders.length)} سفارش</li>
     <li>{number(preview.tasks)} کار کارتابل و {number(preview.notices)} اعلان وابسته</li>
     <li>آزادسازی {number(preview.reservations)} دستگاه رزروشده و {BigInt(preview.releasedCredit).toLocaleString('fa-IR')} ریال تعهد اعتبار</li>
+    {preview.alerts>0&&<li>حذف {number(preview.alerts)} هشدار تأخیر مرتبط با سفارش‌ها</li>}
     {preview.reports>0&&<li>اصلاح آمار {number(preview.reports)} گزارش فروش</li>}
    </ul>
    {error&&<p className="notice error" role="alert">{error}</p>}

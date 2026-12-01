@@ -361,7 +361,7 @@ window.fetch=async (input,options={})=>{
  const make=(data:any)=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
  if(!options.body)return url.searchParams.has('agent')?make({agent:cleanupAgent,orders:cleanupRows}):make({agents:[cleanupAgent]});
  const body=JSON.parse(String(options.body));cleanupRequests.push(body);
- return body.mode==='preview'?make({agent:cleanupAgent,orders:cleanupRows.filter(row=>body.orderIds.includes(row.id)),tasks:2,notices:1,reservations:0,releasedCredit:'0',token:'preview'}):make({removed:2});
+ return body.mode==='preview'?make({agent:cleanupAgent,orders:cleanupRows.filter(row=>body.orderIds.includes(row.id)),tasks:2,notices:1,alerts:1,reservations:0,releasedCredit:'0',token:'preview'}):make({removed:2});
 };
 app.render(<TestSalesOrdersPanel accountId="local:admin"/>);
 const orderSearch=await wait(()=>document.querySelector<HTMLInputElement>('form input[type=search]'));
@@ -374,7 +374,8 @@ orderChecks[0].click();orderChecks[1].click();
 (await wait(()=>!button('پیش‌نمایش پاک‌سازی')?.disabled&&button('پیش‌نمایش پاک‌سازی'))).click();
 const deleteOrders=await wait(()=>button('حذف سفارش‌های انتخابی'));
 check(deleteOrders.disabled&&cleanupRequests.length===1&&cleanupRequests[0].mode==='preview','No order is deleted during preview');
-await wait(()=>document.querySelector('dialog[open][aria-label="تأیید پاک‌سازی"]'));
+const cleanupDialog=await wait(()=>document.querySelector('dialog[open][aria-label="تأیید پاک‌سازی"]'));
+check(cleanupDialog.textContent?.includes('هشدار تأخیر'),'Cleanup previews order-related alerts before deletion');
 document.querySelector<HTMLInputElement>('[aria-label="تأیید پاک‌سازی"] input')!.click();
 (await wait(()=>!button('حذف سفارش‌های انتخابی')?.disabled&&button('حذف سفارش‌های انتخابی'))).click();
 await wait(()=>document.querySelector('[role=status]')?.textContent?.includes('سفارش آزمایشی'));
