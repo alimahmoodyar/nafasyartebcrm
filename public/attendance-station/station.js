@@ -1,7 +1,11 @@
 'use strict';
-const stationBuild=127;
+const stationBuild=128;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
+el('show-tech').onclick=()=>el('tech').showModal();
+el('tech').addEventListener('close',()=>el('show-tech').focus());
+el('version').textContent='نسخهٔ ایستگاه '+stationBuild.toLocaleString('fa-IR');
+const dateLabel=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const poses=['روبه‌رو','کمی به راست','کمی به چپ'],video=el('live');
 const time=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -10,7 +14,7 @@ const say=(message,error=false)=>{el('message').textContent=message;el('message'
 function draw(){
  const enrolling=view==='enroll',mode=installation?.station.mode;
  el('station').hidden=enrolling;el('enroll').hidden=!enrolling;el('title').textContent=enrolling?'ثبت چهره پرسنل':'ایستگاه تردد';
- for(const key of ['enroll','station']){el(key+'-tab').classList.toggle('on',key===view);el(key+'-tab').disabled=!ready}
+ for(const key of ['enroll','station']){el(key+'-tab').classList.toggle('on',key===view);el(key+'-tab').setAttribute('aria-pressed',String(key===view));el(key+'-tab').disabled=!ready}
  el('in').hidden=mode==='out';el('out').hidden=mode==='in';
  for(const key of ['in','out','listen'])el(key).disabled=!ready||busy;
  el('capture').disabled=!ready||busy||!el('consent').checked||!el('name').value;
@@ -94,8 +98,10 @@ async function syncQueue(){
  try{
   const conflict=navigator.onLine?await flushQueue(event=>sendStationEvent(installation.token,event)):'';
   const count=await queueCount();
+  el('queue').classList.toggle('pending',count>0);
   el('queue').textContent=count?count.toLocaleString('fa-IR')+' تردد در انتظار ارسال'+(conflict?' · نیازمند بررسی اداری: '+conflict:''):'همه ترددهای این ایستگاه ارسال شده‌اند.';
  }catch(e){
+  el('queue').classList.add('pending');
   el('queue').textContent='تردد در صف باقی ماند. '+e.message;
   if(e.status===401){ready=false;cancel();draw();say('اعتبار اتصال تغییر کرده است. صفحه را دوباره باز کنید یا از فهرست اداری اتصال مجدد را بزنید.',true);el('return-admin').hidden=false;}
  }
@@ -162,7 +168,7 @@ el('install').onclick=async()=>{
  }catch{el('install-help').hidden=false}
  finally{el('install').disabled=false}
 };
-const clock=()=>{el('clock').textContent=time.format(new Date())};clock();setInterval(clock,1000);
+const clock=()=>{const now=new Date();el('clock').textContent=time.format(now);el('date').textContent=dateLabel.format(now)};clock();setInterval(clock,1000);
 let shellError='',preparingOffline=false,lastProgress=0;
 navigator.serviceWorker?.addEventListener('message',event=>{
  if(event.source?.scriptURL!==workerUrl)return;
@@ -175,6 +181,7 @@ navigator.serviceWorker?.addEventListener('message',event=>{
 });
 async function offlineReady(retry=false){
  if(preparingOffline)return;
+ el('show-tech').classList.remove('attention');el('show-tech').setAttribute('aria-label','تنظیمات و وضعیت ایستگاه');
  preparingOffline=true;shellError='';el('offline-retry').hidden=true;
  el('offline').textContent='در حال دریافت فایل‌های اصلی ایستگاه برای کار آفلاین…';
  let step='setup-worker';el(step).textContent='در حال بررسی sw.js';
@@ -217,6 +224,7 @@ async function offlineReady(retry=false){
  }catch(e){
   el(step).textContent='ناموفق · '+(shellError||e.message);
   el('offline').textContent=shellError?'دریافت فایل‌های آفلاین کامل نشد. '+shellError:e.message;
+  el('show-tech').classList.add('attention');el('show-tech').setAttribute('aria-label','تنظیمات ایستگاه؛ بررسی خطای آماده‌سازی آفلاین');
   el('offline-retry').hidden=false;
  }finally{preparingOffline=false}
 }
@@ -240,7 +248,7 @@ async function start(){
   if(!installation){
    installation=await link(installTicket);
    el('setup-link').textContent='متصل به '+installation.station.name;
-   el('location').textContent=installation.station.name+' · '+installation.station.location+' · نسخهٔ ایستگاه '+stationBuild.toLocaleString('fa-IR');
+   el('location').textContent=installation.station.name+' · '+installation.station.location;
    if(installed)installedStatus();else{
     el('install').hidden=false;
     el('install-status').textContent='ایستگاه به این مرورگر وصل است. برای باز کردن آن در پنجرهٔ مستقل، نصب برنامه را انتخاب کنید.';

@@ -1,24 +1,46 @@
 <!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#12654f">
-<title>ایستگاه تردد | نفس‌یار طب</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css"><link rel="icon" href="/brand/hamnafas-192.png"></head>
-<body><header><img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب"><nav><button id="station-tab">ایستگاه تردد</button><button id="enroll-tab">ثبت چهره پرسنل</button></nav></header>
-<main><h1 id="title">ایستگاه تردد</h1><p id="location" class="station-info"></p>
-<section aria-labelledby="setup-title"><h2 id="setup-title">مراحل نصب ایستگاه</h2>
-<ol><li>اتصال این مرورگر به ایستگاه — <span id="setup-link">در انتظار اتصال</span></li>
+<title>ایستگاه تردد | نفس‌یار طب</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css?v=128"><link rel="icon" href="/brand/hamnafas-192.png"></head>
+<body>
+<header><div class="topbar">
+  <div class="brand"><img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب"><b>هم‌نفس</b></div>
+  <nav aria-label="بخش‌های ایستگاه"><button id="station-tab">ثبت تردد</button><button id="enroll-tab">ثبت چهره پرسنل</button></nav>
+  <button class="icon-button" id="show-tech" aria-label="تنظیمات و وضعیت ایستگاه" title="تنظیمات و وضعیت ایستگاه" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h8m6 0h4M3 17h2m6 0h10M16 7a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0ZM10 17a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z"/></svg></button>
+</div></header>
+<main>
+  <div class="heading"><div><h1 id="title">ایستگاه تردد</h1><p id="location">ایستگاه حضور و غیاب</p></div><time id="date"></time></div>
+  <div class="grid">
+    <div class="operations">
+      <section class="panel" id="enroll" hidden><label class="field">پرسنل فعال<select id="name"><option value="">انتخاب فرد</option></select></label>
+<label><input id="consent" type="checkbox"> با نگهداری الگوی چهره‌ام روی این ایستگاه برای ثبت تردد موافقم.</label>
+<div class="previews" id="previews"></div><b id="pose"></b><div class="buttons"><button id="capture" class="primary">روشن کردن وب‌کم</button><button id="redo" hidden>تکرار آخرین نما</button></div></section>
+
+      <section id="station" class="panel">
+        <small>ساعت تهران</small><div id="clock" class="clock" dir="ltr"></div>
+        <div class="punch"><button id="in" class="primary" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h6v16h-6M3 12h12m-5-5 5 5-5 5"/></svg> ثبت ورود</button><button id="out" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H5v16h6m-1-8h11m-5-5 5 5-5 5"/></svg> ثبت خروج</button></div>
+        <button id="listen" disabled>فعال کردن «منو ببین»</button>
+      </section>
+      <div id="message" class="msg" role="status">در حال آماده‌سازی ایستگاه…</div>
+      <div class="buttons"><button id="retry" hidden>تلاش دوباره</button><button id="return-admin" hidden>بازگشت به هم‌نفس</button></div>
+    </div>
+    <section class="camera-card" aria-labelledby="camera-title">
+      <h2 id="camera-title"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h12v12H3zM15 10l6-3v10l-6-3"/></svg> دوربین ایستگاه</h2>
+      <div class="screen"><div id="off"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3M15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0ZM7 18a5 5 0 0 1 10 0"/></svg><span>وب‌کم خاموش است</span></div><video id="live" autoplay muted playsinline hidden></video><div id="guide" class="guide" hidden></div></div>
+      <button id="camera-stop" hidden>خاموش کردن دوربین</button>
+    </section>
+  </div>
+  <div class="delivery"><span id="queue" role="status"></span><button id="sync"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5M5.4 8a7.3 7.3 0 0 1 13.5-1l1 3M4 14l1 3a7.3 7.3 0 0 0 13.6-1"/></svg> همگام‌سازی</button></div>
+</main>
+<dialog id="tech" aria-labelledby="setup-title"><div class="dialog-head"><h2 id="setup-title">تنظیمات و وضعیت ایستگاه</h2><form method="dialog"><button class="icon-button" aria-label="بستن"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M6 18 18 6"/></svg></button></form></div>
+<p id="version"></p><ol><li>اتصال این مرورگر به ایستگاه — <span id="setup-link">در انتظار اتصال</span></li>
 <li>راه‌اندازی سرویس آفلاین — <span id="setup-worker">در انتظار اتصال</span></li>
 <li>دریافت فایل‌های اصلی — <span id="setup-files">در انتظار دریافت</span></li>
 <li>آزمون دسترسی به نسخهٔ آفلاین — <span id="setup-check">در انتظار بررسی</span></li>
-<li>نصب برنامه روی سیستم — <span id="setup-app">در انتظار انتخاب نصب</span></li></ol></section>
-<div class="grid"><section><div class="screen"><span id="off">وب‌کم خاموش است</span><video id="live" autoplay muted playsinline hidden></video><div id="guide" class="guide" hidden></div></div><button id="camera-stop" hidden>خاموش کردن دوربین</button></section>
-<div class="panel"><section class="panel" id="enroll" hidden><label class="field">پرسنل فعال<select id="name"><option value="">انتخاب فرد</option></select></label>
-<label><input id="consent" type="checkbox"> با نگهداری الگوی چهره‌ام روی این ایستگاه برای ثبت تردد موافقم.</label>
-<div class="previews" id="previews"></div><b id="pose"></b><div class="buttons"><button id="capture" class="primary">روشن کردن وب‌کم</button><button id="redo" hidden>تکرار آخرین نما</button></div></section>
-<section class="panel" id="station"><small>ساعت تهران</small><div class="clock" id="clock"></div><div class="buttons punch"><button id="in" class="primary" disabled>ثبت ورود</button><button id="out" disabled>ثبت خروج</button></div><button id="listen" disabled>فعال کردن «منو ببین»</button></section>
-<div id="message" class="msg" role="status" aria-live="polite">در حال آماده‌سازی ایستگاه…</div>
-<div class="buttons"><button id="retry" type="button" hidden>تلاش دوباره</button><button id="return-admin" type="button" hidden>بازگشت به هم‌نفس</button></div>
-</div></div><section class="info"><div class="tools"><span class="state" id="queue"></span><button id="sync">همگام‌سازی</button><button id="install" hidden>نصب برنامه روی این سیستم</button></div>
+<li>نصب برنامه روی سیستم — <span id="setup-app">در انتظار انتخاب نصب</span></li></ol>
+<button id="install" hidden>نصب برنامه روی این سیستم</button>
 <p id="install-status" class="state" role="status"></p>
 <p id="install-help" class="state" hidden>در Chrome از منوی سه‌نقطه به «Cast, save and share» و «Install page as app» بروید. در Edge از منوی سه‌نقطه، «More tools» و «Apps» و سپس «Install this site as an app» را انتخاب کنید.</p>
-<p id="offline" class="state" role="status"></p><button id="offline-retry" type="button" hidden>تلاش دوباره برای دریافت فایل‌های آفلاین</button></section></main>
-<script defer src="face-api.min.js"></script><script defer src="storage.js?v=127"></script><script defer src="camera.js?v=127"></script><script type="module" src="acknowledge.js?v=127"></script><script defer src="station.js?v=127"></script></body></html>
+<p id="offline" class="state" role="status"></p><button id="offline-retry" type="button" hidden>تلاش دوباره برای دریافت فایل‌های آفلاین</button>
+</dialog>
+<script defer src="face-api.min.js"></script><script defer src="storage.js?v=128"></script><script defer src="camera.js?v=128"></script><script type="module" src="acknowledge.js?v=128"></script><script defer src="station.js?v=128"></script></body></html>
