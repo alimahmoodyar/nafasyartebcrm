@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=124;
+const stationBuild=126;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 const poses=['روبه‌رو','کمی به راست','کمی به چپ'],video=el('live');
@@ -104,9 +104,8 @@ async function syncQueue(){
 async function punch(direction){
  await perform(async ticket=>{
   const registered=await people();assertCurrent(ticket);if(!registered.length)fail('ابتدا اداری چهرهٔ فرد را روی این ایستگاه ثبت کند.');
-  say('روبه دوربین نگاه کنید.');await camera(ticket);await pause(500);assertCurrent(ticket);
-  const id=identify(await describe(frame()),registered);await pause(200);assertCurrent(ticket);
-  if(identify(await describe(frame()),registered)!==id)fail('چهره در دو تصویر یکسان تشخیص داده نشد.');
+  say('در حال آماده‌سازی تصویر وب‌کم…');await camera(ticket);
+  const id=await recognizePunch(ticket,registered);
   assertCurrent(ticket);stopCamera();
   if(!direction){direction=await chooseDirection(ticket);assertCurrent(ticket)}
   const event=await record(installation.station.id,id,direction),name=registered.find(p=>p.id===id).name;
@@ -241,7 +240,7 @@ async function start(){
   if(!installation){
    installation=await link(installTicket);
    el('setup-link').textContent='متصل به '+installation.station.name;
-   el('location').textContent=installation.station.name+' · '+installation.station.location;
+   el('location').textContent=installation.station.name+' · '+installation.station.location+' · نسخهٔ ایستگاه '+stationBuild.toLocaleString('fa-IR');
    if(installed)installedStatus();else{
     el('install').hidden=false;
     el('install-status').textContent='ایستگاه به این مرورگر وصل است. برای باز کردن آن در پنجرهٔ مستقل، نصب برنامه را انتخاب کنید.';

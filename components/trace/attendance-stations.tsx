@@ -8,8 +8,8 @@ type Station={id:string;name:string;location:string;state:'active'|'pending'|'re
 type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
-const stationPage='/attendance-station/index.html?v=124';
-const stationWorker='/attendance-station/sw.js?v=124';
+const stationPage='/attendance-station/index.html?v=126';
+const stationWorker='/attendance-station/sw.js?v=126';
 const storageError='این مرورگر به فضای ذخیرهٔ ایستگاه دسترسی ندارد. تنظیمات مرورگر را بررسی کنید.';
 
 async function request<T>(url:string,method='GET',payload?:unknown):Promise<T>{
@@ -153,13 +153,13 @@ export function AttendanceStations({back}:{back:()=>void}){
    }
    setPreparing('بررسی صفحه و فایل راه‌اندازی ایستگاه');
    if(!navigator.serviceWorker)throw Error('سرویس آفلاین در این مرورگر در دسترس نیست. هم‌نفس را با HTTPS در Chrome یا Edge باز کنید.');
-   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r124'],['station.js','const stationBuild=124;']]){
-    const path='/attendance-station/'+file+'?v=124';
+   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r126'],['station.js','const stationBuild=126;']]){
+    const path='/attendance-station/'+file+'?v=126';
     try{
      const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(20000)});
      if(!response.ok)throw Error('HTTP '+response.status);
      if(file==='sw.js'&&(response.redirected||!/(java|ecma)script/i.test(response.headers.get('Content-Type')||'')))throw Error('سرور باید فایل جاوااسکریپت را مستقیم برگرداند.');
-     if(!(await response.text()).includes(marker))throw Error('فایل نسخهٔ ۱۲۴ دریافت نشد. مسئول فنی فایل‌های نصب و حافظهٔ موقت سرور را بررسی کند.');
+     if(!(await response.text()).includes(marker))throw Error('فایل نسخهٔ ۱۲۶ دریافت نشد. مسئول فنی فایل‌های نصب و حافظهٔ موقت سرور را بررسی کند.');
     }catch(e){throw Error('بررسی فایل نصب ناموفق بود · '+path+' · '+(e as Error).message)}
    }
    setPreparing('به‌روزرسانی نسخهٔ قبلی ایستگاه');await updateStationShell(setPreparing);
