@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=126;
+const stationBuild=127;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 const poses=['روبه‌رو','کمی به راست','کمی به چپ'],video=el('live');
@@ -37,7 +37,7 @@ async function link(ticket){
  if(!ticket){
   if(!current)fail('از پروفایل اداری، ایستگاه را انتخاب و نصب را ادامه دهید.');
   if(navigator.onLine){
-   try{await api('link',{credentials:'omit',headers:{Authorization:'Bearer '+current.token}})}
+   try{await api('link',{credentials:'same-origin',mode:'same-origin',headers:{Authorization:'Bearer '+current.token}})}
    catch(e){if(e.status===401)fail('اتصال این مرورگر معتبر نیست. از فهرست ایستگاه‌های اداری، اتصال مجدد را بزنید.')}
   }
   return current;
@@ -109,7 +109,7 @@ async function punch(direction){
   assertCurrent(ticket);stopCamera();
   if(!direction){direction=await chooseDirection(ticket);assertCurrent(ticket)}
   const event=await record(installation.station.id,id,direction),name=registered.find(p=>p.id===id).name;
-  say(name+'، '+(direction==='in'?'ورود':'خروج')+' شما ساعت '+time.format(new Date(event.at))+' روی ایستگاه ثبت شد.');
+  say(name+'، '+(direction==='in'?'ورود':'خروج')+' شما ساعت '+time.format(new Date(event.at))+' روی ایستگاه ثبت شد. وضعیت ارسال به سرور را کنار «همگام‌سازی» ببینید.');
   if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(registration=>registration.sync?.register('attendance-send')).catch(()=>{});
   void syncQueue();try{await window.stationVoice?.announce(installation.station.id,direction)}catch{}
  });

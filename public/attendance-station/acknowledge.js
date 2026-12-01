@@ -12,7 +12,7 @@ async function refreshDirection(installation,direction){
  const key=soundKey(installation.station.id,direction),old=await read('station',key);
  const headers={Authorization:'Bearer '+installation.token};
  if(old?.etag)headers['If-None-Match']=old.etag;
- const response=await fetch('/api/personnel/stations/audio/sound?kind='+direction,{headers,credentials:'omit',cache:'no-store'});
+ const response=await fetch('/api/personnel/stations/audio/sound?kind='+direction,{headers,credentials:'same-origin',mode:'same-origin',cache:'no-store'});
  if(response.status===304)return;
  if(response.status===204){
   if(old)await transaction(['station'],'readwrite',tx=>tx.objectStore('station').delete(key));

@@ -42,6 +42,7 @@ export function UsersPanel({owner}: {owner: Session}) {
   }
   const [deleteTarget,setDeleteTarget]=useState<Member|DeletedMember|null>(null),[deleting,setDeleting]=useState(false),[deleteError,setDeleteError]=useState("");
   const [cleanupTest,setCleanupTest]=useState(false);
+  const [historyBlock,setHistoryBlock]=useState(false);
   const [deletedMembers,setDeletedMembers]=useState<DeletedMember[]>([]),[showDeleted,setShowDeleted]=useState(false);
   const [restoreTarget,setRestoreTarget]=useState<DeletedMember|null>(null),[restoreLogin,setRestoreLogin]=useState(''),[restorePassword,setRestorePassword]=useState(''),[restoreEmail,setRestoreEmail]=useState(''),[restoring,setRestoring]=useState(false),[restoreError,setRestoreError]=useState(''),[restoreConflict,setRestoreConflict]=useState(false);
   const [linkTarget,setLinkTarget]=useState<Member|null>(null),[linkProfile,setLinkProfile]=useState(''),[linkReason,setLinkReason]=useState(''),[linkConfirmed,setLinkConfirmed]=useState(false),[linkRequestId,setLinkRequestId]=useState(''),[linking,setLinking]=useState(false),[linkError,setLinkError]=useState(''),[linkConflict,setLinkConflict]=useState(false);
@@ -82,13 +83,13 @@ export function UsersPanel({owner}: {owner: Session}) {
       setMembers(previous => [result.member, ...previous.filter(m => m.id !== result.member.id)]); setOpen(false);setPassword("");setShowPassword(false); setMessage("اطلاعات حساب ذخیره شد.");if(result.reauthenticate){notifyAccountChange();window.location.reload();}
     } catch (err) {setFormError(err instanceof Error ? err.message : "ذخیره حساب انجام نشد.");} finally {setBusy(false);}
   }
-  async function deleteAccount() {
+  async function deleteAccount(keepHistory=false) {
     if(!deleteTarget||deleting)return;
-    setDeleting(true);setDeleteError("");
+    setDeleting(true);setDeleteError("");setHistoryBlock(false);
     try {
-      const response=await fetch('/api/users',{method:'DELETE',headers:{'Content-Type':'application/json','x-assistant-account':owner.userId},body:JSON.stringify({id:deleteTarget.id,revision:deleteTarget.revision,accountName:deleteTarget.name,confirmed:true,...(cleanupTest?{mode:'cleanup_test_staff'}:{})})});
-      const result=await response.json() as {error?:string};
-      if(!response.ok){if(response.status===409&&editing?.id===deleteTarget.id)setFormConflict(true);throw new Error(result.error||'حذف حساب انجام نشد.');}
+      const response=await fetch('/api/users',{method:'DELETE',headers:{'Content-Type':'application/json','x-assistant-account':owner.userId},body:JSON.stringify({id:deleteTarget.id,revision:deleteTarget.revision,accountName:deleteTarget.name,confirmed:true,...(cleanupTest?{mode:keepHistory?'archive_test_staff':'cleanup_test_staff'}:{})})});
+      const result=await response.json() as {error?:string;code?:string};
+      if(!response.ok){setHistoryBlock(result.code==='TEST_STAFF_HISTORY');if(result.code==='STALE_ACCOUNT'&&editing?.id===deleteTarget.id)setFormConflict(true);throw new Error(result.error||'حذف حساب انجام نشد.');}
       setMembers(previous=>previous.filter(m=>m.id!==deleteTarget.id));if(editing?.id===deleteTarget.id){setOpen(false);setEditing(null);setPassword('');setShowPassword(false);setFormError('');setFormConflict(false);}setDeleteTarget(null);void load();setMessage(cleanupTest?'حساب آزمایشی بایگانی و پروندهٔ وابسته از فهرست اداری برداشته شد.':'حساب حذف و دسترسی ورود آن قطع شد؛ سوابق فعالیت حفظ شدند.');
     }catch(err){setDeleteError(err instanceof Error?err.message:'حذف حساب انجام نشد.');}finally{setDeleting(false);}
   }
@@ -169,9 +170,10 @@ export function UsersPanel({owner}: {owner: Session}) {
         <AlertDialogDescription>{cleanupTest?'حساب آزمایشی و پروندهٔ متصل بایگانی می‌شوند و پرونده از فهرست اداری برداشته می‌شود.':'ورود این کاربر قطع و حساب از فهرست حذف می‌شود. پرونده پرسنلی و سوابق کاری حفظ می‌شوند.'}</AlertDialogDescription>
         <p dir="ltr" className="subtle">{deleteTarget?.username||deleteTarget?.email}</p>
         {deleteTarget?.status!=='deleted'&&<label className="tools"><input type="checkbox" checked={cleanupTest} disabled={deleting} onChange={e=>{setCleanupTest(e.target.checked);setDeleteError('');}}/>این حساب آزمایشی است. پروندهٔ متصل را هم از فهرست اداری بردار.</label>}
-        {cleanupTest&&<p className="notice">این گزینه برای حساب داخلی بدون سابقهٔ کاری یا پروندهٔ وابسته به قرارداد، مدارک و سایر سوابق است. حساب و پرونده بایگانی می‌شوند.</p>}
+        {cleanupTest&&!(deleteError&&historyBlock)&&<p className="notice">برای حساب آزمایشی کارکنان، ابتدا سوابق متصل بررسی می‌شوند. اگر سابقه‌ای پیدا شود، می‌توانید بایگانی با حفظ سوابق را تأیید کنید.</p>}
         {deleteError&&<p className="notice error" role="alert">{deleteError}</p>}
-        <AlertDialogFooter><AlertDialogCancel disabled={deleting}>انصراف</AlertDialogCancel><AlertDialogAction variant="destructive" disabled={deleting} onClick={e=>{e.preventDefault();void deleteAccount();}}>{deleting?'در حال حذف…':cleanupTest?'تأیید پاک‌سازی آزمایشی':'تأیید حذف حساب'}</AlertDialogAction></AlertDialogFooter>
+        {deleteError&&historyBlock&&cleanupTest&&<p>با تأیید بایگانی، ورود این کاربر قطع می‌شود و نامش از فهرست جاری اداری کنار می‌رود. پرونده و سوابق متصل به آن برای پیگیری باقی می‌مانند.</p>}
+        <AlertDialogFooter><AlertDialogCancel disabled={deleting}>انصراف</AlertDialogCancel><AlertDialogAction variant="destructive" disabled={deleting} onClick={e=>{e.preventDefault();void deleteAccount(!!deleteError&&historyBlock&&cleanupTest);}}>{deleting?'در حال ثبت…':deleteError&&historyBlock&&cleanupTest?'تأیید بایگانی با حفظ سوابق':cleanupTest?'تأیید پاک‌سازی آزمایشی':'تأیید حذف حساب'}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog></section>;
 }

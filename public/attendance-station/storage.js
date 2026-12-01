@@ -115,7 +115,18 @@ async function flushQueue(send){
 }
 
 async function sendStationEvent(token,event){
- const response=await fetch('/api/personnel/stations/sync',{method:'POST',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(event)});
+ let response;
+ try{
+  // The gateway uses its own cookie. The API still authenticates the station token.
+  response=await fetch('/api/personnel/stations/sync',{
+   method:'POST',mode:'same-origin',credentials:'same-origin',cache:'no-store',
+   headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+   body:JSON.stringify(event)
+  });
+ }catch(error){
+  if(!(error instanceof TypeError))throw error;
+  throw new Error('از سرور شرکت پاسخ نگرفتیم. اتصال به '+location.host+' را بررسی کنید و «همگام‌سازی» را بزنید.');
+ }
  const result=await response.json().catch(()=>null);
  if(!response.ok||!result){const error=new Error(result?.error||'هم‌نفس در دسترس نیست.');error.status=response.status;throw error;}
  return result;

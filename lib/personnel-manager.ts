@@ -1,5 +1,5 @@
 import {cartableSearch} from './cartable-view';
-import {personnelStaff} from './personnel-profile';
+import {archivedTestEmployee,personnelStaff} from './personnel-profile';
 import {roleProfiles} from './role-profiles';
 import {jobRoles} from './permissions';
 import {storage} from './storage';
@@ -70,7 +70,7 @@ export function managerDirectory(rows:any[],members:Member[],bindings:BindingRec
   return {roles,roleId,superiorTitle:superior?titles.get(superior)||'':'',candidates:local.length?local:matches};
  }
  const manualPeople=new Map<string,{id:string;name:string}>();
- for(const [id,row] of employees){if(row.data.state!=='disabled')manualPeople.set(id,{id,name:row.data.name});}
+ for(const [id,row] of employees){if(row.data.state!=='disabled'&&!archivedTestEmployee(row))manualPeople.set(id,{id,name:row.data.name});}
  for(const member of members.filter(personnelStaff))manualPeople.set(member.id,{id:member.id,name:member.name});
  return {options,createsCycle,setManager:(memberId:string,managerId:string)=>managers.set(memberId,managerId),
   manualPeople:(memberId:string)=>[...manualPeople.values()].filter(person=>!createsCycle(memberId,person.id))};

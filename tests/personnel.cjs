@@ -223,6 +223,24 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal(fieldMath(position(35.75,500),point,150,new Date().toISOString()).match,'uncertain');
  const csrf=await ctx.run(alice,()=>api.POST(req('/api/personnel',{mode:'request'},'https://evil.local')));assert.equal(csrf.status,403);
  const training=load('lib/training-context.ts').trainingContext;assert.equal((await training.run({actor:alice.userId,role:'sales'},()=>get(alice))).status,403);
+ // A single station entry must reach the signed-in employee before an exit or shift assignment.
+ const colleague=actor('station-colleague');
+ seed('station-colleague-file','hr_employee',{memberId:'station-colleague',state:'active',start:day,name:'Station colleague'});
+ const stations=load('lib/personnel-stations.ts');
+ const ticket=await ctx.run(hr,()=>stations.createTicket({name:'Test station',location:'Office',mode:'both'}));
+ const station=await stations.linkStation(ticket);
+ await ctx.run(hr,()=>stations.enrollMember({stationId:station.station.id,memberId:'station-colleague'}));
+ const event={id:crypto.randomUUID(),memberId:'station-colleague',at:new Date().toISOString(),direction:'in'};
+ const syncRoute=load('app/api/personnel/stations/sync/route.ts'),monthRoute=load('app/api/personnel/attendance-month/route.ts');
+ const send=()=>syncRoute.POST(new Request(base+'/api/personnel/stations/sync',{method:'POST',headers:{Authorization:'Bearer '+station.token,'Content-Type':'application/json'},body:JSON.stringify(event)}));
+ for(const repeated of [false,true]){
+  const response=await send();assert.equal(response.status,200);assert.equal((await response.json()).repeated,repeated);
+ }
+ const monthFor=async account=>(await ctx.run(account,()=>monthRoute.GET(req('/api/personnel/attendance-month?month='+today)))).json();
+ const mine=(await monthFor(colleague)).punches.filter(p=>p.id===event.id);
+ assert.equal(mine.length,1);assert.equal(mine[0].data.direction,'in');assert.equal(mine[0].data.day,today);assert.equal(mine[0].data.at,event.at);
+ assert(!(await monthFor(bob)).punches.some(p=>p.id===event.id));
+ console.log('PASS synced station entry appears once in the employee profile before exit, including without a shift, and is private to the employee');
  sql.prepare("UPDATE reset_control SET phase='maintenance',internal=0 WHERE id=1").run();assert.equal((await post(alice,{mode:'request',kind:'certificate'})).status,423);assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);
  console.log('Personnel passed: scoped identity/roles, salary and file privacy, no self approval, leave reservation/cancellation/concurrency, tasks, correction, payroll snapshots/tax/loan/partial payment, closed period, rollback/idempotency, MCP, CSRF, training and maintenance.');
 })().catch(e=>{console.error(e);process.exit(1)});

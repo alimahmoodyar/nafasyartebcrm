@@ -1,6 +1,6 @@
 import {staffInitialCredentials} from '@/lib/staff-account';
 import {accountPersonnelLink,personnelAccountLinkPlan} from '@/lib/personnel-account-link';
-import {testStaffCleanup,testStaffWasCleaned} from '@/lib/test-staff-cleanup';
+import {StaffHistoryDependency,testStaffCleanup,testStaffWasCleaned} from '@/lib/test-staff-cleanup';
 import {hrRows} from '@/lib/personnel';
 import {personnelBaseApproved} from '@/lib/personnel-documents';
 import {requiredPersonnel} from '@/lib/personnel-employment';
@@ -47,7 +47,7 @@ async function protectedAccount(row:any,actor:{userId:string}) {
   const identities=(await storage().prepare("SELECT subject FROM app_identity WHERE id IN ('owner','local_admin')").all()).results as {subject:string}[];
   return actor.userId==='local:'+row.id || (!!row.subject&&row.subject===actor.userId) || row.email===env.TRACE_OWNER_EMAIL?.trim().toLowerCase() || identities.some(i=>i.subject===row.id||(!!row.subject&&i.subject===row.subject));
 }
-const conflict=()=>Response.json({error:'حساب توسط فرد دیگری تغییر کرده است؛ فهرست را تازه کنید.'},{status:409});
+const conflict=()=>Response.json({error:'حساب توسط فرد دیگری تغییر کرده است؛ فهرست را تازه کنید.',code:'STALE_ACCOUNT'},{status:409});
 // Login credentials are intentionally destroyed on deletion. Recover only display/login hints,
 // never a password, from the last trusted account audit. Old installations may retain the login.
 async function archivedIdentity(row:any) {
@@ -265,12 +265,13 @@ export async function DELETE(request:Request) {
     const db=storage(),old=await db.prepare('SELECT * FROM app_members WHERE id=?').bind(body.id).first<any>();
     if(!old)throw new AccessError('حساب یافت نشد.',404);
     if(await protectedAccount(old,actor))throw new AccessError('حساب مدیر اصلی یا حساب جاری قابل حذف نیست.',403);
-    cleanup=body.mode==='cleanup_test_staff';
+    const keepHistory=body.mode==='archive_test_staff';
+    cleanup=body.mode==='cleanup_test_staff'||keepHistory;
     if(cleanup&&body.accountName!==old.name)return conflict();
     if(cleanup&&old.status==='deleted'&&await testStaffWasCleaned(db,old.id))return Response.json({deleted:true,testCleaned:true,id:old.id});
     if(cleanup&&old.revision!==body.revision)return conflict();
     const now=new Date().toISOString();
-    const cleanupStatements=cleanup?await testStaffCleanup(db,old,old.status==='deleted'?(await archivedIdentity(old)).subject:old.subject,actor.userId,now):[];
+    const cleanupStatements=cleanup?await testStaffCleanup(db,old,old.status==='deleted'?(await archivedIdentity(old)).subject:old.subject,actor.userId,now,keepHistory):[];
     if(cleanup&&old.status==='deleted'){
       await db.batch([...cleanupStatements,db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=? AND revision=?').bind(now,old.id,old.revision)]);
       return Response.json({deleted:true,testCleaned:true,id:old.id});
@@ -297,6 +298,7 @@ export async function DELETE(request:Request) {
     return Response.json({deleted:true,id:old.id,...(cleanup?{testCleaned:true}:{})});
   }catch(error){
     if(!cleanup)return failure(error);
+    if(error instanceof StaffHistoryDependency)return Response.json({error:error.message,code:'TEST_STAFF_HISTORY'},{status:409});
     const denied=accessResponse(error);
     if(denied)return denied;
     const details=[String(error),String((error as {cause?:unknown})?.cause||'')].join(' ');

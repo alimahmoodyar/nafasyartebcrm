@@ -16,6 +16,12 @@ function wav(frequency){
 }
 const server=require('node:http').createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),route=url.pathname;
+ // Model the company's same-origin gateway. A browser must retain its gateway
+ // cookie on station-token requests, including background sync in the worker.
+ if(route==='/attendance-station/')res.setHeader('Set-Cookie','station_gateway=test; Path=/; HttpOnly; SameSite=Lax');
+ if(route.startsWith('/api/personnel/stations/')&&req.headers.authorization&&!req.headers.cookie?.includes('station_gateway=test')){
+  res.writeHead(307,{Location:route});return res.end();
+ }
  if(route==='/attendance-station/index.html'){res.writeHead(307,{Location:'/attendance-station/'+url.search});return res.end();}
  if(route.startsWith('/attendance-station/speech/'))speechRequests++;
  if((missingCore&&route==='/brand/hamnafas-512.png')||(missingSpeech&&route==='/attendance-station/speech/fa-0.42.1.bin')){
@@ -83,7 +89,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests===0,'offline shell retries without relinking and without downloading speech');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r126').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r127').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -171,12 +177,24 @@ let ws;
   return;
  }
  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
- const setup="window.id=n=>document.getElementById(n);window.c=document.createElement('canvas');c.width=640;c.height=480;window.ctx=c.getContext('2d');navigator.mediaDevices.getUserMedia=async()=>{const s=c.captureStream(10);const track=s.getVideoTracks()[0];window.pulse=setInterval(()=>{if(track.readyState==='ended')clearInterval(window.pulse);else ctx.fillRect(0,0,1,1)},90);return s};";
+ const setup="window.id=n=>document.getElementById(n);window.c=document.createElement('canvas');c.width=640;c.height=480;window.ctx=c.getContext('2d');navigator.mediaDevices.getUserMedia=async()=>{const s=c.captureStream(10);const track=s.getVideoTracks()[0];const pulse=setInterval(()=>{if(track.readyState==='ended')clearInterval(pulse);else ctx.fillRect(0,0,1,1)},90);return s};";
  await ev(setup);
  await ev(`window.played=[]; const originalStart=AudioBufferSourceNode.prototype.start;
  AudioBufferSourceNode.prototype.start=function(...args){if(this.buffer)played.push({seconds:this.buffer.duration,audible:this.buffer.getChannelData(0).some(x=>Math.abs(x)>.02)});return originalStart.apply(this,args)};`);
  const [one,two]=process.argv.slice(3).map(f=>fs.readFileSync(f).toString('base64'));
- const loadImg=async(data,type,crop)=>{await ev("(async()=>{const im=new Image();im.src='data:image/"+type+";base64,"+data+"';await im.decode();ctx.fillStyle='#333';ctx.fillRect(0,0,640,480);ctx.drawImage(im,"+crop+",70,0,500,480)})()")};
+ const loadImg=async(data,type,crop,lowContrast=false)=>{
+   await ev(`(async()=>{
+     const im=new Image();im.src='data:image/${type};base64,${data}';await im.decode();
+     const original=document.createElement('canvas');original.width=640;original.height=480;
+     const source=original.getContext('2d');source.fillStyle='#333';source.fillRect(0,0,640,480);
+     source.drawImage(im,${crop},70,0,500,480);
+     // Publish one frame after transforming it, so a clean frame cannot confirm the punch.
+     ctx.fillStyle='#aaa';ctx.fillRect(0,0,640,480);
+     if(${lowContrast}){
+       ctx.filter='contrast(0.08)';ctx.drawImage(original,90,65,495,371);ctx.filter='none';
+     }else ctx.drawImage(original,0,0);
+   })()`);
+ };
  const enroll=async name=>{
    await ev("id('enroll-tab').click()");await wait("!id('enroll').hidden");
    await ev("id('name').value="+JSON.stringify(name)+";id('name').dispatchEvent(new Event('change'));id('consent').click();id('capture').click()");
@@ -188,13 +206,20 @@ let ws;
 
  check(await ev("!location.hash")&&links===1,'single-use ticket removed from address');
  await loadImg(one,'png','95,8,275,265');await enroll('Alice');
+ const multiple=await ev(`(async()=>{
+   const pair=document.createElement('canvas');pair.width=640;pair.height=480;
+   const pairCtx=pair.getContext('2d');pairCtx.fillStyle='#aaa';pairCtx.fillRect(0,0,640,480);
+   for(const x of [0,320])pairCtx.drawImage(c,x,85,320,300);
+   try{await describe(pair);return ''}catch(error){return error.message}
+ })()`);
+ check(multiple.includes('چند چهره'),'two faces cannot confirm a single employee');
  await ev("ctx.fillRect(0,0,640,480);id('in').click()");
  await wait("id('message').textContent.includes('چهره پیدا نشد')");
  await pause(1500);
  check(await ev("!id('live').hidden&&id('in').disabled")&&await ev("queueCount()")===0,'camera stays on after an empty initial frame');
- await loadImg(one,'png','95,8,275,265');
+ await loadImg(one,'png','95,8,275,265',true);
  await wait("!id('in').disabled");
- check(await ev("queueCount()")===1,'recognized roster employee, local pending event · '+await ev("id('message').textContent"));
+ check(await ev("queueCount()")===1,'recognized enrolled employee in a shifted low-contrast frame, local pending event · '+await ev("id('message').textContent"));
  await wait("played.length===1");check(await ev("played[0].audible"),'selected recorded audio played after durable punch');
  await ev("stationVoice.refresh(installation)");check(audioRequests.some(r=>r.request===r.etag),'unchanged pushed recording reused through 304');
  await ev("stationVoice.announce('station:11111111-1111-4111-8111-111111111111','out')");check(await ev("played.length===1"),'no fallback sound when direction has no recording');
@@ -204,7 +229,7 @@ let ws;
  await wait("id('message').textContent.includes('چهره پیدا نشد')");
  await ev("id('camera-stop').click()");
  check(await ev("id('live').hidden&&!id('in').disabled")&&await ev("queueCount()")===1,'cancelling a scan closes the camera without a punch');
- await loadImg(two,'jpeg','0,0,512,550');await punch('out');
+ await loadImg(two,'jpeg','0,0,512,550',true);await punch('out');
  check(await ev("queueCount()")===1&&await ev("id('message').textContent.includes('تطبیق مطمئن ندارد')&&id('live').hidden"),'unregistered person rejected after the scan expires');
  await wait("document.getElementById('offline').textContent.includes('آماده است')&&!!navigator.serviceWorker.controller");
  check(await ev("(async()=>{await prepareSpeech();const r=await fetch('./speech/fa-0.42.tar.gz');return (await r.blob()).size>50000000})()"),'full local bundled wake model available');

@@ -8,8 +8,8 @@ type Station={id:string;name:string;location:string;state:'active'|'pending'|'re
 type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
-const stationPage='/attendance-station/index.html?v=126';
-const stationWorker='/attendance-station/sw.js?v=126';
+const stationPage='/attendance-station/index.html?v=127';
+const stationWorker='/attendance-station/sw.js?v=127';
 const storageError='این مرورگر به فضای ذخیرهٔ ایستگاه دسترسی ندارد. تنظیمات مرورگر را بررسی کنید.';
 
 async function request<T>(url:string,method='GET',payload?:unknown):Promise<T>{
@@ -153,8 +153,8 @@ export function AttendanceStations({back}:{back:()=>void}){
    }
    setPreparing('بررسی صفحه و فایل راه‌اندازی ایستگاه');
    if(!navigator.serviceWorker)throw Error('سرویس آفلاین در این مرورگر در دسترس نیست. هم‌نفس را با HTTPS در Chrome یا Edge باز کنید.');
-   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r126'],['station.js','const stationBuild=126;']]){
-    const path='/attendance-station/'+file+'?v=126';
+   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r127'],['station.js','const stationBuild=127;']]){
+    const path='/attendance-station/'+file+'?v=127';
     try{
      const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(20000)});
      if(!response.ok)throw Error('HTTP '+response.status);
