@@ -11,5 +11,8 @@
 <section class="panel" id="station"><small>ساعت تهران</small><div class="clock" id="clock"></div><div class="buttons punch"><button id="in" class="primary" disabled>ثبت ورود</button><button id="out" disabled>ثبت خروج</button></div><button id="listen" disabled>فعال کردن «منو ببین»</button></section>
 <div id="message" class="msg" role="status" aria-live="polite">در حال آماده‌سازی ایستگاه…</div>
 <div class="buttons"><button id="retry" type="button" hidden>تلاش دوباره</button><button id="return-admin" type="button" hidden>بازگشت به هم‌نفس</button></div>
-</div></div><section class="info"><div class="tools"><span class="state" id="queue"></span><button id="sync">همگام‌سازی</button><button id="install" hidden>نصب روی این سیستم</button></div><p id="offline" class="state"></p></section></main>
+</div></div><section class="info"><div class="tools"><span class="state" id="queue"></span><button id="sync">همگام‌سازی</button><button id="install" hidden>نصب برنامه روی این سیستم</button></div>
+<p id="install-status" class="state" role="status"></p>
+<p id="install-help" class="state" hidden>در Chrome از منوی سه‌نقطه به «Cast, save and share» و «Install page as app» بروید. در Edge از منوی سه‌نقطه، «More tools» و «Apps» و سپس «Install this site as an app» را انتخاب کنید.</p>
+<p id="offline" class="state" role="status"></p><button id="offline-retry" type="button" hidden>تلاش دوباره برای دریافت فایل‌های آفلاین</button></section></main>
 <script defer src="face-api.min.js"></script><script defer src="storage.js"></script><script defer src="camera.js"></script><script type="module" src="acknowledge.js"></script><script defer src="station.js"></script></body></html>

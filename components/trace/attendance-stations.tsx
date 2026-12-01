@@ -141,6 +141,7 @@ export function AttendanceStations({back}:{back:()=>void}){
    <label className="field">محل نصب<input required maxLength={100} value={location} onChange={e=>setLocation(e.target.value)}/></label>
    <label className="field">نوع تردد<select value={mode} onChange={e=>setMode(e.target.value as Mode)}>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
    <button className="btn primary" disabled={busy||!canInstall||!name.trim()||!location.trim()}>نصب و اتصال روی این سیستم</button>
+   <p className="subtle">پس از اتصال، گزینهٔ «نصب برنامه روی این سیستم» در صفحهٔ ایستگاه در دسترس است.</p>
   </form>
   {preparing&&<p role="status">در حال آماده‌سازی صفحهٔ ایستگاه…</p>}
   {error&&<p role="alert" className="notice error">{error} <button type="button" className="btn" disabled={busy} onClick={()=>void run(async()=>{await list();await checkBrowser()})}>تازه‌سازی</button></p>}

@@ -1,0 +1,20 @@
+import {readFileSync, statSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const source=fileURLToPath(new URL('../public/',import.meta.url));
+const output=resolve(process.argv[2]||'dist/client');
+const manifests=['face_landmark_68_tiny','face_recognition','tiny_face_detector'].map(name=>'models/'+name+'_model-weights_manifest.json');
+const speech=JSON.parse(readFileSync(join(source,'attendance-station/speech/assets.json'),'utf8'));
+const models=manifests.flatMap(name=>JSON.parse(readFileSync(join(source,'attendance-station',name),'utf8')).flatMap(group=>group.paths.map(file=>'models/'+file)));
+const station=['index.html','manifest.webmanifest','sw.js','station.js','storage.js','camera.js','acknowledge.js','style.css','face-api.min.js','speech/assets.json',...manifests,...models,...speech];
+const files=[...new Set(station.map(file=>'attendance-station/'+file)), 'brand/nafasyar-logo.png','brand/hamnafas-192.png','brand/hamnafas-512.png'];
+
+const missing=files.filter(file=>{
+ try{
+  const built=statSync(join(output,file));
+  return !built.isFile()||!built.size||built.size!==statSync(join(source,file)).size;
+ }catch{return true;}
+});
+if(missing.length)throw Error('Attendance station files missing or incomplete in '+output+'\n'+missing.join('\n'));
+console.log('Verified '+files.length+' attendance station assets in '+output);

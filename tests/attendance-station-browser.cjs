@@ -4,9 +4,10 @@ const {spawn}=require('node:child_process'),{pathToFileURL}=require('node:url');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const profile=fs.mkdtempSync(path.join(os.tmpdir(),'hn-face-qa-'));
 const root=path.resolve(process.argv[2]),sent=new Map();let deny=false,failSync=true,links=0;let base,audioVersion=1;const audioRequests=[];
-const setupOnly=process.argv[3]==='--setup-only',firstKey='11111111-1111-4111-8111-111111111111',secondKey='22222222-2222-4222-8222-222222222222';
+const setupOnly=process.argv[3]==='--setup-only',offlineAssets=process.argv[3]==='--offline-assets',firstKey='11111111-1111-4111-8111-111111111111',secondKey='22222222-2222-4222-8222-222222222222';
 const firstStationId='station:'+firstKey;
 let setupFailure=setupOnly,linksAttempted=0,oldRevoked=false;
+let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0;
 function wav(frequency){
  const n=16000,buf=Buffer.alloc(44+n*2);
  buf.write('RIFF');buf.writeUInt32LE(buf.length-8,4);buf.write('WAVEfmt ',8);buf.writeUInt32LE(16,16);
@@ -15,6 +16,10 @@ function wav(frequency){
 }
 const server=require('node:http').createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost'),route=url.pathname;
+ if(route.startsWith('/attendance-station/speech/'))speechRequests++;
+ if((missingCore&&route==='/brand/hamnafas-512.png')||(missingSpeech&&route==='/attendance-station/speech/fa-0.42.1.bin')){
+  res.statusCode=404;return res.end('fixture asset missing');
+ }
  if(route==='/api/personnel/stations')return res.end(JSON.stringify({station:{state:oldRevoked?'revoked':'active'}}));
  if(route.startsWith('/api/personnel/stations/')){
   let raw='';for await(const chunk of req)raw+=chunk;const body=raw?JSON.parse(raw):{};res.setHeader('Content-Type','application/json');
@@ -66,6 +71,34 @@ let ws;
   await wait("document.readyState==='complete'&&typeof installTicket!=='undefined'");
  };
  await open(firstKey);
+ if(offlineAssets){
+  await wait("document.querySelector('#offline')?.textContent.includes('hamnafas-512.png · HTTP 404')");
+  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
+  check(await ev("!document.getElementById('install').hidden&&!document.getElementById('offline-retry').hidden"),'connected station shows an install action and a separate offline retry after a missing file');
+  await ev("installPrompt=null;document.getElementById('install').click()");
+  check(await ev("!document.getElementById('install-help').hidden"),'install action explains the browser menu when no prompt is offered');
+  missingCore=false;
+  await ev("document.getElementById('offline-retry').click()");
+  await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
+  check(links===1&&speechRequests===0,'offline shell retries without relinking and without downloading speech');
+  const {result:manifest}=await cmd('Page.getAppManifest',{});
+  check(!manifest.errors.some(error=>error.critical)&&JSON.parse(manifest.data).start_url==='/attendance-station/index.html','Chrome reads the dedicated station app manifest');
+  await ev(`window.promptCount=0;const offer=new Event('beforeinstallprompt',{cancelable:true});offer.prompt=async()=>{promptCount++};offer.userChoice=Promise.resolve({outcome:'accepted'});window.dispatchEvent(offer);document.getElementById('install').click()`);
+  await wait("document.getElementById('install-status')?.textContent.includes('درخواست نصب')");
+  await ev("window.dispatchEvent(new Event('appinstalled'))");
+  check(await ev("promptCount===1&&document.getElementById('install').hidden&&document.getElementById('install-status').textContent.includes('نصب شده است')"),'install button uses the offered browser prompt and shows installation confirmation');
+  const speechError=await ev("prepareSpeech().then(()=>'',error=>error.message)");
+  check(speechError.includes('fa-0.42.1.bin · HTTP 404')&&await ev("!document.getElementById('in').disabled"),'an unavailable speech model is reported separately and leaves entry and exit enabled');
+  missingSpeech=false;
+  await ev("prepareSpeech()");
+  await cmd('Network.enable',{});
+  await cmd('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await cmd('Page.reload',{});
+  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
+  check(await ev("!navigator.onLine&&installation.station.id==='station:"+firstKey+"'"),'station reopens offline with the same connection');
+  check(await ev("prepareSpeech().then(async()=>{const model=await fetch('/attendance-station/speech/fa-0.42.tar.gz');await model.body?.cancel();return model.ok&&model.headers.get('content-type')==='application/gzip'})"),'previously downloaded speech is available offline');
+  return;
+ }
  if(setupOnly){
   await wait("!document.getElementById('retry').hidden");
   check(!links&&await ev("!location.hash&&!document.getElementById('return-admin').hidden"),'failed setup offers retry and return without leaking its ticket');
