@@ -9,6 +9,7 @@ function notifyPeer(){liveCursor++;watchers.dispatchEvent(new Event('change'))}
 let releaseDetail:undefined|(()=>void),holdDetail=false;
 let releaseSend:undefined|(()=>void),holdFirst=true,loseAcknowledgement=false;
 let newThread:any=null,newMessages:any[]=[];
+const uploadedPhotos:any[]=[];
 const savedOperations=new Set<string>(),attempts:string[]=[];
 window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),location.origin);if(!url.pathname.startsWith('/api/inbox'))return nativeFetch(input,options);calls.push({url:url.href,method:options.method||'GET'});let data:any;
  if(url.searchParams.get("view")==="unread-count")return Response.json({accountId:"alice",count:3});
@@ -24,7 +25,12 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   });
   return Response.json({cursor:liveCursor});
  }
- if(options.method==='POST'&&url.pathname.endsWith('/files')){const file=options.body.get('file');const bytes=new Uint8Array(await file.arrayBuffer());(window as any).voiceBytes=Array.from(bytes);data={file:{id:'new-file'},threadId:thread.id};thread.revision++;}
+ if(options.method==='POST'&&url.pathname.endsWith('/files')){
+  const file=options.body.get('file'),bytes=new Uint8Array(await file.arrayBuffer());
+  if(url.searchParams.get('purpose')==='voice')(window as any).voiceBytes=Array.from(bytes);
+  else{const id=file.name.endsWith('.png')?'img':'doc';uploadedPhotos.push({id,filename:file.name,byteSize:bytes.length});messages.push({id:'inbox-upload:'+id,author:'alice',created:new Date().toISOString(),mode:'attachment',body:'پیوست',sentRevision:thread.revision+1});}
+  data={file:{id:'new-file'},threadId:thread.id};thread.revision++;
+ }
  else if(options.method==='POST'){const b=JSON.parse(options.body);if(b.mode==='reply'||b.mode==='create'){
  attempts.push(b.id);
  if(b.mode==='create'){
@@ -36,9 +42,9 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(!savedOperations.has(b.id)){savedOperations.add(b.id);const original=messages.find(m=>m.id===b.replyToMessageId);if(original)(window as any).replyMessageId=original.id;messages.push({id:'inbox-msg:'+b.id,author:'alice',created:now,body:b.body,mode:'reply',sentRevision:++thread.revision,...(original?{replyTo:{messageId:original.id,authorName:'مریم احمدی',excerpt:original.body}}:{})});}
  if(loseAcknowledgement){loseAcknowledgement=false;throw Error('پاسخ سرور دریافت نشد');}
  }if(b.mode==='read'){thread.unread=false;(window as any).lastSeen=b.revision;}data={threadId:thread.id};}
- else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',positions:['کارشناس فروش']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
+ else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['کارشناس فروش']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
- else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:[...messages],nextOffset:null,peerReadRevision,files:[]};}
+ else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:[...messages],nextOffset:null,peerReadRevision,files:uploadedPhotos};}
  else data={me:'alice',threads:[{...thread,peerReadRevision},...(newThread?[{...newThread,peerReadRevision:0}]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 let mediaCalls=0;Object.defineProperty(navigator,'mediaDevices',{value:{async getUserMedia(options:any){if(options.audio!==true||options.video!==false)throw Error('wrong media request');mediaCalls++;const context=new AudioContext(),oscillator=context.createOscillator(),target=context.createMediaStreamDestination();oscillator.frequency.value=440;oscillator.connect(target);oscillator.start();target.stream.getAudioTracks()[0].addEventListener('ended',()=>{oscillator.stop();void context.close()},{once:true});return target.stream;}}});
 createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sleep=(ms=20)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<150;i++){const v=test();if(v)return v;await sleep(30);}throw Error('UI wait timed out')},check=(ok:any,msg:string)=>{if(!ok)throw Error(msg)},contact=()=>Array.from(document.querySelectorAll('button[data-pair-item]')).find((b:any)=>b.getAttribute('data-pair-item')==='["bob"]') as HTMLButtonElement,click=(q:string)=>{const b=document.querySelector(q) as HTMLButtonElement;if(!b)throw Error('Missing '+q);b.click();};
@@ -111,8 +117,19 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  const launch=await wait(()=>work.querySelector('.workspace-messenger') as HTMLButtonElement);
  await wait(()=>launch.querySelector('.messenger-count')?.textContent==='۳');
  launch.click();const dialog=await wait(()=>work.querySelector('dialog[open]') as HTMLDialogElement);
- const pick=await wait(()=>dialog.querySelector('[data-pair-item]') as HTMLButtonElement);pick.click();
+ const pick=await wait(()=>Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-pair-item]')).find(button=>button.getAttribute('data-pair-item')===JSON.stringify(['bob'])));const rowPhoto=pick.parentElement!.querySelector<HTMLButtonElement>('.chat-avatar-trigger')!;
+ async function checkPhoto(trigger:HTMLButtonElement){
+  trigger.click();
+  const viewer=await wait(()=>dialog.querySelector<HTMLDialogElement>('.chat-profile-photo[open]'));
+  await wait(()=>viewer.querySelector('img')?.naturalWidth===1);
+  viewer.querySelector('button').click();
+  await wait(()=>!dialog.querySelector('.chat-profile-photo'));
+  check(dialog.open,'closing photo also closed messenger');
+ }
+ await checkPhoto(rowPhoto);
+ pick.click();
  await wait(()=>dialog.querySelector('.inbox-conversation textarea'));
+ await checkPhoto(dialog.querySelector<HTMLButtonElement>('header .chat-avatar-trigger')!);
  const archiveToggle=dialog.querySelector('[aria-label="پیوست‌های گفت‌وگو"]') as HTMLButtonElement;
  archiveToggle.click();const library=await wait(()=>dialog.querySelector('.conversation-files[open]'));
  const doc=await wait(()=>library.querySelector('[data-file-id="doc"]'));check(!library.querySelector('[data-file-id="img"]'),'mixed file categories');
@@ -124,6 +141,31 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  library.querySelectorAll('.tools button')[1].click();await wait(()=>library.querySelector('[data-file-id="img"]'));check(!library.querySelector('[data-file-id="doc"]'),'mixed photos');
  library.querySelector('[data-file-id="img"]').click();await wait(()=>library.querySelector('.conversation-file-image')?.naturalWidth===1);
  library.querySelector('[aria-label="بستن پیوست‌ها"]').click();await wait(()=>!dialog.querySelector('.conversation-files'));
+ const dropped=new DataTransfer();
+ dropped.items.add(new File(['image fixture'],'dropped.png',{type:'image/png'}));
+ dropped.items.add(new File(['zip fixture'],'extra.zip',{type:'application/zip'}));
+ const dropZone=dialog.querySelector('.inbox-conversation')!;
+ dropZone.dispatchEvent(new DragEvent('dragenter',{bubbles:true,cancelable:true,dataTransfer:dropped}));
+ await wait(()=>dialog.querySelector('.direct-chat-drop'));
+ dropZone.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dropped}));
+ await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===2);
+ check(uploadedPhotos.length===0,'Dropping only stages the attachments');
+ (dialog.querySelector('[aria-label="برداشتن extra.zip"]') as HTMLButtonElement).click();
+ await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===1);
+ const picker=dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+ check(picker.multiple,'The attachment picker accepts multiple files');
+ const pickedFiles=new DataTransfer();
+ pickedFiles.items.add(new File(['first'],'selected.csv',{type:'text/csv'}));
+ pickedFiles.items.add(new File(['second'],'removed.pdf',{type:'application/pdf'}));
+ picker.files=pickedFiles.files;picker.dispatchEvent(new Event('change',{bubbles:true}));
+ await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===3);
+ (dialog.querySelector('[aria-label="برداشتن removed.pdf"]') as HTMLButtonElement).click();
+ await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===2);
+ (dialog.querySelector('.direct-chat-draft-panel > button') as HTMLButtonElement).click();
+ const inlinePhoto=await wait(()=>{const img=dialog.querySelector<HTMLImageElement>('.direct-chat-photo img');return img?.naturalWidth===1&&img;});
+ check(inlinePhoto.closest('a').href.includes('view=image')&&dialog.querySelector('a[download="dropped.png"]'),'View inline and keep original download');
+ await wait(()=>!dialog.querySelector('.direct-chat-drafts'));
+ check(uploadedPhotos.map(file=>file.filename).join(',')==='dropped.png,selected.csv','One action sends dropped and selected attachments');
  const close=dialog.querySelector(':scope > header button') as HTMLButtonElement;
  const rect=close.getBoundingClientRect();check(close.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),'return button must remain reachable inside the conversation');
  close.click();await wait(()=>!work.querySelector('dialog'));check((work.querySelector('input') as HTMLInputElement).value==='یادداشت ناتمام'&&document.activeElement===launch,'return to existing work and restore focus');

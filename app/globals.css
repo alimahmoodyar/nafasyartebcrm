@@ -769,3 +769,20 @@ button.hospital-network-option { cursor: pointer; }
 .workspace-messenger-content .direct-messenger{display:flex;flex-direction:column;height:100%}
 .workspace-messenger-content .inbox-layout.direct-chat{flex:1;height:auto;min-height:0}
 @media(max-width:760px){.workspace-messenger-dialog{width:100%;height:100dvh;border:0;border-radius:0}.workspace-messenger-content{padding:0}.workspace-messenger-content .direct-messenger.has-thread{position:relative;inset:auto;z-index:auto;height:100%}.workspace-messenger-dialog>header{padding-top:max(8px,env(safe-area-inset-top))}}
+.direct-chat .inbox-conversation{position:relative}
+.direct-chat-drop{position:absolute;inset:10px;z-index:2;display:grid;place-items:center;pointer-events:none;border:2px dashed #3390ec;border-radius:16px;background:#eff7fde8;color:#185789;font-weight:650}
+.direct-chat-draft-panel{grid-column:1/-1;display:grid;gap:6px}
+.direct-chat-draft-panel>.btn{justify-self:end}
+.direct-chat-drafts{display:grid;gap:6px;max-height:140px;overflow:auto;list-style:none;padding:0;margin:0}
+.direct-chat-drafts li{display:flex;align-items:center;gap:6px;padding:4px 8px;background:var(--card);border-radius:10px}
+.direct-chat-drafts bdi{flex:1;min-width:0;overflow-wrap:anywhere}
+.direct-chat-file .direct-chat-photo img{display:block;width:min(320px,58vw);max-width:100%;max-height:320px;object-fit:contain;object-position:center;border-radius:10px;background:#eef5f9}
+
+.direct-chat .inbox-thread{position:relative}
+.chat-thread-hit{position:absolute;inset:0;width:100%;border:0;border-radius:inherit;background:transparent;cursor:pointer}
+.chat-avatar-trigger{position:relative;padding:0;border:0;border-radius:50%;background:transparent;cursor:zoom-in;flex:none}
+.chat-avatar-trigger img{display:block}
+.chat-profile-photo{margin:auto;padding:12px;width:min(92vw,640px);border:0;border-radius:16px;background:white;color:#203047}
+.chat-profile-photo::backdrop{background:#101827c9}
+.chat-profile-photo header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.chat-profile-photo>img{display:block;width:100%;height:min(68dvh,600px);object-fit:contain}

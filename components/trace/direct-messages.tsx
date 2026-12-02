@@ -38,12 +38,12 @@ function ReplyExcerpt({quote}:{quote:InboxReplyQuote}){
   <span dir="auto">{quote.excerpt}</span>
  </blockquote>;
 }
-function ContactIdentity({contact}:{contact:Contact}){
+function ContactIdentity({contact,onPhoto}:{contact:Contact;onPhoto:(contact:Contact)=>void}){
  const [failed,setFailed]=useState(false);
  useEffect(()=>setFailed(false),[contact.avatarUrl]);
  const title=contact.positions?.join('، ');
  return <span className="direct-chat-identity">
-  {contact.avatarUrl&&!failed?<img src={contact.avatarUrl} alt="" loading="lazy" onError={()=>setFailed(true)}/>:<span className="direct-chat-avatar" aria-hidden="true">{Array.from(contact.name.trim())[0]||'؟'}</span>}
+  {contact.avatarUrl&&!failed?<button type="button" className="chat-avatar-trigger" aria-label={'نمایش عکس پروفایل '+contact.name} onClick={()=>onPhoto(contact)}><img src={contact.avatarUrl} alt="" loading="lazy" onError={()=>setFailed(true)}/></button>:<span className="direct-chat-avatar" aria-hidden="true">{Array.from(contact.name.trim())[0]||'؟'}</span>}
   <span><strong>{contact.name}</strong>{title&&<small>{title}</small>}</span>
  </span>;
 }
@@ -60,7 +60,16 @@ export function DirectMessages({workspace=''}:{workspace?:string}={}){
  return <>{available&&<div className="tools"><button type="button" className="btn" onClick={()=>setHistory(value=>!value)}>{history?'بازگشت به پیام‌های مستقیم':'سوابق پیام‌های صندوق نقش'}</button></div>}
  <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history}/></>;
 }
+function ProfilePhoto({contact,onClose}:{contact:Contact;onClose:()=>void}){
+ const ref=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{ref.current?.showModal()},[]);
+ return <dialog ref={ref} className="chat-profile-photo" aria-label={'عکس پروفایل '+contact.name} onClose={onClose} onClick={event=>{if(event.target===event.currentTarget)ref.current?.close()}}>
+  <header><strong>{contact.name}</strong><button type="button" className="btn chat-icon" aria-label="بستن عکس" onClick={()=>ref.current?.close()}><X/></button></header>
+  <img src={contact.avatarUrl!} alt={'عکس پروفایل '+contact.name}/>
+ </dialog>;
+}
 function DirectInbox({workspace,history}:{workspace:string;history:boolean}){
+ const [photo,setPhoto]=useState<Contact|null>(null);
  const route=(path:string)=>history?cartableUrl(directInboxUrl(path,'history'),workspace):directInboxUrl(path);
  async function request<T>(url:string,options?:RequestInit):Promise<T>{
  const label=url.includes('view=directory')?'فهرست مخاطب‌ها':url.includes('?thread=')&&!options?.method?'سابقهٔ گفتگو':'صندوق پیام';
@@ -91,6 +100,9 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  const [voiceActive,setVoiceActive]=useState(false),[messageQuery,setMessageQuery]=useState(''),[showSearch,setShowSearch]=useState(false);
  const [outgoing,setOutgoing]=useState<Outgoing[]>([]);
  const [archiveOpen,setArchiveOpen]=useState(false);
+ const [draggingFiles,setDraggingFiles]=useState(false),[pendingFiles,setPendingFiles]=useState<File[]>([]);
+ const [sendingFiles,setSendingFiles]=useState(false);
+ const fileDragDepth=useRef(0);
  const [replyTo,setReplyTo]=useState<InboxReplyQuote|null>(null);
  const voiceChange=useCallback((active:boolean)=>setVoiceActive(active),[]);
  const uploadOperation=useRef<{file:File;recipient:string;mailbox:string;replyToMessageId?:string;id:string;query:Record<string,string>}|null>(null);
@@ -253,6 +265,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  function select(id:string){
   if(contactRef.current===id)return;
   contactRef.current=id;setThreadError('');setArchiveOpen(false);
+  fileDragDepth.current=0;setDraggingFiles(false);setPendingFiles([]);
   setMessageQuery('');setShowSearch(false);setVoiceActive(false);setContactId(id);setBody('');setReplyTo(null);setDetails([]);setLimit(8);setError('');
  }
  const timeline=details.filter(d=>d.me===box?.me&&visibleById.has(d.thread.id)).flatMap(d=>d.messages.map(m=>({m,d}))).sort((a,b)=>a.m.created.localeCompare(b.m.created)||a.m.id.localeCompare(b.m.id));
@@ -263,6 +276,13 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  useEffect(()=>{const input=composer.current;if(input){input.style.height='auto';input.style.height=Math.min(140,input.scrollHeight)+'px';}},[body,contactId]);
  useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[contactId,lastMessage]);
  const target=threads.find(t=>open(t)&&!t.link);
+ const canAttach=!!contact?.active&&!!box&&!history&&!busy&&!voiceActive&&!sendingFiles;
+ function queueFiles(files:File[]){
+  if(!canAttach||!files.length)return;
+  const valid=files.filter(file=>file.size>0&&file.size<=directAttachmentLimit);
+  setError(valid.length===files.length?'':'فایل‌های خالی یا بزرگ‌تر از ۳۲ مگابایت به فهرست اضافه نشدند.');
+  if(valid.length)setPendingFiles(current=>[...current,...valid]);
+ }
  function chooseReply(message:Message,thread:Thread){
   const authorName=message.authorName||(message.author===thread.sender?thread.senderName:thread.recipientName);
   setReplyTo({messageId:message.id,authorName,excerpt:inboxReplyExcerpt(message.body)});
@@ -319,23 +339,44 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    setOutgoing(rows=>rows.map(item=>item.payload.id===payload.id?{...item,status:'failed',error:failure.message,conflict:failure.status===409}:item));
   }finally{operation.current=false;setBusy(false)}
  }
- async function attach(file:File,durationMs?:number){
+ async function attach(file:File,durationMs?:number,batchThread?:string,clearReply=true){
   if(durationMs===undefined&&file.size>directAttachmentLimit){
-   setError('حداکثر حجم هر پیوست ۳۲ مگابایت است.');
-   return;
+   const message='حداکثر حجم هر پیوست ۳۲ مگابایت است.';
+   setError(message);
+   throw Error(message);
   }
   if(!contact?.active||!box)throw Error('مخاطب فعال انتخاب کنید.');
   const recipient=contact.id,mailbox=box.me,replyToMessageId=replyTo?.messageId;
+  const destination=batchThread||target?.id;
   if(uploadOperation.current?.file!==file||uploadOperation.current.recipient!==recipient||uploadOperation.current.mailbox!==mailbox||uploadOperation.current.replyToMessageId!==replyToMessageId)
-   uploadOperation.current={file,recipient,mailbox,replyToMessageId,id:crypto.randomUUID(),query:target?{thread:target.id}:{recipientId:recipient}};
+   uploadOperation.current={file,recipient,mailbox,replyToMessageId,id:crypto.randomUUID(),query:destination?{thread:destination}:{recipientId:recipient}};
   const operation=uploadOperation.current,voice=durationMs!==undefined,form=new FormData();form.set('file',file);if(voice)form.set('durationMs',String(durationMs));
   const q=new URLSearchParams({...operation.query,requestId:operation.id,...(replyToMessageId?{replyToMessageId}:{}),...(voice?{purpose:'voice',confirmed:'true'}:{})});
+  let threadId='';
   const saved=await act(async()=>{
-   await request('/api/inbox/files?'+q,{method:'POST',headers:{'x-inbox-mailbox':mailbox},body:form});
-   if(contactRef.current===recipient)setReplyTo(null);
+   const result=await request<{threadId:string}>('/api/inbox/files?'+q,{method:'POST',headers:{'x-inbox-mailbox':mailbox},body:form});
+   threadId=result.threadId;
+   if(clearReply&&contactRef.current===recipient)setReplyTo(null);
   });
   if(!saved)throw Error('ارسال انجام نشد؛ فایل محفوظ است و می‌توانید دوباره ارسال کنید.');
   if(uploadOperation.current===operation)uploadOperation.current=null;
+  return threadId;
+ }
+ async function sendPendingFiles(){
+  if(!canAttach)return;
+  setSendingFiles(true);
+  const recipient=contactRef.current;
+  let threadId:string|undefined;
+  try{
+   for(const file of pendingFiles){
+    if(contactRef.current!==recipient)return;
+    threadId=await attach(file,undefined,threadId,false);
+    setPendingFiles(files=>files.filter(item=>item!==file));
+   }
+   if(contactRef.current===recipient)setReplyTo(null);
+  }catch{
+   // The upload action reports the error and keeps the remaining files available.
+  }finally{setSendingFiles(false);}
  }
  async function older(){
   const selected=contactId;
@@ -351,6 +392,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   });
  }
  return <div dir="rtl" className={'direct-messenger'+(contact?' has-thread':'')}>
+  {photo&&<ProfilePhoto contact={photo} onClose={()=>setPhoto(null)}/>}
   <div className="direct-chat-brand"><img src="/brand/nafasyar-icon.svg" alt=""/><strong>نفس‌یار</strong><span>{history?'سوابق صندوق نقش':'پیام‌های مستقیم'}</span></div>
   {box?.directAccountName&&<p className="notice">پیام‌های مستقیم با حساب «{box.directAccountName}» خوانده و ارسال می‌شوند.</p>}
   {(error||threadError||listError||peopleError)&&<p className="notice error" role="alert">{error||threadError||listError||peopleError} <button type="button" className="btn" onClick={()=>{setError('');setRetryVersion(v=>v+1)}}>تلاش دوباره</button></p>}
@@ -358,14 +400,36 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    <aside className="inbox-list"><h3>گفت‌وگوها</h3><label className="field">جست‌وجوی نام یا نقش<input placeholder="جست‌وجوی همکار…" type="search" value={query} onChange={event=>setQuery(event.target.value)}/></label>
     {ordered.map(c=>{
      const items=grouped.get(c.id)||[],unread=items.filter(t=>t.unread).length;
-     return <button data-pair-open="direct-messages:397ee31dba32" data-pair-item={JSON.stringify([c.id])} type="button" key={c.id} className={'inbox-thread '+(c.id===contactId?'selected ':'')+(unread?'unread':'')} aria-pressed={c.id===contactId} onClick={()=>select(c.id)}><ContactIdentity contact={c}/>{items[0]?.lastMessage&&<span className="direct-chat-preview">{items[0].lastMessage}</span>}{items[0]&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}{unread>0&&<small><span className="direct-chat-unread">{unread.toLocaleString('fa-IR')}</span> گفت‌وگوی خوانده‌نشده</small>}</button>;
+     return <div key={c.id} className={'inbox-thread '+(c.id===contactId?'selected ':'')+(unread?'unread':'')}><button data-pair-open="direct-messages:397ee31dba32" data-pair-item={JSON.stringify([c.id])} type="button" className="chat-thread-hit" aria-label={c.name} aria-pressed={c.id===contactId} onClick={()=>select(c.id)}></button><ContactIdentity contact={c} onPhoto={setPhoto}/>{items[0]?.lastMessage&&<span className="direct-chat-preview">{items[0].lastMessage}</span>}{items[0]&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}{unread>0&&<small><span className="direct-chat-unread">{unread.toLocaleString('fa-IR')}</span> گفت‌وگوی خوانده‌نشده</small>}</div>;
     })}
     {!ordered.length&&<p>{box?'مخاطبی پیدا نشد.':'در حال دریافت مخاطب‌ها…'}</p>}
     {box?.limited&&<small>فهرست شامل ۳۰۰ گفت‌وگوی اخیر است.</small>}
    </aside>
-   <section className="inbox-conversation" aria-label="گفت‌وگوی مستقیم">
+   <section className="inbox-conversation" aria-label="گفت‌وگوی مستقیم"
+    onDragEnter={event=>{
+     if(!event.dataTransfer.types.includes('Files'))return;
+     event.preventDefault();
+     fileDragDepth.current++;
+     if(canAttach)setDraggingFiles(true);
+    }}
+    onDragOver={event=>{
+     if(!event.dataTransfer.types.includes('Files'))return;
+     event.preventDefault();
+     event.dataTransfer.dropEffect=canAttach?'copy':'none';
+    }}
+    onDragLeave={()=>{
+     fileDragDepth.current=Math.max(0,fileDragDepth.current-1);
+     if(!fileDragDepth.current)setDraggingFiles(false);
+    }}
+    onDrop={event=>{
+     if(!event.dataTransfer.types.includes('Files'))return;
+     event.preventDefault();
+     fileDragDepth.current=0;setDraggingFiles(false);
+     queueFiles(Array.from(event.dataTransfer.files));
+    }}>
+    {draggingFiles&&canAttach&&<div className="direct-chat-drop" role="status">فایل‌ها را اینجا رها کنید</div>}
     {!contact?<div className="empty direct-chat-empty"><MessageCircle size={52}/><h3>گفت‌وگو با همکاران</h3><p>برای شروع، یک مخاطب انتخاب کنید.</p></div>:<>
-     <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact}/></h3><button type="button" className="btn chat-icon" title="پیوست‌های گفت‌وگو" aria-label="پیوست‌های گفت‌وگو" disabled={voiceActive||!box?.me} onClick={()=>setArchiveOpen(true)}><FileText size={20}/></button><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{archiveOpen&&box?.me&&<ConversationAttachments key={box.me+':'+contact.id} name={contact.name} archiveUrl={route('/api/inbox/files?peer='+encodeURIComponent(contact.id)+'&mailbox='+encodeURIComponent(box.me))} fileBase={route('/api/inbox/files')} onClose={()=>setArchiveOpen(false)}/>}
+     <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact} onPhoto={setPhoto}/></h3><button type="button" className="btn chat-icon" title="پیوست‌های گفت‌وگو" aria-label="پیوست‌های گفت‌وگو" disabled={voiceActive||!box?.me} onClick={()=>setArchiveOpen(true)}><FileText size={20}/></button><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{archiveOpen&&box?.me&&<ConversationAttachments key={box.me+':'+contact.id} name={contact.name} archiveUrl={route('/api/inbox/files?peer='+encodeURIComponent(contact.id)+'&mailbox='+encodeURIComponent(box.me))} fileBase={route('/api/inbox/files')} onClose={()=>setArchiveOpen(false)}/>}
      {showSearch&&<label className="direct-message-search">جست‌وجو در پیام‌های بارگذاری‌شده<input type="search" value={messageQuery} placeholder="متن پیام یا نام فایل…" onChange={e=>setMessageQuery(e.target.value)}/></label>}
      <div className="inbox-messages" ref={list}>
       {(threads.length>limit||details.some(d=>d.nextOffset!==null))&&<button type="button" className="btn" disabled={busy||loading} onClick={()=>void older()}>پیام‌های قدیمی‌تر</button>}
@@ -374,12 +438,21 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
       {shownTimeline.map(({m,d},i)=>{
        const own=m.author===d.me,day=formatDate(m.created),read=Math.max(d.peerReadRevision,visibleById.get(d.thread.id)?.peerReadRevision??0)>=(m.sentRevision??d.thread.revision);
        const file=m.mode==='attachment'?d.files.find(f=>m.id==='inbox-upload:'+f.id):null;
+       const fileUrl=file?route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id)):'';
        const canReply=!history&&contact.active&&inboxQuotableThread(d.thread)&&inboxQuotableMessage(m.mode);
        return <div data-pair-row={JSON.stringify(m.id)} key={m.id} className={'direct-chat-row'+(own?' own':'')}>
         {(!i||formatDate(shownTimeline[i-1].m.created)!==day)&&<time className="direct-chat-day">{day}</time>}
         <article data-read-thread={!own&&m.id===d.messages.at(-1)?.id?d.thread.id:undefined} className={'inbox-message'+(own?' own':'')}>
          {m.replyTo&&<ReplyExcerpt quote={m.replyTo}/>}
-         {file?<div className="direct-chat-file">{file.purpose==='voice'?<><audio controls preload="none" src={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id)+'&view=play')} aria-label="پیام صوتی"/><a href={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id))}>دریافت پیام صوتی</a></>:<a href={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id))}><FileText size={28}/><span>{file.filename}{file.byteSize&&<small>{Math.ceil(file.byteSize/1024).toLocaleString('fa-IR')} کیلوبایت</small>}</span></a>}</div>:<p>{m.body}</p>}
+         {file?<div className="direct-chat-file">{file.purpose==='voice'?<>
+          <audio controls preload="none" src={fileUrl+'&view=play'} aria-label="پیام صوتی"/>
+          <a href={fileUrl}>دریافت پیام صوتی</a>
+         </>: /\.(png|jpe?g)$/i.test(file.filename)?<>
+          <a href={fileUrl+'&view=image'} className="direct-chat-photo" target="_blank" rel="noopener noreferrer" aria-label={'نمایش اندازهٔ اصلی '+file.filename}>
+           <img src={fileUrl+'&view=image'} loading="lazy" decoding="async" alt={file.filename}/>
+          </a>
+          <a href={fileUrl} download={file.filename} aria-label={'دانلود '+file.filename}>دانلود عکس</a>
+         </>:<a href={fileUrl}><FileText size={28}/><span>{file.filename}{file.byteSize&&<small>{Math.ceil(file.byteSize/1024).toLocaleString('fa-IR')} کیلوبایت</small>}</span></a>}</div>:<p>{m.body}</p>}
          <div className="direct-reply-message-meta">
           <small><time dateTime={m.created}>{clock.format(new Date(m.created))}</time>{own&&<MessageReceipt state={read?'read':'sent'}/>}</small>
           {canReply&&<button type="button" className="direct-reply-button" aria-label="پاسخ به این پیام" title="پاسخ به این پیام" disabled={busy||voiceActive} onClick={()=>chooseReply(m,d.thread)}><Reply size={16} aria-hidden="true"/></button>}
@@ -395,6 +468,12 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
      </div>
      {showSearch&&!shownTimeline.length&&!localRows.length&&<p className="direct-search-empty">در پیام‌های بارگذاری‌شده نتیجه‌ای پیدا نشد.</p>}
      {contact.active&&<div className={'direct-chat-composer'+(voiceActive?' voice-active':'')}>
+      {!!pendingFiles.length&&<div className="direct-chat-draft-panel">
+       <ul className="direct-chat-drafts" aria-label="فایل‌های آمادهٔ ارسال">{pendingFiles.map((file,index)=><li key={index}><bdi>{file.name}</bdi>
+        <button type="button" className="btn" disabled={sendingFiles} onClick={()=>setPendingFiles(files=>files.filter(item=>item!==file))} aria-label={'برداشتن '+file.name}><X size={16}/></button>
+       </li>)}</ul>
+       <button type="button" className="btn primary" disabled={!canAttach} onClick={()=>void sendPendingFiles()}>{sendingFiles?'در حال ارسال فایل‌ها…':'ارسال فایل‌ها ('+pendingFiles.length.toLocaleString('fa-IR')+')'}</button>
+      </div>}
       {replyTo&&<div className="direct-reply-draft" role="group" aria-label="پیش‌نمایش پاسخ">
        <ReplyExcerpt quote={replyTo}/>
        <button type="button" className="direct-reply-button" aria-label="لغو پاسخ به پیام" title="لغو پاسخ به پیام" disabled={busy||voiceActive} onClick={()=>{setReplyTo(null);composer.current?.focus();}}><X size={18} aria-hidden="true"/></button>
@@ -402,10 +481,10 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
       <form className="inbox-compose direct-chat-compose" onSubmit={event=>{event.preventDefault();if(!voiceActive)void send()}}>
        <button type="submit" title="ارسال پیام" aria-label="ارسال پیام" className="btn direct-chat-send" disabled={busy||voiceActive||!body.trim()}><img src="/brand/nafasyar-icon.svg" alt=""/></button>
        <div className="direct-chat-input"><textarea ref={composer} aria-label="متن پیام" rows={1} placeholder="پیام بنویسید…" value={body} maxLength={12000} disabled={busy||voiceActive} onChange={event=>setBody(event.target.value)} onKeyDown={event=>{if(event.key!=='Enter'||event.shiftKey||event.nativeEvent.isComposing||event.keyCode===229)return;event.preventDefault();if(!busy&&!voiceActive&&body.trim())event.currentTarget.form?.requestSubmit();}}/>
-        <label className="btn chat-icon" title="پیوست فایل تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" aria-label="پیوست" disabled={busy||voiceActive} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip" onChange={event=>{const file=event.target.files?.[0];if(file)void attach(file).catch(()=>{});event.target.value=''}}/></label>
+        <label className="btn chat-icon" title="انتخاب فایل‌ها، هرکدام تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" multiple aria-label="پیوست" disabled={!canAttach} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip" onChange={event=>{queueFiles(Array.from(event.currentTarget.files||[]));event.currentTarget.value=''}}/></label>
        </div>
       </form>
-      <VoiceMessageRecorder key={box?.me+':'+contact.id} disabled={busy} onSend={attach} onActiveChange={voiceChange}/>
+      <VoiceMessageRecorder key={box?.me+':'+contact.id} disabled={busy||sendingFiles} onSend={async(file,duration)=>{await attach(file,duration)}} onActiveChange={voiceChange}/>
       {!voiceActive&&<small className="direct-chat-compose-help">Enter برای ارسال · Shift + Enter برای خط جدید</small>}
      </div>}
 
