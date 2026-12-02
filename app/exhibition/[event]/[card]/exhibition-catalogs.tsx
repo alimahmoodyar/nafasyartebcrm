@@ -22,7 +22,7 @@ export function ExhibitionCatalogs({catalogs,asset,initialCatalogId}:{catalogs:C
    initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}}
    onRetry={()=>setAttempt(n=>n+1)} onBack={()=>setSelectedId(undefined)}/>:
    <><h2>کاتالوگ‌ها</h2>{catalogs.map(file=><div className="exhibition-catalog-row" key={file.id}>
-     <strong>{file.title}</strong><button type="button" className="btn" onClick={()=>setSelectedId(file.id)}>مشاهدهٔ کاتالوگ</button>
+     <button type="button" className="btn" onClick={()=>setSelectedId(file.id)}>{file.title}</button>
     </div>)}</>}
  </section>;
 }

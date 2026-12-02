@@ -146,6 +146,7 @@ export function ExhibitionPrint({path,editing,contact,onClose}:{path:string;edit
    <div ref={artwork} style={{width:'100%',maxWidth:size==='product'?235:295,marginInline:'auto'}}>
     <ExhibitionPrintArtwork size={size} contact={contact} symbol={symbol}/>
    </div>
+   {path&&<a href={path} className="btn" target="_blank" rel="noopener noreferrer">باز کردن لینک کاتالوگ‌های همین کارت</a>}
    {!!path&&!symbol&&!artError&&<p role="status">در حال آماده‌سازی QR…</p>}
    {!!path&&!editing&&!!symbol&&!verified&&!linkError&&<p role="status">در حال بررسی صفحهٔ عمومی برای چاپ…</p>}
    {(artError||linkError||printError)&&<p role="alert" className="notice error">{artError||linkError||printError}</p>}

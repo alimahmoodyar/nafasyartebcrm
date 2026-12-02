@@ -242,8 +242,7 @@ picked.items.add(new File([samplePdfBlob],'پیش‌نویس.pdf',{type:'applica
 fileInput.files=picked.files;
 fileInput.dispatchEvent(new Event('change',{bubbles:true}));
 const pixel=()=>Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(20,20,1,1).data).join(',');
-async function checkCatalogPages(openFromList=true){
- if(openFromList)(await wait(()=>button('مشاهدهٔ کاتالوگ'))).click();
+async function checkCatalogPages(){
  const state=await wait(()=>document.querySelector('.exhibition-reader [role="alert"]')?.textContent||((button('بعدی')&&!button('بعدی').disabled)?'ready':''));
  check(state==='ready','Pinned PDF reader loads the actual file: '+state);
  check(pixel()==='0,0,255,255','Real page one rendered');
@@ -252,7 +251,7 @@ async function checkCatalogPages(openFromList=true){
  check(pixel()==='255,0,0,255','Real second page rendered');
 }
 (await wait(()=>document.querySelector<HTMLButtonElement>('button[aria-label="پیش‌نمایش پیش‌نویس"]'))).click();
-await checkCatalogPages(false);
+await checkCatalogPages();
 check(document.querySelector('a[download]')?.getAttribute('href')?.startsWith('blob:'),'A picked PDF can be read locally before saving');
 button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .exhibition-reader'));
@@ -260,10 +259,13 @@ button('برداشتن').click();
 await wait(()=>!settings.querySelector('.exhibition-file-row'));
 (settings.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
 check(document.documentElement.scrollWidth<=innerWidth+1,'Event creation must fit on mobile');
-button('ایجاد رویداد').click();
+button('ذخیره و نمایش QR عمومی').click();
 await wait(()=>document.querySelector('h1')?.textContent==='نمایشگاه مدیر فروش');
 check(eventSaved.manager==='event-owner'&&eventSaved.team[0]==='booth-worker'&&eventSaved.publicSettings.enabled&&eventSaved.publicSettings.contact.mobile==='09123456789','Manager creates event with exact searched team and contact settings');
 check(!!document.querySelector('a[href^="/events?booth=1&event="]'),'Saved event exposes its booth link');
+await wait(()=>document.querySelector('[role=dialog] .expo-print-code svg'));
+button('بستن').click();
+await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
 const priorFetch=window.fetch;
 const publicCard='/exhibition/'+eventSaved.id+'/'+eventSaved.eventCardToken;
 let verifyContact=()=>Promise.resolve(new Response(exhibitionVCard(eventSaved.publicSettings.contact).replace(/\r\n/g,'\n')));
@@ -333,7 +335,7 @@ await wait(()=>!printCard()&&!document.querySelector('iframe[title="برگهٔ �
 document.body.appendChild=appendToBody;
 const beforeCatalogPreview=calls.filter(c=>c.method==='POST').length;
 (await wait(()=>document.querySelector('.exhibition-event-summary')!==oldEventSummary&&button('کاتالوگ‌های عمومی'))).click();
-await checkCatalogPages(false);
+await checkCatalogPages();
 check(!document.querySelector('.exhibition-editor'),'Opening public catalogs does not open the editor');
 check(calls.filter(c=>c.method==='POST').length===beforeCatalogPreview,'Opening a catalog makes no changes');
 check(document.querySelector('a[download]')?.getAttribute('href')==='/api/events/catalogs?event='+eventSaved.id+'&catalog=sample-catalog','Manager preview downloads the exact saved catalog');
@@ -348,15 +350,23 @@ let failCatalogDownload=true;
 window.fetch=(input,options)=>String(input)==='/pdf-fixture?catalog=test'&&failCatalogDownload
  ?Promise.resolve(new Response(null,{status:503}))
  :priorFetch(input,options);
-app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0}]} asset="/pdf-fixture" initialCatalogId="test"/>);
+app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0},{id:'second',title:'کاتالوگ دوم',filename:'second.pdf',size:0}]} asset="/pdf-fixture"/>);
+const firstTitle=await wait(()=>button('کاتالوگ نمونه'));
+check(!!button('کاتالوگ دوم')&&!document.querySelector('.exhibition-reader'),'Visitor sees all titles before a reader opens');
+firstTitle.click();
 const retryCatalog=await wait(()=>document.querySelector<HTMLButtonElement>('.exhibition-reader .notice button'));
 check(document.querySelector('.exhibition-reader [role="alert"]')?.textContent?.includes('دریافت فایل'),'A download error is explained in the reader');
 failCatalogDownload=false;
 retryCatalog.click();
 await wait(()=>!document.querySelector('.exhibition-reader [role="alert"]'));
-await checkCatalogPages(false);
+await checkCatalogPages();
 window.fetch=priorFetch;
 check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=test','Save points to the complete same PDF');
+button('بازگشت به کاتالوگ‌ها').click();
+const secondRow=await wait(()=>Array.from(document.querySelectorAll('.exhibition-catalog-row')).find(row=>row.textContent?.includes('کاتالوگ دوم')));
+secondRow.querySelector('button').click();
+await checkCatalogPages();
+check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=second','Second catalog on the same visitor link opens its own file');
 const salesManagerProfile=roleProfiles.find(profile=>profile.id==='sales-manager')!;
 const managerIdentity={userId:'local:sales-manager',name:'مدیر فروش',isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:['manager']}};
 const managerWorkspaces=employeeWorkspaces(managerIdentity,['sales-manager']);

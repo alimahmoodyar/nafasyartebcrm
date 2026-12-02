@@ -73,12 +73,16 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  }
  const previewActions=<div className="tools">
   <button className="btn" type="button" onClick={()=>setPreview({kind:'card'})}>پیش‌نمایش کارت کاتالوگ و تماس</button>
+  {edit&&settings.enabled&&<button className="btn primary" type="submit" value="publish-card">ذخیره و نمایش QR عمومی</button>}
  </div>;
- async function load(quick=booth,open=''){
+ async function load(quick=booth,open='',openCard=false){
   try{
    const result=await eventApi<Directory>(quick&&!open?'?booth=1':'');
    setList(result);
-   if(open)select(result.events.find(event=>event.id===open));
+   if(open){
+    const saved=result.events.find(event=>event.id===open);select(saved);
+    if(openCard&&saved)setPreview({kind:'card'});
+   }
    else if(quick&&result.events.length===1)select(result.events[0]);
   }catch(e){setError((e as Error).message);}
  }
@@ -96,7 +100,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
   if(mode!=='create')requestId.current=crypto.randomUUID();
   if(mode==='public')setSettings(exhibitionSettingsDraft(active?.publicSettings));
  }
- async function save(form:HTMLFormElement){
+ async function save(form:HTMLFormElement,openCard:boolean){
   if(saving.current||!edit)return;
   const data=Object.fromEntries(new FormData(form)),account=list?.workAccount||'';
   saving.current=true;setBusy(true);setError('');
@@ -105,11 +109,13 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
     if(!manager.length||!start||!end||start>end)throw Error('مسئول و بازهٔ درست رویداد را انتخاب کنید.');
     const publicSettings=await uploadExhibitionSettings(requestId.current,settings,account);
     const created=await eventApi<{id:string}>('',{...data,start,end,mode:'create',event:requestId.current,manager:manager[0].id,team:team.map(m=>m.id),publicSettings},undefined,account);
-    setEdit('');await load(false,created.id);
+    setEdit('');await load(false,created.id,openCard);
    }else if(active){
     const publicSettings=edit==='public'?await uploadExhibitionSettings(active.id,settings,account):undefined;
     const updated=await eventApi<Event>('',{...data,operationId:requestId.current,mode:edit==='public'?'public_settings':'location',event:active.id,revision:active.revision,publicSettings},undefined,account);
-    select(updated);setEdit('');
+    setList(current=>current&&({...current,events:current.events.map(event=>event.id===updated.id?{...event,...updated}:event)}));
+    select({...active,...updated});setEdit('');
+    if(openCard)setPreview({kind:'card'});
    }
   }catch(e){setError((e as Error).message);}
   finally{setBusy(false);saving.current=false;}
@@ -125,7 +131,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
   </header>}
   <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&(!entry||entry==='directory')&&!active&&!edit&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}</div>
   {error&&<p className="notice error" role="alert">{error}{!edit&&<button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button>}</p>}
-  {edit?<form data-work-operation={requestId.current} className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget)}}>
+  {edit?<form data-work-operation={requestId.current} className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget,((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value==='publish-card')}}>
    <fieldset disabled={busy}>
     {edit==='create'&&<>
      <section className="flow-card"><h3>مشخصات و زمان رویداد</h3>
