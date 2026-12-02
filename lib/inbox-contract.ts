@@ -1,3 +1,4 @@
+export const directAttachmentLimit = 32 * 1024 * 1024;
 export type InboxReplyQuote={messageId:string;authorName:string;excerpt:string};
 
 export function inboxReplyExcerpt(body:string){

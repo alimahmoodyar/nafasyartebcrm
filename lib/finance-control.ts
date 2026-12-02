@@ -23,6 +23,6 @@ export function financePeriod(cadence:string,day:string){
 }
 export function validFinanceReport(cadence:string,id:string){return id==='summary'||financeReports.some(r=>r.id===id&&r.cadence===cadence);}
 export const MAX_FINANCE_BYTES=20*1024*1024;
-export function validateFinanceFile(name:string,size:number){if(!name||name.length>240||/[\x00-\x1f]/.test(name)||!size||size>MAX_FINANCE_BYTES||! /\.(xlsx|xls|csv|pdf|png|jpg|jpeg|docx|zip)$/i.test(name))throw new Error('فایل Excel، CSV، PDF، تصویر، Word یا ZIP تا ۲۰ مگابایت انتخاب کنید.');}
+export function validateFinanceFile(name:string,size:number,maxBytes=MAX_FINANCE_BYTES){if(!name||name.length>240||/[\x00-\x1f]/.test(name)||!size||size>maxBytes||! /\.(xlsx|xls|csv|pdf|png|jpg|jpeg|docx|zip)$/i.test(name))throw new Error('فایل Excel، CSV، PDF، تصویر، Word یا ZIP تا '+(maxBytes/1024/1024).toLocaleString('fa-IR')+' مگابایت انتخاب کنید.');}
 export type FinanceFile={id:string;cadence:Cadence;period:string;report_id:string;filename:string;byte_size:number;sha256:string;uploaded_at:string;uploaded_by:string};
 export type FinanceNote={id:string;cadence:Cadence;period:string;report_id:string;kind:'result'|'question'|'answer'|'closure';body:string;responsible:string;parent_id:string|null;created:string;created_by:string};

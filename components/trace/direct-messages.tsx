@@ -4,7 +4,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Check,CheckCheck,Paperclip,Search,ArrowRight,FileText,MessageCircle,Reply,X} from 'lucide-react';
 import {VoiceMessageRecorder} from './voice-message-recorder';
 import {formatDate} from '@/lib/persian-date';
-import {inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
+import {directAttachmentLimit,inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
 import './direct-message-reply.css';
 
 type Contact={id:string;name:string;active:boolean;positions?:string[];avatarUrl?:string|null};
@@ -300,6 +300,10 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   }finally{operation.current=false;setBusy(false)}
  }
  async function attach(file:File,durationMs?:number){
+  if(durationMs===undefined&&file.size>directAttachmentLimit){
+   setError('حداکثر حجم هر پیوست ۳۲ مگابایت است.');
+   return;
+  }
   if(!contact?.active||!box)throw Error('مخاطب فعال انتخاب کنید.');
   const recipient=contact.id,mailbox=box.me,replyToMessageId=replyTo?.messageId;
   if(uploadOperation.current?.file!==file||uploadOperation.current.recipient!==recipient||uploadOperation.current.mailbox!==mailbox||uploadOperation.current.replyToMessageId!==replyToMessageId)
@@ -377,7 +381,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
       <form className="inbox-compose direct-chat-compose" onSubmit={event=>{event.preventDefault();if(!voiceActive)void send()}}>
        <button type="submit" title="ارسال پیام" aria-label="ارسال پیام" className="btn direct-chat-send" disabled={busy||voiceActive||!body.trim()}><img src="/brand/nafasyar-icon.svg" alt=""/></button>
        <div className="direct-chat-input"><textarea ref={composer} aria-label="متن پیام" rows={1} placeholder="پیام بنویسید…" value={body} maxLength={12000} disabled={busy||voiceActive} onChange={event=>setBody(event.target.value)} onKeyDown={event=>{if(event.key!=='Enter'||event.shiftKey||event.nativeEvent.isComposing||event.keyCode===229)return;event.preventDefault();if(!busy&&!voiceActive&&body.trim())event.currentTarget.form?.requestSubmit();}}/>
-        <label className="btn chat-icon" title="پیوست فایل"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" aria-label="پیوست" disabled={busy||voiceActive} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip" onChange={event=>{const file=event.target.files?.[0];if(file)void attach(file).catch(()=>{});event.target.value=''}}/></label>
+        <label className="btn chat-icon" title="پیوست فایل تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" aria-label="پیوست" disabled={busy||voiceActive} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip" onChange={event=>{const file=event.target.files?.[0];if(file)void attach(file).catch(()=>{});event.target.value=''}}/></label>
        </div>
       </form>
       <VoiceMessageRecorder key={box?.me+':'+contact.id} disabled={busy} onSend={attach} onActiveChange={voiceChange}/>
