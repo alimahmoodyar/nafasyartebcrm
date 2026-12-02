@@ -82,12 +82,15 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  const contactOnlyAsset=await asset.GET(req('/asset?contact=1'),{params:Promise.resolve({event:contactOnly,card:contactOnlyCard.cardToken})});
  assert.equal(contactOnlyAsset.status,200);
  assert.match(await contactOnlyAsset.text(),/TEL;TYPE=WORK,VOICE:02145715000/);
- async function uploadPdf(who,id=fileId,forEvent=publicEvent){
+ async function uploadPdf(who,id=fileId,forEvent=publicEvent,contents='%PDF-1.4\nFixture\n%%EOF'){
   const body=new FormData();body.set('event',forEvent);body.set('id',id);body.set('title','کاتالوگ رویداد');
-  body.set('file',new File(['%PDF-1.4\nFixture\n%%EOF'],'catalog.pdf',{type:'application/pdf'}));
+  body.set('file',new File([contents],'catalog.pdf',{type:'application/pdf'}));
   return await ctx.run(who,()=>upload.POST(new Request(base+'/api/events/catalogs',{method:'POST',headers:{origin:base},body})));
  }
  assert.equal((await uploadPdf(booth)).status,403);
+ const truncated=await uploadPdf(manager,fileId,publicEvent,'%PDF-1.6\n1 0 obj\n<< /Length 200 >>\nstream\nimage bytes');
+ assert.equal(truncated.status,400);
+ assert.match((await truncated.json()).error,/انتهای فایل PDF/);
  assert.equal((await uploadPdf(manager)).status,200);
  assert.equal((await uploadPdf(manager)).status,200,'retry stays on the same uploaded file');
  const settings={enabled:true,contact:{name:'نفس یار طب - فروش',mobile:'۰۹۱۲۳۴۵۶۷۸۹',landline:'02145715000'},catalogIds:[fileId]};

@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Printer} from 'lucide-react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
-import {companyContactName,companyExhibitionWebsite,exhibitionVCard,type ExhibitionContact} from '@/lib/exhibition-contract';
+import {companyContactName,exhibitionVCard,type ExhibitionContact} from '@/lib/exhibition-contract';
 import {exhibitionQrSvg} from '@/lib/exhibition-qr';
 
 export type ExhibitionPrintSize='product'|'table';
@@ -31,8 +31,8 @@ export const exhibitionPrintStyles=`
 .expo-print-phones bdi{direction:ltr;unicode-bidi:isolate}
 `;
 
-function ExhibitionPrintArtwork({size,contact,symbol,sample=false,logo='/brand/nafasyar-icon.svg'}:{
- size:ExhibitionPrintSize;contact:ExhibitionContact;symbol:string;sample?:boolean;logo?:string;
+function ExhibitionPrintArtwork({size,contact,symbol,logo='/brand/nafasyar-icon.svg'}:{
+ size:ExhibitionPrintSize;contact:ExhibitionContact;symbol:string;logo?:string;
 }){
  const {width,height}=exhibitionPrintSizes[size];
  const normalizeName=(value:string)=>value.replace(/[\s\u200c]+/g,'');
@@ -41,8 +41,8 @@ function ExhibitionPrintArtwork({size,contact,symbol,sample=false,logo='/brand/n
    <span className="expo-print-brand"><img src={logo} alt=""/>{companyContactName}</span>
    <h2 className="expo-print-heading">کاتالوگ و تماس</h2>
    <figure className="expo-print-code">
-    {symbol?<span className="expo-print-code-symbol" role="img" aria-label={sample?'QR نمونهٔ وب‌سایت نفس‌یار طب':'QR صفحهٔ کاتالوگ‌ها و اطلاعات تماس'} dangerouslySetInnerHTML={{__html:symbol}}/>:<div className="expo-print-code-placeholder" aria-hidden="true"/>}
-    <figcaption>{sample?'QR نمونه · وب‌سایت نفس‌یار طب':'با دوربین گوشی اسکن کنید'}</figcaption>
+    {symbol?<span className="expo-print-code-symbol" role="img" aria-label="QR صفحهٔ کاتالوگ‌ها و اطلاعات تماس" dangerouslySetInnerHTML={{__html:symbol}}/>:<div className="expo-print-code-placeholder" aria-hidden="true"/>}
+    {symbol&&<figcaption>با دوربین گوشی اسکن کنید</figcaption>}
    </figure>
    <div className="expo-print-contacts">
     {normalizeName(contact.name)!==normalizeName(companyContactName)&&<strong className="expo-print-name">{contact.name}</strong>}
@@ -56,7 +56,7 @@ function ExhibitionPrintArtwork({size,contact,symbol,sample=false,logo='/brand/n
  </div>;
 }
 
-export function ExhibitionPrint({path,contact,onClose}:{path:string;contact:ExhibitionContact;onClose:()=>void}){
+export function ExhibitionPrint({path,editing,contact,onClose}:{path:string;editing:boolean;contact:ExhibitionContact;onClose:()=>void}){
  const [size,setSize]=useState<ExhibitionPrintSize>('product');
  const [art,setArt]=useState<{path:string;symbol?:string;error?:string}>();
  const [verification,setVerification]=useState<{key:string;verified?:boolean;error?:string}>();
@@ -67,16 +67,17 @@ export function ExhibitionPrint({path,contact,onClose}:{path:string;contact:Exhi
  const key=path+'\n'+expectedContact;
  const {symbol='',error:artError=''}=art?.path===path?art:{};
  const {verified=false,error:linkError=''}=verification?.key===key?verification:{};
- const canPrint=!!path&&!!symbol&&verified;
+ const canPrint=!editing&&!!path&&!!symbol&&verified;
  useEffect(()=>{
+  if(!path)return;
   try{
-   const destination=path?new URL(path,window.location.origin):new URL(companyExhibitionWebsite);
+   const destination=new URL(path,window.location.origin);
    // The renderer encodes the destination as QR geometry in an inline SVG.
    setArt({path,symbol:exhibitionQrSvg(destination.href,'page')});
   }catch{setArt({path,error:'آماده‌سازی QR انجام نشد.'});}
  },[path]);
  useEffect(()=>{
-  if(!path)return;
+  if(!path||editing)return;
   const stop=new AbortController();
   const normalize=(card:string)=>card.replace(/\r\n/g,'\n').trim();
   async function verify(){
@@ -92,7 +93,7 @@ export function ExhibitionPrint({path,contact,onClose}:{path:string;contact:Exhi
   }
   void verify();
   return ()=>stop.abort();
- },[expectedContact,key,path]);
+ },[expectedContact,key,path,editing]);
  useEffect(()=>()=>{frame.current?.remove()},[]);
  function print(){
   const content=artwork.current?.innerHTML;
@@ -134,7 +135,7 @@ export function ExhibitionPrint({path,contact,onClose}:{path:string;contact:Exhi
  return <Dialog open onOpenChange={open=>{if(!open)onClose()}}>
   <DialogContent dir="rtl" style={{width:'min(94vw,560px)',maxHeight:'90vh',overflowY:'auto'}}>
    <DialogTitle style={{paddingInlineStart:24}}>پیش‌نمایش کارت کاتالوگ و تماس</DialogTitle>
-   <DialogDescription>{path?'با اسکن کد، صفحهٔ عمومی همین رویداد باز می‌شود.':'کد نمونه وب‌سایت نفس‌یار طب را باز می‌کند. برای QR قابل چاپِ رویداد، تنظیمات را با صفحهٔ بازدیدکنندهٔ فعال ذخیره کنید.'}</DialogDescription>
+   <DialogDescription>{!path?'برای ساخت QR، «صفحهٔ بازدیدکننده و QR عمومی» را فعال کنید و رویداد را ذخیره کنید.':editing?'این کد صفحهٔ منتشرشدهٔ همین رویداد را باز می‌کند. برای نمایش تغییرات و چاپ کارت، تنظیمات رویداد را ذخیره کنید.':'با اسکن کد، کاتالوگ‌ها و اطلاعات تماس همین رویداد باز می‌شود.'}</DialogDescription>
    <style>{exhibitionPrintStyles}</style>
    <div className="tools" role="group" aria-label="اندازهٔ کارت">
     {(['product','table'] as const).map(option=><button key={option} type="button" className={'btn'+(size===option?' primary':'')}
@@ -142,10 +143,10 @@ export function ExhibitionPrint({path,contact,onClose}:{path:string;contact:Exhi
    </div>
    <p className="subtle" aria-live="polite"><bdi dir="ltr">{format.dimensions}</bdi> سانتی‌متر · {format.copiesLabel}</p>
    <div ref={artwork} style={{width:'100%',maxWidth:size==='product'?235:295,marginInline:'auto'}}>
-    <ExhibitionPrintArtwork size={size} contact={contact} symbol={symbol} sample={!path}/>
+    <ExhibitionPrintArtwork size={size} contact={contact} symbol={symbol}/>
    </div>
-   {!symbol&&!artError&&<p role="status">در حال آماده‌سازی QR…</p>}
-   {!!path&&!!symbol&&!verified&&!linkError&&<p role="status">در حال بررسی صفحهٔ عمومی برای چاپ…</p>}
+   {!!path&&!symbol&&!artError&&<p role="status">در حال آماده‌سازی QR…</p>}
+   {!!path&&!editing&&!!symbol&&!verified&&!linkError&&<p role="status">در حال بررسی صفحهٔ عمومی برای چاپ…</p>}
    {(artError||linkError||printError)&&<p role="alert" className="notice error">{artError||linkError||printError}</p>}
    <div className="tools">
     <button className="btn primary" type="button" disabled={!canPrint||busy} onClick={print}><Printer size={18}/>{busy?'در حال آماده‌سازی…':'چاپ / ذخیره PDF'}</button>

@@ -17,6 +17,7 @@ export default async function ExhibitionVisitorPage({params}:{params:Promise<{ev
    <h1>{value.event}</h1>
    <p>{value.presenter} · کارشناس غرفه</p>
   </section>
+  <ExhibitionCatalogs catalogs={value.catalogs} asset={asset} initialCatalogId={value.catalogs[0]?.id}/>
   <section className="flow-card exhibition-contact">
    <h2>تماس با شرکت</h2>
    <dl>
@@ -28,6 +29,5 @@ export default async function ExhibitionVisitorPage({params}:{params:Promise<{ev
    </dl>
    <a className="btn primary" href={asset+'?contact=1'}>ذخیره اطلاعات تماس</a>
   </section>
-  <ExhibitionCatalogs catalogs={value.catalogs} asset={asset}/>
  </main>;
 }

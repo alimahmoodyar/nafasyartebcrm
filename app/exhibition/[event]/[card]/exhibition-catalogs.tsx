@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useRef,useState} from 'react';
-import type {ExhibitionCatalog} from '@/lib/exhibition-contract';
+import {catalogPdfProblem,type ExhibitionCatalog} from '@/lib/exhibition-contract';
 
 type RenderTask={promise:Promise<unknown>;cancel:()=>void};
 type Pdf={numPages:number;getPage:(number:number)=>Promise<{getViewport:(options:{scale:number})=>{width:number;height:number};render:(options:unknown)=>RenderTask}>};
@@ -37,22 +37,36 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onBack}:{catalog:Cat
   return ()=>URL.revokeObjectURL(objectUrl);
  },[catalog.file]);
  useEffect(()=>{
-  if(!url)return;
+  const controller=new AbortController();
   let live=true,task:{destroy:()=>Promise<unknown>}|undefined;
   async function load(){
+   let failure='دریافت فایل کاتالوگ ممکن نشد. صفحه را دوباره باز کنید.';
    try{
+    const file=catalog.file;
+    let data:Uint8Array;
+    if(file)data=new Uint8Array(await file.arrayBuffer());
+    else{
+     const response=await fetch(assetUrl,{signal:controller.signal});
+     if(!response.ok)throw Error();
+     data=new Uint8Array(await response.arrayBuffer());
+    }
+    if(!live)return;
+    const problem=catalogPdfProblem(data);
+    if(problem){setError(problem);setBusy(false);return;}
+    failure='نمایشگر PDF باز نشد. دریافت فایل PDF را امتحان کنید.';
     const module=await import(/* @vite-ignore */ pdfScript);
     if(!live)return;
     module.GlobalWorkerOptions.workerSrc='/label-pdf/pdfjs-6.5.438/pdf.worker.min.mjs';
-    const reading=module.getDocument({url,useWasm:false,isEvalSupported:false,enableXfa:false,disableRange:true});
+    failure='نمایش محتوای PDF ممکن نشد. فایل را با «ذخیرهٔ PDF» بررسی کنید.';
+    const reading=module.getDocument({data,useWasm:false,isEvalSupported:false,enableXfa:false});
     task=reading;
     const pdf=await reading.promise as Pdf;
     if(live){setPage(n=>Math.min(pdf.numPages,n));setDoc(pdf);}
-   }catch{if(live){setError('نمایش کاتالوگ ممکن نشد. دریافت فایل PDF را امتحان کنید.');setBusy(false);}}
+   }catch(e){if(live){setError(e instanceof Error&&e.name==='PasswordException'?'این کاتالوگ رمز دارد. برای نمایش عمومی، نسخهٔ بدون رمز را انتخاب کنید.':failure);setBusy(false);}}
   }
   void load();
-  return ()=>{live=false;void task?.destroy().catch(()=>{});};
- },[url]);
+  return ()=>{live=false;controller.abort();void task?.destroy().catch(()=>{});};
+ },[catalog.file,assetUrl]);
  useEffect(()=>{
   if(!doc)return;
   let live=true,task:RenderTask|undefined;

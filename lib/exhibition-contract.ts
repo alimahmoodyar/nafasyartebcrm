@@ -16,6 +16,16 @@ export function isExhibitionCardPath(path:string){
 
 export type ExhibitionContact={name:string;mobile:string;landline:string;email:string;website:string};
 export type ExhibitionCatalog={id:string;title:string;filename:string;size:number};
+export function catalogPdfProblem(bytes:Uint8Array){
+ if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')return 'فایل انتخاب‌شده PDF معتبر نیست.';
+ const marker=new TextEncoder().encode('%%EOF');
+ // Inspect bytes without decoding embedded images into a second, large string.
+ for(let end=bytes.lastIndexOf(marker[4]);end>=4;end=bytes.lastIndexOf(marker[4],end-1)){
+  const start=end+1-marker.length;
+  if((bytes[start-1]===10||bytes[start-1]===13)&&marker.every((byte,i)=>bytes[start+i]===byte))return '';
+ }
+ return 'انتهای فایل PDF پیدا نشد. نسخهٔ کامل کاتالوگ را از فایل اصلی بگیرید و دوباره انتخاب کنید.';
+}
 export type ExhibitionPublicSettings={enabled:boolean;contact:ExhibitionContact;catalogs:ExhibitionCatalog[]};
 export const defaultExhibitionContact:ExhibitionContact={name:companyContactName,mobile:'',landline:companyExhibitionLandline,email:'',website:companyExhibitionWebsite};
 

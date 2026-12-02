@@ -18,7 +18,7 @@ import {ServiceContractsPanel} from '${root.replaceAll('\\','/')}/components/tra
 import {DailyWorkPanel} from '${root.replaceAll('\\','/')}/app/admin/daily-work/daily-work-panel.tsx';
 import {BrowserQRCodeReader} from '${root.replaceAll('\\','/')}/node_modules/@zxing/browser/esm/index.js';
 import {DecodeHintType} from '${qrDecoderDir.replaceAll('\\','/')}/esm/index.js';
-import {companyExhibitionWebsite,exhibitionVCard} from '${root.replaceAll('\\','/')}/lib/exhibition-contract.ts';
+import {exhibitionVCard} from '${root.replaceAll('\\','/')}/lib/exhibition-contract.ts';
 import {roleProfiles} from '${root.replaceAll('\\','/')}/lib/role-profiles.ts';
 import {RoleTestingPanel} from '${root.replaceAll('\\','/')}/components/trace/role-testing-panel.tsx';
 import {EmployeeHome} from '${root.replaceAll('\\','/')}/components/trace/employee-home.tsx';
@@ -224,9 +224,9 @@ async function decodedPrintQr(){
  return qrReader.decodeFromCanvas(raster).getText();
 }
 (await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
-check((await decodedPrintQr())===companyExhibitionWebsite,'The unsaved preview displays a scannable sample without an unpublished link');
-check(document.querySelector('[role=dialog] .expo-print-code')?.textContent?.includes('QR نمونه'),'The draft QR is visibly marked as a sample');
-check(button('چاپ / ذخیره PDF').disabled,'The sample QR cannot be printed as the public event card');
+await wait(()=>document.querySelector('[role=dialog] .expo-print-code-placeholder'));
+check(!document.querySelector('[role=dialog] .expo-print-code svg'),'An unpublished draft has no scannable QR');
+check(button('چاپ / ذخیره PDF').disabled,'An unpublished draft cannot be printed');
 button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
 const picked=new DataTransfer();
@@ -282,6 +282,15 @@ check(button('چاپ / ذخیره PDF').disabled,'An unavailable public link can
 button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
 verifyContact=validContact;
+(await wait(()=>button('ویرایش کاتالوگ‌ها و اطلاعات تماس'))).click();
+await wait(()=>document.querySelector('.exhibition-editor'));
+(await wait(()=>button('پیش‌نمایش کارت کاتالوگ و تماس'))).click();
+check((await decodedPrintQr())===new URL(publicCard,location.origin).href,'Editor preview scans to the published event');
+check(button('چاپ / ذخیره PDF').disabled,'Pending edits must be saved before printing');
+button('بستن').click();
+await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
+button('انصراف').click();
+await wait(()=>!document.querySelector('.exhibition-editor'));
 const appendToBody=document.body.appendChild.bind(document.body);
 let printedItems:DOMRect[]=[];
 document.body.appendChild=<T extends Node>(child:T):T=>{
@@ -329,8 +338,8 @@ await wait(()=>document.querySelector('.exhibition-editor .exhibition-file-row')
 button('انصراف').click();
 await wait(()=>button('کاتالوگ‌های عمومی'));
 window.fetch=priorFetch;
-app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0}]} asset="/pdf-fixture"/>);
-await checkCatalogPages();
+app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0}]} asset="/pdf-fixture" initialCatalogId="test"/>);
+await checkCatalogPages(false);
 check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=test','Save points to the complete same PDF');
 const salesManagerProfile=roleProfiles.find(profile=>profile.id==='sales-manager')!;
 const managerIdentity={userId:'local:sales-manager',name:'مدیر فروش',isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:['manager']}};

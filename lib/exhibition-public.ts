@@ -5,7 +5,7 @@ import {sha256} from './firmware';
 import {latinDigits} from './persian-date';
 import {storage} from './storage';
 import {storedAccessPermissions} from './permissions';
-import {boothTokenPattern,catalogIdPattern,eventIdPattern,defaultExhibitionContact,type ExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from './exhibition-contract';
+import {boothTokenPattern,catalogIdPattern,eventIdPattern,defaultExhibitionContact,catalogPdfProblem,type ExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from './exhibition-contract';
 
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status);};
 const clean=(value:unknown,length:number)=>{
@@ -64,7 +64,8 @@ export async function storeBoothCatalog(db:D1Database,input:{event:string;id:str
  const title=clean(input.title,160);
  if(!title||!/\.pdf$/i.test(input.filename))return fail('عنوان و فایل PDF کاتالوگ را وارد کنید.');
  try{validateBatchFile(input.filename,input.bytes.byteLength)}catch(error){return fail((error as Error).message);}
- if(new TextDecoder().decode(input.bytes.subarray(0,5))!=='%PDF-')return fail('فایل انتخاب‌شده PDF معتبر نیست.');
+ const problem=catalogPdfProblem(input.bytes);
+ if(problem)return fail(problem);
  const hash=await sha256(input.bytes),existing=await fileRow(db,input.id);
  function compatible(row:FileRow|null){
   if(!row)return false;

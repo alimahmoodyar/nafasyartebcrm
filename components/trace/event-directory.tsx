@@ -67,7 +67,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const publicPath=active?.cardToken?exhibitionCardPath(active.id,active.cardToken):'';
  const previewSettings=edit==='create'||edit==='public'?settings:active?.publicSettings;
  const previewCatalogs=previewSettings?.catalogs||[];
- const printPath=edit?'':publicPath;
+ const printPath=previewSettings?.enabled?publicPath:'';
  function openCatalogs(catalogId?:string){
   setPreview({kind:'catalogs',catalogId:catalogId??(previewCatalogs.length===1?previewCatalogs[0].id:undefined)});
  }
@@ -180,7 +180,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    </article>)}
    {list&&!list.events.length&&<p>هنوز رویدادی برای شما تعریف نشده است.</p>}
   </>}
-  {list?.manager&&preview?.kind==='card'&&<ExhibitionPrint path={printPath} contact={previewSettings?.contact||defaultExhibitionContact} onClose={()=>setPreview(undefined)}/>}
+  {list?.manager&&preview?.kind==='card'&&<ExhibitionPrint path={printPath} editing={!!edit} contact={previewSettings?.contact||defaultExhibitionContact} onClose={()=>setPreview(undefined)}/>}
   {list?.manager&&preview?.kind==='catalogs'&&<Dialog open onOpenChange={open=>{if(!open)setPreview(undefined)}}>
    <DialogContent dir="rtl" className="exhibition-catalog-preview" style={{width:'min(94vw,740px)',maxWidth:'none',maxHeight:'90vh',overflowY:'auto'}}>
     <DialogTitle style={{paddingInlineStart:24}}>پیش‌نمایش کاتالوگ‌های رویداد</DialogTitle>
