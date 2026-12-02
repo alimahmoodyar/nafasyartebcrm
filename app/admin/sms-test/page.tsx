@@ -4,7 +4,7 @@ import type {Metadata} from 'next';
 import {SmsTestButton} from './sms-test-button';
 import {SmsReport} from './sms-report';
 import './sms-report.css';
-import '../../warranty/activate/warranty.css';
+import '../../../public/warranty-form/form.css';
 
 export const dynamic='force-dynamic';
 export const metadata:Metadata={title:'پیامک | هم‌نفس'};
