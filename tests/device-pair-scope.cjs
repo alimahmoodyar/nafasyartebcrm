@@ -11,5 +11,5 @@ assert.equal(available(user,'home'),false,'restored role cookie cannot show pair
 assert.equal(available(user,'role-testing',''),false,'role catalog cannot show pairing even with a restored role');
 assert.equal(available(user,'role-testing','driver'),false,'different profile page cannot show stale role pairing');
 assert.equal(available(user,'warehouse'),true,'selected role downstream forms retain pairing');
-const page=fs.readFileSync('app/page.tsx','utf8');assert.ok(page.includes('pairWorkspaceAvailable(identity,tab,workTarget)&&<DevicePairWorkspace'));assert.ok(page.includes('key={pairScopeKey(identity)} accountKey={pairScopeKey(identity)}'));
+const page=fs.readFileSync('app/company-workspace.tsx','utf8');assert.ok(page.includes('pairWorkspaceAvailable(identity,tab,workTarget)&&<DevicePairWorkspace'));assert.ok(page.includes('key={pairScopeKey(identity)} accountKey={pairScopeKey(identity)}'));
 console.log('PASS pairing scope: role-only entry, order-invariant grants, display-only title, strict user/role/record/grant boundaries and stable UI identity');

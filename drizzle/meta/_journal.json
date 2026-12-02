@@ -253,6 +253,13 @@
       "when": 1796126402000,
       "tag": "0035_attendance_faces",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796212800000,
+      "tag": "0036_inbox_lookup_indexes",
+      "breakpoints": true
     }
   ]
 }

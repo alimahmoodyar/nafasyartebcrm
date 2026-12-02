@@ -167,7 +167,10 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
   assert.ok(inbox.data.threads.every(t=>t.kind==='message'&&t.recipientType==='person'));
  }
  assert.equal((await get(c,sharedId,'&channel=direct')).status,404);
+ const listReceipt=()=>run(a,async()=>{const result=await (await api.GET(request('/api/inbox?channel=direct'))).json();return result.threads.find(t=>t.id===sharedId).peerReadRevision;});
+ assert.equal(await listReceipt(),0);
  assert.equal((await directPost(bobWithRoles,'technical',{mode:'read',threadId:sharedId,revision:1,expectedMailbox:'bob'})).status,200);
+ assert.equal(await listReceipt(),1);
  assert.equal((await get(bobWithRoles,sharedId,'&channel=direct&workspace=custodian')).data.thread.unread,false);
  assert.equal((await directPost(bobWithRoles,'custodian',{mode:'reply',threadId:sharedId,revision:1,expectedMailbox:'bob',body:'Reply from custodian workspace'})).status,200);
  assert.equal(entity(sharedId).data.recipientId,'bob');

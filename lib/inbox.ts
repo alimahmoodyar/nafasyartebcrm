@@ -48,7 +48,15 @@ export async function inboxMailbox(u:Session){
 export function checkInboxMailbox(expected:unknown,actual:string){
  if(expected!=null&&expected!==actual)throw new AccessError('صندوق پیام عوض شده است. صفحه را دوباره باز کنید.',409);
 }
-export async function accountInboxDirectory(u:InboxSession){const me=await inboxIdentity(u),db=storage();let users=(await db.prepare("SELECT m.id,m.name,m.unit,m.permissions,(SELECT f.revision FROM flow_entities f WHERE f.type='account_profile' AND f.id='profile:'||CASE WHEN EXISTS(SELECT 1 FROM password_accounts a WHERE a.member_id=m.id) THEN 'local:'||m.id ELSE m.subject END AND COALESCE(json_extract(f.data,'$.image'),'')<>'') AS hasPhoto FROM app_members m WHERE m.status='active' ORDER BY m.name,m.id").all()).results as any[];
+async function readInboxPeople(u:InboxSession,onlyId?:string){
+ const db=storage();
+ const memberQuery="SELECT m.id,m.name,m.unit,m.permissions,(SELECT f.revision FROM flow_entities f WHERE f.type='account_profile' AND f.id='profile:'||CASE WHEN EXISTS(SELECT 1 FROM password_accounts a WHERE a.member_id=m.id) THEN 'local:'||m.id ELSE m.subject END AND COALESCE(json_extract(f.data,'$.image'),'')<>'') AS hasPhoto FROM app_members m WHERE m.status='active'";
+ const members=onlyId!==undefined?db.prepare(memberQuery+' AND m.id=?').bind(onlyId):db.prepare(memberQuery+' ORDER BY m.name,m.id');
+ const [memberRows,owner]=await Promise.all([
+  members.all(),
+  onlyId===undefined||onlyId==='@owner'?db.prepare("SELECT (SELECT f.revision FROM flow_entities f WHERE f.type='account_profile' AND f.id='profile:'||i.subject AND COALESCE(json_extract(f.data,'$.image'),'')<>'') AS hasPhoto FROM app_identity i WHERE i.id='owner'").first<{hasPhoto:number}>():null
+ ]);
+ let users=memberRows.results as any[];
  if(!u.isAdmin&&u.permissions.serviceAgentId)users=users.filter(r=>{const p=storedAccessPermissions(r.permissions);return !p.serviceAgentId&&p.serviceRoles?.some((x:string)=>['manager','coordinator'].includes(x))&&p.serviceDomains?.some((x:string)=>u.permissions.serviceDomains?.includes(x));});
  if(!u.isAdmin&&u.permissions.salesAgentId){
   await salesScope(u,u.permissions.salesAgentId);
@@ -63,9 +71,19 @@ export async function accountInboxDirectory(u:InboxSession){const me=await inbox
  }
  const photoUrl=(id:string,revision:number)=>'/api/inbox?avatar='+encodeURIComponent(id)+(u.inboxChannel==='direct'?'&channel=direct&v='+revision:'');
  const people=users.map(({id,name,unit,hasPhoto})=>({id,name,unit,avatarUrl:hasPhoto?photoUrl(id,hasPhoto):null}));
- const owner=await db.prepare("SELECT (SELECT f.revision FROM flow_entities f WHERE f.type='account_profile' AND f.id='profile:'||i.subject AND COALESCE(json_extract(f.data,'$.image'),'')<>'') AS hasPhoto FROM app_identity i WHERE i.id='owner'").first<{hasPhoto:number}>();
+
  if(owner)people.unshift({id:'@owner',name:'مدیر سامانه',unit:'مدیریت',avatarUrl:owner.hasPhoto?photoUrl('@owner',owner.hasPhoto):null});
- const positions=(await db.prepare("SELECT * FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1 ORDER BY created,id").all()).results.map(inboxDecode).filter((r:any)=>!u.permissions.serviceAgentId||r.data.members.some((id:string)=>people.some(p=>p.id===id))).map((r:any)=>({id:r.id,name:r.data.name,unit:r.data.unit,members:r.data.members.filter((id:string)=>people.some(p=>p.id===id))}));
+ return people;
+}
+export async function accountInboxDirectory(u:InboxSession){
+ const db=storage();
+ const [me,people,positionRows,assignedRows]=await Promise.all([
+  inboxIdentity(u),readInboxPeople(u),
+  db.prepare("SELECT * FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1 ORDER BY created,id").all(),
+  u.inboxChannel==='direct'?db.prepare("SELECT m.id AS memberId,json_extract(b.value,'$.profileId') AS profileId FROM app_members m JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment' JOIN json_each(a.data,'$.bindings') b WHERE m.status='active'").all():{results:[]}
+ ]);
+ const allowedPeople=new Set(people.map(person=>person.id));
+ const positions=positionRows.results.map(inboxDecode).filter((r:any)=>!u.permissions.serviceAgentId||r.data.members.some((id:string)=>allowedPeople.has(id))).map((r:any)=>({id:r.id,name:r.data.name,unit:r.data.unit,members:r.data.members.filter((id:string)=>allowedPeople.has(id))}));
  const titles=new Map<string,string[]>();
  for(const position of positions)for(const id of position.members){
   const names=titles.get(id)||[];
@@ -74,7 +92,7 @@ export async function accountInboxDirectory(u:InboxSession){const me=await inbox
  if(u.inboxChannel==='direct'){
   const visible=new Set(people.map(person=>person.id));
   const roleNames=new Map(roleProfiles.map(role=>[role.id,role.title]));
-  const assigned=(await db.prepare("SELECT m.id AS memberId,json_extract(b.value,'$.profileId') AS profileId FROM app_members m JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment' JOIN json_each(a.data,'$.bindings') b WHERE m.status='active'").all()).results as {memberId:string;profileId:string}[];
+  const assigned=assignedRows.results as {memberId:string;profileId:string}[];
   for(const {memberId,profileId} of assigned){
    const title=roleNames.get(profileId);
    if(!title||!visible.has(memberId))continue;
@@ -108,7 +126,10 @@ export async function inboxDirectory(u:InboxSession){
  return {me:mailbox.id,mailboxName:mailbox.name,profileTitle:mailbox.profileTitle,people,positions:[]};
 }
 export async function inboxContactAvatar(u:InboxSession,id:string){
- const directory=await inboxDirectory(u);
+ // Use the same directory permission filters but look up only the requested photo.
+ const directory=u.inboxChannel==='direct'&&!u.profileReview&&!u.mailboxRole
+  ?{profileTitle:null,people:(await Promise.all([readInboxPeople(u,id),inboxIdentity(u)]))[0]}
+  :await inboxDirectory(u);
  if(directory.profileTitle||!directory.people.some(p=>p.id===id&&'avatarUrl' in p&&p.avatarUrl))throw new AccessError('عکس مخاطب در دسترس نیست.',404);
  const db=storage();
  const account=id==='@owner'
@@ -149,6 +170,31 @@ export const inboxClosed=(state:string)=>['completed','closed','cancelled'].incl
 export async function inboxState(thread:string,me:string){const row:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='inbox_state'").bind('inbox-state:'+thread+':'+me).first();return row?JSON.parse(row.data):{readRevision:0,snoozeUntil:''};}
 export async function inboxView(t:any,savedState?:any){const state=savedState||await inboxState(t.id,t.me),d=t.data,needsReview=t.isSender&&d.state==='submitted',needsWork=d.kind==='request'&&t.isRecipient&&(!t.responsible||t.canWork)&&!inboxClosed(d.state)&&d.state!=='submitted',unread=state.readRevision<t.revision;
  return {id:t.id,revision:t.revision,created:t.created,updated:t.updated,...d,isSender:t.isSender,isRecipient:t.isRecipient,canWork:t.canWork,responsible:t.responsible,unread,snoozeUntil:state.snoozeUntil,needsReview,overdue:!!d.due&&Date.parse(d.due)<Date.now()&&!inboxClosed(d.state),needsAttention:(!state.snoozeUntil||Date.parse(state.snoozeUntil)<=Date.now())&&(unread||needsReview||needsWork)};}
+// Direct conversations always have two personal addresses. Both state lookups
+// use their exact primary keys, including when a participant has yet to read.
+export async function directInboxList(me:string,channel:'direct'|'history',availabilityOnly:boolean){
+ const roleAddress="(json_extract(t.data,'$.sender') LIKE '@role:%' OR json_extract(t.data,'$.recipientId') LIKE '@role:%')";
+ const where=` WHERE t.type='inbox_thread' AND json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person'
+  AND (json_extract(t.data,'$.sender')=? OR json_extract(t.data,'$.recipientId')=?)
+  AND ${channel==='history'?'':'NOT '}${roleAddress}`;
+ const db=storage();
+ if(availabilityOnly){
+  const found=await db.prepare('SELECT 1 FROM flow_entities t'+where+' LIMIT 1').bind(me,me).first();
+  return {available:!!found,threads:[],limited:false};
+ }
+ const query=`SELECT t.*,own.data AS ownState,COALESCE(json_extract(peer.data,'$.readRevision'),0) AS peerReadRevision FROM flow_entities t
+  LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'
+  LEFT JOIN flow_entities peer ON peer.id='inbox-state:'||t.id||':'||
+   CASE WHEN json_extract(t.data,'$.sender')=? THEN json_extract(t.data,'$.recipientId') ELSE json_extract(t.data,'$.sender') END AND peer.type='inbox_state'`;
+ const rows=(await db.prepare(query+where+' ORDER BY t.updated DESC,t.id LIMIT 301').bind(me,me,me,me).all()).results;
+ const threads=await Promise.all(rows.slice(0,300).map(async row=>{
+  const t=inboxDecode(row),d=t.data,isRecipient=d.recipientId===me;
+  const state=t.ownState?JSON.parse(t.ownState):{readRevision:0,snoozeUntil:''};
+  const thread=await inboxView({...t,me,isSender:d.sender===me,isRecipient,responsible:d.recipientId,canWork:isRecipient},state);
+  return {...thread,peerReadRevision:Number(t.peerReadRevision)};
+ }));
+ return {available:threads.length>0,threads,limited:rows.length>300};
+}
 export async function inboxList(u:InboxSession,requestsOnly=false){
  const me=(await inboxMailbox(u)).id;
  const direct=" AND json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person'";

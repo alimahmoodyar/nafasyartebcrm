@@ -3,7 +3,7 @@ import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
 import {taskRequired as required,taskText as text,validDay} from '@/lib/duties';
-import {requireInboxAccess,prepareInboxCreate,inboxCreateGuards,inboxAccess,inboxAssistantExecution,inboxClosed,inboxDecode,inboxDirectory,inboxContactAvatar,inboxMailbox,checkInboxMailbox,inboxLink,inboxList,inboxState,inboxView} from '@/lib/inbox';
+import {requireInboxAccess,prepareInboxCreate,inboxCreateGuards,inboxAccess,inboxAssistantExecution,inboxClosed,inboxDecode,inboxDirectory,inboxContactAvatar,inboxMailbox,checkInboxMailbox,inboxLink,directInboxList,inboxList,inboxState,inboxView} from '@/lib/inbox';
 import {inboxModes,inboxStates,inboxHelp} from '@/lib/inbox-contract';
 import {inboxReplyGuards,prepareInboxReply} from '@/lib/inbox-reply';
 const json=(x:unknown)=>Response.json(x,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
@@ -11,8 +11,23 @@ const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
 function due(v:any){const s=required(v,40);if(!/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d:00\+03:30$/.test(s)||!validDay(s.slice(0,10))||Date.parse(s)<=Date.now())fail('مهلت آینده با ساعت تهران انتخاب کنید.');return new Date(s).toISOString();}
 export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),id=q.get('thread')||'';if(q.get('view')==='directory')return json(await inboxDirectory(u));
  if(q.has('avatar'))return new Response(await inboxContactAvatar(u,q.get('avatar')||''),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','Vary':'Cookie, Authorization','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}});
- if(id){const t=await inboxAccess(id,u),offset=Math.max(0,Math.min(10000,Number(q.get('offset'))||0)),messages=(await db.prepare("SELECT * FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY created DESC,id DESC LIMIT 51 OFFSET ?").bind(id,offset).all()).results;let link=null;try{link=await inboxLink(u,t.data.link)}catch{}const files=(await db.prepare("SELECT * FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=? ORDER BY created DESC LIMIT 100").bind(id).all()).results.map((r:any)=>{const d=JSON.parse(r.data);delete d.objectKey;return {id:r.id,...d};});const peer=t.data.kind==='message'&&t.data.recipientType==='person'?(t.isSender?t.data.recipientId:t.data.sender):'';const peerReadRevision=peer?(await inboxState(id,peer)).readRevision||0:0;return json({accountId:u.userId,me:t.me,thread:await inboxView(t),peerReadRevision,messages:messages.slice(0,50).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data)})),nextOffset:messages.length>50?offset+50:null,link,files});}
- const d=await inboxList(u);if(u.inboxChannel==='history'&&q.get('view')==='availability')return json({available:d.threads.length>0});const attention=d.threads.filter((t:any)=>t.needsAttention),mailbox=await inboxMailbox(u);return json({accountId:u.userId,me:mailbox.id,...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
+ if(id){
+  const t=await inboxAccess(id,u),offset=Math.max(0,Math.min(10000,Number(q.get('offset'))||0));
+  const peer=t.data.kind==='message'&&t.data.recipientType==='person'?(t.isSender?t.data.recipientId:t.data.sender):'';
+  const [messagePage,fileRows,thread,peerState,link]=await Promise.all([
+   db.prepare("SELECT id,created,data FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY created DESC,id DESC LIMIT 51 OFFSET ?").bind(id,offset).all(),
+   db.prepare("SELECT id,data FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=? ORDER BY created DESC LIMIT 100").bind(id).all(),
+   inboxView(t),peer?inboxState(id,peer):null,inboxLink(u,t.data.link).catch(()=>null)
+  ]);
+  const messages=messagePage.results,files=fileRows.results.map((r:any)=>{const d=JSON.parse(r.data);delete d.objectKey;return {id:r.id,...d};});
+  return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,50).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data)})),nextOffset:messages.length>50?offset+50:null,link,files});
+ }
+ const mailbox=await inboxMailbox(u);
+ const availability=u.inboxChannel==='history'&&q.get('view')==='availability';
+ const direct=u.inboxChannel?await directInboxList(mailbox.id,u.inboxChannel,availability):null;
+ if(availability)return json({available:direct!.available});
+ const d=direct?{threads:direct.threads,limited:direct.limited}:await inboxList(u);
+ const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت صندوق ممکن نشد؛ دوباره تلاش کنید.'},{status:503})}}
 export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();if(!/^[a-f0-9-]{36}$/i.test(id)||!inboxModes[mode])fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);
  if(u.inboxChannel==='history'&&mode!=='read')fail('سوابق صندوق نقش فقط برای مشاهده در دسترس است.',403);

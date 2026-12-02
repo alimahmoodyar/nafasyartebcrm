@@ -9,7 +9,7 @@ import {ConversationAttachments} from './conversation-attachments';
 import './direct-message-reply.css';
 
 type Contact={id:string;name:string;active:boolean;positions?:string[];avatarUrl?:string|null};
-type Thread={id:string;title:string;kind:string;recipientType:string;sender:string;senderName:string;recipientId:string;recipientName:string;isSender:boolean;state:string;updated:string;revision:number;unread:boolean;lastMessage?:string;link?:unknown};
+type Thread={id:string;title:string;kind:string;recipientType:string;sender:string;senderName:string;recipientId:string;recipientName:string;isSender:boolean;state:string;updated:string;revision:number;peerReadRevision?:number;unread:boolean;lastMessage?:string;link?:unknown};
 type Message={id:string;author:string;authorName?:string;created:string;body:string;mode:string;sentRevision?:number;replyTo?:InboxReplyQuote};
 type SendPayload={id:string;body:string;expectedMailbox:string;replyToMessageId?:string} & (
  {mode:'reply';threadId:string;revision:number}|{mode:'create';recipientId:string;recipientType:'person';kind:'message';priority:'normal';title:string});
@@ -58,7 +58,7 @@ export function DirectMessages({workspace=''}:{workspace?:string}={}){
   return()=>abort.abort();
  },[workspace]);
  return <>{available&&<div className="tools"><button type="button" className="btn" onClick={()=>setHistory(value=>!value)}>{history?'بازگشت به پیام‌های مستقیم':'سوابق پیام‌های صندوق نقش'}</button></div>}
- <DirectInbox key={history?'history':'direct'} workspace={workspace} history={history}/></>;
+ <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history}/></>;
 }
 function DirectInbox({workspace,history}:{workspace:string;history:boolean}){
  const route=(path:string)=>history?cartableUrl(directInboxUrl(path,'history'),workspace):directInboxUrl(path);
@@ -95,6 +95,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  const voiceChange=useCallback((active:boolean)=>setVoiceActive(active),[]);
  const uploadOperation=useRef<{file:File;recipient:string;mailbox:string;replyToMessageId?:string;id:string;query:Record<string,string>}|null>(null);
  const composer=useRef<HTMLTextAreaElement>(null),list=useRef<HTMLDivElement>(null),contactRef=useRef(''),operation=useRef(false),refreshVersion=useRef(0);
+ const recent=useRef(new Map<string,Conversation>());
  const detailCache=useRef<Conversation[]>([]);
  detailCache.current=details;
  const conversations=(box?.threads||[]).filter(direct);
@@ -110,7 +111,9 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   if(group)group.push(thread);else grouped.set(id,[thread]);
  }
  const threads=grouped.get(contactId)||[], visible=threads.slice(0,limit);
- const signature=visible.map(t=>t.id+':'+t.revision).join(',');
+ const visibleById=new Map(visible.map(t=>[t.id,t]));
+ const signature=JSON.stringify(visible.map(t=>[t.id,t.revision]));
+ const legacyMailbox=visible.some(t=>t.peerReadRevision===undefined)?box:null;
  const terms=searchKey(query).split(/\s+/).filter(Boolean);
  const ordered=[...contacts.values()].filter(contact=>{
   const label=searchKey([contact.name,...(contact.positions||[])].join(' '));
@@ -126,18 +129,24 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  useEffect(()=>{
   let active=true;
   const failed=(e:Error)=>{if(active)setPeopleError(e.message)};
-  const refreshContacts=()=>{
-   if(!history)void request<{me:string;people:Contact[]}>('/api/inbox?view=directory').then(result=>{
-    if(active){setDirectory(result.people.filter(c=>c.id!==result.me).map(c=>({...c,active:true})));setPeopleError('');}
-   }).catch(failed);
+  const controller=new AbortController();
+  let directoryPending=false,lastDirectoryLoad=0;
+  const refreshContacts=async(force=false)=>{
+   if(history||directoryPending||(!force&&Date.now()-lastDirectoryLoad<60000))return;
+   directoryPending=true;
+   try{
+    const result=await request<{me:string;people:Contact[]}>('/api/inbox?view=directory',{signal:controller.signal});
+    if(active){setDirectory(result.people.filter(c=>c.id!==result.me).map(c=>({...c,active:true})));setPeopleError('');lastDirectoryLoad=Date.now();}
+   }catch(e){if(active)failed(e as Error)}finally{directoryPending=false}
   };
-  const wake=()=>{if(!document.hidden){void refresh().catch(()=>{});refreshContacts();}};
+  const photoChanged=()=>{lastDirectoryLoad=0;void refreshContacts(true)};
+  const wake=()=>{if(!document.hidden){void refresh().catch(()=>{});void refreshContacts();}};
   wake();
   window.addEventListener('focus',wake);
-  window.addEventListener('nafasyar-profile-photo-changed',refreshContacts);
+  window.addEventListener('nafasyar-profile-photo-changed',photoChanged);
   document.addEventListener('visibilitychange',wake);
   const timer=setInterval(wake,15000);
-  return()=>{active=false;refreshVersion.current++;clearInterval(timer);window.removeEventListener('focus',wake);window.removeEventListener('nafasyar-profile-photo-changed',refreshContacts);document.removeEventListener('visibilitychange',wake)};
+  return()=>{active=false;controller.abort();refreshVersion.current++;clearInterval(timer);window.removeEventListener('focus',wake);window.removeEventListener('nafasyar-profile-photo-changed',photoChanged);document.removeEventListener('visibilitychange',wake)};
  },[retryVersion]);
  // Hold one request for the visible conversation. Its cursor survives lost
  // responses and server restarts, including the first message between two people.
@@ -179,39 +188,48 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  },[history,box?.me,contactId]);
  useEffect(()=>{
   let active=true;
-  if(!visible.length){setLoading(false);return;}
-  setLoading(true);
-  const cached=new Map(detailCache.current.filter(d=>d.me===box?.me).map(d=>[d.thread.id,d]));
-  const changed=visible.filter(t=>cached.get(t.id)?.thread.revision!==t.revision);
-  // A new message changes only its own thread. Unchanged polls also check read receipts.
-  const toLoad=changed.length?changed:visible;
+  const me=box?.me;
+  if(!visible.length||!me){setDetails([]);setLoading(false);return;}
   const controller=new AbortController();
-  void Promise.allSettled(toLoad.map(t=>request<Conversation>('/api/inbox?thread='+encodeURIComponent(t.id),{signal:controller.signal}))).then(responses=>{
-   if(!active)return;
-   const failure=responses.find(response=>response.status==='rejected');
-   setThreadError(failure?.status==='rejected'?failure.reason.message:'');
-   const result=responses.flatMap(response=>response.status==='fulfilled'?[response.value]:[]);
-   const fetched=new Map(result.map(d=>[d.thread.id,d]));
-   setDetails(previous=>visible.map(t=>{
-    const next=fetched.get(t.id);
-    if(!next)return previous.find(item=>item.thread.id===t.id)||cached.get(t.id);
-    const old=previous.find(item=>item.thread.id===next.thread.id);
-    if(!old||old.messages.length<=50)return next;
-    const merged=new Map([...old.messages,...next.messages].map(message=>[message.id,message]));
-    return {...next,messages:[...merged.values()],nextOffset:old.nextOffset===null?null:old.nextOffset+Math.max(0,next.thread.revision-old.thread.revision)};
-   }).filter((item):item is Conversation=>item!==undefined));
-   const received=new Set(result.flatMap(d=>d.messages.map(m=>m.id)));
+  const key=(id:string)=>JSON.stringify([me,id]);
+  const current=new Map(detailCache.current.filter(d=>d.me===me).map(d=>[d.thread.id,d]));
+  const cached=(t:Thread)=>current.get(t.id)||recent.current.get(key(t.id));
+  const pending=visible.filter(t=>legacyMailbox||cached(t)?.thread.revision!==t.revision);
+  const known=visible.flatMap(t=>cached(t)||[]);
+  setDetails(known);setLoading(pending.length>0);setThreadError('');
+  if(!pending.length)return;
+  void Promise.allSettled(pending.map(async t=>{
+   const next=await request<Conversation>('/api/inbox?thread='+encodeURIComponent(t.id),{signal:controller.signal});
+   if(!active||next.me!==me||next.thread.id!==t.id)return;
+   recent.current.delete(key(t.id));
+   recent.current.set(key(t.id),next);
+   if(recent.current.size>32)recent.current.delete(recent.current.keys().next().value!);
+   setDetails(previous=>{
+    const old=previous.find(d=>d.me===me&&d.thread.id===t.id);
+    let value=next;
+    if(old&&old.messages.length>50){
+     const merged=new Map([...old.messages,...next.messages].map(m=>[m.id,m]));
+     value={...next,messages:[...merged.values()],nextOffset:old.nextOffset===null?null:old.nextOffset+Math.max(0,next.thread.revision-old.thread.revision)};
+    }
+    return [...previous.filter(d=>d.thread.id!==t.id),value];
+   });
+   const received=new Set(next.messages.map(m=>m.id));
    setOutgoing(previous=>previous.filter(row=>!received.has('inbox-msg:'+row.payload.id)));
-  }).catch(e=>{if(active)setThreadError(e.message)}).finally(()=>{if(active)setLoading(false)});
+  })).then(results=>{
+   if(!active)return;
+   const failure=results.find(r=>r.status==='rejected');
+   if(failure?.status==='rejected')setThreadError(failure.reason.message);
+   setLoading(false);
+  });
   return()=>{active=false;controller.abort()};
- },[contactId,signature,box,retryVersion]);
+ },[contactId,signature,box?.me,legacyMailbox,retryVersion]);
  // A receipt belongs to a message rendered in the visible conversation.
  // Filtering messages, switching contacts or hiding the tab must not mark it seen.
  const pendingReads=useRef(new Set<string>());
  useEffect(()=>{
   if(archiveOpen||!list.current||!contactId||!box?.me)return;
   const root=list.current;
-  const unread=new Map(details.filter(d=>d.me===box.me&&peer(d.thread)===contactId&&d.thread.unread)
+  const unread=new Map(details.filter(d=>d.me===box.me&&peer(d.thread)===contactId&&(visibleById.get(d.thread.id)?.unread??d.thread.unread))
    .map(d=>[d.thread.id,d]));
   if(!unread.size)return;
   const observer=new IntersectionObserver(entries=>{
@@ -231,13 +249,13 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   },{root});
   root.querySelectorAll<HTMLElement>('[data-read-thread]').forEach(element=>observer.observe(element));
   return()=>observer.disconnect();
- },[details,contactId,box?.me,messageQuery,archiveOpen]);
+ },[details,contactId,box,messageQuery,archiveOpen]);
  function select(id:string){
   if(contactRef.current===id)return;
   contactRef.current=id;setThreadError('');setArchiveOpen(false);
   setMessageQuery('');setShowSearch(false);setVoiceActive(false);setContactId(id);setBody('');setReplyTo(null);setDetails([]);setLimit(8);setError('');
  }
- const timeline=details.flatMap(d=>d.messages.map(m=>({m,d}))).sort((a,b)=>a.m.created.localeCompare(b.m.created)||a.m.id.localeCompare(b.m.id));
+ const timeline=details.filter(d=>d.me===box?.me&&visibleById.has(d.thread.id)).flatMap(d=>d.messages.map(m=>({m,d}))).sort((a,b)=>a.m.created.localeCompare(b.m.created)||a.m.id.localeCompare(b.m.id));
  const shownTimeline=messageQuery.trim()?timeline.filter(({m,d})=>searchKey(m.body+' '+(d.files.find(f=>m.id==='inbox-upload:'+f.id)?.filename||'')).includes(searchKey(messageQuery))):timeline;
  const localRows=outgoing.filter(row=>row.payload.expectedMailbox===box?.me&&row.recipient===contactId&&
   !timeline.some(({m})=>m.id==='inbox-msg:'+row.payload.id)&&searchKey(row.payload.body).includes(searchKey(messageQuery)));
@@ -354,7 +372,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
       {loading&&!timeline.length&&!localRows.length&&<p role="status">در حال دریافت پیام‌ها…</p>}
       {!loading&&!!box&&!threadError&&!listError&&(!threads.length||details.length>0)&&!timeline.length&&!localRows.length&&<p className="empty">هنوز پیامی در این گفت‌وگو نیست.</p>}
       {shownTimeline.map(({m,d},i)=>{
-       const own=m.author===d.me,day=formatDate(m.created),read=d.peerReadRevision>=(m.sentRevision??d.thread.revision);
+       const own=m.author===d.me,day=formatDate(m.created),read=Math.max(d.peerReadRevision,visibleById.get(d.thread.id)?.peerReadRevision??0)>=(m.sentRevision??d.thread.revision);
        const file=m.mode==='attachment'?d.files.find(f=>m.id==='inbox-upload:'+f.id):null;
        const canReply=!history&&contact.active&&inboxQuotableThread(d.thread)&&inboxQuotableMessage(m.mode);
        return <div data-pair-row={JSON.stringify(m.id)} key={m.id} className={'direct-chat-row'+(own?' own':'')}>

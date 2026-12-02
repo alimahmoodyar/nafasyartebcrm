@@ -1,6 +1,7 @@
 'use client';
 
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
+import {activationRequestId,boardDigits,boardCodeError} from '@/lib/activation-input';
 import {ChartNoAxesCombined,KeyRound} from 'lucide-react';
 import {formatDateTime,formatDate,isIsoDay,latinDigits} from '@/lib/persian-date';
 import {legacyCorrectionMonths,phoneCustomerFields,type PhoneActivationCustomer,type PhoneActivationDevice,type PhoneActivationProduct,type PhoneActivationPurpose,type PhoneActivationResult} from '@/lib/phone-activation-contract';
@@ -12,7 +13,6 @@ import {SolarDate} from './solar-date';
 type Lookup={accountId:string;device:PhoneActivationDevice;snapshot:string;today:string;linkedProductId:string};
 const serialKey=(value:string)=>latinDigits(value).trim().toUpperCase();
 const validSerial=(value:string)=>/^[A-Z0-9][A-Z0-9._/-]{0,159}$/.test(value);
-const digitsOnly=(value:string)=>/^[0-9]{10}$/.test(value);
 
 class ActivationRequestError extends Error{
  constructor(message:string,readonly status:number){super(message);}
@@ -50,6 +50,7 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
  const pending=useRef<{key:string;id:string}|null>(null),lock=useRef(false);
  const activeLookup=useRef<AbortController|null>(null);
  const resultPanel=useRef<HTMLDivElement|null>(null);
+ const codeError=boardCodeError(code);
  const normalized=serialKey(serial),isSerialValid=validSerial(normalized);
  const lookup=found?.accountId===accountId&&found.purpose===purpose&&found.device.serial===normalized?found:null;
  const device=lookup?.device;
@@ -119,12 +120,12 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
 
  async function submit(event:FormEvent){
   event.preventDefault();
-  if(!lookup||!canSubmit||!digitsOnly(code)||result||lock.current)return;
+  if(!lookup||!canSubmit||!!codeError||result||lock.current)return;
   lock.current=true;setBusy(true);resetResult();
   try{
    const draft={serial:lookup.device.serial,purpose,deviceCode:code,snapshot:lookup.snapshot,...(showActivationForm?{customer,productId}:{}),...(canCorrect?{warrantyStartDay}:{})};
    const key=JSON.stringify(draft);
-   if(pending.current?.key!==key)pending.current={key,id:crypto.randomUUID()};
+   if(pending.current?.key!==key)pending.current={key,id:activationRequestId()};
    const issued=await request<PhoneActivationResult>(accountId,'',{method:'POST',body:JSON.stringify({...draft,confirmed:true,id:pending.current.id})});
    const newEntry={purpose,at:issued.at,actorName:issued.actorName,reference:''};
    setFound(current=>current&&({...current,device:{...current.device,history:[newEntry,...current.device.history].slice(0,20)}}));
@@ -154,12 +155,13 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
    <fieldset disabled={busy}>
     <div className="phone-activation-fields">
      <label className="field">کد ۱۰رقمی نمایشگر *
-      <input dir="ltr" inputMode="numeric" autoComplete="off" required maxLength={10} pattern="[0-9]{10}" value={code}
+      <input dir="ltr" inputMode="numeric" autoComplete="off" required maxLength={80} pattern="[0-9]{10}" aria-describedby={code&&codeError?'board-code-help':undefined} value={code}
        onChange={event=>{
-        setCode(latinDigits(event.target.value));
+        setCode(boardDigits(event.target.value));
         if(result)refreshLookup();
         resetResult();
        }}/>
+      {code&&codeError&&<small id="board-code-help">{codeError}</small>}
      </label>
      <label className="field">سریال روی بدنهٔ دستگاه *
       <input dir="ltr" autoComplete="off" required maxLength={160} value={serial} onChange={event=>{
@@ -226,7 +228,7 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
 
     {(error||lookupError)&&<p role="alert" className="notice error">{error||lookupError}</p>}
     <div className="phone-activation-actions">
-     {!result&&<button type="submit" className="btn primary" disabled={busy||!canSubmit||!digitsOnly(code)}>
+     {!result&&<button type="submit" className="btn primary" disabled={busy||!canSubmit||!!codeError}>
       <KeyRound size={18} aria-hidden="true"/> تولید کد پنج‌رقمی
      </button>}
      {(lookupError||stale)&&<button type="button" className="btn" onClick={refreshLookup}>بررسی دوبارهٔ سریال</button>}

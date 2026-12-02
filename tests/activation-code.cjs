@@ -112,6 +112,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal((await writePhone(actors[1],draft(existing,'board',{deviceCode:'0054890837'}))).status,400,'current legacy digit policy remains in effect');
  const board=await writePhone(actors[1],draft(existing,'board',{reference:'آزمایش برد'}));
  assert.equal(board.status,200,JSON.stringify(board));
+ assert.equal(board.data.activationCode,algorithm.generateActivationCode('1230123456'));
  assert.equal(board.data.first,false);
  assert.deepEqual(sql.prepare('SELECT * FROM service_activations WHERE serial=?').get(serial),prior);
  assert.deepEqual((await readPhone(actors[1],serial,'board')).data.device.customer,{});

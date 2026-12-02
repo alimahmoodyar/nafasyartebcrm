@@ -55,7 +55,7 @@ function load(file){
  const source=fs.readFileSync(path.join(root,file),'utf8');
  const compilerOptions={jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022};
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions}).outputText,{
-  exports,AbortController,URLSearchParams,Intl,crypto:globalThis.crypto,fetch:fetchFixture,requestAnimationFrame:fn=>fn(),
+  exports,AbortController,URLSearchParams,Intl,crypto:{getRandomValues:array=>globalThis.crypto.getRandomValues(array)},fetch:fetchFixture,requestAnimationFrame:fn=>fn(),
   setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn),
   require(name){
    if(name==='react')return hooks;
@@ -125,8 +125,15 @@ const send=()=>nodes().find(node=>node.type==='form').props.onSubmit({preventDef
  update(input('نوع درخواست'),'board');
  await settleLookup();
  assert.equal(input('کد ۱۰رقمی').props.value,'0010123456');
+ update(input('کد ۱۰رقمی'),'۰۰۱۹۱۲۳۴۵۶');
+ assert.ok(nodes().find(n=>n.props.id==='board-code-help').props.children.includes('رقم چهارم'));
+ await send();assert.equal(posts.length,1);
+ update(input('کد ۱۰رقمی'),'‏۰۰۱۰۱ - ٢٣٤٥٦');
+ assert.equal(input('کد ۱۰رقمی').props.value,'0010123456');
  await send();
  assert.equal(posts[1].purpose,'board');
+ assert.match(posts[1].id,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+ assert.ok(nodes().some(n=>n.type==='strong'&&n.props.children==='04726'));
  assert.equal('customer' in posts[1],false);
 
  update(input('نوع درخواست'),'activate');
@@ -168,5 +175,5 @@ const send=()=>nodes().find(node=>node.type==='form').props.onSubmit({preventDef
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 function inputFrom(elements,label){
- return elements.find(node=>node.type==='label'&&String(node.props.children[0]).includes(label)).props.children.at(-1);
+ return elements.find(node=>node.type==='label'&&String(node.props.children[0]).includes(label)).props.children.find(child=>child?.type==='input'||child?.type==='select');
 }

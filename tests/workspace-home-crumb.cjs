@@ -4,7 +4,7 @@ const path = require('node:path');
 const ts = require('typescript');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../app/page.tsx'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../app/company-workspace.tsx'), 'utf8');
 const page = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const handlers = [];
 let homeButton;
@@ -26,7 +26,7 @@ for (const [tab, identity, destination, target] of [
   const state = {};
   const context = {tab,identity,workTarget:'',warehouseRoleWorkspace:false,warehouseRolePage:false,warehouseHistory:{current:[]},navigationHistory:{current:[{section:'home',target:''},{section:'warehouse',target:'stock'}]},visibleSections:[],
     sectionDestination:(user,section,target)=>({section,target}),window:{dispatchEvent(){}},CustomEvent:class {}};
-  for (const key of ['Tab','WorkTarget','EmployeeWorkspace','WarehouseMenu','AssistantWorkspace','Selected','Form','BreadcrumbSegments','Query','Filter','BatchScanPage']) {
+  for (const key of ['HospitalCartableRestore','Tab','WorkTarget','EmployeeWorkspace','WarehouseMenu','AssistantWorkspace','Selected','Form','BreadcrumbSegments','Query','Filter','BatchScanPage']) {
     context['set'+key] = value => { state[key] = typeof value === 'function' ? value(null) : value; };
   }
   vm.runInNewContext(script, context);
@@ -55,7 +55,7 @@ for (const [origin, identity, homeTarget] of [
     context.setTab=value=>{context.tab=value;context.warehouseRolePage=!['home','role-testing'].includes(value)};
     context.setWorkTarget=value=>{context.workTarget=value};
     context.setWarehouseMenu=value=>{context.warehouseMenu=value};
-    for (const key of ['AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
+    for (const key of ['HospitalCartableRestore','AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
     vm.createContext(context);
     vm.runInContext(centralScript,context);
     vm.runInContext('navigate("warehouse","first");navigate("warehouse","nested");navigate("routine-production","count");',context);
@@ -84,7 +84,7 @@ for (const identity of [{userId:'foreign-user'}, {isAdmin:true,profileReview:{id
     };
     context.setTab=value=>{context.tab=value};
     context.setWorkTarget=value=>{context.workTarget=value};
-    for (const key of ['AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
+    for (const key of ['HospitalCartableRestore','AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
     vm.runInNewContext(centralScript,context);
     assert.equal(context.navigate('sourcing','foreign:CASE-EXAMPLE'),true);
     context.goBack();
@@ -106,7 +106,7 @@ for (const [origin, identity, target] of [
   };
   context.setTab=value=>{context.tab=value};
   context.setWorkTarget=value=>{context.workTarget=value};
-  for(const key of ['AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
+  for(const key of ['HospitalCartableRestore','AssistantWorkspace','BreadcrumbSegments','Query','Filter','BatchScanPage']) context['set'+key]=()=>{};
   vm.runInNewContext(centralScript,context);
   context.navigate('sales','sales-view:profiles');
   context.navigate('sales','sales-view:orders');

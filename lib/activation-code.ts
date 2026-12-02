@@ -1,10 +1,10 @@
+import {boardCodeError} from './activation-input';
 // Server only: compatibility with Activation.vb GenerateActivationCode(..., True).
 // The tenth digit is deliberately discarded by the original algorithm.
 export function normalizeActivationInput(value:unknown):string {
  if(typeof value!=='string')throw new Error('کد دستگاه باید متن ۱۰رقمی باشد.');
- const code=value.trim().replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)-(c>='۰'?1776:1632)));
- if(!/^[0-9]{10}$/.test(code))throw new Error('کد نمایش‌داده‌شده روی دستگاه را دقیقاً با ۱۰ رقم وارد کنید.');
- if(!/[0-3]/.test(code[3]))throw new Error('رقم چهارم کد دستگاه باید صفر، یک، دو یا سه باشد.');
+ const code=value.trim().replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>='۰'?0x6f0:0x660))),error=boardCodeError(code);
+ if(error)throw new Error(error);
  return code;
 }
 export function generateActivationCode(value:unknown):string {

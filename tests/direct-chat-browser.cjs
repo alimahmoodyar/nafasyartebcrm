@@ -38,7 +38,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',positions:['کارشناس فروش']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
  else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:[...messages],nextOffset:null,peerReadRevision,files:[]};}
- else data={me:'alice',threads:[{...thread},...(newThread?[newThread]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
+ else data={me:'alice',threads:[{...thread,peerReadRevision},...(newThread?[{...newThread,peerReadRevision:0}]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 let mediaCalls=0;Object.defineProperty(navigator,'mediaDevices',{value:{async getUserMedia(options:any){if(options.audio!==true||options.video!==false)throw Error('wrong media request');mediaCalls++;const context=new AudioContext(),oscillator=context.createOscillator(),target=context.createMediaStreamDestination();oscillator.frequency.value=440;oscillator.connect(target);oscillator.start();target.stream.getAudioTracks()[0].addEventListener('ended',()=>{oscillator.stop();void context.close()},{once:true});return target.stream;}}});
 createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sleep=(ms=20)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<150;i++){const v=test();if(v)return v;await sleep(30);}throw Error('UI wait timed out')},check=(ok:any,msg:string)=>{if(!ok)throw Error(msg)},contact=()=>Array.from(document.querySelectorAll('button[data-pair-item]')).find((b:any)=>b.getAttribute('data-pair-item')==='["bob"]') as HTMLButtonElement,click=(q:string)=>{const b=document.querySelector(q) as HTMLButtonElement;if(!b)throw Error('Missing '+q);b.click();};
 (async()=>{await sleep(250);await wait(contact);check(mediaCalls===0,'microphone started without click');contact().click();await wait(()=>document.querySelector('textarea'));const alert=await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('502'));check(alert&&!document.querySelector('.inbox-messages')?.textContent?.includes('هنوز پیامی'),'failed history must not be reported empty');failHistory=false;click('[role=alert] button');await wait(()=>!document.querySelector('[role=alert]')&&document.querySelector('[data-pair-row]'));const textarea=document.querySelector('textarea') as HTMLTextAreaElement,send=document.querySelector('[aria-label="ارسال پیام"]') as HTMLElement,list=document.querySelector('.direct-chat>.inbox-list') as HTMLElement,conversation=document.querySelector('.inbox-conversation') as HTMLElement;const layout={width:innerWidth,height:innerHeight,list:list.getBoundingClientRect().toJSON(),conversation:conversation.getBoundingClientRect().toJSON(),send:send.getBoundingClientRect().toJSON(),textarea:textarea.getBoundingClientRect().toJSON()};check(layout.send.left>=layout.textarea.right-1,'send icon is not right of text field');if(innerWidth>760)check(layout.list.right<=layout.conversation.left+1,'contacts must be LEFT of conversation');else{check(getComputedStyle(list).display==='none','mobile contacts must hide after selection');check(Math.abs(layout.conversation.width-innerWidth)<2&&layout.conversation.top<3,'mobile conversation must fill screen');}
@@ -53,8 +53,12 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  releaseDetail!();await wait(()=>document.querySelector('[data-pair-row] p')&&[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
  check([...document.querySelectorAll('.inbox-message p')].filter(p=>p.textContent==='پیام آزمایشی رابط').length===1,'confirmed echo must be deduplicated');
  check(receipt()?.dataset.state==='sent','reading a previous revision must not turn a newer message blue');
- peerReadRevision=thread.revision;notifyPeer();
+ const countDetails=()=>calls.filter(c=>c.method==='GET'&&new URL(c.url).searchParams.has('thread')).length;
+ const countDirectory=()=>calls.filter(c=>new URL(c.url).searchParams.get('view')==='directory').length;
+ const previousDetails=countDetails(),previousDirectory=countDirectory();
+ window.dispatchEvent(new Event('focus'));peerReadRevision=thread.revision;notifyPeer();
  await wait(()=>receipt()?.dataset.state==='read');
+ check(countDetails()===previousDetails&&countDirectory()===previousDirectory,'focus and read receipts must not download unchanged contacts or message history');
  check(receipt()?.querySelector('svg.lucide-check-check')&&getComputedStyle(receipt()!).color==='rgb(8, 118, 201)','two blue ticks only with the recipient read receipt');
  check(![...document.querySelectorAll('.inbox-message:not(.own)')].some(el=>el.querySelector('.direct-message-receipt')),'incoming messages have no sender ticks');
  click('[aria-label="جست‌وجو در پیام‌ها"]');
@@ -98,6 +102,9 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  await wait(()=>!(document.querySelector('[aria-label="ارسال پیام"]') as HTMLButtonElement).disabled);click('[aria-label="ارسال پیام"]');
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='شروع گفتگوی جدید'));
  check([...document.querySelectorAll('.inbox-message p')].length===1,'new conversation reconciles once without leaking messages from previous contact');
+ const priorRequests=countDetails();contact().click();
+ await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
+ check(countDetails()===priorRequests,'returning to unchanged conversation reuses message history');
  const work=document.createElement('section');document.body.append(work);
  createRoot(work).render(<><input aria-label="نمونه کار" defaultValue="یادداشت ناتمام"/><MessengerLauncher workspace=""/></>);
  const launch=await wait(()=>work.querySelector('.workspace-messenger') as HTMLButtonElement);
