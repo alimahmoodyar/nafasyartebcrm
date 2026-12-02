@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" fill="none">
+<title>پیام‌رسان هم‌نفس</title>
+<defs>
+  <linearGradient id="shell" x1="20" y1="8" x2="70" y2="84" gradientUnits="userSpaceOnUse"><stop stop-color="#6560E9"/><stop offset=".46" stop-color="#3C409F"/><stop offset="1" stop-color="#172952"/></linearGradient>
+  <linearGradient id="rim" x1="19" y1="10" x2="84" y2="75" gradientUnits="userSpaceOnUse"><stop stop-color="#C3C0FF"/><stop offset=".55" stop-color="#797AD3"/><stop offset="1" stop-color="#5360A5"/></linearGradient>
+  <linearGradient id="signal" x1="27" y1="49" x2="70" y2="35" gradientUnits="userSpaceOnUse"><stop stop-color="#A3FFF1"/><stop offset="1" stop-color="#46E2D9"/></linearGradient>
+</defs>
+<path d="M32 13h33c15 0 23 10 23 24v13c0 15-9 24-23 24H46L27 87c-3 2-6 0-5-3l2-12C14 69 9 62 9 50V36c0-14 8-23 23-23Z" fill="#192854"/>
+<path d="M32 10h33c14 0 22 9 22 23v14c0 15-8 23-23 23H45L26 83q-4 3-3-2l2-13C14 65 9 59 9 47V33c0-14 8-23 23-23Z" fill="url(#shell)" stroke="url(#rim)" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M16 33c0-10 5-16 16-16h15" stroke="#C8C9FF" opacity=".48" stroke-width="1.4" stroke-linecap="round"/>
+<path d="M27 33h23" stroke="white" stroke-width="6" stroke-linecap="round"/>
+<path d="M27 47h22l12-12h5" stroke="url(#signal)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="68" cy="35" r="5.3" fill="#81F8E8"/><circle cx="68" cy="35" r="2" fill="#204664"/>
+</svg>

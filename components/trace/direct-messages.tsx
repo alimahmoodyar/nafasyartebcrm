@@ -62,8 +62,19 @@ export function DirectMessages({workspace=''}:{workspace?:string}={}){
 function DirectInbox({workspace,history}:{workspace:string;history:boolean}){
  const route=(path:string)=>history?cartableUrl(directInboxUrl(path,'history'),workspace):directInboxUrl(path);
  async function request<T>(url:string,options?:RequestInit):Promise<T>{
- const response=await fetch(route(url),{cache:'no-store',...options});
- const result:unknown=await response.json();
+ const label=url.includes('view=directory')?'فهرست مخاطب‌ها':url.includes('?thread=')&&!options?.method?'سابقهٔ گفتگو':'صندوق پیام';
+ const headers=new Headers(options?.headers);
+ headers.set('Accept','application/json');
+ let response:Response;
+ try{response=await fetch(route(url),{cache:'no-store',...options,headers});}
+ catch(e){if(options?.signal?.aborted)throw e;throw Error('ارتباط با سرور برای دریافت پاسخ «'+label+'» برقرار نشد.');}
+ let result:unknown;
+ try{result=await response.json();}
+ catch{
+  const path=response.url?new URL(response.url).pathname:'';
+  const signIn=response.status===401||response.redirected&&/login|sign.?in|auth/i.test(path);
+  throw Object.assign(Error(signIn?'برای ادامهٔ پیام‌رسان دوباره وارد حساب شوید.':'پاسخ سرور برای «'+label+'» قابل خواندن نیست (HTTP '+response.status+').'),{status:response.status});
+ }
  if(!response.ok){
   const message=result&&typeof result==='object'&&'error' in result&&typeof result.error==='string'?result.error:'';
   throw Object.assign(Error(message||'ارتباط با صندوق پیام انجام نشد.'),{status:response.status});
@@ -74,6 +85,8 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
 
 
  const [box,setBox]=useState<Mailbox|null>(null),[directory,setDirectory]=useState<Contact[]>([]),[contactId,setContactId]=useState(''),[query,setQuery]=useState(''),[body,setBody]=useState(''),[details,setDetails]=useState<Conversation[]>([]),[limit,setLimit]=useState(8),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
+ const [listError,setListError]=useState(''),[peopleError,setPeopleError]=useState(''),[threadError,setThreadError]=useState('');
+ const [retryVersion,setRetryVersion]=useState(0);
  const [voiceActive,setVoiceActive]=useState(false),[messageQuery,setMessageQuery]=useState(''),[showSearch,setShowSearch]=useState(false);
  const [outgoing,setOutgoing]=useState<Outgoing[]>([]);
  const [replyTo,setReplyTo]=useState<InboxReplyQuote|null>(null);
@@ -103,25 +116,65 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  }).sort((a,b)=>(grouped.get(b.id)?.[0]?.updated||'').localeCompare(grouped.get(a.id)?.[0]?.updated||'')||a.name.localeCompare(b.name,'fa'));
  async function refresh(){
   const version=++refreshVersion.current;
-  const result=await request<Mailbox>('/api/inbox');
-  if(version===refreshVersion.current)setBox(result);
+  try{
+   const result=await request<Mailbox>('/api/inbox');
+   if(version===refreshVersion.current){setBox(result);setListError('');}
+  }catch(e){if(version===refreshVersion.current)setListError((e as Error).message);throw e;}
  }
  useEffect(()=>{
   let active=true;
-  const failed=(e:Error)=>{if(active)setError(e.message)};
+  const failed=(e:Error)=>{if(active)setPeopleError(e.message)};
   const refreshContacts=()=>{
    if(!history)void request<{me:string;people:Contact[]}>('/api/inbox?view=directory').then(result=>{
-    if(active)setDirectory(result.people.filter(c=>c.id!==result.me).map(c=>({...c,active:true})));
+    if(active){setDirectory(result.people.filter(c=>c.id!==result.me).map(c=>({...c,active:true})));setPeopleError('');}
    }).catch(failed);
   };
-  const wake=()=>{if(!document.hidden){void refresh().catch(failed);refreshContacts();}};
+  const wake=()=>{if(!document.hidden){void refresh().catch(()=>{});refreshContacts();}};
   wake();
   window.addEventListener('focus',wake);
   window.addEventListener('nafasyar-profile-photo-changed',refreshContacts);
   document.addEventListener('visibilitychange',wake);
   const timer=setInterval(wake,15000);
   return()=>{active=false;refreshVersion.current++;clearInterval(timer);window.removeEventListener('focus',wake);window.removeEventListener('nafasyar-profile-photo-changed',refreshContacts);document.removeEventListener('visibilitychange',wake)};
- },[]);
+ },[retryVersion]);
+ // Hold one request for the visible conversation. Its cursor survives lost
+ // responses and server restarts, including the first message between two people.
+ useEffect(()=>{
+  if(history||!contactId||!box?.me)return;
+  const mailbox=box.me;
+  let controller:AbortController|null=null;
+  let retry:ReturnType<typeof setTimeout>;
+  async function listen(signal:AbortSignal){
+   let cursor=-1;
+   while(!signal.aborted){
+    const params=new URLSearchParams({mailbox,peer:contactId,cursor:String(cursor)});
+    try{
+     const result=await request<{cursor:number}>('/api/inbox/live?'+params,{signal});
+     if(signal.aborted)return;
+     if(!Number.isSafeInteger(result.cursor)||result.cursor<0)throw Error('Invalid chat cursor');
+     if(result.cursor!==cursor)await refresh();
+     cursor=result.cursor;
+    }catch{
+     if(!signal.aborted)retry=setTimeout(start,1500);
+     return;
+    }
+   }
+  }
+  function start(){
+   clearTimeout(retry);
+   controller?.abort();
+   if(document.hidden)return;
+   controller=new AbortController();
+   void listen(controller.signal);
+  }
+  start();
+  document.addEventListener('visibilitychange',start);
+  return()=>{
+   clearTimeout(retry);
+   controller?.abort();
+   document.removeEventListener('visibilitychange',start);
+  };
+ },[history,box?.me,contactId]);
  useEffect(()=>{
   let active=true;
   if(!visible.length){setLoading(false);return;}
@@ -131,33 +184,55 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   // A new message changes only its own thread. Unchanged polls also check read receipts.
   const toLoad=changed.length?changed:visible;
   const controller=new AbortController();
-  void Promise.all(toLoad.map(t=>request<Conversation>('/api/inbox?thread='+encodeURIComponent(t.id),{signal:controller.signal}))).then(async result=>{
+  void Promise.allSettled(toLoad.map(t=>request<Conversation>('/api/inbox?thread='+encodeURIComponent(t.id),{signal:controller.signal}))).then(responses=>{
    if(!active)return;
+   const failure=responses.find(response=>response.status==='rejected');
+   setThreadError(failure?.status==='rejected'?failure.reason.message:'');
+   const result=responses.flatMap(response=>response.status==='fulfilled'?[response.value]:[]);
    const fetched=new Map(result.map(d=>[d.thread.id,d]));
    setDetails(previous=>visible.map(t=>{
     const next=fetched.get(t.id);
-    if(!next)return previous.find(item=>item.thread.id===t.id)||cached.get(t.id)!;
+    if(!next)return previous.find(item=>item.thread.id===t.id)||cached.get(t.id);
     const old=previous.find(item=>item.thread.id===next.thread.id);
     if(!old||old.messages.length<=50)return next;
     const merged=new Map([...old.messages,...next.messages].map(message=>[message.id,message]));
     return {...next,messages:[...merged.values()],nextOffset:old.nextOffset===null?null:old.nextOffset+Math.max(0,next.thread.revision-old.thread.revision)};
-   }));
+   }).filter((item):item is Conversation=>item!==undefined));
    const received=new Set(result.flatMap(d=>d.messages.map(m=>m.id)));
    setOutgoing(previous=>previous.filter(row=>!received.has('inbox-msg:'+row.payload.id)));
-   const unread=result.filter(d=>d.thread.unread);
-   if(!document.hidden&&unread.length){
-    await Promise.all(unread.map(d=>post({id:crypto.randomUUID(),mode:'read',threadId:d.thread.id,revision:d.thread.revision,expectedMailbox:d.me})));
-    if(active){
-     window.dispatchEvent(new Event('nafasyar-tasks-changed'));
-     await refresh();
-    }
-   }
-  }).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});
+  }).catch(e=>{if(active)setThreadError(e.message)}).finally(()=>{if(active)setLoading(false)});
   return()=>{active=false;controller.abort()};
- },[contactId,signature,box]);
+ },[contactId,signature,box,retryVersion]);
+ // A receipt belongs to a message rendered in the visible conversation.
+ // Filtering messages, switching contacts or hiding the tab must not mark it seen.
+ const pendingReads=useRef(new Set<string>());
+ useEffect(()=>{
+  if(!list.current||!contactId||!box?.me)return;
+  const root=list.current;
+  const unread=new Map(details.filter(d=>d.me===box.me&&peer(d.thread)===contactId&&d.thread.unread)
+   .map(d=>[d.thread.id,d]));
+  if(!unread.size)return;
+  const observer=new IntersectionObserver(entries=>{
+   for(const entry of entries){
+    if(!entry.isIntersecting||document.hidden||contactRef.current!==contactId)continue;
+    const element=entry.target as HTMLElement;
+    const d=unread.get(element.dataset.readThread||'');
+    if(!d)continue;
+    const key=JSON.stringify([d.me,d.thread.id,d.thread.revision]);
+    if(pendingReads.current.has(key))continue;
+    pendingReads.current.add(key);
+    observer.unobserve(element);
+    void post({id:crypto.randomUUID(),mode:'read',threadId:d.thread.id,revision:d.thread.revision,expectedMailbox:d.me})
+     .then(()=>{window.dispatchEvent(new Event('nafasyar-tasks-changed'));return refresh();})
+     .catch(()=>{}).finally(()=>pendingReads.current.delete(key));
+   }
+  },{root});
+  root.querySelectorAll<HTMLElement>('[data-read-thread]').forEach(element=>observer.observe(element));
+  return()=>observer.disconnect();
+ },[details,contactId,box?.me,messageQuery]);
  function select(id:string){
   if(contactRef.current===id)return;
-  contactRef.current=id;
+  contactRef.current=id;setThreadError('');
   setMessageQuery('');setShowSearch(false);setVoiceActive(false);setContactId(id);setBody('');setReplyTo(null);setDetails([]);setLimit(8);setError('');
  }
  const timeline=details.flatMap(d=>d.messages.map(m=>({m,d}))).sort((a,b)=>a.m.created.localeCompare(b.m.created)||a.m.id.localeCompare(b.m.id));
@@ -254,7 +329,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  return <div dir="rtl" className={'direct-messenger'+(contact?' has-thread':'')}>
   <div className="direct-chat-brand"><img src="/brand/nafasyar-icon.svg" alt=""/><strong>نفس‌یار</strong><span>{history?'سوابق صندوق نقش':'پیام‌های مستقیم'}</span></div>
   {box?.directAccountName&&<p className="notice">پیام‌های مستقیم با حساب «{box.directAccountName}» خوانده و ارسال می‌شوند.</p>}
-  {error&&<p className="notice error" role="alert">{error} <button type="button" className="btn" onClick={()=>void refresh().catch(e=>setError(e.message))}>تلاش دوباره</button></p>}
+  {(error||threadError||listError||peopleError)&&<p className="notice error" role="alert">{error||threadError||listError||peopleError} <button type="button" className="btn" onClick={()=>{setError('');setRetryVersion(v=>v+1)}}>تلاش دوباره</button></p>}
   <div className={'inbox-layout direct-chat'+(contact?' has-thread':'')}>
    <aside className="inbox-list"><h3>گفت‌وگوها</h3><label className="field">جست‌وجوی نام یا نقش<input placeholder="جست‌وجوی همکار…" type="search" value={query} onChange={event=>setQuery(event.target.value)}/></label>
     {ordered.map(c=>{
@@ -270,14 +345,14 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
      <div className="inbox-messages" ref={list}>
       {(threads.length>limit||details.some(d=>d.nextOffset!==null))&&<button type="button" className="btn" disabled={busy||loading} onClick={()=>void older()}>پیام‌های قدیمی‌تر</button>}
       {loading&&!timeline.length&&!localRows.length&&<p role="status">در حال دریافت پیام‌ها…</p>}
-      {!loading&&!timeline.length&&!localRows.length&&<p className="empty">هنوز پیامی در این گفت‌وگو نیست.</p>}
+      {!loading&&!!box&&!threadError&&!listError&&(!threads.length||details.length>0)&&!timeline.length&&!localRows.length&&<p className="empty">هنوز پیامی در این گفت‌وگو نیست.</p>}
       {shownTimeline.map(({m,d},i)=>{
        const own=m.author===d.me,day=formatDate(m.created),read=d.peerReadRevision>=(m.sentRevision??d.thread.revision);
        const file=m.mode==='attachment'?d.files.find(f=>m.id==='inbox-upload:'+f.id):null;
        const canReply=!history&&contact.active&&inboxQuotableThread(d.thread)&&inboxQuotableMessage(m.mode);
        return <div data-pair-row={JSON.stringify(m.id)} key={m.id} className={'direct-chat-row'+(own?' own':'')}>
         {(!i||formatDate(shownTimeline[i-1].m.created)!==day)&&<time className="direct-chat-day">{day}</time>}
-        <article className={'inbox-message'+(own?' own':'')}>
+        <article data-read-thread={!own&&m.id===d.messages.at(-1)?.id?d.thread.id:undefined} className={'inbox-message'+(own?' own':'')}>
          {m.replyTo&&<ReplyExcerpt quote={m.replyTo}/>}
          {file?<div className="direct-chat-file">{file.purpose==='voice'?<><audio controls preload="none" src={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id)+'&view=play')} aria-label="پیام صوتی"/><a href={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id))}>دریافت پیام صوتی</a></>:<a href={route('/api/inbox/files?thread='+encodeURIComponent(d.thread.id)+'&id='+encodeURIComponent(file.id))}><FileText size={28}/><span>{file.filename}{file.byteSize&&<small>{Math.ceil(file.byteSize/1024).toLocaleString('fa-IR')} کیلوبایت</small>}</span></a>}</div>:<p>{m.body}</p>}
          <div className="direct-reply-message-meta">

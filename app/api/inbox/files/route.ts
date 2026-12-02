@@ -1,3 +1,4 @@
+import {advanceDirectCursor,changedDirectCursor,wakeDirectChat} from '@/lib/direct-chat-live';
 import {validateInboxVoice} from '@/lib/inbox-voice';
 import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
@@ -42,6 +43,8 @@ export async function POST(request:Request){let key='',id='';try{
  if(t?.data.recipientType==='position'&&!t.isSender)checks.push(db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities p,json_each(p.data,'$.members') m WHERE p.id=? AND p.type='position' AND json_extract(p.data,'$.active')=1 AND m.value=?) THEN guard ELSE 0 END WHERE id=?").bind(t.data.recipientId,mailbox.id,id));
  checks.push(db.prepare("UPDATE inventory_operations SET guard=CASE WHEN (SELECT COUNT(*) FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=?)<100 THEN guard ELSE 0 END WHERE id=?").bind(thread,id));
  const data={...(t?.data||prepared.data),...((t?.data||prepared.data).kind==='message'&&(t?.data||prepared.data).recipientType==='person'?{lastMessage:body.slice(0,160)}:{})};
+ const cursor=changedDirectCursor(data,mailbox.id);
+ if(cursor)checks.push(advanceDirectCursor(db,cursor,now));
  await db.batch([
  db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'inbox_file',?,?,?,1)").bind(id,JSON.stringify({thread,purpose,hash}),u.userId,now),...checks,
  t?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),now,thread,t.revision):db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_thread',?,1,?,?)").bind(thread,JSON.stringify(data),now,now),
@@ -49,5 +52,6 @@ export async function POST(request:Request){let key='',id='';try{
  db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_message',?,1,?,?)").bind('inbox-upload:'+id,JSON.stringify({thread,mode:'attachment',body,author:mailbox.id,authorName:mailbox.name,viaAssistant:false,sentRevision,...(reply?{replyTo:reply.quote}:{})}),now,now),
  db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_state',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated").bind('inbox-state:'+thread+':'+mailbox.id,JSON.stringify({readRevision:sentRevision,snoozeUntil:''}),now,now),
  db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,thread,'inbox_file',JSON.stringify({fileId:id,purpose,...(mailbox.profileTitle?{profileMailbox:mailbox.id}:{})}),now)]);
+ if(cursor)wakeDirectChat(cursor);
  return Response.json({file:{id,...f,objectKey:undefined},threadId:thread},{status:201});
  }catch(e){if(key&&id)try{const linked:any=await storage().prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_file'").bind(id).first();if(linked&&JSON.parse(linked.data).objectKey===key)return Response.json({file:present(linked),threadId:JSON.parse(linked.data).thread},{status:201});await firmwareBucket().delete(key)}catch{}return accessResponse(e)||Response.json({error:'پیوست ذخیره نشد؛ صندوق را تازه کنید.'},{status:409})}}

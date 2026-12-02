@@ -748,3 +748,22 @@ button.hospital-network-option { cursor: pointer; }
  .batch-scan-photo{height:clamp(100px,36vw,160px);aspect-ratio:auto}
  .batch-scan-stock :is(td,th){white-space:normal}
 }
+
+.workspace-topbar .workspace-messenger{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;min-height:44px;padding:3px 10px;border:0;border-radius:999px;background:transparent;box-shadow:none;color:#184d47;font:inherit;font-weight:650;cursor:pointer;flex:none}
+.workspace-messenger img{display:block;width:34px;height:34px}
+.workspace-topbar .workspace-messenger:hover{background:transparent;color:#08765e}
+.workspace-messenger:hover img{filter:drop-shadow(0 1px 2px #184d4729)}
+.workspace-messenger:focus-visible{outline:3px solid #216e73;outline-offset:2px}
+@media(max-width:900px){.workspace-topbar .workspace-messenger{padding:3px}.workspace-messenger span{display:none}}
+@media print{.workspace-topbar .workspace-messenger{display:none}}
+
+.workspace-messenger-dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(1140px,96vw);height:min(820px,94dvh);max-height:100dvh;max-width:100vw;border:1px solid #dce4ef;border-radius:18px;background:white;color:#233249}
+.workspace-messenger-dialog[open]{display:flex;flex-direction:column}
+.workspace-messenger-dialog::backdrop{background:#1d294d66}
+.workspace-messenger-dialog>header{flex:none;padding:8px 14px;border-bottom:1px solid #e2e9f1}
+.workspace-messenger-dialog .workspace-messenger-close{display:inline-grid;place-items:center;width:48px;height:48px;padding:0}
+.workspace-messenger-close>svg{width:40px;height:40px}
+.workspace-messenger-content{min-height:0;flex:1;overflow:auto;padding:8px 14px;overscroll-behavior:contain}
+.workspace-messenger-content .direct-messenger{display:flex;flex-direction:column;height:100%}
+.workspace-messenger-content .inbox-layout.direct-chat{flex:1;height:auto;min-height:0}
+@media(max-width:760px){.workspace-messenger-dialog{width:100%;height:100dvh;border:0;border-radius:0}.workspace-messenger-content{padding:0}.workspace-messenger-content .direct-messenger.has-thread{position:relative;inset:auto;z-index:auto;height:100%}.workspace-messenger-dialog>header{padding-top:max(8px,env(safe-area-inset-top))}}

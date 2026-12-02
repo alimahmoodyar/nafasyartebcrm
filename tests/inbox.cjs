@@ -58,8 +58,22 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal((await act(next,pt,'claim')).status,200);assert.equal(entity(pt).data.assignee,remaining);
  const tomorrow=new Date(Date.now()+86400000).toISOString().slice(0,10)+'T16:00:00+03:30';
  assert.equal((await post(next,{mode:'snooze',threadId:pt,until:tomorrow})).status,200);assert.equal((await get(next,pt)).data.thread.needsAttention,false);assert.equal(entity(pt).data.due,new Date(future).toISOString());
+ const live=load('app/api/inbox/live/route.ts');
+ const watch=(user,peer,cursor=-1)=>run(user,async()=>{
+  const response=await live.GET(request('/api/inbox/live?channel=direct&peer='+peer+'&mailbox='+user.userId+'&cursor='+cursor));
+  assert.equal(response.status,200);
+  return (await response.json()).cursor;
+ });
+ const bobBefore=await watch(b,'alice'),aliceBefore=await watch(a,'bob');
+ const delivery=watch(b,'alice',bobBefore);
  r=await post(a,{mode:'create',title:'Question',body:'Hello',recipientType:'person',recipientId:'bob',kind:'message',priority:'normal'});const message=r.data.threadId;
+ assert.equal(await delivery,bobBefore+1);
+ assert.equal(await watch(c,'alice'),0);
+ assert.equal(await watch(a,'bob'),aliceBefore);
+ const receipt=watch(a,'bob',aliceBefore);
  assert.equal((await get(a,message)).data.peerReadRevision,0);assert.equal((await get(a,message)).data.messages[0].sentRevision,1);assert.equal((await post(b,{mode:'read',threadId:message,revision:1})).status,200);assert.equal((await get(a,message)).data.peerReadRevision,1);assert.equal((await get(b,message)).data.thread.needsAttention,false);
+ assert.equal(await receipt,aliceBefore+1);
+ assert.equal(await watch(b,'alice',bobBefore),bobBefore+1);
  assert.equal((await act(b,message,'convert',{due:future})).status,403);assert.equal((await act(a,message,'convert',{due:future})).status,200);assert.equal((await act(b,message,'close')).status,400);
  r=await get(agent,'','&view=directory');assert.equal(r.status,200);assert.ok(r.data.people.some(p=>p.id==='coordinator'));assert.ok(!r.data.people.some(p=>p.id==='bob'));assert.equal(r.data.positions.length,0);
  assert.equal((await post(agent,{mode:'create',title:'no',body:'no',recipientType:'person',recipientId:'bob',kind:'message',priority:'normal'})).status,400);
