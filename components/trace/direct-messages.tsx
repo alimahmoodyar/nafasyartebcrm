@@ -448,9 +448,10 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
         {(!i||formatDate(shownTimeline[i-1].m.created)!==day)&&<time className="direct-chat-day">{day}</time>}
         <article data-read-thread={!own&&m.id===d.messages.at(-1)?.id?d.thread.id:undefined} className={'inbox-message'+(own?' own':'')}>
          {m.replyTo&&<ReplyExcerpt quote={m.replyTo}/>}
-         {file?<div className="direct-chat-file">{file.purpose==='voice'?<>
-          <audio controls preload="none" src={fileUrl+'&view=play'} aria-label="پیام صوتی"/>
-          <a href={fileUrl}>دریافت پیام صوتی</a>
+         {file?<div className="direct-chat-file">{(file.purpose==='voice'||file.audioMime)?<>
+          {file.purpose!=='voice'&&<strong dir="auto">{file.filename}</strong>}
+          <audio controls preload="none" src={fileUrl+'&view=play'} aria-label={file.purpose==='voice'?'پیام صوتی':file.filename}/>
+          <a href={fileUrl}>{file.purpose==='voice'?'دریافت پیام صوتی':'دانلود موسیقی'}</a>
          </>: /\.(png|jpe?g)$/i.test(file.filename)?<>
           <button type="button" className="direct-chat-photo" onClick={()=>setPhoto({src:fileUrl+'&view=image',title:file.filename})} aria-label={'نمایش اندازهٔ اصلی '+file.filename}>
            <img src={fileUrl+'&view=image'} loading="lazy" decoding="async" alt={file.filename}/>
@@ -485,7 +486,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
       <form className="inbox-compose direct-chat-compose" onSubmit={event=>{event.preventDefault();if(!voiceActive)void send()}}>
        <button type="submit" title="ارسال پیام" aria-label="ارسال پیام" className="btn direct-chat-send" disabled={busy||voiceActive||!body.trim()}><img src="/brand/nafasyar-icon.svg" alt=""/></button>
        <div className="direct-chat-input"><textarea ref={composer} aria-label="متن پیام" rows={1} placeholder="پیام بنویسید…" value={body} maxLength={12000} disabled={busy||voiceActive} onChange={event=>setBody(event.target.value)} onKeyDown={event=>{if(event.key!=='Enter'||event.shiftKey||event.nativeEvent.isComposing||event.keyCode===229)return;event.preventDefault();if(!busy&&!voiceActive&&body.trim())event.currentTarget.form?.requestSubmit();}}/>
-        <label className="btn chat-icon" title="انتخاب فایل‌ها، هرکدام تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" multiple aria-label="پیوست" disabled={!canAttach} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip" onChange={event=>{queueFiles(Array.from(event.currentTarget.files||[]));event.currentTarget.value=''}}/></label>
+        <label className="btn chat-icon" title="انتخاب فایل‌ها، هرکدام تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" multiple aria-label="پیوست" disabled={!canAttach} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip,.mp3,.wav,.m4a,.ogg" onChange={event=>{queueFiles(Array.from(event.currentTarget.files||[]));event.currentTarget.value=''}}/></label>
        </div>
       </form>
       <VoiceMessageRecorder key={box?.me+':'+contact.id} disabled={busy||sendingFiles} onSend={async(file,duration)=>{await attach(file,duration)}} onActiveChange={voiceChange}/>

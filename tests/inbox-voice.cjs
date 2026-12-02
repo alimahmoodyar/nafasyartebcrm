@@ -51,6 +51,17 @@ async function voice(u,args={},audio=webm){const q={requestId:crypto.randomUUID(
  await assert.rejects(()=>run(a,()=>tool.run({requestId:crypto.randomUUID(),recipientId:'bob',expectedMailbox:'bob',purpose:'voice',filename:'voice.webm',base64:Buffer.from(webm).toString('base64'),confirmed:true},base,{})),/صندوق|409/);
  await act(a,thread,'close');assert.equal((await voice(b,{recipientId:undefined,thread})).status,400);
  const documentForm=new FormData();documentForm.set('file',new Blob(['part,qty\nchair,2']),'parts.csv');const firstDocument=await run(a,()=>files.POST(new Request(base+'/api/inbox/files?recipientId=bob&requestId='+crypto.randomUUID(),{method:'POST',headers:{origin:base,'x-inbox-mailbox':'alice'},body:documentForm})));assert.equal(firstDocument.status,201);assert.equal((await get(a,(await firstDocument.json()).threadId)).data.messages.length,1,'first document has no empty text placeholder');
+ async function music(bytes){
+  const form=new FormData();form.set('file',new Blob([bytes]),'آهنگ.mp3');
+  return run(a,()=>files.POST(new Request(base+'/api/inbox/files?recipientId=bob&requestId='+crypto.randomUUID(),{method:'POST',headers:{origin:base},body:form})));
+ }
+ assert.equal((await music(Buffer.from('not audio'))).status,400);
+ const sample=Buffer.alloc(417);sample.set([255,251,144,0]);
+ const song=await music(sample);assert.equal(song.status,201);
+ const saved=await song.json();assert.equal(saved.file.audioMime,'audio/mpeg');
+ const stream=(user)=>run(user,()=>files.GET(request('/api/inbox/files?thread='+saved.threadId+'&id='+saved.file.id+'&view=play')));
+ assert.equal((await stream(c)).status,404);
+ const played=await stream(b);assert.equal(played.headers.get('content-type'),'audio/mpeg');assert.deepEqual(Buffer.from(await played.arrayBuffer()),sample);
  const originalPut=bucket.put.bind(bucket),beforeBlobs=objects.size;bucket.put=async(...args)=>{const result=await originalPut(...args);sql.prepare("UPDATE app_members SET status='inactive' WHERE id='bob'").run();return result;};const raceId=crypto.randomUUID();const revoked=await voice(a,{requestId:raceId});assert.ok(revoked.status>=400,'recipient revocation after blob upload fails transaction');assert.equal(entity(raceId),null);assert.equal(entity('inbox-direct:'+raceId),null);assert.equal(objects.size,beforeBlobs,'failed recipient transaction removes its blob');bucket.put=originalPut;sql.prepare("UPDATE app_members SET status='active' WHERE id='bob'").run();
  sql.prepare("UPDATE reset_control SET phase='maintenance' WHERE id=1").run();assert.ok((await voice(a)).status>=400,'freeze blocks first-voice transaction');
  console.log('PASS inbox voice: first-message atomic creation, exact recipients/mailboxes/profile scope, private playback/download, real container validation, immutable retry, concurrent upload, sender read state, restricted accounts, same MCP handler, closed conversations and reset freeze');

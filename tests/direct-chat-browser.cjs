@@ -28,7 +28,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(options.method==='POST'&&url.pathname.endsWith('/files')){
   const file=options.body.get('file'),bytes=new Uint8Array(await file.arrayBuffer());
   if(url.searchParams.get('purpose')==='voice')(window as any).voiceBytes=Array.from(bytes);
-  else{const id=file.name.endsWith('.png')?'img':'doc';uploadedPhotos.push({id,filename:file.name,byteSize:bytes.length});messages.push({id:'inbox-upload:'+id,author:'alice',created:new Date().toISOString(),mode:'attachment',body:'پیوست',sentRevision:thread.revision+1});}
+  else{const id=file.name.endsWith('.png')?'img':file.name.endsWith('.mp3')?'song':'doc';uploadedPhotos.push({id,audioMime:id==='song'?'audio/mpeg':'',filename:file.name,byteSize:bytes.length});messages.push({id:'inbox-upload:'+id,author:'alice',created:new Date().toISOString(),mode:'attachment',body:'پیوست',sentRevision:thread.revision+1});}
   data={file:{id:'new-file'},threadId:thread.id};thread.revision++;
  }
  else if(options.method==='POST'){const b=JSON.parse(options.body);if(b.mode==='reply'||b.mode==='create'){
@@ -155,7 +155,7 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  const picker=dialog.querySelector<HTMLInputElement>('input[type=file]')!;
  check(picker.multiple,'The attachment picker accepts multiple files');
  const pickedFiles=new DataTransfer();
- pickedFiles.items.add(new File(['first'],'selected.csv',{type:'text/csv'}));
+ pickedFiles.items.add(new File(['first'],'selected.mp3',{type:'audio/mpeg'}));
  pickedFiles.items.add(new File(['second'],'removed.pdf',{type:'application/pdf'}));
  picker.files=pickedFiles.files;picker.dispatchEvent(new Event('change',{bubbles:true}));
  await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===3);
@@ -174,7 +174,9 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  await wait(()=>!dialog.querySelector('.chat-profile-photo'));
  check(dialog.open&&document.activeElement===photoTrigger,'Closing viewer should return to message photo');
  await wait(()=>!dialog.querySelector('.direct-chat-drafts'));
- check(uploadedPhotos.map(file=>file.filename).join(',')==='dropped.png,selected.csv','One action sends dropped and selected attachments');
+ check(uploadedPhotos.map(file=>file.filename).join(',')==='dropped.png,selected.mp3','One action sends dropped and selected attachments');
+ const player=await wait(()=>dialog.querySelector<HTMLAudioElement>('audio[aria-label="selected.mp3"]'));
+ check(player.controls&&player.src.includes('view=play')&&picker.accept.includes('.mp3'),'Selected music has an inline player');
  const close=dialog.querySelector(':scope > header button') as HTMLButtonElement;
  const rect=close.getBoundingClientRect();check(close.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),'return button must remain reachable inside the conversation');
  close.click();await wait(()=>!work.querySelector('dialog'));check((work.querySelector('input') as HTMLInputElement).value==='یادداشت ناتمام'&&document.activeElement===launch,'return to existing work and restore focus');
