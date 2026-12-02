@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=146;
+const stationBuild=147;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
@@ -152,7 +152,7 @@ async function punch(direction){
   const sound=saved?.state==='sent'?saved.direction:'pending';
   if(sound==='pending')say(name+'، تردد ساعت '+clock+' روی ایستگاه ثبت شد و در صف ارسال است.');
   else say(name+'، '+(sound==='in'?'ورود':'خروج')+' شما ساعت '+clock+' ثبت شد.');
-  try{await window.stationVoice?.announce(installation.station.id,sound)}catch{}
+  try{await window.stationVoice?.announce(installation.station.id,sound,id)}catch{}
  });
 }
 const windowHelperId='kloniieifgpiopchnggjglmcdkbggkde';

@@ -47,6 +47,8 @@ const server=require('node:http').createServer(async(req,res)=>{
   }
   if(route.endsWith('/audio/sound')){
    if(req.headers.authorization!=='Bearer station-test'){res.statusCode=401;return res.end('{}')}
+   if(url.searchParams.has('list'))return res.end(JSON.stringify(setupOnly?[{id:'sample1',hash:'tone1'},{id:'sample2',hash:'tone2'}]:[]));
+   if(url.searchParams.has('id')){const second=url.searchParams.get('id')==='sample2';res.setHeader('ETag',second?'"tone2"':'"tone1"');res.setHeader('Content-Type','audio/wav');return res.end(wav(second?500:400))}
    if(url.searchParams.get('kind')==='out'||!audioVersion){res.statusCode=204;return res.end()}
    const etag='"voice-'+audioVersion+'"';audioRequests.push({etag,request:req.headers['if-none-match']||''});
    res.setHeader('ETag',etag);if(req.headers['if-none-match']===etag){res.statusCode=304;return res.end()}
@@ -189,7 +191,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r146').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r147').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -283,6 +285,10 @@ let ws;
   await ev("el('name').value='Alice';el('name').dispatchEvent(new Event('change'))");
   check(await ev("el('capture').textContent.includes('دوباره')"),'existing employee can start replacement capture');
   await ev("el('station-tab').click()");
+  await ev("stationVoice.prepare();stationVoice.refresh(installation)");
+  await ev("window.rotate=async(direction,person)=>{await stationVoice.announce(installation.station.id,direction,person);return read('station','sound:'+installation.station.id+':'+direction+':last:'+person)}");
+  check(await ev("rotate('in','one')")==='default'&&await ev("rotate('in','one')")==='sample1'&&await ev("rotate('in','two')")==='default','each member advances independently');
+  check(await ev("rotate('out','one')")==='sample1'&&await ev("rotate('in','one')")==='sample2'&&await ev("rotate('in','one')")==='default','separate exit sequence and entry wraparound');
   failSync=false;
   await ev("camera=async()=>{};recognizePunch=async()=> 'Alice';punch('auto')");
   check(await ev("el('message').textContent.includes('خروج')")&&[...sent.values()].some(e=>e.memberId==='Alice'&&e.direction==='auto'),'recognized voice punch confirms server direction without another selection');
@@ -293,6 +299,8 @@ let ws;
   await cmd('Page.reload',{});
   await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
   check(await ev(`!navigator.onLine&&installation.station.id==='station:${secondKey}'`),'the replacement station opens from its updated shell offline');
+  await ev("stationVoice.prepare();stationVoice.announce(installation.station.id,'in','one')");
+  check(await ev("read('station','sound:'+installation.station.id+':in:last:one')")==='sample1','offline reload preserves next clip for the returning employee');
   await ev("camera=async()=>{};people=async()=>[{id:'Bob',name:'Sample B'}];recognizePunch=async()=> 'Bob';window.sounds=[];stationVoice.announce=async(_,kind)=>sounds.push(kind);punch('auto')");
   check(await ev("sounds.join() === 'pending' && el('message').textContent.includes('در صف ارسال')"),'offline punch announces queued receipt');
   await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});

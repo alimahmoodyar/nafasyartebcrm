@@ -494,8 +494,8 @@ let removedStation=false,blockRemoval=true,staleKiosk=true;
 window.fetch=async(input,options={})=>{
  const url=new URL(String(input),location.origin);
  if(url.pathname==='/attendance-station/index.html')return new Response('<main id="setup-files"></main>');
- if(url.pathname==='/attendance-station/sw.js')return new Response('attendance-station-shell-r146',{headers:{'Content-Type':'text/javascript'}});
- if(url.pathname==='/attendance-station/station.js')return new Response(staleKiosk?'old station':'const stationBuild=146;');
+ if(url.pathname==='/attendance-station/sw.js')return new Response('attendance-station-shell-r147',{headers:{'Content-Type':'text/javascript'}});
+ if(url.pathname==='/attendance-station/station.js')return new Response(staleKiosk?'old station':'const stationBuild=147;');
  if(url.pathname==='/api/personnel/stations/audio')return Response.json({in:null,out:null});
  if(url.pathname!=='/api/personnel/stations')return priorFetch(input,options);
  if(options.method==='PATCH'||options.method==='POST'){

@@ -76,7 +76,7 @@ const stationFor=async mode=>{
  const audioMocks={...mock,'./personnel-stations':domain,'./authorization':{...mock['./authorization'],accessResponse:e=>e instanceof AccessError?Response.json({error:e.message},{status:e.status}):null},'./firmware-storage':{boundedBody:async(r,limit)=>{const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length>limit)throw new AccessError('limit',413);return bytes}}};
  new Function('exports','require',ts.transpileModule(fs.readFileSync(path.join(root,'lib/personnel-stations-audio.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(audio,n=>audioMocks[n]||require(n));
  const voice=Buffer.alloc(100044);voice.write('RIFF');voice.writeUInt32LE(voice.length-8,4);voice.write('WAVEfmt ',8);voice.writeUInt32LE(16,16);voice.writeUInt16LE(1,20);voice.writeUInt16LE(1,22);voice.writeUInt32LE(16000,24);voice.writeUInt32LE(32000,28);voice.writeUInt16LE(2,32);voice.writeUInt16LE(16,34);voice.write('data',36);voice.writeUInt32LE(voice.length-44,40);
- function upload(name,bytes,kind='in'){const form=new FormData();form.set('kind',kind);form.set('file',new File([bytes],name));return audio.uploadStationSound(new Request('https://test.invalid/upload',{method:'PUT',body:form}))}
+ function upload(name,bytes,kind='in',id){const form=new FormData();if(id)form.set('id',id);form.set('kind',kind);form.set('file',new File([bytes],name));return audio.uploadStationSound(new Request('https://test.invalid/upload',{method:'PUT',body:form}))}
  const readSound=(query,headers={})=>audio.readStationSound(new Request('https://test.invalid/sound?kind='+query,{headers}));
  assert.equal((await readSound('in')).status,204);
  user='employee';await assert.rejects(upload('hello.wav',voice),e=>e.status===403);assert.equal((await readSound('in')).status,403);user='hr';
@@ -86,6 +86,11 @@ const stationFor=async mode=>{
  await upload('queued.wav',voice,'pending');assert.equal((await audio.stationSounds()).pending.name,'queued.wav');
  assert.deepEqual(Buffer.from(await (await readSound('pending',{Authorization:'Bearer '+a.token})).arrayBuffer()),voice);
  await audio.removeStationSound('pending');assert.equal((await readSound('pending')).status,204);
+ const clipId=crypto.randomUUID();await upload('second.wav',voice,'in',clipId);
+ assert.equal((await audio.stationSounds()).lists.in[0].id,clipId);
+ assert.equal((await (await readSound('in&list=1',{Authorization:'Bearer '+a.token})).json())[0].id,clipId);
+ assert.equal((await readSound('in&id='+clipId)).status,200);
+ await audio.removeStationSound('in',clipId);assert.equal((await readSound('in&id='+clipId)).status,204);
  const heard=await readSound('in',{Authorization:'Bearer '+a.token});assert.equal(heard.status,200);assert.equal(heard.headers.get('Content-Type'),'audio/wav');assert.deepEqual(Buffer.from(await heard.arrayBuffer()),voice);
  assert.equal((await readSound('in',{'If-None-Match':heard.headers.get('ETag')})).status,304);
  assert.equal((await readSound('in',{Authorization:'Bearer wrong'})).status,401);

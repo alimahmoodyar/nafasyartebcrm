@@ -23,13 +23,35 @@ async function refreshDirection(installation,direction){
  if(!blob.size||!blob.type.toLowerCase().startsWith('audio/'))throw new Error('فایل صدا معتبر نیست.');
  await transaction(['station'],'readwrite',tx=>tx.objectStore('station').put({etag,blob},key));
 }
+async function refreshList(installation,direction){
+ const key=soundKey(installation.station.id,direction)+':list';
+ const options={headers:{Authorization:'Bearer '+installation.token},credentials:'same-origin',cache:'no-store'};
+ const url='/api/personnel/stations/audio/sound?kind='+direction;
+ const response=await fetch(url+'&list=1',options);
+ if(!response.ok)throw Error('دریافت فهرست صداها انجام نشد.');
+ const list=await response.json(),old=await read('station',key)||[];
+ if(list.length===old.length&&list.every((item,i)=>item.id===old[i].id&&item.hash===old[i].hash))return;
+ const clips=[];
+ for(const item of list){
+  const cached=old.find(clip=>clip.id===item.id&&clip.hash===item.hash);
+  if(cached){clips.push(cached);continue}
+  const download=await fetch(url+'&id='+encodeURIComponent(item.id),options);
+  if(download.status!==200||download.headers.get('etag')!=='"'+item.hash+'"')throw Error('دریافت فایل صدا انجام نشد.');
+  clips.push({id:item.id,hash:item.hash,blob:await download.blob()});
+ }
+ await transaction(['station'],'readwrite',tx=>tx.objectStore('station').put(clips,key));
+}
 async function refresh(installation){
  if(refreshing)return refreshing;
- refreshing=Promise.allSettled(['in','out','pending'].map(direction=>refreshDirection(installation,direction))).finally(()=>{refreshing=null});
+ refreshing=Promise.allSettled([...['in','out','pending'].map(direction=>refreshDirection(installation,direction)),...['in','out'].map(direction=>refreshList(installation,direction))]).finally(()=>{refreshing=null});
  return refreshing;
 }
-async function announce(stationId,direction){
- const cached=await read('station',soundKey(stationId,direction));
+async function announce(stationId,direction,memberId){
+ const base=soundKey(stationId,direction),rotating=direction!=='pending'&&!!memberId;
+ const [first,extras,last]=await Promise.all([read('station',base),rotating?read('station',base+':list'):[],rotating?read('station',base+':last:'+memberId):null]);
+ const clips=[...(first?[{...first,id:'default'}]:[]),...(extras||[])];
+ if(!clips.length)return;
+ const cached=clips[(clips.findIndex(clip=>clip.id===last)+1)%clips.length];
  if(!cached||document.hidden)return;
  if(!audioContext||audioContext.state!=='running')throw new Error('پخش صدا در دسترس نیست.');
  const buffer=await audioContext.decodeAudioData(await cached.blob.arrayBuffer());
@@ -37,5 +59,6 @@ async function announce(stationId,direction){
  player.buffer=buffer;player.connect(audioContext.destination);source=player;
  player.onended=()=>{player.disconnect();if(source===player)source=null;};
  player.start();
+ if(rotating)await transaction(['station'],'readwrite',tx=>tx.objectStore('station').put(cached.id,base+':last:'+memberId));
 }
 window.stationVoice={prepare,stop,announce,refresh};
