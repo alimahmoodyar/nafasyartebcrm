@@ -15,7 +15,7 @@ const buyerFields=[
  ['postalCode','کد پستی',10,'numeric',false,''],
 ] as const;
 type SmsStatus='pending'|'sent'|'unconfirmed';
-type Result={activatedDay:string;mobileLast4:string;codeStatus:SmsStatus;welcomeStatus:SmsStatus};
+type Result={activatedDay:string;legacyCodeOnly?:boolean;mobileLast4:string;codeStatus:SmsStatus;welcomeStatus:SmsStatus};
 
 export function PublicWarrantyForm(){
  const [details,setDetails]=useState<Record<string,string>>({});
@@ -55,8 +55,8 @@ export function PublicWarrantyForm(){
  }
  if(result)return <div className="public-warranty-result">
   <div role="status">
-   <h2>گارانتی ثبت شد</h2>
-   <p>تاریخ شروع گارانتی {formatDate(result.activatedDay)}</p>
+   <h2>{result.legacyCodeOnly?'درخواست فعال‌سازی ثبت شد':'گارانتی ثبت شد'}</h2>
+   {!result.legacyCodeOnly&&<p>تاریخ شروع گارانتی {formatDate(result.activatedDay)}</p>}
    {result.codeStatus==='sent'?<p>ارسال کد فعال‌سازی به شمارهٔ منتهی به <bdi>{result.mobileLast4}</bdi> در پنل پیامک تأیید شد. کد پیامک‌شده را روی دستگاه وارد کنید.</p>:
     <p>{result.codeStatus==='pending'?'ارسال کد فعال‌سازی در حال پیگیری است.':'ارسال کد فعال‌سازی تأیید نشد.'} برای پیگیری ارسال به همان شماره دوباره تلاش کنید.</p>}
    {result.codeStatus==='sent'&&result.welcomeStatus==='unconfirmed'&&<p>ارسال پیامک خوش‌آمدگویی تأیید نشد.</p>}
@@ -74,7 +74,7 @@ export function PublicWarrantyForm(){
    <div className="public-warranty-fields">{renderFields(deviceFields)}</div>
   </fieldset>
   <fieldset disabled={busy||available!==true}>
-   <legend>اطلاعات خریدار</legend>
+   <legend>اطلاعات بیمار یا خریدار</legend>
    <div className="public-warranty-fields">
     {renderFields(buyerFields)}
     <label className="public-warranty-wide">آدرس <small>اختیاری</small>
@@ -84,7 +84,7 @@ export function PublicWarrantyForm(){
   </fieldset>
   {error&&<p role="alert" className="public-warranty-error">{error}</p>}
   <div className="public-warranty-actions">
-   <button type="submit" disabled={busy||available!==true}>{busy?'در حال انجام…':'ثبت گارانتی و ارسال کد پنج‌رقمی'}</button>
+   <button type="submit" disabled={busy||available!==true}>{busy?'در حال انجام…':'ثبت درخواست و ارسال کد پنج‌رقمی'}</button>
   </div>
  </form>;
 }

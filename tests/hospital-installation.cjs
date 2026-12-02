@@ -20,6 +20,36 @@ async function call(name,path,body){const role=roles.find(r=>r.name===name);cons
  for(const u of [manager,support,center])sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) VALUES(?,?,?,'test','active',?,1,?,?)").run(u.userId.slice(6),u.email,u.name,JSON.stringify(u.permissions),now,now);
  const seed=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),now,now),record=(id,kind,p)=>sql.prepare('INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,?)').run(id,kind,JSON.stringify(p),now),entity=id=>{const r=sql.prepare('SELECT * FROM flow_entities WHERE id=?').get(id);return r?{...r,data:JSON.parse(r.data)}:null;};
  seed('existing-center','hospital_center',{name:'Synthetic hospital',phone:'TEST',address:'TEST',active:true,profileId:'existing-provider'});
+ {
+  const review=load('app/api/hospital/import-review/route.ts'),url='/api/hospital/import-review';
+  const specialist=actor('review-specialist',{serviceDomains:['hospital'],serviceRoles:['support','intake','technician']});
+  const get=user=>context.run(user,()=>review.GET(request(url)));
+  const save=data=>context.run(specialist,()=>review.POST(request(url,data)));
+  assert.equal((await get(center)).status,403);
+  assert.equal((await (await get(specialist)).json()).centers.length,0);
+  assert.equal((await save({action:'initialize',centers:[]})).status,400);
+  const workbook=process.env.HOSPITAL_REVIEW_XLSX;
+  if(workbook){
+   const data=load('lib/hospital-review-workbook.ts').centersFromWorkbook(fs.readFileSync(workbook));
+   const payload={action:'initialize',centers:data};
+   assert.equal((await context.run(center,()=>review.POST(request(url,payload)))).status,403);
+   assert.equal((await save(payload)).status,200);assert.equal((await save(payload)).status,200);
+  }else{
+   seed('legacy-hospital-equipment-source:v1','legacy_hospital_equipment_source',{centers:[{id:1,name:'Test center',city:'Test city',devices:[1,2].map(id=>({id,name:'Test',kind:'Test',plate:''}))}]});
+  }
+  const response=await get(specialist);assert.equal(response.status,200,await response.clone().text());
+  const list=await response.json();assert.equal(list.centers.length,workbook?72:1);
+  assert.equal(list.centers.reduce((sum,c)=>sum+c.devices.length,0),workbook?92:2);
+  const group=list.centers.find(c=>c.devices.length>1),centerId=group.source.id,deviceId=group.devices[0].id;
+  assert.equal((await save({action:'approve',centerId,deviceId,revision:0})).status,200);
+  assert.equal((await save({action:'approve',centerId,deviceId,revision:0})).status,409);
+  const edited=await save({action:'edit',centerId,revision:1,destination:{id:'existing-center'}});
+  assert.equal(edited.status,200);assert.ok((await edited.json()).center.devices.every(d=>!d.approved));
+  assert.equal((await save({action:'approve',centerId,deviceId:-1,revision:2})).status,400);
+  const again=(await (await get(specialist)).json()).centers.find(c=>c.source.id===centerId);
+  assert.equal(again.destination.id,'existing-center');assert.equal(again.revision,2);
+ }
+ if(process.argv.includes('--review-only')){console.log('PASS workbook, role isolation, grouped review, stale revision, saved matching and reload');return;}
  record('oxygen','product',{code:'TEST-OXY',group:'Hospital',name:'اکسیژن ساز آزمایشی',model:'SYNTHETIC-OXYGEN',status:'فعال',productionMode:'project',warrantyMonths:'12'});record('home','product',{name:'اکسیژن خانگی',productionMode:'routine'});record('other','product',{name:'تجهیز بیمارستانی دیگر',model:'OTHER',productionMode:'project'});
  seed('material:F1','material',{code:'F1',name:'Synthetic filter',unit:'عدد'});seed('material:F2','material',{code:'F2',name:'Synthetic second filter',unit:'عدد'});seed('price','as_tariff',{domain:'hospital',kind:'part',partCode:'F1',consumerPriceRial:'100',active:true,validFrom:'2026-01-01'});
  const post=async(u,body,status=200)=>{const r=await context.run(u,()=>api.POST(request('/api/hospital',body))),d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d;};

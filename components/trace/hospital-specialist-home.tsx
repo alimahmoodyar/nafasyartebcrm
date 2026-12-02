@@ -6,14 +6,14 @@ import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {OperationalRoleHome} from './line-manager-home';
 import './hospital-center-workspace.css';
 
-const icons={missions:CalendarDays,jobs:ClipboardList,office:Wrench,devices:Hospital,manuals:BookOpen,
+const icons={'legacy-review':ClipboardList,missions:CalendarDays,jobs:ClipboardList,office:Wrench,devices:Hospital,manuals:BookOpen,
  schedule:CalendarDays,inbox:Mail,maintenance:Gauge,parts:PackageOpen,expenses:ReceiptText,contracts:FileText,account:Wallet,stock:Boxes,reports:ChartNoAxesCombined};
 type Props=Omit<ComponentProps<typeof OperationalRoleHome>,'children'>;
 type Overview={
  services:{id:string;center:string;serial:string;overdue:boolean;remaining:number|null;predictedDay:string|null}[];
  messages:{id:string;center:string;subject:string;created:string}[];
 };
-const primaryIds=['devices','jobs','schedule','inbox'] as const;
+const primaryIds=['devices','legacy-review','jobs','schedule','inbox'] as const;
 
 export function HospitalSpecialistHome(props:Props){
  const [overview,setOverview]=useState<Overview|null>(null),[overviewError,setOverviewError]=useState(false);

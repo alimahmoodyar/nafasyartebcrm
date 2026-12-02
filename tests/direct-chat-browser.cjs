@@ -11,6 +11,7 @@ let releaseSend:undefined|(()=>void),holdFirst=true,loseAcknowledgement=false;
 let newThread:any=null,newMessages:any[]=[];
 const savedOperations=new Set<string>(),attempts:string[]=[];
 window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),location.origin);if(!url.pathname.startsWith('/api/inbox'))return nativeFetch(input,options);calls.push({url:url.href,method:options.method||'GET'});let data:any;
+ if(url.searchParams.get("view")==="unread-count")return Response.json({accountId:"alice",count:3});
  if(url.pathname==='/api/inbox/files'&&url.searchParams.has('peer')){
   const base={thread:thread.id,authorName:'مریم احمدی',created:now};
   return Response.json({files:[{...base,id:'doc',filename:'stock.csv',byteSize:12},{...base,id:'img',filename:'booth.png',byteSize:68}],next:null});
@@ -106,8 +107,9 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
  check(countDetails()===priorRequests,'returning to unchanged conversation reuses message history');
  const work=document.createElement('section');document.body.append(work);
- createRoot(work).render(<><input aria-label="نمونه کار" defaultValue="یادداشت ناتمام"/><MessengerLauncher workspace=""/></>);
+ createRoot(work).render(<><input aria-label="نمونه کار" defaultValue="یادداشت ناتمام"/><MessengerLauncher workspace="" accountId="alice"/></>);
  const launch=await wait(()=>work.querySelector('.workspace-messenger') as HTMLButtonElement);
+ await wait(()=>launch.querySelector('.messenger-count')?.textContent==='۳');
  launch.click();const dialog=await wait(()=>work.querySelector('dialog[open]') as HTMLDialogElement);
  const pick=await wait(()=>dialog.querySelector('[data-pair-item]') as HTMLButtonElement);pick.click();
  await wait(()=>dialog.querySelector('.inbox-conversation textarea'));

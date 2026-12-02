@@ -1,0 +1,8 @@
+.hospital-import-review{display:grid;gap:14px}
+.hospital-import-review .review-summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.hospital-import-review .review-group{display:grid;grid-template-columns:minmax(210px,32%) minmax(0,1fr);background:#fff;border:1px solid #dfe6ee;border-radius:12px;overflow:hidden}
+.hospital-import-review .review-center,.hospital-import-review .review-device{display:grid;align-content:start;gap:5px;padding:14px;overflow-wrap:anywhere}
+.hospital-import-review .review-center{background:#f6f8fb;border-inline-end:1px solid #dfe6ee}
+.hospital-import-review .review-device+.review-device{border-block-start:1px solid #dfe6ee}
+.hospital-import-review small{color:#546580}.hospital-import-review .review-approved{color:#146746}
+@media(max-width:640px){.hospital-import-review .review-group{grid-template-columns:1fr}.hospital-import-review .review-center{border-inline-end:0;border-bottom:1px solid #dfe6ee}}

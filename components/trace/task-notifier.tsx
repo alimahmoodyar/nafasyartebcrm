@@ -1,5 +1,5 @@
 'use client';
-import {cartableUrl,directInboxUrl} from '@/lib/cartable-url';
+import {cartableUrl} from '@/lib/cartable-url';
 import {useEffect,useState} from 'react';
 import {Bell} from 'lucide-react';
 import {actionableCartableRows,cartableRows} from '@/lib/cartable-view';
@@ -10,11 +10,10 @@ type TaskSummary={
  accountId:string;profileReview?:ProfileScope|null;positionWork:unknown[];memberId:string;
  tasks:unknown[];
 };
-type InboxSummary={accountId:string;me:string;threads:{kind:string;recipientType:string;isRecipient:boolean;unread:boolean}[]};
 
 export function TaskNotifier({workspace='',accountId,profile,onOpen}:{workspace?:string;accountId:string;profile?:ProfileScope;onOpen:(section:string,target?:string)=>void}){
  const profileId=profile?.id||'',buyerId=profile?.buyerId||'',missionId=profile?.missionId||'';
- const [work,setWork]=useState<Work[]>([]),[messages,setMessages]=useState(0);
+ const [work,setWork]=useState<Work[]>([]);
  useEffect(()=>{
   const controller=new AbortController();
   let generation=0,schedulerRunning=false;
@@ -40,11 +39,7 @@ export function TaskNotifier({workspace='',accountId,profile,onOpen}:{workspace?
      return {id:row.id,title:row.title,...(direct?{section,target}:{})};
     }));
    }).catch(()=>{});
-   void read<InboxSummary>(directInboxUrl('/api/inbox'),'').then(({data})=>{
-    if(!active())return;
-    const scopeMatches=profileId?data.me==='@profile:'+profileId:!/^@(profile|role):/.test(data.me);
-    setMessages(data.accountId===accountId&&scopeMatches?data.threads.filter(thread=>thread.kind==='message'&&thread.recipientType==='person'&&thread.isRecipient&&thread.unread).length:0);
-   }).catch(()=>{});
+
   }
   const wake=()=>void refresh();
   const checkSchedule=()=>{
@@ -68,7 +63,7 @@ export function TaskNotifier({workspace='',accountId,profile,onOpen}:{workspace?
    document.removeEventListener('visibilitychange',wake);
   };
  },[accountId,profileId,buyerId,missionId,workspace]);
- if(!work.length&&!messages)return null;
+ if(!work.length)return null;
  const first=work[0];
  return <div className="task-nudge">
   {first&&<button data-pair-open="task-notifier:5c21c71928c4" type="button" className="link" onClick={()=>onOpen(first.section||'tasks',first.target||first.id)}
@@ -76,8 +71,6 @@ export function TaskNotifier({workspace='',accountId,profile,onOpen}:{workspace?
    <Bell size={18}/><span className="task-question">{first.title}</span>
    <span>{work.length.toLocaleString('fa-IR')} کار فرایندی باز</span>
   </button>}
-  {messages>0&&<button data-pair-open="task-notifier:0aa31c121e09" type="button" className="link" onClick={()=>onOpen('tasks','inbox')} aria-label="باز کردن پیام‌های مستقیم">
-   {!first&&<Bell size={18}/>}<span>{messages.toLocaleString('fa-IR')} پیام مستقیم خوانده‌نشده</span>
-  </button>}
+
  </div>;
 }

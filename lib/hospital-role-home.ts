@@ -1,3 +1,4 @@
+import {hospitalImportEnabled,hospitalImportTarget} from './hospital-import-review';
 export const hospitalSpecialistProfileId='hospital-service';
 export const hospitalManagerProfileId='hospital-service-manager';
 export const isHospitalServiceProfile=(id:string)=>id===hospitalSpecialistProfileId||id===hospitalManagerProfileId;
@@ -23,6 +24,7 @@ export const hospitalRoleTools=[
  {id:'jobs',title:'درخواست و خدمات',section:'hospital',target:'hospital-view:jobs',hint:'خرابی، سرویس دوره‌ای و گزارش کار'},
  {id:'office',title:'پذیرش و تعمیر دفتر شرکت',section:'after-sales',target:'hospital-office',hint:'پرونده‌های پذیرش و تعمیرات بیمارستانی'},
  {id:'devices',title:'مراکز و شناسنامه دستگاه',section:'hospital',target:'hospital-view:devices',hint:'ثبت بیمارستان، دستگاه نصب‌شده و افراد تماس'},
+ ...(hospitalImportEnabled?[{id:'legacy-review',title:'تطبیق مراکز و دستگاه‌های اکسل',section:'hospital',target:hospitalImportTarget,hint:'بررسی موقت اطلاعات سامانهٔ قدیم'} as const]:[]),
  {id:'schedule',title:'برنامهٔ سرویس',section:'hospital',target:'hospital-view:schedule',hint:'سرویس‌های نزدیک، موعد تخمینی و ساعت باقی‌مانده'},
  {id:'inbox',title:'پیام‌های مراکز',section:'hospital',target:'hospital-view:inbox',hint:'پیام مسئولان مرکز و درخواست مرتبط'},
  {id:'manuals',title:'راهنما و فرم‌های کنترلی',section:'hospital',target:'hospital-view:manuals',hint:'راهنما، دستیار و چک‌لیست دستگاه'},
@@ -43,4 +45,4 @@ const managerTools:Partial<Record<(typeof hospitalRoleTools)[number]['id'],{titl
  contracts:{title:'قرارداد نگهداشت و گارانتی',hint:'ثبت شرایط قرارداد، بررسی پوشش و پیگیری پایان و تمدید'},
  expenses:{title:'بررسی تنخواه و هزینهٔ مأموریت',hint:'مدارک، کنترل سقف و بررسی هزینه‌های ارجاع‌شده'},
 };
-export const hospitalManagerRoleTools=hospitalRoleTools.map(tool=>({...tool,...managerTools[tool.id]}));
+export const hospitalManagerRoleTools=hospitalRoleTools.filter(tool=>tool.id!=='legacy-review').map(tool=>({...tool,...managerTools[tool.id]}));

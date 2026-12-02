@@ -3,7 +3,7 @@ import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
 import {taskRequired as required,taskText as text,validDay} from '@/lib/duties';
-import {requireInboxAccess,prepareInboxCreate,inboxCreateGuards,inboxAccess,inboxAssistantExecution,inboxClosed,inboxDecode,inboxDirectory,inboxContactAvatar,inboxMailbox,checkInboxMailbox,inboxLink,directInboxList,inboxList,inboxState,inboxView} from '@/lib/inbox';
+import {requireInboxAccess,prepareInboxCreate,inboxCreateGuards,inboxAccess,inboxAssistantExecution,inboxClosed,inboxDecode,inboxDirectory,inboxContactAvatar,inboxMailbox,checkInboxMailbox,inboxLink,directInboxList,unreadDirectMessages,inboxList,inboxState,inboxView} from '@/lib/inbox';
 import {inboxModes,inboxStates,inboxHelp} from '@/lib/inbox-contract';
 import {inboxReplyGuards,prepareInboxReply} from '@/lib/inbox-reply';
 const json=(x:unknown)=>Response.json(x,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
@@ -23,6 +23,7 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
   return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,50).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data)})),nextOffset:messages.length>50?offset+50:null,link,files});
  }
  const mailbox=await inboxMailbox(u);
+ if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,count:await unreadDirectMessages(mailbox.id)});
  const availability=u.inboxChannel==='history'&&q.get('view')==='availability';
  const direct=u.inboxChannel?await directInboxList(mailbox.id,u.inboxChannel,availability):null;
  if(availability)return json({available:direct!.available});

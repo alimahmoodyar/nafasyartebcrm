@@ -44,28 +44,38 @@ function input(raw:unknown){
  if(pilot&&pilot!==customer.mobile)fail('این فرم فعلاً برای آزمون محدود در دسترس است.',403);
  return {serial,deviceCode,customer};
 }
-async function candidate(serial:string){
+async function candidate(serial:string, nationalId:string){
  const found=await lookup(serial).catch(error=>{
   if(error instanceof AccessError&&error.status===403)return contactSupport();
   throw error;
  });
- if(!found.device||found.result.state!=='new'||found.legacyEvents.length) return contactSupport();
+ const reservation=await storage().prepare('SELECT product_id FROM serial_reservations WHERE serial=?').bind(serial).first<{product_id:string}>();
+ const usesGeneratedFormat=/^.+-\d{8}-\d{4,8}$/.test(serial);
+ const generated=!!reservation||usesGeneratedFormat;
+ if(generated&&(!found.device||!reservation||reservation.product_id!==found.productId))return contactSupport();
+ if(found.result.state==='activated'||(found.result.state==='review'&&(generated||!found.result.canCorrectLegacy)))return contactSupport();
+ if(found.result.customer.nationalId&&found.result.customer.nationalId!==nationalId)return contactSupport();
  const row=found.productId?await storage().prepare("SELECT id,payload FROM records WHERE id=? AND kind='product'").bind(found.productId).first<{id:string;payload:string}>():null;
  const savedProduct=row?product(row.id,row.payload):null,months=found.result.months??savedProduct?.months;
- if(months===undefined||months<1)return contactSupport();
+ if(!found.device||months===undefined||months<1||found.legacyEvents.length){
+  if(generated)return contactSupport();
+  return {found,device:found.device,selected:null,row:null,reservation};
+ }
  const selected={id:found.productId,name:found.result.productName||savedProduct?.name||'',model:found.result.model||savedProduct?.model||'',code:savedProduct?.code||'',months};
- return {found,device:found.device,row,selected};
+ return {found,device:found.device,row,selected,reservation};
 }
 type SmsStatus='pending'|'sent'|'unconfirmed';
 type Issuance={
  fingerprint:string;
  activatedDay:string;
+ legacyCodeOnly?:true;
  codeStatus:SmsStatus;
  welcomeStatus:SmsStatus;
  sendingAt?:string;
 };
 const result=(issuance:Issuance,mobile:string)=>({
  activatedDay:issuance.activatedDay,
+ ...(issuance.legacyCodeOnly?{legacyCodeOnly:true}:{}),
  mobileLast4:mobile.slice(-4),
  codeStatus:issuance.codeStatus,
  welcomeStatus:issuance.welcomeStatus,
@@ -100,7 +110,7 @@ async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:strin
  }
  if(issuance.codeStatus==='sent'&&issuance.welcomeStatus!=='sent'){
   try{
-   await sendNafasyarSms(mobile,'به خانوادهٔ نفس‌یار خوش آمدید!\nشروع گارانتی دستگاه: '+localizedDate.format(new Date(issuance.activatedDay+'T12:00:00Z')),undefined,undefined,'warranty_welcome');
+   await sendNafasyarSms(mobile,issuance.legacyCodeOnly?'نفس‌یار طب\nدرخواست فعال‌سازی دستگاه شما در هم‌نفس ثبت شد.':'به خانوادهٔ نفس‌یار خوش آمدید!\nشروع گارانتی دستگاه: '+localizedDate.format(new Date(issuance.activatedDay+'T12:00:00Z')),undefined,undefined,'warranty_welcome');
    issuance.welcomeStatus='sent';
   }catch{issuance.welcomeStatus='unconfirmed';}
  }
@@ -139,27 +149,33 @@ export async function requestPublicWarranty(raw:unknown,client:string){
  }
 
  await preparePilotDevice(serial);
- const {found,device,row:productRow,selected}=await candidate(serial);
+ const {found,device,row:productRow,selected,reservation}=await candidate(serial,customer.nationalId);
  await sendLimits();
  const now=new Date().toISOString(),day=dayAt(new Date(now)),op=crypto.randomUUID();
  const code=generateActivationCode(deviceCode);
- const issuance:Issuance={fingerprint,activatedDay:day,codeStatus:'pending',welcomeStatus:'pending',sendingAt:now};
+ const issuance:Issuance={fingerprint,activatedDay:day,...(!selected?{legacyCodeOnly:true as const}:{}),codeStatus:'pending',welcomeStatus:'pending',sendingAt:now};
  const guard=(sql:string,...args:unknown[])=>db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,op);
  const profile={serial,customer,product:selected,actorId:channel,actorName:label,at:now};
  try{
   await db.batch([
    db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'public_warranty_activation','{}',?,?,1)").bind(op,channel,now),
-   guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='device' AND payload=?)",device.id,device.payload),
-   guard("1=(SELECT COUNT(*) FROM records WHERE kind='device' AND json_extract(payload,'$.code')=?)",serial),
+   guard("COALESCE((SELECT product_id FROM serial_reservations WHERE serial=?),'')=?",serial,reservation?.product_id||''),
+   guard("(SELECT COUNT(*) FROM records WHERE kind='device' AND json_extract(payload,'$.code')=?)=?",serial,device?1:0),
+   ...(device?[guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='device' AND payload=?)",device.id,device.payload),
+    guard("COALESCE((SELECT payload FROM records WHERE id=? AND kind='distribution'),'')=?",'distribution:'+device.id,found.dist?.payload||''),
+    guard('NOT EXISTS(SELECT 1 FROM access_audit WHERE target=? AND action=?)','warranty:'+device.id,WARRANTY_CODE_ISSUED)]:[]),
    ...(productRow?[guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product' AND payload=?)",productRow.id,productRow.payload)]:[]),
-   guard("COALESCE((SELECT payload FROM records WHERE id=? AND kind='distribution'),'')=?",'distribution:'+device.id,found.dist?.payload||''),
-   guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+hospitalMatch+')',serial,serial,device.id,device.id),
-   guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+legacyMatch+')',serial,serial,serial),
-   guard('NOT EXISTS(SELECT 1 FROM access_audit WHERE target=? AND action=?)','warranty:'+device.id,WARRANTY_CODE_ISSUED),
-   db.prepare('INSERT INTO service_activations(serial,day,months,source,created,actor) VALUES(?,?,?,?,?,?)').bind(serial,day,selected.months,channel,now,channel),
-   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_device',?,1,?,?)").bind(found.profileId,JSON.stringify(profile),now,now),
-   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+op,JSON.stringify({purpose:'activate',serial,day,first:true,at:now,actorName:label,actorId:channel,dealer:found.result.dealer}),now,now),
-   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),channel,'warranty:'+device.id,WARRANTY_CODE_ISSUED,JSON.stringify({operationId:op}),now),
+   guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+hospitalMatch+')',serial,serial,device?.id||'',device?.id||''),
+   guard('(SELECT count(*) FROM flow_entities WHERE '+legacyMatch+')=?',serial,serial,serial,found.legacyRows.length),
+   ...found.legacyRows.map(row=>guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND data=?)',row.id,row.data)),
+   guard('NOT EXISTS(SELECT 1 FROM service_activations WHERE serial=?)',serial),
+   guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)',found.profileId),
+   ...(selected&&device?[
+    db.prepare('INSERT INTO service_activations(serial,day,months,source,created,actor) VALUES(?,?,?,?,?,?)').bind(serial,day,selected.months,channel,now,channel),
+    db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_device',?,1,?,?)").bind(found.profileId,JSON.stringify(profile),now,now),
+    db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),channel,'warranty:'+device.id,WARRANTY_CODE_ISSUED,JSON.stringify({operationId:op}),now),
+   ]:[]),
+   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+op,JSON.stringify({purpose:'activate',serial,day,first:!!selected,...(!selected?{customer,legacyCodeOnly:true}: {}),at:now,actorName:label,actorId:channel,dealer:found.result.dealer}),now,now),
    db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(id,issuanceType,JSON.stringify(issuance),now,now),
   ]);
  }catch(error){

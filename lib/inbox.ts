@@ -172,11 +172,22 @@ export async function inboxView(t:any,savedState?:any){const state=savedState||a
  return {id:t.id,revision:t.revision,created:t.created,updated:t.updated,...d,isSender:t.isSender,isRecipient:t.isRecipient,canWork:t.canWork,responsible:t.responsible,unread,snoozeUntil:state.snoozeUntil,needsReview,overdue:!!d.due&&Date.parse(d.due)<Date.now()&&!inboxClosed(d.state),needsAttention:(!state.snoozeUntil||Date.parse(state.snoozeUntil)<=Date.now())&&(unread||needsReview||needsWork)};}
 // Direct conversations always have two personal addresses. Both state lookups
 // use their exact primary keys, including when a participant has yet to read.
-export async function directInboxList(me:string,channel:'direct'|'history',availabilityOnly:boolean){
+function directThreadFilter(channel:'direct'|'history'){
  const roleAddress="(json_extract(t.data,'$.sender') LIKE '@role:%' OR json_extract(t.data,'$.recipientId') LIKE '@role:%')";
- const where=` WHERE t.type='inbox_thread' AND json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person'
+ return ` WHERE t.type='inbox_thread' AND json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person'
   AND (json_extract(t.data,'$.sender')=? OR json_extract(t.data,'$.recipientId')=?)
   AND ${channel==='history'?'':'NOT '}${roleAddress}`;
+}
+// Every new direct message advances the thread revision. Sending or reading
+// records the last seen revision for that mailbox in the same transaction.
+export async function unreadDirectMessages(me:string){
+ const sql=`SELECT COALESCE(SUM(MAX(0,t.revision-COALESCE(json_extract(own.data,'$.readRevision'),0))),0) AS count
+  FROM flow_entities t LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'`;
+ const result=await storage().prepare(sql+directThreadFilter('direct')).bind(me,me,me).first<{count:number}>();
+ return result?.count??0;
+}
+export async function directInboxList(me:string,channel:'direct'|'history',availabilityOnly:boolean){
+ const where=directThreadFilter(channel);
  const db=storage();
  if(availabilityOnly){
   const found=await db.prepare('SELECT 1 FROM flow_entities t'+where+' LIMIT 1').bind(me,me).first();

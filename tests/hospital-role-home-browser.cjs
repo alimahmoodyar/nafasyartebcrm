@@ -118,7 +118,7 @@ const click=async(label:string)=>(await poll(()=>text(label))).click();
 const back=async()=>(await poll(()=>[...document.querySelectorAll<HTMLButtonElement>('[data-workspace-header-back]')].find(b=>!b.disabled))).click();
 async function verify(){
  await poll(()=>tile('مراکز و شناسنامه دستگاه'));
- check(document.querySelectorAll('.line-manager-tile').length===14,'All legacy tools plus schedule and inbox should be present');
+ check(document.querySelectorAll('.line-manager-tile').length===15 && tile('تطبیق مراکز و دستگاه‌های اکسل'),'Existing tools and the temporary import review should be present');
  await poll(()=>document.body.textContent?.includes('پیام هماهنگی بازدید'));
  tile('مراکز و شناسنامه دستگاه').click();
  await click('افزودن مرکز');

@@ -26,7 +26,7 @@ function toHistoryRow(row:HistorySource):PhoneActivationHistoryRow{
  return {id:row.id,kind:row.kind,serial:row.serial,at:row.at,activatedAt:p?.at,warrantyStartDay:p?.warrantyStartDay,
   dealer:row.dealer,actor:source.actorName,legacy,
   model:[p?.product?.name,p?.product?.model].filter(Boolean).join(' · '),months:p?.product?.months,
-  customer:p?.customer||priorCustomer};
+  customer:source.customer||p?.customer||priorCustomer};
 }
 
 const activationRows=
@@ -49,7 +49,7 @@ const activationRows=
  "SELECT e.id,CASE WHEN json_extract(e.data,'$.purpose')='legacy-correction' THEN 'legacy-correction' WHEN json_extract(e.data,'$.purpose')='board' THEN 'board' WHEN json_extract(e.data,'$.first')=1 OR json_extract(p.data,'$.at')=e.created THEN 'first' ELSE 'code' END,"+
  "COALESCE(json_extract(e.data,'$.serial'),json_extract(p.data,'$.serial'),''),e.created,COALESCE(json_extract(e.data,'$.day'),date(e.created,'+03:30')),"+
  "e.data,"+dealerKey("json_extract(e.data,'$.legacyAgencyId')")+",COALESCE(json_extract(s.data,'$.name'),json_extract(e.data,'$.dealer'),''),p.data,k.data,"+
- "COALESCE(json_extract(e.data,'$.serial'),json_extract(p.data,'$.serial'),''),COALESCE(json_extract(p.data,'$.customer.name'),trim(COALESCE(json_extract(k.data,'$.event.details.firstName'),'')||' '||COALESCE(json_extract(k.data,'$.event.details.lastName'),'')),'') "+
+ "COALESCE(json_extract(e.data,'$.serial'),json_extract(p.data,'$.serial'),''),COALESCE(json_extract(e.data,'$.customer.name'),json_extract(p.data,'$.customer.name'),trim(COALESCE(json_extract(k.data,'$.event.details.firstName'),'')||' '||COALESCE(json_extract(k.data,'$.event.details.lastName'),'')),'') "+
  "FROM flow_entities e LEFT JOIN flow_entities p ON p.type='phone_activation_device' AND p.id='phone-activation-device:'||substr(e.id,24,64) "+
  "LEFT JOIN legacy k ON k.id='legacy-activation:'||json_extract(e.data,'$.legacyActivationId') "+
  "LEFT JOIN flow_entities m ON "+legacyLink("json_extract(e.data,'$.legacyAgencyId')")+" "+

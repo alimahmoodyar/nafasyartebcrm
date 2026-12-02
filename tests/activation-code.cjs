@@ -301,7 +301,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  env.PUBLIC_WARRANTY_ACTIVATION='1';env.PUBLIC_WARRANTY_TEST_MOBILE=details.mobile;env.SMSIR_API_KEY='fake-key';env.SMSIR_LINE_NUMBER='3000000000';
  assert.equal((await (await publicApi.GET()).json()).ready,true);
  assert.equal((await publicRequest(startPublic,{origin:'https://invalid.test'})).status,403);
- assert.equal((await publicRequest(startPublic)).status,409,'unknown serial');
+ assert.equal((await publicRequest({mode:'request',details:{...details,serial:'TEST-14050911-0001'}})).status,409,'missing serial in Hamnafas format');
  assert.equal(sentSms.length,0);
  const seedPublic=sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)");
  seedPublic.run('device:PUBLIC-DEVICE-1',JSON.stringify({code:details.serial,product:'phone-oxygen'}),now);
@@ -346,6 +346,29 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal((await publicRequest({mode:'confirm',details,token:'obsolete',code:publicCode})).status,400);
  sentSms.length=0;
 
+ // A legacy chassis can receive a code without an invented inventory or warranty record.
+ sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
+ const oldDevice={mode:'request',details:{...details,serial:'00980001'}};
+ assert.equal((await publicRequest({mode:'request',details:{...oldDevice.details,nationalId:''}})).status,400);
+ const oldResponse=await publicRequest(oldDevice);
+ assert.equal(oldResponse.status,200,await oldResponse.clone().text());
+ assert.equal((await oldResponse.json()).legacyCodeOnly,true);
+ assert.ok(sentSms[0].MessageText.includes(publicCode));
+ assert.equal(sql.prepare('SELECT day FROM service_activations WHERE serial=?').get(oldDevice.details.serial),undefined);
+ assert.ok(!sentSms[1].MessageText.includes('شروع گارانتی'));
+ const event=sql.prepare("SELECT data FROM flow_entities WHERE type='phone_activation_event' AND json_extract(data,'$.serial')=?").get(oldDevice.details.serial);
+ assert.equal(JSON.parse(event.data).customer.nationalId,details.nationalId);
+ assert.equal((await publicRequest(oldDevice)).status,200);
+ assert.equal(sentSms.length,2);
+ const generatedSerial='T-14050911-0001';
+ const requestGenerated=()=>publicRequest({mode:'request',details:{...details,serial:generatedSerial}});
+ sql.prepare("INSERT INTO serial_runs(id,product_id,actor,day,payload,created) VALUES('public-generated-run','phone-oxygen','owner','2026-12-02','{}',?)").run(now);
+ sql.prepare("INSERT INTO serial_reservations(serial,run_id,product_id) VALUES(?,'public-generated-run','phone-oxygen')").run(generatedSerial);
+ assert.equal((await requestGenerated()).status,409,'reserved chassis must exist in inventory');
+ seedPublic.run('device:'+generatedSerial,JSON.stringify({code:generatedSerial,product:'phone-oxygen'}),now);
+ assert.equal((await requestGenerated()).status,200);
+ assert.ok(sql.prepare('SELECT day FROM service_activations WHERE serial=?').get(generatedSerial));
+ sentSms.length=0;
  env.PUBLIC_WARRANTY_ACTIVATION='0';
  const guestTest=await context.run(manager,()=>publicRequest({mode:'test-sms'}));
  assert.equal(guestTest.status,403);
@@ -394,7 +417,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(report.accountId,actors[1].userId);
  assert.equal(report.daily.length,30);
  assert.equal(report.monthly.length,6);
- assert.equal(report.daily.at(-1).site,1);
+ assert.equal(report.daily.at(-1).site,2,'two devices with established warranty terms');
  assert.ok(report.daily.at(-1).staff>0);
  assert.equal(report.monthly.at(-1).partial,true);
  assert.ok(!JSON.stringify(report).includes(details.serial));

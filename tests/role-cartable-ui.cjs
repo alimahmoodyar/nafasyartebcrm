@@ -94,11 +94,10 @@ inboxResponse={accountId:'admin',me:'@profile:home-sales',threads:[{kind:'messag
 const renderNotice=()=>{cursor=0;return TaskNotifier({accountId:'admin',profile:scope,onOpen:navigate})};
 await mount(renderNotice);
 const noticeButtons=nodes(renderNotice()).filter(n=>n.type==='button');
-assert.equal(noticeButtons.length,2);
+assert.equal(noticeButtons.length,1);
 noticeButtons[0].props.onClick();
 assert.deepEqual(navigation.pop(),['sales',callTarget]);
-noticeButtons[1].props.onClick();
-assert.deepEqual(navigation.pop(),['tasks','inbox']);
+
 const renderOtherNotice=()=>{cursor=0;return TaskNotifier({accountId:'admin',profile:{id:'central-store'},onOpen:navigate})};
 await mount(renderOtherNotice);
 assert.equal(renderOtherNotice(),null,'A different role cannot display the sales work or message count');
@@ -108,9 +107,9 @@ for(const workspace of ['personal','technical','custodian']){
  profileRequests=[];
  const renderAssignedNotice=()=>{cursor=0;return TaskNotifier({accountId:'bob',workspace,onOpen:navigate})};
  await mount(renderAssignedNotice);
- assert.ok(nodes(renderAssignedNotice()).some(n=>n.type==='button'&&n.props['aria-label']==='باز کردن پیام‌های مستقیم'));
+ assert.equal(renderAssignedNotice(),null,'Unread direct messages belong on the messenger icon');
  assert.ok(profileRequests.some(r=>r.url==='/api/tasks?workspace='+workspace));
- assert.ok(profileRequests.some(r=>r.url==='/api/inbox?channel=direct'));
+ assert.ok(!profileRequests.some(r=>r.url.startsWith('/api/inbox')));
 }
 
 

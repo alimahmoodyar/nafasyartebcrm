@@ -34,6 +34,7 @@ export function canOpenSection(user:Session,s:string):boolean{
  // The inbox is a shared workspace. Showing its entry does not grant access
  // to any task or conversation; the corresponding APIs scope each record.
  if(s==='tasks')return true;
+ if(s==='activation-center')return internal&&u.isAdmin&&!u.rolePreview&&!u.profileReview;
  if(s==='hospital'&&hospitalRegistrySpecialist(u))return true;
  if(s==='phone-activation'||s==='activation-history')return canOpenPhoneActivation(u);
  if(s==='oxygen-capacity'){

@@ -29,10 +29,19 @@ async function request<T>(accountId:string,query:string,options:RequestInit={}):
  return data;
 }
 
+function useActivationReport(accountId:string){
+ return useCallback((signal:AbortSignal)=>request<ActivationReport>(accountId,'?view=report',{signal}),[accountId]);
+}
+
+export function ActivationCenterReport({accountId,onBack}:{accountId:string;onBack:()=>void}){
+ const load=useActivationReport(accountId);
+ return <ActivationReportPanel active load={load} onBack={onBack}/>;
+}
+
 export function PhoneActivationPanel({accountId}:{accountId:string}){
  const [reportOpen,setReportOpen]=useState(false);
  const reportButton=useRef<HTMLButtonElement>(null);
- const loadReport=useCallback((signal:AbortSignal)=>request<ActivationReport>(accountId,'?view=report',{signal}),[accountId]);
+ const loadReport=useActivationReport(accountId);
  function closeReport(){
   setReportOpen(false);
   requestAnimationFrame(()=>reportButton.current?.focus());
