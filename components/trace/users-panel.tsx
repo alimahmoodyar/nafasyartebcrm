@@ -33,7 +33,7 @@ export function UsersPanel({owner}: {owner: Session}) {
     if(!resetTarget||resetting)return;
     setResetting(true);setResetError('');
     try{
-      const response=await fetch('/api/users',{method:'PATCH',headers:{'Content-Type':'application/json','x-assistant-account':owner.userId},body:JSON.stringify({mode:'reset_password',id:resetTarget.id,revision:resetTarget.revision,confirmed:true})});
+      const response=await fetch('/api/users',{method:'PATCH',headers:{'Content-Type':'application/json','x-assistant-account':owner.userId},body:JSON.stringify({mode:'reset_password',id:resetTarget.id,revision:resetTarget.revision,contactRevision:resetTarget.contactRevision??0,confirmed:true})});
       const data=await response.json() as {error?:string};
       if(!response.ok)throw Error(data.error||'بازنشانی رمز انجام نشد.');
       setMessage('اطلاعات ورود اولیهٔ '+resetTarget.name+' بازیابی شد. در ورود بعدی باید رمز تازه انتخاب کند.');
@@ -157,7 +157,7 @@ export function UsersPanel({owner}: {owner: Session}) {
   <Dialog open={!!resetTarget} onOpenChange={open=>{if(!open&&!resetting)setResetTarget(null)}}>
    <DialogContent dir="rtl">
     <DialogTitle>بازنشانی رمز {resetTarget?.name}</DialogTitle>
-    <DialogDescription>نام کاربری به کد ملی و رمز ورود به شمارهٔ موبایل ثبت‌شده در پروندهٔ پرسنلی برمی‌گردد. نشست‌های قبلی بسته می‌شوند و کاربر در ورود بعدی باید رمز تازه انتخاب کند.</DialogDescription>
+    <DialogDescription>نام کاربری به کد ملی و رمز موقت به شمارهٔ موبایل پروندهٔ پرسنلی برمی‌گردد. {resetTarget?.mobile&&<>چهار رقم آخر شماره را بررسی کنید: <bdi>{resetTarget.mobile.slice(-4)}</bdi>. </>}نشست‌های قبلی بسته می‌شوند و کاربر در ورود بعدی باید رمز تازه انتخاب کند.</DialogDescription>
     <form onSubmit={resetPassword}>
      {resetError&&<p role="alert" className="notice error">{resetError}</p>}
      <div className="tools"><button className="btn primary" disabled={resetting}>{resetting?'در حال بازنشانی…':'تأیید بازنشانی'}</button>

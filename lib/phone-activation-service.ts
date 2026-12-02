@@ -24,8 +24,11 @@ const deviceSerial=(raw:unknown)=>{
  if(!/^[A-Z0-9][A-Z0-9._/-]{0,159}$/.test(serial))failure('سریال درج‌شده روی بدنهٔ دستگاه را وارد کنید.');
  return serial;
 };
-export const legacyMatch=`type='${legacyActivationType}' AND (
- json_extract(data,'$.event.deviceSetSerial')=? OR json_extract(data,'$.event.setSerial')=? OR json_extract(data,'$.event.serial')=?)`;
+// Each legacy serial field has its own index. IN counts a matching row only once.
+export const legacyMatch=`id IN (
+ SELECT id FROM flow_entities WHERE type='${legacyActivationType}' AND json_extract(data,'$.event.deviceSetSerial')=?
+ UNION ALL SELECT id FROM flow_entities WHERE type='${legacyActivationType}' AND json_extract(data,'$.event.setSerial')=?
+ UNION ALL SELECT id FROM flow_entities WHERE type='${legacyActivationType}' AND json_extract(data,'$.event.serial')=?)`;
 const homeCaseMatch="type='as_case' AND json_extract(data,'$.domain')='home' AND json_extract(data,'$.serial')=?";
 export const hospitalMatch="type='hospital_asset' AND (json_extract(data,'$.serialKey')=? OR upper(json_extract(data,'$.serial'))=? OR (?<>'' AND json_extract(data,'$.deviceId')=?))";
 

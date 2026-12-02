@@ -11,6 +11,7 @@ function failure(error:unknown,stage:string,mode='unknown'){
  console.error(JSON.stringify({event:'passkey_failure',reference,stage,mode,category:storageFailure?error.reason:invalidResponse?'invalid_response':'unexpected'}));
  return json({error:storageFailure?error.message:invalidResponse?'تأیید کلید انجام نشد؛ دوباره تلاش کنید یا با رمز وارد شوید.':'آماده‌سازی یا تأیید Passkey انجام نشد؛ با رمز وارد شوید و کد پیگیری را به مسئول سامانه بدهید.',code:storageFailure?'PASSKEY_STORAGE_UNAVAILABLE':invalidResponse?'PASSKEY_VERIFICATION_FAILED':'PASSKEY_UNAVAILABLE',reference},invalidResponse?400:503);
 }
+const challengeLifetimeMs=5*60*1000;
 const challengeCookie='__Host-nafasyar-passkey';
 const encode=(v:Uint8Array)=>btoa(String.fromCharCode(...v)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const decode=(v:string)=>Uint8Array.from(atob(v.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -26,10 +27,10 @@ export async function passkeyPost(request:Request){let stage='request',mode='unk
   let options:any,a:any=null;
   if(b.mode==='register_options'){
    a=await account(b.password??'');const keys=await db.prepare('SELECT id,transports FROM auth_passkeys WHERE member_id=? AND rp_id=? AND account_version=?').bind(a.member_id,rpID,a.version).all<any>();if(keys.results.length>=10)throw new AccessError('حداکثر ۱۰ کلید؛ ابتدا کلید قدیمی را حذف کنید.',400);
-   options=await generateRegistrationOptions({rpName:'نفس‌یار',rpID,userID:new TextEncoder().encode(a.member_id),userName:a.username,userDisplayName:a.name,attestationType:'none',supportedAlgorithmIDs:[-7,-257],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',userVerification:'required'},excludeCredentials:keys.results.map(k=>({id:k.id,transports:JSON.parse(k.transports)}))});
+   options=await generateRegistrationOptions({rpName:'نفس‌یار',rpID,timeout:120000,preferredAuthenticatorType:'localDevice',userID:new TextEncoder().encode(a.member_id),userName:a.username,userDisplayName:a.name,attestationType:'none',supportedAlgorithmIDs:[-7,-257],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',userVerification:'required'},excludeCredentials:keys.results.map(k=>({id:k.id,transports:JSON.parse(k.transports)}))});
   }else options=await generateAuthenticationOptions({rpID,userVerification:'required'});
-  stage='challenge';const token=newToken();await db.batch([db.prepare('DELETE FROM auth_passkey_challenges WHERE expires<=?').bind(now),db.prepare('INSERT INTO auth_passkey_challenges(hash,kind,challenge,origin,rp_id,member_id,account_version,expires) VALUES(?,?,?,?,?,?,?,?)').bind(await digest(token),b.mode,options.challenge,origin,rpID,a?.member_id||null,a?.version||null,new Date(Date.now()+300000).toISOString())]);
-  return json({options},200,challengeCookie+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=300');
+  stage='challenge';const token=newToken();await db.batch([db.prepare('DELETE FROM auth_passkey_challenges WHERE expires<=?').bind(now),db.prepare('INSERT INTO auth_passkey_challenges(hash,kind,challenge,origin,rp_id,member_id,account_version,expires) VALUES(?,?,?,?,?,?,?,?)').bind(await digest(token),b.mode,options.challenge,origin,rpID,a?.member_id||null,a?.version||null,new Date(Date.now()+challengeLifetimeMs).toISOString())]);
+  return json({options,validForMs:challengeLifetimeMs},200,challengeCookie+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=300');
  }
  if(!['register_verify','login_verify'].includes(b.mode))throw new AccessError('عملیات معتبر نیست.',400);
  stage='challenge_verify';const token=(await cookies()).get(challengeCookie)?.value;if(!token||!/^[a-f0-9]{64}$/.test(token))throw new AccessError('درخواست منقضی شده؛ دوباره تلاش کنید.',400);

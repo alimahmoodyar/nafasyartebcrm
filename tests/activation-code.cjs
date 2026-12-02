@@ -379,10 +379,10 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  const settingsApi=load('app/api/admin/sms-panel/route.ts');
  assert.equal((await context.run(manager,()=>settingsApi.GET())).status,403);
  const panelRead=await asAdmin(()=>settingsApi.GET());
- assert.deepEqual(await panelRead.json(),{hasKey:true,line:'3000000000',mobile:details.mobile});
+ assert.deepEqual(await panelRead.json(),{hasKey:true,line:'3000000000',mobile:details.mobile,warrantyMode:'off'});
  const saved=await asAdmin(()=>settingsApi.PUT(request('/api/admin/sms-panel','PUT',panel)));
  assert.equal(saved.status,200,await saved.clone().text());
- assert.deepEqual(await saved.json(),{hasKey:true,line:'3000000000',mobile:'09122222222'});
+ assert.deepEqual(await saved.json(),{hasKey:true,line:'3000000000',mobile:'09122222222',warrantyMode:'off'});
  assert.ok(!new TextDecoder().decode(objects.get('private-settings/sms-panel.v1')).includes(panel.apiKey));
  delete env.SMSIR_API_KEY;delete env.SMSIR_LINE_NUMBER;
  assert.equal((await asAdmin(()=>publicRequest({...panel,apiKey:''}))).status,200);
@@ -440,6 +440,36 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(fixed.monthly.at(-1).total,1);
  assert.equal(fixed.monthly.at(-1).start,'2026-03-21');
  console.log('PASS activation report: same permissions as issuance, no personal data, distinct paths, Persian New Year, and test/correction/import exclusion.');
+
+ const readiness=async()=>await (await publicApi.GET(request('/api/public-warranty?view=readiness'))).json();
+ const changeMode=mode=>asAdmin(()=>settingsApi.PUT(request('/api/admin/sms-panel','PUT',{...panel,apiKey:'',warrantyMode:mode})));
+ assert.deepEqual(await readiness(),{ready:false});
+ delete env.PUBLIC_WARRANTY_ACTIVATION;
+ delete env.PUBLIC_WARRANTY_TEST_MOBILE;
+ assert.deepEqual(await readiness(),{ready:true},'existing saved panel works without additional host settings');
+ env.PUBLIC_WARRANTY_ACTIVATION='0';
+ env.PUBLIC_WARRANTY_TEST_MOBILE=details.mobile;
+ assert.equal((await changeMode('invalid')).status,400);
+ assert.equal((await changeMode('public')).status,200);
+ assert.deepEqual(await readiness(),{ready:true});
+ sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
+ const customerRequest={mode:'request',details:{...details,serial:'LINK-CUSTOMER',mobile:'09350000000'}};
+ sentSms.length=0;
+ const customerResponse=await publicRequest(customerRequest);
+ assert.equal(customerResponse.status,200,await customerResponse.clone().text());
+ assert.equal(sentSms.length,2);
+ assert.ok(sentSms[0].MessageText.includes(publicCode));
+ assert.deepEqual(sentSms[0].Mobiles,[customerRequest.details.mobile]);
+ assert.equal(sentSms[0].lineNumber,Number('3000000000'));
+ assert.equal(sentSms[0].SendDateTime,null);
+ assert.equal((await publicRequest(customerRequest)).status,200);
+ assert.equal(sentSms.length,2);
+ assert.equal((await changeMode('pilot')).status,200);
+ assert.equal((await publicRequest(customerRequest)).status,403);
+ assert.equal((await changeMode('off')).status,200);
+ assert.deepEqual(await readiness(),{ready:false});
+ assert.equal((await publicRequest(customerRequest)).status,503);
+ assert.equal(sentSms.length,2);
 
  console.log('PASS public warranty: gate, origin, known device, pilot number, single submission, warranty before SMS, no code in response, retry, two SMS and replay.');
 

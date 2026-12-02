@@ -39,14 +39,22 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
  async function verifyStaffReset(admin){
   const updatedMobile='09351234001';
   const revision=sql.prepare('SELECT revision FROM app_members WHERE id=?').get(mid).revision;
-  const requestData={mode:'reset_password',id:mid,revision,confirmed:true};
+  const contactRoute=load('app/api/member-contact/route.ts');
+  const contactId=load('lib/member-contact.ts').memberContactId(mid);
+  const saveMobile=(mobile)=>context.run(hr,()=>contactRoute.POST(req('/api/member-contact','POST',{
+   id:crypto.randomUUID(),memberId:mid,revision:row(contactId).revision,mobile,confirmed:true
+  })));
+  const requestData={mode:'reset_password',id:mid,revision,contactRevision:row(contactId).revision,confirmed:true};
   const resetCall=(actor,body=requestData)=>context.run(actor,()=>userApi.PATCH(req('/api/users','PATCH',body)));
   assert.equal((await resetCall(other)).status,403);
   assert.equal((await resetCall(admin,{...requestData,confirmed:false})).status,400);
-  const updateProfile=sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.mobile',?),revision=revision+1 WHERE id=?");
-  updateProfile.run('',employee.id);
+  assert.equal((await saveMobile('')).status,200);
+  requestData.contactRevision=row(contactId).revision;
   assert.equal((await resetCall(admin)).status,400);
-  updateProfile.run('+98 935 123 4001',employee.id);
+  assert.equal((await saveMobile('+98 935 123 4001')).status,200);
+  assert.equal(row(employee.id).data.mobile,form.mobile);
+  assert.equal((await resetCall(admin)).status,409);
+  requestData.contactRevision=row(contactId).revision;
   sql.prepare("UPDATE password_accounts SET username='changed.login' WHERE member_id=?").run(mid);
   const oldCookie=cookie;
   const authToken=await load('lib/password-auth.ts').digest(oldCookie);

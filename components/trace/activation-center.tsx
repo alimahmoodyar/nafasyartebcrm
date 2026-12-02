@@ -39,6 +39,7 @@ export function ActivationCenter({onOpen}:{onOpen:(id:string)=>void}){
     <input ref={address} value={url} readOnly aria-label="آدرس فرم فعال‌سازی مشتری" dir="ltr" style={{flex:'1 1 270px',minWidth:0,maxWidth:'100%'}}/>
     <button className="btn" type="button" disabled={!url} onClick={copy}><Copy size={16}/>کپی لینک</button>
     <a className="link" href="/warranty/activate" target="_blank" rel="noopener noreferrer">باز کردن فرم</a>
+    <a className="link" href="/admin/sms-test">تنظیمات پیامک گارانتی</a>
    </div>
    <span role="status">{feedback}</span>
   </details>

@@ -1,8 +1,8 @@
 import {rate} from './sms-rate';
 import {env} from 'cloudflare:workers';
 import {generateActivationCode,normalizeActivationInput} from './activation-code';
-import {panelConfig,validLine} from './sms-panel';
-import {assetSmsReady,sendNafasyarSms} from './asset-sms';
+import {panelConfig,validLine,warrantyAccess,type PanelConfig} from './sms-panel';
+import {sendNafasyarSms} from './asset-sms';
 import {AccessError} from './authorization';
 import {normalizeSerial} from './distribution';
 import {dayAt} from './duties';
@@ -19,17 +19,19 @@ const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.di
 const contactSupport=()=>fail('این دستگاه برای فعال‌سازی اینترنتی آماده نیست. با پشتیبانی نفس‌یار تماس بگیرید.',409);
 const localizedDate=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'});
 
+function ready(config:PanelConfig){
+ const {mode,pilotMobile}=warrantyAccess(config);
+ return !!config.apiKey&&validLine(config.line)&&(mode==='public'||mode==='pilot'&&/^09\d{9}$/.test(pilotMobile));
+}
 export async function publicWarrantyReady(){
- const {PUBLIC_WARRANTY_ACTIVATION,PUBLIC_WARRANTY_TEST_MOBILE}=settings();
- return PUBLIC_WARRANTY_ACTIVATION==='1'&&await assetSmsReady()
-  &&(!PUBLIC_WARRANTY_TEST_MOBILE||/^09\d{9}$/.test(PUBLIC_WARRANTY_TEST_MOBILE));
+ return ready(await panelConfig());
 }
 export async function publicWarrantySmsTestReady(){
  const config=await panelConfig();
  return !!config.apiKey&&validLine(config.line)&&/^09\d{9}$/.test(config.mobile);
 }
 export {sendPublicWarrantyTestSms} from './panel-test-sms';
-function input(raw:unknown){
+function input(raw:unknown,pilot:string){
  if(!raw||Array.isArray(raw)||typeof raw!=='object')return fail('اطلاعات فرم معتبر نیست.');
  const b=raw as Record<string,unknown>;
  if(Object.keys(b).some(key=>!['serial','deviceCode','name','mobile','nationalId','postalCode','referrer','address'].includes(key)))return fail('اطلاعات فرم معتبر نیست.');
@@ -40,16 +42,14 @@ function input(raw:unknown){
  const address=b.address??'';
  if(typeof address!=='string'||address.length>400)return fail('آدرس باید حداکثر ۴۰۰ نویسه باشد.');
  const customer={...customerInput({name:b.name,mobile:b.mobile,nationalId:b.nationalId,postalCode:b.postalCode,referrer:b.referrer},{}),address:address.trim()};
- const pilot=settings().PUBLIC_WARRANTY_TEST_MOBILE;
  if(pilot&&pilot!==customer.mobile)fail('این فرم فعلاً برای آزمون محدود در دسترس است.',403);
  return {serial,deviceCode,customer};
 }
 async function candidate(serial:string, nationalId:string){
- const found=await lookup(serial).catch(error=>{
+ const [found,reservation]=await Promise.all([lookup(serial).catch(error=>{
   if(error instanceof AccessError&&error.status===403)return contactSupport();
   throw error;
- });
- const reservation=await storage().prepare('SELECT product_id FROM serial_reservations WHERE serial=?').bind(serial).first<{product_id:string}>();
+ }),storage().prepare('SELECT product_id FROM serial_reservations WHERE serial=?').bind(serial).first<{product_id:string}>()]);
  const usesGeneratedFormat=/^.+-\d{8}-\d{4,8}$/.test(serial);
  const generated=!!reservation||usesGeneratedFormat;
  if(generated&&(!found.device||!reservation||reservation.product_id!==found.productId))return contactSupport();
@@ -81,9 +81,9 @@ const result=(issuance:Issuance,mobile:string)=>({
  welcomeStatus:issuance.welcomeStatus,
 });
 
-async function preparePilotDevice(serial:string){
+async function preparePilotDevice(serial:string,pilotMobile:string){
  const {PUBLIC_WARRANTY_TEST_MOBILE:mobile,PUBLIC_WARRANTY_TEST_SERIAL:testSerial}=settings();
- if(!mobile||testSerial!==serial||!/^WARRANTY-TEST-[A-Z0-9-]{1,40}$/.test(serial))return;
+ if(!mobile||mobile!==pilotMobile||testSerial!==serial||!/^WARRANTY-TEST-[A-Z0-9-]{1,40}$/.test(serial))return;
  const db=storage(),now=new Date().toISOString(),productId='public-warranty-test-product:'+serial;
  const seed=(id:string,kind:string,data:unknown)=>db.prepare('INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING').bind(id,kind,JSON.stringify(data),now);
  await db.batch([
@@ -92,7 +92,7 @@ async function preparePilotDevice(serial:string){
  ]);
 }
 
-async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:string){
+async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:string,config:PanelConfig){
  const db=storage();
  const sendingAt=issuance.sendingAt;
  if(!sendingAt)throw Error('Missing warranty SMS claim');
@@ -103,14 +103,14 @@ async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:strin
  };
  if(issuance.codeStatus!=='sent'){
   try{
-   await sendNafasyarSms(mobile,`نفس‌یار طب\nکد فعال‌سازی: ${code}\nکد را روی دستگاه وارد کنید.`,undefined,undefined,'warranty_activation');
+   await sendNafasyarSms(mobile,`نفس‌یار طب\nکد فعال‌سازی: ${code}\nکد را روی دستگاه وارد کنید.`,config,undefined,'warranty_activation');
    issuance.codeStatus='sent';
   }catch{issuance.codeStatus='unconfirmed';}
   await update();
  }
  if(issuance.codeStatus==='sent'&&issuance.welcomeStatus!=='sent'){
   try{
-   await sendNafasyarSms(mobile,issuance.legacyCodeOnly?'نفس‌یار طب\nدرخواست فعال‌سازی دستگاه شما در هم‌نفس ثبت شد.':'به خانوادهٔ نفس‌یار خوش آمدید!\nشروع گارانتی دستگاه: '+localizedDate.format(new Date(issuance.activatedDay+'T12:00:00Z')),undefined,undefined,'warranty_welcome');
+   await sendNafasyarSms(mobile,issuance.legacyCodeOnly?'نفس‌یار طب\nدرخواست فعال‌سازی دستگاه شما در هم‌نفس ثبت شد.':'به خانوادهٔ نفس‌یار خوش آمدید!\nشروع گارانتی دستگاه: '+localizedDate.format(new Date(issuance.activatedDay+'T12:00:00Z')),config,undefined,'warranty_welcome');
    issuance.welcomeStatus='sent';
   }catch{issuance.welcomeStatus='unconfirmed';}
  }
@@ -120,8 +120,10 @@ async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:strin
 }
 
 export async function requestPublicWarranty(raw:unknown,client:string){
- if(!await publicWarrantyReady())fail('ارسال پیامک فعال‌سازی فعلاً در دسترس نیست.',503);
- const details=input(raw),{serial,customer,deviceCode}=details,mobile=customer.mobile;
+ const config=await panelConfig();
+ if(!ready(config))fail('ارسال پیامک فعال‌سازی فعلاً در دسترس نیست.',503);
+ const {pilotMobile}=warrantyAccess(config);
+ const details=input(raw,pilotMobile),{serial,customer,deviceCode}=details,mobile=customer.mobile;
  await rate('client',client,10,600000);
  const db=storage();
  const id=issuanceType+':'+await hash(serial);
@@ -145,10 +147,10 @@ export async function requestPublicWarranty(raw:unknown,client:string){
   const claimed=await db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision')
    .bind(JSON.stringify(saved),saved.sendingAt,id,issuanceType,existing.revision).first();
   if(!claimed)return result({...saved,codeStatus:saved.codeStatus==='sent'?'sent':'pending'},mobile);
-  return sendIssuance(id,saved,mobile,generateActivationCode(deviceCode));
+  return sendIssuance(id,saved,mobile,generateActivationCode(deviceCode),config);
  }
 
- await preparePilotDevice(serial);
+ if(pilotMobile)await preparePilotDevice(serial,pilotMobile);
  const {found,device,row:productRow,selected,reservation}=await candidate(serial,customer.nationalId);
  await sendLimits();
  const now=new Date().toISOString(),day=dayAt(new Date(now)),op=crypto.randomUUID();
@@ -185,5 +187,5 @@ export async function requestPublicWarranty(raw:unknown,client:string){
   if(saved.fingerprint!==fingerprint)return contactSupport();
   return result(saved,mobile);
  }
- return sendIssuance(id,issuance,mobile,code);
+ return sendIssuance(id,issuance,mobile,code,config);
 }

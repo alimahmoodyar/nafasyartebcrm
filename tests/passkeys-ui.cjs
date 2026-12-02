@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const React=require('react');
 
 let slots=[],cursor=0,effects=[],authCalls=0,loginCalls=0,registrationCalls=0;
-let mounted=false,optionsFail=true,loginNeedsTap=false;
+let mounted=false,optionsFail=true,loginNeedsTap=false,registrationDenied=true,now=Date.now();
 const requests=[];
 const react={
  ...React,
@@ -27,14 +27,14 @@ const webauthn={
   }
   return {id:'signed-in'};
  },
- startRegistration(){registrationCalls++;return {id:'new-device'};},
+ startRegistration(){registrationCalls++;if(registrationDenied)throw new Error('device dialog closed',{cause:new DOMException('Denied','NotAllowedError')});return {id:'new-device'};},
 };
 const out={};
 const source=ts.transpileModule(fs.readFileSync('components/trace/passkeys.tsx','utf8'),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
 vm.runInNewContext(source,{
- exports:out,Error,DOMException,
+ exports:out,Error,DOMException,Date:{now:()=>now},
  require(name){
   if(name==='react')return react;
   if(name==='react/jsx-runtime')return require(name);
@@ -49,7 +49,7 @@ vm.runInNewContext(source,{
   if(!body)return Response.json({keys:[]});
   if(body.mode==='login_options'&&optionsFail)
    return Response.json({error:'زیرساخت ورود آماده نیست.',reference:'test-incident'},{status:503});
-  if(body.mode.endsWith('_options'))return Response.json({options:{challenge:'synthetic-challenge'}});
+  if(body.mode.endsWith('_options'))return Response.json({options:{challenge:'synthetic-challenge'},validForMs:300000});
   if(body.mode==='register_verify')assert.equal(body.response.id,'new-device');
   return Response.json({saved:true});
  },
@@ -105,7 +105,20 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  const activation=button(setup(),/تأیید روی همین گوشی/).props.onClick();
  assert.equal(registrationCalls,1,'The explicit tap opens the device prompt immediately.');
  await activation;
+ assert.deepEqual(requests,['list','register_options']);
+ assert.match(text(setup()),/تأیید از گوشی دریافت نشد/);
+ assert.equal(nodes(setup()).some(el=>el.type==='input'),false);
+ registrationDenied=false;
+ await button(setup(),/تأیید روی همین گوشی/).props.onClick();
+
  assert.deepEqual(requests,['list','register_options','register_verify','list']);
  assert.match(text(setup()),/ورود با گوشی فعال شد/);
+ nodes(setup()).find(element=>element.type==='input').props.onChange({target:{value:'fake-password'}});
+ await button(setup(),/آماده‌سازی/).props.onClick();
+ now+=300001;
+ await button(setup(),/تأیید روی همین گوشی/).props.onClick();
+ assert.equal(registrationCalls,2);
+ assert.match(text(setup()),/مهلت فعال‌سازی تمام شد/);
+ assert.ok(nodes(setup()).some(el=>el.type==='input'));
  console.log('Passkey UI passed: closed settings, server error, direct confirmation tap, login retry and verified setup.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

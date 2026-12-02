@@ -180,7 +180,13 @@ async function resetMemberPassword(body:any,actor:{userId:string}){
   const profileQuery="FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=?";
   const profiles=(await db.prepare('SELECT id,data,revision '+profileQuery+' LIMIT 2').bind(account.id).all<{id:string;data:string;revision:number}>()).results;
   if(profiles.length!==1)throw new AccessError('برای بازنشانی، حساب باید به یک پروندهٔ پرسنلی مشخص متصل باشد.',409);
-  const profile=profiles[0],{login,mobile}=staffInitialCredentials(JSON.parse(profile.data));
+  const profile=profiles[0],personnel=JSON.parse(profile.data);
+  const [contact]=await memberContactsForAccounts([account.id]);
+  if(body.contactRevision!==contact.revision)return conflict();
+  const {login,mobile}=staffInitialCredentials({
+    nationalId:personnel.nationalId,
+    mobile:contact.revision>0?contact.mobile:personnel.mobile
+  });
   if(await db.prepare('SELECT member_id FROM password_accounts WHERE username=? AND member_id<>?').bind(login,account.id).first())throw new AccessError('کد ملی این پرونده برای ورود حساب دیگری استفاده شده است؛ اتصال پرونده‌ها را بررسی کنید.',409);
   const hash=await hashPassword(mobile),now=new Date().toISOString(),op=crypto.randomUUID();
   const rateKeys=await Promise.all([digest('user:'+account.username),digest('user:'+login),digest('credentials:'+account.id)]);
@@ -189,6 +195,7 @@ async function resetMemberPassword(body:any,actor:{userId:string}){
     db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN
       (SELECT COUNT(*) ${profileQuery})=1 AND EXISTS(SELECT 1 ${profileQuery} AND id=? AND revision=?)
       THEN guard ELSE 0 END WHERE id=?`).bind(account.id,account.id,profile.id,profile.revision,op),
+    contactRevisionGuard(db,op,account.id,contact.revision),
     db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1,password_changed_at=? WHERE member_id=?').bind(login,hash,now,account.id),
     db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=?').bind(now,account.id),
     db.prepare('DELETE FROM password_sessions WHERE member_id=?').bind(account.id),

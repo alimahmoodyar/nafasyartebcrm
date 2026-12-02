@@ -26,7 +26,7 @@ export function PublicWarrantyForm(){
  useEffect(()=>{
   const request=new AbortController();
   const timer=window.setTimeout(()=>{request.abort();setAvailable(false);},15000);
-  void fetch('/api/public-warranty',{cache:'no-store',signal:request.signal})
+  void fetch('/api/public-warranty?view=readiness',{cache:'no-store',signal:request.signal})
    .then(async r=>{
     const state=r.ok?await r.json() as {ready:boolean}:null;
     if(!request.signal.aborted)setAvailable(state?.ready===true);

@@ -8,7 +8,8 @@ async function smsTestAdmin(){
  const user=await requireAdmin();
  if(user.rolePreview||user.profileReview)throw new AccessError('برای تست پیامک از حساب مدیر استفاده کنید.',403);
 }
-export async function GET(){
+export async function GET(request?:Request){
+ if(request&&new URL(request.url).searchParams.get('view')==='readiness')return reply({ready:await publicWarrantyReady()});
  let smsTest=false;
  if(await publicWarrantySmsTestReady())try{await smsTestAdmin();smsTest=true;}catch{}
  return reply({ready:await publicWarrantyReady(),smsTest});
