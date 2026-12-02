@@ -59,7 +59,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(search)data={people:eventPeople.filter(person=>person.name.includes(search))};
  else if(options.method==='POST'){
   const command=JSON.parse(options.body);
-  eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name,cardToken:command.publicSettings.enabled?'12345678-1234-4234-8234-123456789abc':undefined,publicSettings:{...command.publicSettings,catalogs:[]}};
+  eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name,cardToken:'11111111-1234-4234-8234-123456789abc',eventCardToken:command.publicSettings.enabled?'12345678-1234-4234-8234-123456789abc':undefined,publicSettings:{...command.publicSettings,catalogs:[]}};
   data={id:eventSaved.id};
  }else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
  else data={manager:eventManager,events:eventSaved?[eventSaved]:boothShortcut?[boothEvent]:[],workAccount:'local:me'};
@@ -231,8 +231,14 @@ button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
 const picked=new DataTransfer();
 const samplePdfBlob=await (await nativeFetch('/pdf-fixture')).blob();
-picked.items.add(new File([samplePdfBlob],'پیش‌نویس.pdf',{type:'application/pdf'}));
 const fileInput=settings.querySelector<HTMLInputElement>('input[type="file"]')!;
+const largeSelection=new DataTransfer();
+largeSelection.items.add(new File([samplePdfBlob,new Uint8Array(11*1024*1024)],'بزرگ.pdf',{type:'application/pdf'}));
+fileInput.files=largeSelection.files;
+fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+(await wait(()=>settings.querySelector<HTMLButtonElement>('button[aria-label="برداشتن بزرگ"]'))).click();
+await wait(()=>!settings.querySelector('.exhibition-file-row'));
+picked.items.add(new File([samplePdfBlob],'پیش‌نویس.pdf',{type:'application/pdf'}));
 fileInput.files=picked.files;
 fileInput.dispatchEvent(new Event('change',{bubbles:true}));
 const pixel=()=>Array.from(document.querySelector('canvas')!.getContext('2d')!.getImageData(20,20,1,1).data).join(',');
@@ -259,7 +265,7 @@ await wait(()=>document.querySelector('h1')?.textContent==='نمایشگاه م�
 check(eventSaved.manager==='event-owner'&&eventSaved.team[0]==='booth-worker'&&eventSaved.publicSettings.enabled&&eventSaved.publicSettings.contact.mobile==='09123456789','Manager creates event with exact searched team and contact settings');
 check(!!document.querySelector('a[href^="/events?booth=1&event="]'),'Saved event exposes its booth link');
 const priorFetch=window.fetch;
-const publicCard='/exhibition/'+eventSaved.id+'/'+eventSaved.cardToken;
+const publicCard='/exhibition/'+eventSaved.id+'/'+eventSaved.eventCardToken;
 let verifyContact=()=>Promise.resolve(new Response(exhibitionVCard(eventSaved.publicSettings.contact).replace(/\r\n/g,'\n')));
 window.fetch=async (input,options)=>{
  const url=new URL(String(input),location.origin);
@@ -276,7 +282,7 @@ verifyContact=()=>new Promise<Response>(resolve=>{failContact=resolve;});
 check((await decodedPrintQr())===new URL(publicCard,location.origin).href,'The real QR renders while the public contact response is pending');
 check(button('چاپ / ذخیره PDF').disabled,'The public link must verify before printing');
 failContact(new Response(null,{status:404}));
-await wait(()=>document.querySelector('[role=dialog] [role=alert]')?.textContent?.includes('تأیید نشد'));
+await wait(()=>document.querySelector('[role=dialog] [role=alert]')?.textContent?.includes('۴۰۴'));
 check((await decodedPrintQr())===new URL(publicCard,location.origin).href,'An unavailable contact response keeps the saved QR visible');
 check(button('چاپ / ذخیره PDF').disabled,'An unavailable public link cannot be printed');
 button('بستن').click();
@@ -319,7 +325,7 @@ for(const [size,count,width,height] of [['روی محصول',4,70,100],['روی 
 }
 button('بستن').click();
 await wait(()=>!document.querySelector('[role=dialog] .expo-print-card'));
-eventSaved={...eventSaved,cardToken:undefined,publicSettings:{...eventSaved.publicSettings,enabled:false,catalogs:[{id:'sample-catalog',title:'کاتالوگ محصول',filename:'catalog.pdf',size:10}]}};
+eventSaved={...eventSaved,cardToken:undefined,eventCardToken:undefined,publicSettings:{...eventSaved.publicSettings,enabled:false,catalogs:[{id:'sample-catalog',title:'کاتالوگ محصول',filename:'catalog.pdf',size:10}]}};
 const oldEventSummary=document.querySelector('.exhibition-event-summary');
 history.replaceState(null,'','/events?event='+eventSaved.id);
 app.render(<EventDirectory key="saved-catalog"/>);
@@ -338,8 +344,18 @@ await wait(()=>document.querySelector('.exhibition-editor .exhibition-file-row')
 button('انصراف').click();
 await wait(()=>button('کاتالوگ‌های عمومی'));
 window.fetch=priorFetch;
+let failCatalogDownload=true;
+window.fetch=(input,options)=>String(input)==='/pdf-fixture?catalog=test'&&failCatalogDownload
+ ?Promise.resolve(new Response(null,{status:503}))
+ :priorFetch(input,options);
 app.render(<ExhibitionCatalogs catalogs={[{id:'test',title:'کاتالوگ نمونه',filename:'test.pdf',size:0}]} asset="/pdf-fixture" initialCatalogId="test"/>);
+const retryCatalog=await wait(()=>document.querySelector<HTMLButtonElement>('.exhibition-reader .notice button'));
+check(document.querySelector('.exhibition-reader [role="alert"]')?.textContent?.includes('دریافت فایل'),'A download error is explained in the reader');
+failCatalogDownload=false;
+retryCatalog.click();
+await wait(()=>!document.querySelector('.exhibition-reader [role="alert"]'));
 await checkCatalogPages(false);
+window.fetch=priorFetch;
 check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=test','Save points to the complete same PDF');
 const salesManagerProfile=roleProfiles.find(profile=>profile.id==='sales-manager')!;
 const managerIdentity={userId:'local:sales-manager',name:'مدیر فروش',isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:['manager']}};

@@ -2,8 +2,7 @@
 
 import {Eye,FileText,Trash2,Upload} from 'lucide-react';
 import type {ReactNode} from 'react';
-import {MAX_BATCH_FILE_BYTES} from '@/lib/batch-files';
-import {defaultExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
+import {catalogFileProblem,catalogSizeLabel,defaultExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
 
 type CatalogEntry=ExhibitionCatalog&{file?:File};
 export type SettingsDraft=Omit<ExhibitionPublicSettings,'catalogs'>&{catalogs:CatalogEntry[]};
@@ -13,9 +12,8 @@ export function exhibitionSettingsDraft(value?:ExhibitionPublicSettings):Setting
 export async function uploadExhibitionSettings(event:string,draft:SettingsDraft,account:string){
  for(const catalog of draft.catalogs){
   if(!catalog.file)continue;
-  const form=new FormData();
-  form.set('event',event);form.set('id',catalog.id);form.set('title',catalog.title);form.set('file',catalog.file);
-  const response=await fetch('/api/events/catalogs',{method:'POST',body:form,headers:{'x-assistant-account':account}});
+  const query=new URLSearchParams({event,id:catalog.id,title:catalog.title,filename:catalog.file.name,size:String(catalog.file.size)});
+  const response=await fetch('/api/events/catalogs?'+query,{method:'POST',body:catalog.file,headers:{'Content-Type':'application/pdf','x-assistant-account':account}});
   if(!response.ok){
    const error=await response.json().catch(()=>({})) as {error?:string};
    throw Error(error.error||'بارگذاری کاتالوگ انجام نشد.');
@@ -43,13 +41,14 @@ export function ExhibitionSettingsFields({value,onChange,onError,onPreviewCatalo
    <label className="field">وب‌سایت شرکت<input dir="ltr" type="url" value={contact.website} onChange={e=>update('website',e.target.value)} maxLength={160}/></label>
   </div>
   <h4>PDFهای رویداد</h4>
-  <label className="field"><span><Upload size={15} aria-hidden="true"/> بارگذاری کاتالوگ PDF</span>
+  <label className="field"><span><Upload size={15} aria-hidden="true"/> بارگذاری کاتالوگ PDF (هر فایل تا {catalogSizeLabel})</span>
    <input type="file" accept=".pdf,application/pdf" multiple onChange={e=>{
     const input=e.currentTarget,picked=Array.from(input.files||[]);
     input.value='';
     if(!picked.length)return;
-    if(picked.some(file=>!/\.pdf$/i.test(file.name)||!file.size||file.size>MAX_BATCH_FILE_BYTES||file.name.length>180)){
-     onError('فایل PDF غیرخالی و حداکثر ۱۰ مگابایت انتخاب کنید.');return;
+    for(const file of picked){
+     const problem=catalogFileProblem(file.name,file.size);
+     if(problem){onError(file.name+' — '+problem);return;}
     }
     if(value.catalogs.length+picked.length>24){onError('حداکثر ۲۴ کاتالوگ برای رویداد انتخاب کنید.');return;}
     onError('');

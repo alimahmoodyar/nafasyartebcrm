@@ -12,6 +12,8 @@
 .exhibition-reader-actions{display:flex;gap:7px;flex-wrap:wrap}
 .exhibition-reader-actions>*{flex:1 1 auto;text-align:center}
 .exhibition-pdf-sheet{touch-action:pan-y;min-width:0}
-.exhibition-pdf-sheet canvas{display:block;width:100%;height:auto;background:white;border:1px solid var(--border)}
+.exhibition-file-details{margin:0;overflow-wrap:anywhere}
+.exhibition-pdf-sheet canvas{display:block;width:auto;max-width:100%;height:auto;margin-inline:auto;background:white;border:1px solid var(--border)}
+.exhibition-catalog-preview .exhibition-pdf-sheet canvas{max-height:min(53vh,680px);object-fit:contain}
 .exhibition-pdf-sheet canvas[hidden]{display:none}
 .exhibition-page-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}

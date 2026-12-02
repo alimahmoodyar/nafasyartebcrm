@@ -93,7 +93,20 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  assert.match((await truncated.json()).error,/انتهای فایل PDF/);
  assert.equal((await uploadPdf(manager)).status,200);
  assert.equal((await uploadPdf(manager)).status,200,'retry stays on the same uploaded file');
- const settings={enabled:true,contact:{name:'نفس یار طب - فروش',mobile:'۰۹۱۲۳۴۵۶۷۸۹',landline:'02145715000'},catalogIds:[fileId]};
+ const {MAX_CATALOG_BYTES}=load('lib/exhibition-contract.ts');
+ const largeCatalogId='catalog-'+crypto.randomUUID();
+ const largePdf=Buffer.alloc(MAX_CATALOG_BYTES,32);
+ largePdf.write('%PDF-1.6\n');
+ largePdf.write('\n%%EOF',largePdf.length-6);
+ const postRaw=(bytes,size)=>ctx.run(manager,()=>upload.POST(new Request(base+'/api/events/catalogs?'+new URLSearchParams({
+  event:publicEvent,id:largeCatalogId,title:'کاتالوگ بیمارستانی',filename:'کاتالوگ.pdf',size:String(size)
+ }),{method:'POST',headers:{origin:base,'Content-Type':'application/pdf'},body:bytes})));
+ assert.equal((await postRaw('x',MAX_CATALOG_BYTES+1)).status,413);
+ assert.equal((await postRaw('abc',2)).status,400);
+ assert.equal((await postRaw('abc',4)).status,400);
+ const largeUpload=await postRaw(largePdf,largePdf.length);
+ assert.equal(largeUpload.status,200);assert.equal((await largeUpload.json()).size,largePdf.length);
+ const settings={enabled:true,contact:{name:'نفس یار طب - فروش',mobile:'۰۹۱۲۳۴۵۶۷۸۹',landline:'02145715000'},catalogIds:[fileId,largeCatalogId]};
  const publicForm={...eventForm,event:publicEvent,publicSettings:settings};
  assert.equal((await deskPost(manager,publicForm)).status,200);
  assert.equal((await deskPost(manager,publicForm)).status,200,'retry does not duplicate event');
@@ -108,14 +121,32 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  assert.match(card,/FN:نفس یار طب - فروش/);assert.match(card,/ORG:نفس یار طب\r?\n/);
  assert.match(card,/TEL;TYPE=CELL,VOICE:09123456789/);assert.match(card,/TEL;TYPE=WORK,VOICE:02145715000/);
  assert.match(card,/URL:https:\/\/www\.nafasyar\.com\//);
+ // Upgrade an existing printed-event configuration while preserving staff card access rules.
+ sql.prepare("UPDATE flow_entities SET data=json_remove(data,'$.eventCardToken') WHERE id=?").run(publicEvent);
+ const migration=fs.readFileSync(root+'/drizzle/0038_exhibition_public_card.sql','utf8');
+ sql.exec(migration);
+ const general=(await deskGet(manager,'?event='+publicEvent)).data.event.eventCardToken;
+ assert.match(general,/^[a-f0-9-]{36}$/);
+ assert.notEqual(general,leaderCard);
+ assert.equal((await deskGet(booth,'?event='+publicEvent)).data.event.eventCardToken,undefined);
+ sql.exec(migration);
+ assert.equal((await deskGet(manager,'?event='+publicEvent)).data.event.eventCardToken,general);
+ sql.prepare("UPDATE app_members SET status='inactive' WHERE id=?").run('event-owner');
+ assert.equal((await getAsset(general,'contact=1')).status,200);
+ assert.equal((await getAsset(general,'catalog='+fileId)).status,200);
+ assert.equal((await getAsset(leaderCard,'contact=1')).status,404);
+ sql.prepare("UPDATE app_members SET status='active' WHERE id=?").run('event-owner');
  const pdf=await getAsset(listing.cardToken,'catalog='+fileId);
  assert.equal(pdf.status,200);assert.match(await pdf.text(),/^%PDF-/);
+ const largeDownload=await getAsset(listing.cardToken,'catalog='+largeCatalogId);
+ assert.equal(largeDownload.status,200);
+ assert.equal(Buffer.compare(Buffer.from(await largeDownload.arrayBuffer()),largePdf),0);
  const extraCatalog='catalog-'+crypto.randomUUID();
  assert.equal((await uploadPdf(manager,extraCatalog,'event-'+crypto.randomUUID())).status,200);
  assert.equal((await getAsset(listing.cardToken,'catalog='+extraCatalog)).status,404);
  assert.equal((await managerCatalog(manager,publicEvent,extraCatalog)).status,404);
  assert.equal((await managerCatalog(leader,publicEvent,fileId)).status,403);
- assert.equal((await deskPost(manager,{mode:'public_settings',event:publicEvent,revision:1,publicSettings:{...settings,catalogIds:[extraCatalog]}})).status,403);
+ assert.equal((await deskPost(manager,{mode:'public_settings',event:publicEvent,revision:row(publicEvent).revision,publicSettings:{...settings,catalogIds:[extraCatalog]}})).status,403);
  assert.equal((await deskPost(leader,{mode:'public_settings',event:publicEvent,revision:1,publicSettings:settings})).status,403);
  const presentation={mode:'visit',event:publicEvent,revision:0,draft:true,presented:true,fields:{phone:'۰۹۱۲۸۷۶۵۴۳۲'}};
  assert.equal((await deskPost(booth,{...presentation,id:'visit-'+crypto.randomUUID(),fields:{phone:''}})).status,400);
@@ -124,8 +155,9 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  const daily=(await deskGet(booth,'?event='+publicEvent+'&reportDay='+today+'&q=۵۴۳۲&status=draft&presented=yes')).data;
  assert.deepEqual(daily.summary,{visits:2,drafts:2,presented:1});
  assert.equal(daily.visits.length,2);assert.ok(daily.visits.every(item=>item.data.creator==='booth'));
- const hidden=await deskPost(manager,{mode:'public_settings',event:publicEvent,revision:1,publicSettings:{...settings,enabled:false}});
+ const hidden=await deskPost(manager,{mode:'public_settings',event:publicEvent,revision:row(publicEvent).revision,publicSettings:{...settings,enabled:false}});
  assert.equal(hidden.status,200);
+ assert.equal((await getAsset(general,'contact=1')).status,404);
  assert.equal((await getAsset(listing.cardToken,'contact=1')).status,404);
  assert.equal((await getAsset(listing.cardToken,'catalog='+fileId)).status,404);
  const preview=await managerCatalog(manager,publicEvent,fileId);

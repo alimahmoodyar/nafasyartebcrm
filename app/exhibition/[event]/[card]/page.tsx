@@ -15,7 +15,7 @@ export default async function ExhibitionVisitorPage({params}:{params:Promise<{ev
   <header className="exhibition-public-brand"><img src="/brand/nafasyar-icon.svg" width="34" height="38" alt=""/><strong>{companyContactName}</strong></header>
   <section className="exhibition-public-hero">
    <h1>{value.event}</h1>
-   <p>{value.presenter} · کارشناس غرفه</p>
+   {value.presenter&&<p>{value.presenter} · کارشناس غرفه</p>}
   </section>
   <ExhibitionCatalogs catalogs={value.catalogs} asset={asset} initialCatalogId={value.catalogs[0]?.id}/>
   <section className="flow-card exhibition-contact">

@@ -86,7 +86,8 @@ export function ExhibitionPrint({path,editing,contact,onClose}:{path:string;edit
     const contactMatches=response.ok&&normalize(await response.text())===normalize(expectedContact);
     if(!stop.signal.aborted)setVerification(contactMatches?{key,verified:true}:{key,error:response.ok
      ?'اطلاعات تماس صفحهٔ عمومی با کارت یکسان نیست. رویداد را تازه‌سازی کنید.'
-     :'دسترسی به صفحهٔ عمومی تأیید نشد. برای چاپ، تنظیمات انتشار رویداد را بررسی کنید.'});
+     :response.status===404?'لینک عمومی این کارت پیدا نشد (۴۰۴). رویداد را تازه‌سازی کنید. اگر مشکل ادامه داشت، «ویرایش کاتالوگ‌ها و اطلاعات تماس» را باز کنید و تنظیمات انتشار را ذخیره کنید.'
+     :'بررسی صفحهٔ عمومی با خطا روبه‌رو شد ('+response.status.toLocaleString('fa-IR')+'). پیش‌نمایش را دوباره باز کنید.'});
    }catch{
     if(!stop.signal.aborted)setVerification({key,error:'ارتباط با صفحهٔ عمومی برقرار نشد. پیش‌نمایش را دوباره باز کنید.'});
    }

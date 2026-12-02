@@ -18,7 +18,7 @@ import {useWorkspaceBack} from './program-workspace';
 import '@/app/events/events.css';
 import '@/app/exhibition/[event]/[card]/exhibition-public.css';
 
-type Event=BoothEvent&{managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings};
+type Event=BoothEvent&{managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings;eventCardToken?:string};
 type Directory={manager:boolean;events:Event[];workAccount?:string};
 type Edit='create'|'location'|'public'|'';
 type Preview={kind:'card'}|{kind:'catalogs';catalogId?:string};
@@ -64,7 +64,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  },!!entry&&!!(active||edit||preview),80);
  useDailyWorkTracker(entry?'':list?.workAccount||'');
  const mapLink=active&&hospitalCenterMapLink(active.mapLink,active.mapPoint);
- const publicPath=active?.cardToken?exhibitionCardPath(active.id,active.cardToken):'';
+ const publicPath=active?.eventCardToken?exhibitionCardPath(active.id,active.eventCardToken):'';
  const previewSettings=edit==='create'||edit==='public'?settings:active?.publicSettings;
  const previewCatalogs=previewSettings?.catalogs||[];
  const printPath=previewSettings?.enabled?publicPath:'';

@@ -1,11 +1,10 @@
 import {AccessError} from './authorization';
-import {validateBatchFile} from './batch-files';
 import {firmwareBucket} from './firmware-storage';
 import {sha256} from './firmware';
 import {latinDigits} from './persian-date';
 import {storage} from './storage';
 import {storedAccessPermissions} from './permissions';
-import {boothTokenPattern,catalogIdPattern,eventIdPattern,defaultExhibitionContact,catalogPdfProblem,type ExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from './exhibition-contract';
+import {boothTokenPattern,catalogIdPattern,eventIdPattern,defaultExhibitionContact,catalogFileProblem,catalogPdfProblem,type ExhibitionContact,type ExhibitionCatalog,type ExhibitionPublicSettings} from './exhibition-contract';
 
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status);};
 const clean=(value:unknown,length:number)=>{
@@ -15,7 +14,7 @@ const clean=(value:unknown,length:number)=>{
 };
 type FileData=Omit<ExhibitionCatalog,'id'>&{event:string;actor:string;objectKey:string;sha256:string};
 type FileRow={id:string;data:string};
-type EventPublicData={name:string;manager:string;team:string[];publicSettings?:ExhibitionPublicSettings;publicCards?:Record<string,string>};
+type EventPublicData={name:string;manager:string;team:string[];publicSettings?:ExhibitionPublicSettings;eventCardToken?:string;publicCards?:Record<string,string>};
 
 function contactInput(value:Partial<ExhibitionContact>|undefined){
  const name=clean(value?.name,80)||defaultExhibitionContact.name;
@@ -62,8 +61,9 @@ export function boothCards(manager:string,team:string[],existing:Record<string,s
 export async function storeBoothCatalog(db:D1Database,input:{event:string;id:string;actor:string;title:string;filename:string;bytes:Uint8Array<ArrayBuffer>}){
  if(!eventIdPattern.test(input.event)||!catalogIdPattern.test(input.id))return fail('شناسهٔ رویداد یا کاتالوگ معتبر نیست.');
  const title=clean(input.title,160);
- if(!title||!/\.pdf$/i.test(input.filename))return fail('عنوان و فایل PDF کاتالوگ را وارد کنید.');
- try{validateBatchFile(input.filename,input.bytes.byteLength)}catch(error){return fail((error as Error).message);}
+ if(!title)return fail('عنوان کاتالوگ را وارد کنید.');
+ const invalidFile=catalogFileProblem(input.filename,input.bytes.byteLength);
+ if(invalidFile)return fail(invalidFile);
  const problem=catalogPdfProblem(input.bytes);
  if(problem)return fail(problem);
  const hash=await sha256(input.bytes),existing=await fileRow(db,input.id);
@@ -103,14 +103,16 @@ export async function publicBoothCard(event:string,token:string){
  if(!row)return null;
  const data=JSON.parse(row.data) as EventPublicData;
  if(!data.publicSettings?.enabled)return null;
+ const contact=data.publicSettings.contact;
+ const card={event:data.name,contact:{...contact,website:contact.website||defaultExhibitionContact.website},catalogs:data.publicSettings.catalogs};
+ if(data.eventCardToken===token)return {...card,presenter:null};
  const member=Object.entries(data.publicCards||{}).find(([,value])=>value===token)?.[0];
  if(!member||(data.manager!==member&&!data.team.includes(member)))return null;
  const active=await db.prepare("SELECT name,permissions FROM app_members WHERE id=? AND status='active'").bind(member).first<{name:string;permissions:string}>();
  if(!active)return null;
  const permissions=storedAccessPermissions(active.permissions);
  if(permissions.salesAgentId||permissions.serviceAgentId||permissions.hospitalCenterId)return null;
- const contact=data.publicSettings.contact;
- return {event:data.name,presenter:active.name,contact:{...contact,website:contact.website||defaultExhibitionContact.website},catalogs:data.publicSettings.catalogs};
+ return {...card,presenter:active.name};
 }
 
 export async function publicBoothCatalog(event:string,token:string,id:string){

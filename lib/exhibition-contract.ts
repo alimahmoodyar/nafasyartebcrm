@@ -1,6 +1,15 @@
 export const companyContactName='نفس یار طب';
 export const companyExhibitionLandline='02145715000';
 export const companyExhibitionWebsite='https://www.nafasyar.com/';
+export const MAX_CATALOG_MIB=50;
+export const MAX_CATALOG_BYTES=MAX_CATALOG_MIB*1024*1024;
+export const catalogSizeLabel=MAX_CATALOG_MIB.toLocaleString('fa-IR')+' مگابایت';
+export function catalogFileProblem(name:string,size:number){
+ if(!/\.pdf$/i.test(name)||name.length>180||/[\x00-\x1f\x7f/\\]/.test(name))return 'یک فایل با پسوند PDF و نام معتبر حداکثر ۱۸۰ نویسه‌ای انتخاب کنید.';
+ if(!Number.isSafeInteger(size)||size<=0)return 'فایل PDF خالی یا نامعتبر است.';
+ if(size>MAX_CATALOG_BYTES)return 'حداکثر حجم هر کاتالوگ '+catalogSizeLabel+' است.';
+ return '';
+}
 export const eventIdPattern=/^event-[0-9a-f-]{36}$/i;
 export const boothTokenPattern=/^[0-9a-f-]{36}$/i;
 export const catalogIdPattern=/^catalog-[0-9a-f-]{36}$/i;

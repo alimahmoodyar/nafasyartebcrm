@@ -43,9 +43,9 @@ async function record(type:string,id:string){
 function allowed(a:Actor,event:any){return a.manager||event.manager===a.id||event.team.includes(a.id)}
 async function open(a:Actor,id:string){const e=await record('booth_event',id);if(!allowed(a,e.data))fail('به این رویداد دسترسی ندارید.',403);return e}
 function eventView(a:Actor,id:string,revision:number,data:any){
- const {publicCards,publicSettings,createdBy,...event}=data;
+ const {publicCards,publicSettings,eventCardToken,createdBy,...event}=data;
  const cardToken=publicSettings?.enabled?(publicCards?.[a.id]||(a.manager?publicCards?.[event.manager]:undefined)):undefined;
- return {...event,id,revision,cardToken,...(a.manager?{publicSettings}: {})};
+ return {...event,id,revision,cardToken,...(a.manager?{publicSettings,eventCardToken:publicSettings?.enabled?eventCardToken:undefined}: {})};
 }
 async function insert(type:string,id:string,data:unknown){
  const now=new Date().toISOString();await storage().prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(id,type,JSON.stringify(data),now,now).run();
@@ -90,7 +90,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(typeof id!=='string'||!eventIdPattern.test(id))fail('شناسهٔ رویداد معتبر نیست.');
   const config=b.publicSettings===undefined?undefined:await exhibitionSettings(db,id,u.userId,b.publicSettings,undefined);
   const data={name,place,brief,start:b.start,end:b.end,manager:b.manager,managerName:selected.results.find(m=>m.id===b.manager)?.name,team,
-   ...eventLocation(b),createdBy:u.userId,...(config?{publicSettings:config,publicCards:boothCards(b.manager,team)}:{})};
+   ...eventLocation(b),createdBy:u.userId,...(config?{publicSettings:config,publicCards:boothCards(b.manager,team),eventCardToken:crypto.randomUUID()}:{})};
   const now=new Date().toISOString();
   const saved=await db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'booth_event',?,1,?,?) ON CONFLICT(id) DO NOTHING").bind(id,JSON.stringify(data),now,now).run();
   if(!saved.meta.changes&&(await record('booth_event',id)).data.createdBy!==u.userId)fail('این شناسهٔ رویداد قبلاً استفاده شده است.',409);
@@ -102,6 +102,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(e.revision!==b.revision)fail('رویداد تغییر کرده است. فهرست را تازه کنید.',409);
   const changes=b.mode==='location'?eventLocation(b):{
    publicSettings:await exhibitionSettings(db,e.id,u.userId,b.publicSettings,e.data.publicSettings),
+   eventCardToken:e.data.eventCardToken||crypto.randomUUID(),
    publicCards:boothCards(e.data.manager,e.data.team,e.data.publicCards),
   };
   const data={...e.data,...changes};

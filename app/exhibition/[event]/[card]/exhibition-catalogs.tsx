@@ -7,25 +7,29 @@ type RenderTask={promise:Promise<unknown>;cancel:()=>void};
 type Pdf={numPages:number;getPage:(number:number)=>Promise<{getViewport:(options:{scale:number})=>{width:number;height:number};render:(options:unknown)=>RenderTask}>};
 const pdfScript='/label-pdf/pdfjs-6.5.438/pdf.min.mjs';
 const nf=new Intl.NumberFormat('fa-IR');
+const sizeFormat=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:1});
 
 type CatalogEntry=ExhibitionCatalog&{file?:File};
 export function ExhibitionCatalogs({catalogs,asset,initialCatalogId}:{catalogs:CatalogEntry[];asset:string;initialCatalogId?:string}){
  const [selectedId,setSelectedId]=useState(initialCatalogId);
+ const [attempt,setAttempt]=useState(0);
  const selected=catalogs.find(catalog=>catalog.id===selectedId);
  const positions=useRef<Record<string,number>>({});
  const separator=asset.includes('?')?'&':'?';
  if(!catalogs.length)return null;
  return <section className="flow-card exhibition-catalogs" aria-label="کاتالوگ‌های رویداد">
-  {selected?<CatalogReader key={selected.id} catalog={selected} assetUrl={asset+separator+'catalog='+encodeURIComponent(selected.id)}
-   initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}} onBack={()=>setSelectedId(undefined)}/>:
+  {selected?<CatalogReader key={selected.id+':'+attempt} catalog={selected} assetUrl={asset+separator+'catalog='+encodeURIComponent(selected.id)}
+   initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}}
+   onRetry={()=>setAttempt(n=>n+1)} onBack={()=>setSelectedId(undefined)}/>:
    <><h2>کاتالوگ‌ها</h2>{catalogs.map(file=><div className="exhibition-catalog-row" key={file.id}>
      <strong>{file.title}</strong><button type="button" className="btn" onClick={()=>setSelectedId(file.id)}>مشاهدهٔ کاتالوگ</button>
     </div>)}</>}
  </section>;
 }
 
-function CatalogReader({catalog,assetUrl,initialPage,onPage,onBack}:{catalog:CatalogEntry;assetUrl:string;initialPage:number;onPage:(page:number)=>void;onBack:()=>void}){
+function CatalogReader({catalog,assetUrl,initialPage,onPage,onRetry,onBack}:{catalog:CatalogEntry;assetUrl:string;initialPage:number;onPage:(page:number)=>void;onRetry:()=>void;onBack:()=>void}){
  const [doc,setDoc]=useState<Pdf>(),[page,setPage]=useState(initialPage),[busy,setBusy]=useState(true),[error,setError]=useState('');
+ const [status,setStatus]=useState(catalog.file?'در حال خواندن فایل انتخاب‌شده…':'در حال دریافت کاتالوگ…');
  const [localUrl,setLocalUrl]=useState('');
  const url=catalog.file?localUrl:assetUrl;
  const pageSurface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
@@ -38,6 +42,7 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onBack}:{catalog:Cat
  },[catalog.file]);
  useEffect(()=>{
   const controller=new AbortController();
+  const downloadTimer=catalog.file?undefined:setTimeout(()=>controller.abort(),90000);
   let live=true,task:{destroy:()=>Promise<unknown>}|undefined;
   async function load(){
    let failure='دریافت فایل کاتالوگ ممکن نشد. صفحه را دوباره باز کنید.';
@@ -46,14 +51,16 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onBack}:{catalog:Cat
     let data:Uint8Array;
     if(file)data=new Uint8Array(await file.arrayBuffer());
     else{
-     const response=await fetch(assetUrl,{signal:controller.signal});
+     const response=await fetch(assetUrl,{signal:controller.signal,cache:'no-store'});
      if(!response.ok)throw Error();
      data=new Uint8Array(await response.arrayBuffer());
     }
     if(!live)return;
+    clearTimeout(downloadTimer);
     const problem=catalogPdfProblem(data);
     if(problem){setError(problem);setBusy(false);return;}
     failure='نمایشگر PDF باز نشد. دریافت فایل PDF را امتحان کنید.';
+    setStatus('در حال آماده‌سازی کتابچه…');
     const module=await import(/* @vite-ignore */ pdfScript);
     if(!live)return;
     module.GlobalWorkerOptions.workerSrc='/label-pdf/pdfjs-6.5.438/pdf.worker.min.mjs';
@@ -63,9 +70,10 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onBack}:{catalog:Cat
     const pdf=await reading.promise as Pdf;
     if(live){setPage(n=>Math.min(pdf.numPages,n));setDoc(pdf);}
    }catch(e){if(live){setError(e instanceof Error&&e.name==='PasswordException'?'این کاتالوگ رمز دارد. برای نمایش عمومی، نسخهٔ بدون رمز را انتخاب کنید.':failure);setBusy(false);}}
+   finally{clearTimeout(downloadTimer);}
   }
   void load();
-  return ()=>{live=false;controller.abort();void task?.destroy().catch(()=>{});};
+  return ()=>{live=false;clearTimeout(downloadTimer);controller.abort();void task?.destroy().catch(()=>{});};
  },[catalog.file,assetUrl]);
  useEffect(()=>{
   if(!doc)return;
@@ -94,12 +102,13 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onBack}:{catalog:Cat
   if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();turn(event.key==='ArrowRight'?1:-1);}
  }}>
   <h2>{catalog.title}</h2>
+  {catalog.size>0&&<p className="subtle exhibition-file-details"><bdi>{catalog.filename}</bdi> · {catalog.size>=1024*1024?sizeFormat.format(catalog.size/(1024*1024))+' مگابایت':nf.format(Math.ceil(catalog.size/1024))+' کیلوبایت'}</p>}
   <div className="exhibition-reader-actions">
    <button className="btn" type="button" onClick={onBack}>بازگشت به کاتالوگ‌ها</button>
    {url&&<a className="btn primary" href={url} download={catalog.filename}>ذخیرهٔ PDF</a>}
   </div>
-  {error&&<p role="alert">{error}</p>}
-  {busy&&<p role="status">در حال باز کردن صفحه…</p>}
+  {error&&<div className="notice error"><p role="alert">{error}</p><button className="btn" type="button" onClick={onRetry}>تلاش دوباره</button></div>}
+  {busy&&<p role="status">{doc?'در حال باز کردن صفحه…':status}</p>}
   <div className="exhibition-pdf-sheet" ref={pageSurface}
    onPointerDown={event=>{if(event.pointerType==='touch'){swipe.current={id:event.pointerId,x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture(event.pointerId);}}}
    onPointerCancel={()=>{swipe.current=null;}}
