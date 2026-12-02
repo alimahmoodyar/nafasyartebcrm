@@ -3,14 +3,24 @@ import {directAttachmentLimit} from '@/lib/inbox-contract';
 import {inboxVoiceLimit,validateInboxVoice} from '@/lib/inbox-voice';
 import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
-import {requireInboxAccess,inboxAccess,inboxClosed,checkInboxMailbox,inboxMailbox,inboxDirectory,prepareInboxCreate,inboxCreateGuards} from '@/lib/inbox';
+import {conversationFiles,requireInboxAccess,inboxAccess,inboxClosed,checkInboxMailbox,inboxMailbox,inboxDirectory,prepareInboxCreate,inboxCreateGuards} from '@/lib/inbox';
 import {firmwareBucket,boundedBody} from '@/lib/firmware-storage';
 import {sha256} from '@/lib/firmware';
 import {validateFinanceFile,MAX_FINANCE_BYTES} from '@/lib/finance-control';
 import {inboxReplyGuards,prepareInboxReply} from '@/lib/inbox-reply';
 const present=(r:any)=>{const d=JSON.parse(r.data);delete d.objectKey;return {id:r.id,...d};};
-export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,thread=q.get('thread')||'';await inboxAccess(thread,u);const db=storage(),id=q.get('id');if(!id)return Response.json({files:(await db.prepare("SELECT * FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=? ORDER BY created DESC LIMIT 100").bind(thread).all()).results.map(present)},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
- const row:any=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_file' AND json_extract(data,'$.thread')=?").bind(id,thread).first();if(!row)throw new AccessError('فایل یافت نشد.',404);const f=JSON.parse(row.data),object=await firmwareBucket().get(f.objectKey);if(!object)throw new Error('missing');const bytes=await object.arrayBuffer();if(bytes.byteLength!==f.byteSize||await sha256(bytes)!==f.sha256)throw new Error('integrity');const play=q.get('view')==='play'&&f.purpose==='voice'&&['audio/webm','audio/ogg','audio/mp4'].includes(f.audioMime);return new Response(bytes,{headers:{'Content-Type':play?f.audioMime:'application/octet-stream','Content-Disposition':(play?'inline':'attachment')+"; filename=inbox-file; filename*=UTF-8''"+encodeURIComponent(f.filename).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
+export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,thread=q.get('thread')||'';
+ if(q.has('peer'))return Response.json(await conversationFiles(u,q),{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
+ await inboxAccess(thread,u);const db=storage(),id=q.get('id');if(!id)return Response.json({files:(await db.prepare("SELECT * FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=? ORDER BY created DESC LIMIT 100").bind(thread).all()).results.map(present)},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
+ const row:any=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_file' AND json_extract(data,'$.thread')=?").bind(id,thread).first();if(!row)throw new AccessError('فایل یافت نشد.',404);const f=JSON.parse(row.data),object=await firmwareBucket().get(f.objectKey);if(!object)throw new Error('missing');const bytes=await object.arrayBuffer();if(bytes.byteLength!==f.byteSize||await sha256(bytes)!==f.sha256)throw new Error('integrity');const play=q.get('view')==='play'&&f.purpose==='voice'&&['audio/webm','audio/ogg','audio/mp4'].includes(f.audioMime);const showImage=q.get('view')==='image';
+ let imageType='';
+ if(showImage){
+  const prefix=new Uint8Array(bytes,0,Math.min(bytes.byteLength,8));
+  if(/\.png$/i.test(f.filename)&&[137,80,78,71,13,10,26,10].every((n,i)=>prefix[i]===n))imageType='image/png';
+  else if(/\.jpe?g$/i.test(f.filename)&&prefix[0]===255&&prefix[1]===216&&prefix[2]===255)imageType='image/jpeg';
+  else throw new AccessError('قالب تصویر معتبر نیست.',415);
+ }
+ return new Response(bytes,{headers:{'Content-Type':imageType||(play?f.audioMime:'application/octet-stream'),'Content-Disposition':(play||showImage?'inline':'attachment')+"; filename=inbox-file; filename*=UTF-8''"+encodeURIComponent(f.filename).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت پیوست انجام نشد.'},{status:503})}}
 export async function POST(request:Request){let key='',id='';try{
  checkOrigin(request);const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),mailbox=await inboxMailbox(u);checkInboxMailbox(request.headers.get('x-inbox-mailbox'),mailbox.id);

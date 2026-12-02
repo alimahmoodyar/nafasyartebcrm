@@ -121,6 +121,28 @@ export async function inboxContactAvatar(u:InboxSession,id:string){
 export async function positionMembers(id:string){const p:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='position' AND json_extract(data,'$.active')=1").bind(id).first();if(!p)return [];const ids=JSON.parse(p.data).members||[];const active=(await storage().prepare("SELECT id FROM app_members WHERE status='active'").all()).results as any[];return ids.filter((id:string)=>active.some(a=>a.id===id));}
 const legacyDirect=(data:any)=>[data.sender,data.recipientId].some(value=>typeof value==='string'&&value.startsWith('@role:'));
 const matchesInboxChannel=(u:InboxSession,data:any)=>!u.inboxChannel||data.kind==='message'&&data.recipientType==='person'&&(u.inboxChannel==='history'?legacyDirect(data):!legacyDirect(data));
+export async function conversationFiles(user:InboxSession,query:URLSearchParams){
+ const me=(await inboxMailbox(user)).id;
+ checkInboxMailbox(query.get('mailbox'),me);
+ const peer=query.get('peer'),before=query.get('before'),beforeId=query.get('beforeId');
+ if(!user.inboxChannel||!peer||peer===me||peer.length>256||!!before!==!!beforeId)
+  throw new AccessError('درخواست سابقهٔ پیوست معتبر نیست.',400);
+ if(!matchesInboxChannel(user,{sender:me,recipientId:peer,kind:'message',recipientType:'person'}))
+  throw new AccessError('گفت‌وگو یافت نشد.',404);
+ const sql=`SELECT f.id,f.created,
+  json_extract(f.data,'$.thread') AS thread,json_extract(f.data,'$.filename') AS filename,
+  json_extract(f.data,'$.authorName') AS authorName,json_extract(f.data,'$.byteSize') AS byteSize
+  FROM flow_entities f JOIN flow_entities t ON t.id=json_extract(f.data,'$.thread')
+  WHERE f.type='inbox_file' AND COALESCE(json_extract(f.data,'$.purpose'),'document')<>'voice'
+  AND t.type='inbox_thread' AND json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person'
+  AND ((json_extract(t.data,'$.sender')=? AND json_extract(t.data,'$.recipientId')=?)
+    OR (json_extract(t.data,'$.sender')=? AND json_extract(t.data,'$.recipientId')=?))`;
+ const args=[me,peer,peer,me];
+ if(before&&beforeId)args.push(before,beforeId);
+ const page=(await storage().prepare(sql+(before?' AND (f.created,f.id)<(?,?)':'')+' ORDER BY f.created DESC,f.id DESC LIMIT 101').bind(...args).all()).results;
+ const files=page.slice(0,100),last=files.at(-1);
+ return {files,next:page.length>100&&last?{before:last.created,beforeId:last.id}:null};
+}
 export async function inboxAccess(id:string,u:InboxSession){const row=inboxDecode(await storage().prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_thread'").bind(id).first()),mailbox=await inboxMailbox(u),me=mailbox.id;if(!row||!matchesInboxChannel(u,row.data))throw new AccessError('گفت‌وگو یافت نشد.',404);const d=row.data,recipients=d.recipientType==='position'?await positionMembers(d.recipientId):[d.recipientId];if(d.sender!==me&&!recipients.includes(me))throw new AccessError('گفت‌وگو یافت نشد.',404);const responsible=d.recipientType==='person'?d.recipientId:recipients.includes(d.assignee)?d.assignee:'';return {...row,me,mailboxName:mailbox.name,profileTitle:mailbox.profileTitle,isSender:d.sender===me,isRecipient:recipients.includes(me),responsible,canWork:recipients.includes(me)&&responsible===me};}
 export async function inboxLink(u:Session,link:any){if(!link?.id||!link?.section)return null;const db=storage();if(link.reminderKind){const {reminderSources}=await import('./reminder-sources'),{reminderNavigation}=await import('./reminder-contract');if(!Object.hasOwn(reminderNavigation,link.reminderKind)||!(await reminderSources(u,link.reminderKind,link.id)).some(r=>r.id===link.id))throw new AccessError('دسترسی پرونده مرتبط ندارید.',404);return {section:reminderNavigation[link.reminderKind],id:link.id,reminderKind:link.reminderKind};}if(link.section==='tasks'&&link.id.startsWith('receipt-note:'))await (await import('./receipt-observations')).receiptObservationAccess(u,link.id.slice('receipt-note:'.length));else if(link.section==='tasks')await taskAccess(link.id,u);else if(link.section==='assets'){await (await import('./assets')).assetAccess(u,link.id);}else if(link.section==='transport'){await (await import('./transport')).transportAccess(u,link.id);}else if(link.section==='after-sales'){await (await import('./after-sales')).caseAccess(link.id,u);}else if(link.section==='sourcing'){if(!u.isAdmin&&!u.permissions.supplyRoles?.length)throw new AccessError('دسترسی ندارید.',403);if(!await db.prepare("SELECT id FROM flow_entities WHERE id=? AND type='sourcing_plan'").bind(link.id).first())throw new AccessError('برنامه یافت نشد.',404);}else{const r:any=await db.prepare('SELECT kind FROM records WHERE id=?').bind(link.id).first();if(!r||r.kind!==link.section||!can(u,r.kind,'read'))throw new AccessError('دسترسی پرونده ندارید.',404);}return {section:link.section,id:link.id};}
 export const inboxClosed=(state:string)=>['completed','closed','cancelled'].includes(state);

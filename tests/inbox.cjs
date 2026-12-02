@@ -175,9 +175,26 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal((await get(a,sharedId,'&channel=direct')).data.peerReadRevision,2);
  const letter=new FormData();letter.set('file',new Blob(['item,value\nX,1']),'shared.csv');
  const attached=await run(bobWithRoles,()=>files.POST(new Request(base+'/api/inbox/files?channel=direct&workspace=technical&thread='+sharedId+'&requestId='+crypto.randomUUID(),{method:'POST',headers:{origin:base,'x-inbox-mailbox':'bob'},body:letter})));
+ const archive=async(user,peer)=>{const response=await run(user,()=>files.GET(request('/api/inbox/files?channel=direct&peer='+peer)));return response.json()};
+ const library=await archive(a,'bob');
+ assert.ok(library.files.some(f=>f.thread===sharedId&&f.filename==='shared.csv'));
+ assert.ok(!library.files.some(f=>Object.hasOwn(f,'objectKey')));
+ assert.deepEqual((await archive(c,'bob')).files,[]);
+
  assert.equal(attached.status,201,await attached.clone().text());
  const attachmentId=(await attached.json()).file.id;
  assert.equal((await run(bobWithRoles,()=>files.GET(request('/api/inbox/files?channel=direct&workspace=custodian&thread='+sharedId+'&id='+attachmentId)))).status,200);
+ const inlineFile=(actor,id)=>run(actor,()=>files.GET(request('/api/inbox/files?channel=direct&thread='+sharedId+'&id='+id+'&view=image')));
+ assert.equal((await inlineFile(a,attachmentId)).status,415);
+ const photoBody=new FormData();
+ const samplePng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=','base64');
+ photoBody.set('file',new Blob([samplePng]),'photo.png');
+ const photoUpload=await run(a,()=>files.POST(new Request(base+'/api/inbox/files?channel=direct&thread='+sharedId+'&requestId='+crypto.randomUUID(),{method:'POST',headers:{origin:base},body:photoBody})));
+ assert.equal(photoUpload.status,201);
+ const photoId=(await photoUpload.json()).file.id, preview=await inlineFile(b,photoId);
+ assert.equal(preview.headers.get('content-type'),'image/png');assert.match(preview.headers.get('content-disposition'),/^inline/);
+ assert.deepEqual(Buffer.from(await preview.arrayBuffer()),samplePng);
+ assert.equal((await inlineFile(c,photoId)).status,404);
  const legacy=await post(a,{...sharedMessage,recipientId:'@role:custodian'});
  assert.equal(legacy.status,200,JSON.stringify(legacy.data));
  assert.ok(!(await get(bobWithRoles,'','&channel=direct&workspace=custodian')).data.threads.some(t=>t.id===legacy.data.threadId));

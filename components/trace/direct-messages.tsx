@@ -5,6 +5,7 @@ import {Check,CheckCheck,Paperclip,Search,ArrowRight,FileText,MessageCircle,Repl
 import {VoiceMessageRecorder} from './voice-message-recorder';
 import {formatDate} from '@/lib/persian-date';
 import {directAttachmentLimit,inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
+import {ConversationAttachments} from './conversation-attachments';
 import './direct-message-reply.css';
 
 type Contact={id:string;name:string;active:boolean;positions?:string[];avatarUrl?:string|null};
@@ -89,6 +90,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  const [retryVersion,setRetryVersion]=useState(0);
  const [voiceActive,setVoiceActive]=useState(false),[messageQuery,setMessageQuery]=useState(''),[showSearch,setShowSearch]=useState(false);
  const [outgoing,setOutgoing]=useState<Outgoing[]>([]);
+ const [archiveOpen,setArchiveOpen]=useState(false);
  const [replyTo,setReplyTo]=useState<InboxReplyQuote|null>(null);
  const voiceChange=useCallback((active:boolean)=>setVoiceActive(active),[]);
  const uploadOperation=useRef<{file:File;recipient:string;mailbox:string;replyToMessageId?:string;id:string;query:Record<string,string>}|null>(null);
@@ -207,7 +209,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  // Filtering messages, switching contacts or hiding the tab must not mark it seen.
  const pendingReads=useRef(new Set<string>());
  useEffect(()=>{
-  if(!list.current||!contactId||!box?.me)return;
+  if(archiveOpen||!list.current||!contactId||!box?.me)return;
   const root=list.current;
   const unread=new Map(details.filter(d=>d.me===box.me&&peer(d.thread)===contactId&&d.thread.unread)
    .map(d=>[d.thread.id,d]));
@@ -229,10 +231,10 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   },{root});
   root.querySelectorAll<HTMLElement>('[data-read-thread]').forEach(element=>observer.observe(element));
   return()=>observer.disconnect();
- },[details,contactId,box?.me,messageQuery]);
+ },[details,contactId,box?.me,messageQuery,archiveOpen]);
  function select(id:string){
   if(contactRef.current===id)return;
-  contactRef.current=id;setThreadError('');
+  contactRef.current=id;setThreadError('');setArchiveOpen(false);
   setMessageQuery('');setShowSearch(false);setVoiceActive(false);setContactId(id);setBody('');setReplyTo(null);setDetails([]);setLimit(8);setError('');
  }
  const timeline=details.flatMap(d=>d.messages.map(m=>({m,d}))).sort((a,b)=>a.m.created.localeCompare(b.m.created)||a.m.id.localeCompare(b.m.id));
@@ -345,7 +347,8 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    </aside>
    <section className="inbox-conversation" aria-label="گفت‌وگوی مستقیم">
     {!contact?<div className="empty direct-chat-empty"><MessageCircle size={52}/><h3>گفت‌وگو با همکاران</h3><p>برای شروع، یک مخاطب انتخاب کنید.</p></div>:<>
-     <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact}/></h3><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{showSearch&&<label className="direct-message-search">جست‌وجو در پیام‌های بارگذاری‌شده<input type="search" value={messageQuery} placeholder="متن پیام یا نام فایل…" onChange={e=>setMessageQuery(e.target.value)}/></label>}
+     <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact}/></h3><button type="button" className="btn chat-icon" title="پیوست‌های گفت‌وگو" aria-label="پیوست‌های گفت‌وگو" disabled={voiceActive||!box?.me} onClick={()=>setArchiveOpen(true)}><FileText size={20}/></button><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{archiveOpen&&box?.me&&<ConversationAttachments key={box.me+':'+contact.id} name={contact.name} archiveUrl={route('/api/inbox/files?peer='+encodeURIComponent(contact.id)+'&mailbox='+encodeURIComponent(box.me))} fileBase={route('/api/inbox/files')} onClose={()=>setArchiveOpen(false)}/>}
+     {showSearch&&<label className="direct-message-search">جست‌وجو در پیام‌های بارگذاری‌شده<input type="search" value={messageQuery} placeholder="متن پیام یا نام فایل…" onChange={e=>setMessageQuery(e.target.value)}/></label>}
      <div className="inbox-messages" ref={list}>
       {(threads.length>limit||details.some(d=>d.nextOffset!==null))&&<button type="button" className="btn" disabled={busy||loading} onClick={()=>void older()}>پیام‌های قدیمی‌تر</button>}
       {loading&&!timeline.length&&!localRows.length&&<p role="status">در حال دریافت پیام‌ها…</p>}
