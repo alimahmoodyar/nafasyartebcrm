@@ -6,10 +6,10 @@ import {storage} from './storage';
 
 const maxBytes=2*1024*1024,chunkSize=48*1024;
 const kind='attendance_station_sound',chunkKind='attendance_station_sound_chunk';
-type Direction='in'|'out';
+type Direction='in'|'out'|'pending';
 type Sound={name:string;mime:string;bytes:number;hash:string;parts:number;actor:string};
 const header={'Cache-Control':'private, no-store',Vary:'Cookie, Authorization','X-Content-Type-Options':'nosniff'};
-function direction(input:unknown):Direction{if(input==='in'||input==='out')return input;throw new AccessError('جهت تردد معتبر نیست.',400)}
+function direction(input:unknown):Direction{if(input==='in'||input==='out'||input==='pending')return input;throw new AccessError('جهت تردد معتبر نیست.',400)}
 const key=(d:Direction)=>'station-sound:'+d;
 function invalid():never{throw new AccessError('فایل صوتی سالم با فرمت MP3 یا WAV انتخاب کنید.',400)}
 function magic(bytes:Uint8Array,at:number,length:number){return String.fromCharCode(...bytes.subarray(at,at+length))}
@@ -59,8 +59,8 @@ async function metadata(d:Direction):Promise<Sound|null>{
  return r?JSON.parse(r.data):null;
 }
 export async function stationSounds(){
- await stationHr();const [entry,exit]=await Promise.all([metadata('in'),metadata('out')]);
- return {in:entry?{name:entry.name}:null,out:exit?{name:exit.name}:null};
+ await stationHr();const [entry,exit,pending]=await Promise.all([metadata('in'),metadata('out'),metadata('pending')]);
+ return {in:entry?{name:entry.name}:null,out:exit?{name:exit.name}:null,pending:pending?{name:pending.name}:null};
 }
 export async function uploadStationSound(request:Request){
  const actor=await stationHr(),type=request.headers.get('content-type')||'';

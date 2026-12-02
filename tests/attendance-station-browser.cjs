@@ -63,6 +63,7 @@ const server=require('node:http').createServer(async(req,res)=>{
    return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both'}}));
   }
   if(route.endsWith('/roster')){if(deny){res.statusCode=403;return res.end('{}')}if(req.method==='POST')return res.end(JSON.stringify({enrolled:body.memberId==='Alice'}));return res.end(JSON.stringify(url.searchParams.has('after')?{people:[{id:'Alice',name:'Sample A',faceRevision:sharedFaces.get('Alice')?.revision}],next:null}:{people:[{id:'Bob',name:'Sample B'}],next:'n'}))}
+  if(body.memberId==='Slow')await pause(4500);
   if(failSync){res.statusCode=503;return res.end('{}')}
   if(req.headers.authorization!=='Bearer station-test')throw Error('bearer');sent.set(body.id,body);return res.end(JSON.stringify({saved:true,id:body.id,...(body.direction==='auto'?{direction:'out'}:{})}));
  }
@@ -188,7 +189,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r136').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r146').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -292,6 +293,14 @@ let ws;
   await cmd('Page.reload',{});
   await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
   check(await ev(`!navigator.onLine&&installation.station.id==='station:${secondKey}'`),'the replacement station opens from its updated shell offline');
+  await ev("camera=async()=>{};people=async()=>[{id:'Bob',name:'Sample B'}];recognizePunch=async()=> 'Bob';window.sounds=[];stationVoice.announce=async(_,kind)=>sounds.push(kind);punch('auto')");
+  check(await ev("sounds.join() === 'pending' && el('message').textContent.includes('در صف ارسال')"),'offline punch announces queued receipt');
+  await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  await ev("syncQueue()");
+  await ev("people=async()=>[{id:'Slow',name:'Slow'}];recognizePunch=async()=> 'Slow';punch('auto')");
+  check(await ev("sounds.join() === 'pending,pending'"),'slow server announces queued receipt after the deadline');
+  await wait("queueCount().then(n=>n===0)");
+  check(await ev("sounds.length===2"),'delayed sync does not announce again');
   return;
  }
  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");

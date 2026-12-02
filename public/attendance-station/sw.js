@@ -1,5 +1,5 @@
-importScripts('./storage.js?v=136');
-const CACHE='attendance-station-shell-r136';
+importScripts('./storage.js?v=146');
+const CACHE='attendance-station-shell-r146';
 const SPEECH_CACHE='attendance-station-speech-v1';
 const scope=new URL(self.registration.scope);
 const local=name=>new URL(name,scope).href;
@@ -18,14 +18,14 @@ for(const name of ['tiny_face_detector','face_landmark_68_tiny','face_recognitio
 files.push('models/face_recognition_model-shard2');
 async function download(cache,file){
  const url=local(file),versioned=['index.html','station.js','storage.js','camera.js','acknowledge.js','style.css'].includes(file);
- const requestUrl=versioned?url+'?v=136':url;let response;
+ const requestUrl=versioned?url+'?v=146':url;let response;
  try{response=await fetch(requestUrl,{cache:'reload',signal:AbortSignal.timeout(120000)});}
  catch(error){throw Error(file+(error.name==='TimeoutError'?' · مهلت دریافت فایل پایان یافت':' · ارتباط برقرار نشد'));}
  if(!response.ok)throw Error(file+' · HTTP '+response.status);
  const target=new URL(response.url),canonicalPage=file==='index.html'&&target.origin===scope.origin&&target.pathname===scope.pathname;
  if((response.redirected&&response.url!==requestUrl&&!canonicalPage)||(!file.endsWith('.html')&&response.headers.get('content-type')?.includes('text/html')))throw Error(file+' · پاسخ سرور فایل مورد انتظار نبود');
  if(file==='index.html'&&!(await response.clone().text()).includes('id="show-tech"'))throw Error(file+' · صفحهٔ نصب جدید ایستگاه دریافت نشد');
- if(file==='station.js'&&!(await response.clone().text()).includes('const stationBuild=136;'))throw Error(file+' · نسخهٔ فایل ایستگاه قدیمی است');
+ if(file==='station.js'&&!(await response.clone().text()).includes('const stationBuild=146;'))throw Error(file+' · نسخهٔ فایل ایستگاه قدیمی است');
  if(file==='camera.js'&&!(await response.clone().text()).includes('function detectorFallback('))throw Error(file+' · فایل تشخیص چهره به‌روز نیست');
  // Navigations with redirect mode "manual" cannot use a cached redirected Response.
  if(response.redirected)response=new Response(response.body,{headers:response.headers,status:response.status});

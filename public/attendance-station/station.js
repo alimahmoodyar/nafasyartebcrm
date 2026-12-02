@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=136;
+const stationBuild=146;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
@@ -145,16 +145,14 @@ async function punch(direction){
   if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(registration=>registration.sync?.register('attendance-send')).catch(()=>{});
   const sending=syncQueue();
   const clock=time.format(new Date(event.at));
-  if(event.automatic){
-   say(name+'، تردد ساعت '+clock+' روی ایستگاه ثبت شد.');
-   if(navigator.onLine)await Promise.race([sending,pause(3000)]);
-   assertCurrent(ticket);
-   const saved=await read('events',event.id);assertCurrent(ticket);
-   if(saved?.state!=='sent'){say(name+'، تردد ساعت '+clock+' در صف ارسال است. نوع تردد هنگام همگام‌سازی تعیین می‌شود.');return}
-   direction=saved.direction;
-  }
-  say(name+'، '+(direction==='in'?'ورود':'خروج')+' شما ساعت '+clock+' ثبت شد.');
-  try{await window.stationVoice?.announce(installation.station.id,direction)}catch{}
+  say(name+'، تردد ساعت '+clock+' روی ایستگاه ثبت شد.');
+  if(navigator.onLine)await Promise.race([sending,pause(3000)]);
+  assertCurrent(ticket);
+  const saved=await read('events',event.id);assertCurrent(ticket);
+  const sound=saved?.state==='sent'?saved.direction:'pending';
+  if(sound==='pending')say(name+'، تردد ساعت '+clock+' روی ایستگاه ثبت شد و در صف ارسال است.');
+  else say(name+'، '+(sound==='in'?'ورود':'خروج')+' شما ساعت '+clock+' ثبت شد.');
+  try{await window.stationVoice?.announce(installation.station.id,sound)}catch{}
  });
 }
 const windowHelperId='kloniieifgpiopchnggjglmcdkbggkde';

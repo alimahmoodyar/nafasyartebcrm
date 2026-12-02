@@ -25,7 +25,7 @@ async function refreshDirection(installation,direction){
 }
 async function refresh(installation){
  if(refreshing)return refreshing;
- refreshing=Promise.allSettled(['in','out'].map(direction=>refreshDirection(installation,direction))).finally(()=>{refreshing=null});
+ refreshing=Promise.allSettled(['in','out','pending'].map(direction=>refreshDirection(installation,direction))).finally(()=>{refreshing=null});
  return refreshing;
 }
 async function announce(stationId,direction){
