@@ -51,12 +51,13 @@ async function voice(u,args={},audio=webm){const q={requestId:crypto.randomUUID(
  await assert.rejects(()=>run(a,()=>tool.run({requestId:crypto.randomUUID(),recipientId:'bob',expectedMailbox:'bob',purpose:'voice',filename:'voice.webm',base64:Buffer.from(webm).toString('base64'),confirmed:true},base,{})),/صندوق|409/);
  await act(a,thread,'close');assert.equal((await voice(b,{recipientId:undefined,thread})).status,400);
  const documentForm=new FormData();documentForm.set('file',new Blob(['part,qty\nchair,2']),'parts.csv');const firstDocument=await run(a,()=>files.POST(new Request(base+'/api/inbox/files?recipientId=bob&requestId='+crypto.randomUUID(),{method:'POST',headers:{origin:base,'x-inbox-mailbox':'alice'},body:documentForm})));assert.equal(firstDocument.status,201);assert.equal((await get(a,(await firstDocument.json()).threadId)).data.messages.length,1,'first document has no empty text placeholder');
- async function music(bytes){
-  const form=new FormData();form.set('file',new Blob([bytes]),'آهنگ.mp3');
+ async function music(bytes,filename='آهنگ.mp3'){
+  const form=new FormData();form.set('file',new Blob([bytes]),filename);
   return run(a,()=>files.POST(new Request(base+'/api/inbox/files?recipientId=bob&requestId='+crypto.randomUUID(),{method:'POST',headers:{origin:base},body:form})));
  }
  assert.equal((await music(Buffer.from('not audio'))).status,400);
  const sample=Buffer.alloc(417);sample.set([255,251,144,0]);
+ assert.equal((await music(sample,'song.wav')).status,400);
  const song=await music(sample);assert.equal(song.status,201);
  const saved=await song.json();assert.equal(saved.file.audioMime,'audio/mpeg');
  const stream=(user)=>run(user,()=>files.GET(request('/api/inbox/files?thread='+saved.threadId+'&id='+saved.file.id+'&view=play')));
