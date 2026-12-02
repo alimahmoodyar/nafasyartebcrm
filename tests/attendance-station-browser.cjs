@@ -69,7 +69,21 @@ const server=require('node:http').createServer(async(req,res)=>{
  const f=path.join(root,decodeURIComponent(route),route==='/attendance-station/'?'index.html':'');if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end('missing')}
  res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(res);
 });
-const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
+const windowWake=process.argv[3]==='--window-wake';
+const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless',...(windowWake?['--enable-unsafe-extension-debugging']:[]),'--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
+function pipeCommands(process){
+ let next=0,pending=new Map(),rest='';
+ process.stdio[4].setEncoding('utf8');
+ process.stdio[4].on('data',chunk=>{
+  const frames=(rest+chunk).split('\0');rest=frames.pop();
+  for(const frame of frames){const message=JSON.parse(frame);pending.get(message.id)?.(message);pending.delete(message.id)}
+ });
+ return (method,params)=>new Promise((resolve,reject)=>{
+  const id=++next,timer=setTimeout(()=>{pending.delete(id);reject(Error('Timeout: '+method))},15000);
+  pending.set(id,message=>{clearTimeout(timer);resolve(message)});
+  process.stdio[3].write(JSON.stringify({id,method,params})+'\0');
+ });
+}
 let ws;
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;
@@ -93,6 +107,65 @@ let ws;
   await wait("document.readyState==='complete'&&typeof installTicket!=='undefined'");
  };
  await open(firstKey);
+ if(windowWake){
+  // Use only an isolated local station and a fresh browser profile.
+  const callBrowser=pipeCommands(chrome);
+  async function browser(method,params){
+   const response=await callBrowser(method,params);
+   if(response.error)throw Error(method+': '+response.error.message);
+   return response.result;
+  }
+  const helper=path.resolve('tools/station-window'),dir=path.join(profile,'window-helper');
+  fs.mkdirSync(dir);
+  const manifest=JSON.parse(fs.readFileSync(path.join(helper,'manifest.json')));
+  manifest.externally_connectable.matches=['http://127.0.0.1/*'];
+  fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(manifest));
+  fs.writeFileSync(path.join(dir,'window.js'),fs.readFileSync(path.join(helper,'window.js'),'utf8').replace('https://newcrm.nafasyar.com',base));
+  const extension=await browser('Extensions.loadUnpacked',{path:dir});
+  check(extension.id==='kloniieifgpiopchnggjglmcdkbggkde','packaged helper identity');
+  const manifestId=base+'/attendance-station/index.html';
+  await browser('PWA.install',{manifestId,installUrlOrBundleUrl:base+'/attendance-station/'});
+  await browser('PWA.changeAppUserSettings',{manifestId,displayMode:'standalone'});
+  const app=await browser('PWA.launch',{manifestId});
+  await pause(1200);
+  const list=await(await fetch('http://127.0.0.1:'+port+'/json')).json();
+  const target=list.find(row=>row.id===app.targetId)||list.find(row=>row.type==='page'&&row.url.startsWith(base)&&row.id!==tabs.find(t=>t.type==='page').id);
+  if(!target)throw Error(JSON.stringify({app,list:list.map(row=>({id:row.id,type:row.type,url:row.url}))}));
+  const previous=ws;ws=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise(resolve=>ws.onopen=resolve);ws.onmessage=previous.onmessage;previous.close();
+  await wait("typeof ready!=='undefined'&&ready");
+  check(await ev("windowCommand('available')"),'installed station reaches the window helper');
+  const {windowId}=await browser('Browser.getWindowForTarget',{targetId:target.id});
+  const minimize=()=>browser('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
+  const state=async()=>(await browser('Browser.getWindowBounds',{windowId})).bounds.windowState;
+  // Use Chromium's virtual camera/microphone and the real offline recognizer.
+  // Inject only the recognized phrase callback, without writing a staff attendance event.
+  await ev(`window.framesHeard=0;
+   const create=AudioContext.prototype.createScriptProcessor;
+   AudioContext.prototype.createScriptProcessor=function(...args){
+    const node=create.apply(this,args);node.addEventListener('audioprocess',()=>framesHeard++);return node
+   };
+   window.captures=[];
+   punch=direction=>perform(async ticket=>{
+    await camera(ticket);
+    captures.push({direction,visible:!document.hidden,width:video.videoWidth});
+   });
+   el('listen').click()`);
+  await wait("!!stopWake&&!busy&&framesHeard>0");
+  await minimize();await wait('document.hidden');
+  const firstFrame=await ev('framesHeard');
+  await wait('framesHeard>'+firstFrame);
+  check(await ev('!!stopWake'),'minimizing preserves microphone input to the wake recognizer');
+  await ev('onWake()');
+  check(await state()==='minimized','wake restores, captures and minimizes the same installed window');
+  check(await ev("captures.length===1&&captures[0].visible&&captures[0].width>0&&!stream&&captures[0].direction==='auto'"),'one visible capture with automatic direction');
+  await browser('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
+  await wait('!document.hidden');await ev('onWake()');
+  check(await state()!=='minimized'&&await ev('captures.length===2'),'already visible station stays open');
+  await ev('turnOffWake()');await minimize();await ev('onWake()');
+  check(await ev('captures.length===2')&&await state()==='minimized','stop listening disables background capture');
+  return;
+ }
  if(offlineAssets){
   await wait("el('setup-files').textContent.includes('hamnafas-512.png')&&!el('listen').disabled");
   await ev("el('listen').click()");
@@ -115,7 +188,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r130').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r136').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");

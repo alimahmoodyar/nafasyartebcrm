@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=130;
+const stationBuild=136;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
@@ -131,7 +131,7 @@ async function sendPending(){
  }catch(e){
   el('queue').classList.add('pending');
   el('queue').textContent='تردد در صف باقی ماند. '+e.message;
-  if(e.status===401){ready=false;cancel();draw();say('اعتبار اتصال تغییر کرده است. صفحه را دوباره باز کنید یا از فهرست اداری اتصال مجدد را بزنید.',true);el('return-admin').hidden=false;}
+  if(e.status===401){ready=false;cancel();void turnOffWake();draw();say('اعتبار اتصال تغییر کرده است. صفحه را دوباره باز کنید یا از فهرست اداری اتصال مجدد را بزنید.',true);el('return-admin').hidden=false;}
  }
 }
 async function punch(direction){
@@ -157,14 +157,41 @@ async function punch(direction){
   try{await window.stationVoice?.announce(installation.station.id,direction)}catch{}
  });
 }
+const windowHelperId='kloniieifgpiopchnggjglmcdkbggkde';
+async function windowCommand(action,cycle){
+ if(!window.matchMedia('(display-mode: standalone)').matches||!window.chrome?.runtime?.sendMessage)return false;
+ try{return await chrome.runtime.sendMessage(windowHelperId,{action,cycle})===true}catch{return false}
+}
+let preparingWake=false;
+async function onWake(){
+ if(!stopWake||!ready||busy||view!=='station')return;
+ const requestedBy=stopWake,cycle=crypto.randomUUID();
+ let restored=false;
+ try{
+  if(document.hidden){
+   restored=await windowCommand('restore',cycle);
+   if(!restored)return;
+   const until=performance.now()+5000;
+   while(document.hidden&&performance.now()<until&&stopWake===requestedBy)await pause(100);
+  }
+  if(document.hidden||stopWake!==requestedBy||!ready||busy||view!=='station')return;
+  await punch(installation.station.mode==='both'?'auto':installation.station.mode);
+ }finally{
+  if(restored)await windowCommand('finish',cycle);
+ }
+}
 async function turnOffWake(){const stop=stopWake;stopWake=null;if(stop)await stop();el('listen').textContent='فعال کردن «منو ببین»'}
 el('listen').onclick=()=>perform(async ticket=>{
  if(stopWake){await turnOffWake();return}
  window.stationVoice?.prepare();say('در حال آماده‌سازی شنیدن…');
+ preparingWake=true;try{
  await prepareSpeech();assertCurrent(ticket);
  const {startWake}=await import('./speech/wake.js');
- const stop=await startWake(()=>{if(view==='station'&&!busy&&!document.hidden)return punch(installation.station.mode==='both'?'auto':installation.station.mode)},error=>{void turnOffWake();say(error.message||'شنیدن متوقف شد.',true)});
- if(ticket!==job){await stop();return}stopWake=stop;el('listen').textContent='توقف شنیدن';say('آماده‌ام. بگویید «منو ببین».');
+ const stop=await startWake(onWake,error=>{void turnOffWake();say(error.message||'شنیدن متوقف شد.',true)});
+ if(ticket!==job){await stop();return}stopWake=stop;el('listen').textContent='توقف شنیدن';
+ const helper=await windowCommand('available');
+ if(ticket===job&&stopWake===stop)say(helper?'می‌توانید پنجره را مینیمایز کنید و بگویید «منو ببین».':'بگویید «منو ببین». برای بالا آمدن خودکار، راهنمای «شنیدن هنگام مینیمایز» را ببینید.');
+ }finally{preparingWake=false}
 });
 for(const dir of ['in','out'])el(dir).onclick=()=>{window.stationVoice?.prepare();void punch(dir)};
 el('redo').onclick=()=>{samples.pop();el('previews').lastElementChild?.remove();draw()};
@@ -199,7 +226,7 @@ function refreshFaces(){
 }
 function refreshStation(){void refreshFaces();void syncQueue();if(installation&&navigator.onLine)void window.stationVoice?.refresh(installation)}
 el('sync').onclick=refreshStation;window.addEventListener('online',refreshStation);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){cancel();discard();void turnOffWake();if(view==='enroll'){view='station';draw()}}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!preparingWake){cancel();discard();if(view==='enroll'){view='station';draw()}}});
 window.addEventListener('pagehide',()=>{cancel();window.stationVoice?.stop();void turnOffWake()});
 let installed=window.matchMedia('(display-mode: standalone)').matches;
 function installedStatus(){

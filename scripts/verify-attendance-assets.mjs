@@ -8,7 +8,7 @@ const manifests=['face_landmark_68_tiny','face_recognition','tiny_face_detector'
 const speech=JSON.parse(readFileSync(join(source,'attendance-station/speech/assets.json'),'utf8'));
 const models=manifests.flatMap(name=>JSON.parse(readFileSync(join(source,'attendance-station',name),'utf8')).flatMap(group=>group.paths.map(file=>'models/'+file)));
 const station=['index.html','manifest.webmanifest','sw.js','station.js','storage.js','camera.js','acknowledge.js','style.css','face-api.min.js','speech/assets.json',...manifests,...models,...speech];
-const files=[...new Set(station.map(file=>'attendance-station/'+file)), 'brand/nafasyar-logo.png','fonts/Vazirmatn.woff2','brand/hamnafas-192.png','brand/hamnafas-512.png'];
+const files=[...new Set(station.map(file=>'attendance-station/'+file)), 'downloads/hamnafas-station-window.zip','brand/nafasyar-logo.png','fonts/Vazirmatn.woff2','brand/hamnafas-192.png','brand/hamnafas-512.png'];
 
 const missing=files.filter(file=>{
  try{
