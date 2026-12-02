@@ -32,7 +32,7 @@ async function call(name,path,body){const role=roles.find(r=>r.name===name);cons
  seed('member-role-assignment:specialist','member_role_assignment',{memberId:'specialist',bindings:[{profileId:'hospital-service'}]});
  const specialistSession=await context.run(specialist,async()=>await (await load('app/api/session/route.ts').GET()).json());
  const specialistHome=specialistSession.assignedWorkspaces.find(w=>w.id==='hospital-service');
- assert.equal(specialistHome.links.length,14);
+ assert.equal(specialistHome.links.length,15);
  assert.ok(specialistHome.links.some(link=>link.target==='hospital-view:devices'));
  assert.ok(specialistHome.links.some(link=>link.target==='hospital-view:schedule'));
  assert.ok(specialistHome.links.some(link=>link.target==='hospital-view:inbox'));

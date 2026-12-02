@@ -18,29 +18,35 @@ type SmsStatus='pending'|'sent'|'unconfirmed';
 type Result={activatedDay:string;legacyCodeOnly?:boolean;mobileLast4:string;codeStatus:SmsStatus;welcomeStatus:SmsStatus};
 
 export function PublicWarrantyForm(){
- const [details,setDetails]=useState<Record<string,string>>({});
+ const submittedDetails=useRef<Record<string,FormDataEntryValue>|null>(null);
  const [result,setResult]=useState<Result|null>(null);
  const [available,setAvailable]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [check,setCheck]=useState(0);
  const pending=useRef(false);
  useEffect(()=>{
   const request=new AbortController();
+  const timer=window.setTimeout(()=>{request.abort();setAvailable(false);},15000);
   void fetch('/api/public-warranty',{cache:'no-store',signal:request.signal})
    .then(async r=>{
     const state=r.ok?await r.json() as {ready:boolean}:null;
-    setAvailable(state?.ready===true);
+    if(!request.signal.aborted)setAvailable(state?.ready===true);
    })
-   .catch(()=>{if(!request.signal.aborted)setAvailable(false);});
-  return ()=>request.abort();
- },[]);
+   .catch(()=>{if(!request.signal.aborted)setAvailable(false);})
+   .finally(()=>window.clearTimeout(timer));
+  return ()=>{window.clearTimeout(timer);request.abort();};
+ },[check]);
  async function submit(event?:FormEvent<HTMLFormElement>){
   event?.preventDefault();
   if(pending.current||!available)return;
+  const details=event?Object.fromEntries(new FormData(event.currentTarget)):submittedDetails.current;
+  if(!details)return;
   pending.current=true;setBusy(true);setError('');
   try{
    const response=await fetch('/api/public-warranty',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({mode:'request',details})});
    const data=await response.json() as Result & {error?:string};
    if(!response.ok)throw Error(data.error||'درخواست انجام نشد.');
+   submittedDetails.current=details;
    setResult(data);
   }catch(e){setError((e as Error).message||'ارتباط برقرار نشد. دوباره تلاش کنید.');}
   finally{pending.current=false;setBusy(false);}
@@ -49,7 +55,7 @@ export function PublicWarrantyForm(){
   return fields.map(([key,title,length,mode,required,hint])=><label key={key} className={['name','referrer','postalCode'].includes(key)?'public-warranty-wide':undefined}>
    {title} {!required&&<small>اختیاری</small>}
    <input name={key} type={mode==='tel'?'tel':'text'} dir={mode==='text'&&key!=='serial'?'rtl':'ltr'} inputMode={mode}
-    value={details[key]||''} maxLength={length} required={required} onChange={e=>setDetails(old=>({...old,[key]:e.target.value}))}/>
+    maxLength={length} required={required}/>
    {hint&&<small>{hint}</small>}
   </label>);
  }
@@ -68,17 +74,20 @@ export function PublicWarrantyForm(){
  </div>;
  return <form onSubmit={submit} autoComplete="off">
   <p className="public-warranty-intro">اطلاعات را وارد کنید. کد فعال‌سازی برای ورود روی دستگاه به شمارهٔ همراه شما پیامک می‌شود.</p>
-  {available!==true&&<p role="status">{available===null?'در حال بررسی دسترسی فرم…':'ارسال پیامک فعال‌سازی در این محیط فعلاً در دسترس نیست.'}</p>}
-  <fieldset disabled={busy||available!==true}>
+  {available!==true&&<div className="public-warranty-actions">
+   <p role="status">{available===null?'در حال بررسی امکان ارسال کد…':'ارسال کد فعلاً در دسترس نیست. اطلاعات واردشده در همین صفحه می‌ماند.'}</p>
+   {available===false&&<button type="button" onClick={()=>{setAvailable(null);setCheck(value=>value+1);}}>بررسی دوبارهٔ امکان ارسال</button>}
+  </div>}
+  <fieldset disabled={busy}>
    <legend>اطلاعات دستگاه</legend>
    <div className="public-warranty-fields">{renderFields(deviceFields)}</div>
   </fieldset>
-  <fieldset disabled={busy||available!==true}>
+  <fieldset disabled={busy}>
    <legend>اطلاعات بیمار یا خریدار</legend>
    <div className="public-warranty-fields">
     {renderFields(buyerFields)}
     <label className="public-warranty-wide">آدرس <small>اختیاری</small>
-     <textarea name="address" rows={2} maxLength={400} value={details.address||''} onChange={e=>setDetails(old=>({...old,address:e.target.value}))}/>
+     <textarea name="address" rows={2} maxLength={400}/>
     </label>
    </div>
   </fieldset>

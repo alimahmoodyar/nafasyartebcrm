@@ -20,7 +20,7 @@ type Data={rows:Row[];centers:Row[];states:Record<string,string>;maintenance?:Fo
 type Props={
  data:Data;location:HospitalLocation;trail:HospitalLocation[];
  onOpen:(page:HospitalLocation)=>void;onChange:(patch:Partial<HospitalLocation>)=>void;onJump:(index:number)=>void;
- onNewCenter:()=>void;onNewAsset:(pickCenter?:boolean)=>void;onEditCenter:(row:Row)=>void;onRequest:(row:Row)=>void;onEditDates:(row:Row)=>void;
+ onNewCenter:()=>void;onNewAsset:(pickCenter?:boolean)=>void;onEditCenter:(row:Row)=>void;onRequest:(row:Row)=>void;onEditDates:(row:Row)=>void;onEditAsset:(row:Row)=>void;onInstallAsset?:()=>void;renderMonitoring:(row:Row)=>ReactNode;
  mayRegister:boolean;mayRequest:boolean;mayEditContract:boolean;onEditContract:(row:Row)=>void;onTool:(tab:string)=>void;
  renderContacts:()=>ReactNode;renderPassport:(row:Row)=>ReactNode;renderJob:(row:Row)=>ReactNode;renderReport:(row:Row)=>ReactNode;renderAccount:()=>ReactNode;
 };
@@ -193,7 +193,7 @@ export function HospitalCenterWorkspace(props:Props){
   const active=location.tab||'overview',open=serviceJobs.filter(isOpen),localForecasts=forecasts.filter(f=>assetsById.get(f.assetId)?.data.centerId===center.id);
   const balance=data.balances?.find(row=>row.centerId===center.id);
   const mayEditCenter=props.mayEditContract||props.mayRegister&&center.data.active;
-  const ownActions=<>{props.mayRegister&&center.data.active&&<LinkButton primary onClick={()=>props.onNewAsset()}>افزودن دستگاه مرکز</LinkButton>}
+  const ownActions=<>{props.mayRegister&&center.data.active&&<LinkButton primary onClick={()=>props.onNewAsset()}>افزودن دستگاه مرکز</LinkButton>}{props.mayRegister&&center.data.active&&props.onInstallAsset&&<LinkButton onClick={props.onInstallAsset}>ثبت نصب رسمی دستگاه</LinkButton>}
    {mayEditCenter&&<LinkButton onClick={()=>props.onEditCenter(center)}>ویرایش اطلاعات مرکز</LinkButton>}</>;
   contents=<><Hero label="پروندهٔ مرکز" title={center.data.name} subtitle={[...new Set([center.data.province,center.data.city]),center.data.address,center.data.phone].filter(Boolean).join(' · ')} action={ownActions}/>
    <div className="hospital-desk-strip"><button className="link" type="button" onClick={()=>showTab('devices')}>{fa(centerAssets.length)} دستگاه</button>
@@ -222,20 +222,20 @@ export function HospitalCenterWorkspace(props:Props){
   const forecast=forecasts.find(f=>f.assetId===asset.id);
   const latestReport=visibleReports[0]?.data.report;
   const canEdit=props.mayRegister&&center.data.active;
-  contents=<><Hero label="شناسنامهٔ دستگاه" title={<>{terms.name} · <bdi>{terms.serial}</bdi></>} subtitle={[terms.model,terms.department,terms.location].filter(Boolean).join(' · ')}
-   action={props.mayRequest&&center.data.active&&<LinkButton primary onClick={()=>props.onRequest(asset)}>ثبت درخواست خدمات</LinkButton>}/>
+  contents=<><Hero label="شناسنامهٔ دستگاه" title={<>{terms.name}{terms.serial&&<> · <bdi>{terms.serial}</bdi></>}</>} subtitle={[terms.model,terms.department].filter(Boolean).join(' · ')}
+   action={<>{canEdit&&<LinkButton onClick={()=>props.onEditAsset(asset)}>ویرایش شناسنامه</LinkButton>}{props.mayRequest&&center.data.active&&<LinkButton primary onClick={()=>props.onRequest(asset)}>ثبت درخواست خدمات</LinkButton>}</>}/>
    <div className="hospital-desk-strip"><button type="button" className="link" onClick={()=>centerLink(center.id)}>{center.data.name}</button>
     <button type="button" className="link" onClick={()=>showTab('warranty')}>گارانتی · {warrantyStatus(asset,today)}</button>
     {forecast&&<button type="button" className="link" onClick={()=>showTab('service')}>{forecastLabel(forecast)}</button>}
     {latestReport?.at&&<span className="subtle">آخرین گزارش · {formatDateTime(latestReport.at)}</span>}</div>
    {tabs(assetTabs,active)}
    {active==='installation'&&<><Box title="تحویل و نصب" action={canEdit&&<LinkButton onClick={()=>props.onEditDates(asset)}>ویرایش تاریخ‌ها و گارانتی</LinkButton>}>
-    <Facts items={[[ 'تاریخ تحویل',formatDate(terms.deliveredOn)],['تاریخ نصب و راه‌اندازی',formatDate(terms.installedOn)],['محل نصب',terms.location||'—']]}/></Box>{props.renderPassport(asset)}</>}
+    <Facts items={[[ 'تاریخ تحویل',formatDate(terms.deliveredOn)],['تاریخ نصب و راه‌اندازی',formatDate(terms.installedOn)]]}/></Box>{props.renderPassport(asset)}</>}
    {active==='warranty'&&<><Box title="گارانتی کل دستگاه" action={canEdit&&<LinkButton onClick={()=>props.onEditDates(asset)}>ویرایش تاریخ‌ها و گارانتی</LinkButton>}>
     <Facts items={[[ 'وضعیت',warrantyStatus(asset,today)],['مبنای شروع',terms.warrantyStartBasis==='delivery'?'تاریخ تحویل':terms.warrantyStartBasis==='installation'?'تاریخ نصب و راه‌اندازی':start&&(Number(terms.warrantyMonths)>0||terms.componentWarranties?.length)?'تاریخ ثبت‌شده در پرونده':'—'],['شروع',Number(terms.warrantyMonths)>0||terms.componentWarranties?.length?formatDate(start):'—'],['پایان',formatDate(end)]]}/></Box>
     <Box title="گارانتی قطعات">{terms.componentWarranties?.length?terms.componentWarranties.map((part:{name:string;months:number})=><RowItem key={part.name} title={part.name}
      meta={fa(part.months)+' ماه · پایان '+(isIsoDay(start)?formatDate(addSolarMonths(start,part.months)):'ثبت تاریخ شروع لازم است')}/>):<Empty>گارانتی جداگانه‌ای برای قطعات ثبت نشده است.</Empty>}</Box></>}
-   {active==='service'&&<><Box title="برنامهٔ سرویس دستگاه" action={<LinkButton onClick={()=>props.onTool('maintenance')}>قطعات و ساعت کارکرد</LinkButton>}>{schedules(forecast?[forecast]:[])}</Box>
+   {active==='service'&&<>{props.renderMonitoring(asset)}<Box title="برنامهٔ سرویس دستگاه" action={<LinkButton onClick={()=>props.onTool('maintenance')}>قطعات و ساعت کارکرد</LinkButton>}>{schedules(forecast?[forecast]:[])}</Box>
     <Box title="گزارش‌های کار و سوابق">{reports()}</Box><Box title="درخواست‌های خدمات دستگاه">{requests(serviceJobs)}</Box></>}
    {active==='documents'&&<><Box title="مدارک و فایل‌های دستگاه"><div className="hospital-desk-actions"><LinkButton onClick={()=>props.onTool('manuals')}>راهنمای این دستگاه</LinkButton><LinkButton onClick={()=>props.onTool('forms')}>فرم‌های کنترلی</LinkButton></div>
     {visibleReports.length>0&&<LinkButton onClick={()=>showTab('service')}>گزارش‌ها و پیوست‌های بازدید</LinkButton>}</Box>

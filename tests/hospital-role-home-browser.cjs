@@ -78,6 +78,17 @@ window.fetch=async(input:any,init?:RequestInit)=>{
   centers.push({id:b.id,revision:1,type:'hospital_center',data:{name:b.name,phone:b.phone,address:b.address,province:b.province,city:b.city,active:b.active,contacts:[],mapLink:b.mapLink,locationNote:b.locationNote}});
   return Response.json({saved:true,centerId:b.id});
  }
+ if(b.mode==='registry_equipment'){
+  const prev=rows.find(row=>row.id===b.assetId),device={id:b.assetId||b.id,revision:(prev?.revision||0)+1,type:'hospital_asset',
+   data:{...prev?.data,centerId:b.centerId,name:b.name,serial:b.serial,model:'',registryCompressor:b.compressor,registryOnly:true}};
+  if(prev)Object.assign(prev,device);else rows.push(device);
+  return Response.json({saved:true,centerId:b.centerId,assetId:device.id});
+ }
+ if(b.mode==='registry_meter'){
+  b.entries.forEach((entry:any,index:number)=>rows.push({id:b.id+':'+index,revision:1,type:'hospital_reading',
+   data:{...entry,entryKind:entry.kind,source:'registry',assetId:b.assetId,centerId:rows.find(row=>row.id===b.assetId)?.data.centerId}}));
+  return Response.json({saved:true});
+ }
  const centerId=b.centerId;
  const a=b.installations[0];
  rows.push({id:b.id,revision:1,type:'hospital_asset',data:{...a,centerId,name:'اکسیژن‌ساز',model:'O-1',servicePlans:a.services}});
@@ -151,7 +162,7 @@ async function verify(){
  check(field('استان')?.value==='البرز'&&field('شهر')?.value==='کرج'&&field('لینک گوگل‌مپ (اختیاری)')?.value===mapLink,'Reopening restores province, city and link');
  await back();
  await poll(()=>!document.querySelector('[role=dialog]'));
- await click('افزودن دستگاه مرکز');
+ await click('ثبت نصب رسمی دستگاه');
  await poll(()=>document.querySelector('[role=dialog]'));
  await set('مدل / محصول دستگاه','oxygen');
  await set('سریال دستگاه','HOSP-101');
@@ -176,6 +187,23 @@ async function verify(){
  await poll(()=>document.querySelector('[role=dialog]'));
  await back();
  await poll(()=>!document.querySelector('[role=dialog]')&&text('ویرایش شناسنامه'));
+ await back();
+ await poll(()=>text('افزودن دستگاه مرکز'));
+ await click('افزودن دستگاه مرکز');
+ await set('نام دستگاه','تجهیز آزمایشی');
+ check(!field('محل نصب'),'Registry does not prompt for location');
+ await click('تأیید و ثبت');
+ await poll(()=>text('ویرایش شناسنامه')&&document.body.textContent?.includes('تجهیز آزمایشی'));
+ await click('ویرایش شناسنامه');
+ await set('مدل کمپرسور (اختیاری)','CP-55');
+ await click('تأیید و ثبت');
+ await poll(()=>submissions.some(b=>b.mode==='registry_equipment'&&b.compressor==='CP-55'));
+ await click('سرویس و گزارش کار');
+ await click('ثبت سابقهٔ سرویس');
+ await click('یک سابقهٔ دیگر');
+ await poll(()=>[...document.querySelectorAll('[role=dialog] label')].filter(el=>el.textContent?.includes('ساعت روی کنتور کمپرسور')).length===2);
+ await back();
+ await poll(()=>!document.querySelector('[role=dialog]'));
  await back();
  await poll(()=>text('افزودن دستگاه مرکز'));
  await back();

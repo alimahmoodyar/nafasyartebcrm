@@ -20,6 +20,53 @@ async function call(name,path,body){const role=roles.find(r=>r.name===name);cons
  for(const u of [manager,support,center])sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) VALUES(?,?,?,'test','active',?,1,?,?)").run(u.userId.slice(6),u.email,u.name,JSON.stringify(u.permissions),now,now);
  const seed=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),now,now),record=(id,kind,p)=>sql.prepare('INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,?)').run(id,kind,JSON.stringify(p),now),entity=id=>{const r=sql.prepare('SELECT * FROM flow_entities WHERE id=?').get(id);return r?{...r,data:JSON.parse(r.data)}:null;};
  seed('existing-center','hospital_center',{name:'Synthetic hospital',phone:'TEST',address:'TEST',active:true,profileId:'existing-provider'});
+ if(process.argv.includes('--registry-only')){
+  const specialist=actor('new-registry',{serviceDomains:['hospital'],serviceRoles:['support','intake','technician']});
+  const day=offset=>new Date(Date.parse(today+'T12:00:00Z')-offset*86400000).toISOString().slice(0,10);
+  const post=async(u,mode,fields,status=200)=>{
+   const id=crypto.randomUUID(),body={id,mode,confirmed:true,...fields};
+   const r=await context.run(u,()=>api.POST(request('/api/hospital',body))),data=await r.json();
+   assert.equal(r.status,status,mode+' '+JSON.stringify(data));
+   return {id,data};
+  };
+  const get=async u=>(await context.run(u,()=>api.GET(request('/api/hospital')))).json();
+  const grower={centerId:'existing-center',name:'نام قدیمی روی پلاک',compressor:'',filters:[]};
+  const {id:assetId}=await post(specialist,'registry_equipment',{...grower,initialReading:{day:day(0),hours:'۳۲۰۰',startsMonitoring:true}});
+  assert.equal(entity(assetId).data.serial,'');
+  assert.equal(entity(assetId+':reading:0').data.hours,3200);
+  assert.equal((await get(specialist)).maintenance.find(row=>row.assetId===assetId).enabled,false);
+  await post(center,'registry_equipment',grower,403);
+  seed('material:EL1','material',{code:'EL1',name:'Filter',unit:'عدد',active:true});
+  seed('registry-kit-1','hospital_service_kit',{active:true,componentModel:'CP-55',modelKey:'cp-55',intervalHours:1000,lines:[{partCode:'EL1',technicalCode:'CF1',quantity:1}]});
+  const definition={model:'PF-20',partCode:'EL1',technicalCode:'F20',active:true,unit:'hours',interval:'۵۰۰'};
+  await post(specialist,'line_filter_definition',definition,403);
+  const {id:definitionId}=await post(manager,'line_filter_definition',definition);
+  const {id:calendarId}=await post(manager,'line_filter_definition',{...definition,model:'PF-30',unit:'days',interval:90});
+  const update={...grower,assetId,revision:1,compressor:'CP-55',filters:[{definitionId,quantity:'۱',hours:'۳۰۰۰'},{definitionId:calendarId,quantity:1,day:day(10)}]};
+  await post(specialist,'registry_equipment',update);
+  await post(specialist,'registry_equipment',update,409);
+  const sparse=(await get(specialist)).maintenance.find(row=>row.assetId===assetId);
+  assert.equal(sparse.target,4200);
+  assert.equal(sparse.predictedDay,null);
+  const entries=[{kind:'service',day:day(60),hours:2600,startsServiceCycle:true},{kind:'service',day:day(30),hours:2900,startsServiceCycle:false}];
+  const {id:historyId}=await post(specialist,'registry_meter',{assetId,entries});
+  const view=await get(specialist),forecast=view.maintenance.find(row=>row.assetId===assetId);
+  assert.equal(forecast.distinctDays,3);assert.equal(forecast.rate,10);
+  assert.equal(forecast.target,4200);assert.equal(forecast.predictedDay,day(-100));
+  const filters=view.filterForecasts.find(row=>row.assetId===assetId).filters;
+  assert.equal(filters.find(row=>row.definitionId===definitionId).predictedDay,day(-30));
+  assert.equal(filters.find(row=>row.definitionId===calendarId).predictedDay,day(-80));
+  const edited={assetId,readingId:historyId+':reading:1',revision:1,entries:[{...entries[1],startsServiceCycle:true}]};
+  await post(specialist,'registry_meter',edited);
+  await post(specialist,'registry_meter',edited,409);
+  await post(specialist,'registry_meter',{assetId,entries:[{...entries[1],day:day(20),hours:2500}]},400);
+  const currentReading={kind:'reading',day:day(0),hours:3200,startsMonitoring:false};
+  await post(specialist,'registry_meter',{assetId,readingId:assetId+':reading:0',revision:1,entries:[currentReading]});
+  const rebuilt=(await get(specialist)).maintenance.find(row=>row.assetId===assetId);
+  assert.equal(rebuilt.target,3900);assert.equal(rebuilt.predictedDay,day(-70));
+  console.log('PASS registry equipment draft and edit, role isolation, batch meter history, dated forecast, hourly/calendar filters and revision validation');
+  return;
+ }
  {
   const review=load('app/api/hospital/import-review/route.ts'),url='/api/hospital/import-review';
   const specialist=actor('review-specialist',{serviceDomains:['hospital'],serviceRoles:['support','intake','technician']});

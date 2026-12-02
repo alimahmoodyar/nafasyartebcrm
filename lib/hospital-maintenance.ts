@@ -1,3 +1,4 @@
+import {hospitalMeterTrend} from './hospital-registry-equipment';
 import {hospitalPlanList,hospitalServicePlanSnapshot} from './hospital-service-plans';
 import {storage} from './storage';
 import {hospitalRows} from './hospital';
@@ -5,22 +6,31 @@ import {salesLock} from './sales';
 import {dayAt} from './duties';
 export const dayDiff=(a:string,b:string)=>(Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000;
 function singleForecast(asset:any,rows:any[],today:string,plan?:any){
- const p=plan?{...asset.data.maintenance,interval:plan.intervalHours}:asset.data.maintenance;if(!p?.enabled)return {enabled:false};
- const readings=rows.filter(r=>r.type==='hospital_reading'&&r.data.assetId===asset.id&&!r.data.voided).sort((a,b)=>a.data.day.localeCompare(b.data.day)||a.data.hours-b.data.hours);
- const services=rows.filter(r=>r.type==='hospital_job'&&r.data.assetId===asset.id&&r.data.pm&&(!plan||r.data.servicePlan?.coveredPlanIds?.includes(plan.id)||!r.data.servicePlan&&r.data.pm.target-r.data.pm.baselineHours===plan.intervalHours)&&r.data.state==='confirmed'&&Number.isFinite(r.data.report?.serviceHours)).sort((a,b)=>b.data.report.serviceHours-a.data.report.serviceHours);
- const completed=services.find(r=>r.data.report.serviceHours>=p.baselineHours&&r.data.report.serviceDay>=p.baselineDay);
- const baselineHours=completed?.data.report.serviceHours??p.baselineHours,baselineDay=completed?.data.report.serviceDay??p.baselineDay,baselineSource=completed?.id||'policy-'+p.version,target=baselineHours+p.interval;
+ const {points:readings,distinctDays,rate}=hospitalMeterTrend(rows.filter(r=>r.type==='hospital_reading'&&r.data.assetId===asset.id));
+ const policy=asset.data.maintenance;
+ const history=readings.filter(r=>r.data.startsServiceCycle||r.data.startsMonitoring);
+ const established=history.find(row=>row.data.startsMonitoring)||history[0];
+ const interval=plan?.intervalHours??policy?.interval;
+ if(!interval||!policy?.enabled&&!established)return {enabled:false};
+ const p=policy?.enabled?{...policy,interval}:{
+  enabled:true,interval,baselineHours:established.data.hours,baselineDay:established.data.day,
+  leadHours:Math.min(200,interval-1),leadDays:14,staleDays:30,version:0
+ };
+ const performed=rows.filter(r=>r.type==='hospital_job'&&r.data.assetId===asset.id&&r.data.pm&&(!plan||r.data.servicePlan?.coveredPlanIds?.includes(plan.id)||!r.data.servicePlan&&r.data.pm.target-r.data.pm.baselineHours===plan.intervalHours)&&r.data.state==='confirmed'&&Number.isFinite(r.data.report?.serviceHours))
+  .map(r=>({id:r.id,hours:r.data.report.serviceHours,day:r.data.report.serviceDay}));
+ const recorded=history.filter(r=>r.data.startsServiceCycle).map(r=>({id:r.id,hours:r.data.hours,day:r.data.day}));
+ const completed=[...performed,...recorded].filter(r=>r.hours>=p.baselineHours&&r.day>=p.baselineDay)
+  .sort((a,b)=>b.hours-a.hours||b.day.localeCompare(a.day))[0];
+ const baselineHours=completed?.hours??p.baselineHours,baselineDay=completed?.day??p.baselineDay;
+ const baselineSource=completed?.id||(!policy?.enabled&&established?established.id:'policy-'+p.version),target=baselineHours+p.interval;
  const eligible=readings.filter(r=>r.data.day>=baselineDay&&r.data.hours>=baselineHours),last=eligible.at(-1);
- // Use latest reading of each day; three separate observed dates are required.
- const daily=new Map<string,any>();for(const r of readings)daily.set(r.data.day,r);const recent=[...daily.values()].slice(-5),span=recent.length?dayDiff(recent.at(-1).data.day,recent[0].data.day):0;
- const rate=recent.length>=3&&span>0?Math.min(24,(recent.at(-1).data.hours-recent[0].data.hours)/span):null;
  const age=last?dayDiff(today,last.data.day):null,stale=!last||age!>p.staleDays;
  const remaining=last?target-last.data.hours:null,estimatedHours=last&&!stale&&rate!==null?last.data.hours+rate*age!:null;
  const daysRemaining=estimatedHours!==null&&rate!>0?Math.max(0,Math.ceil((target-estimatedHours)/rate!)):null;
  const predictedDay=daysRemaining!==null&&daysRemaining<=36500?new Date(Date.parse(today+'T00:00:00Z')+daysRemaining*86400000).toISOString().slice(0,10):null;
  const overdue=remaining!==null&&remaining<=0,near=remaining!==null&&remaining<=p.leadHours,forecastNear=!stale&&daysRemaining!==null&&daysRemaining<=p.leadDays;
  const activeJob=rows.find(r=>r.type==='hospital_job'&&r.data.assetId===asset.id&&(r.data.pm||r.data.kind==='service')&&r.data.state!=='confirmed');
- return {enabled:true,...(plan?{planId:plan.id,intervalHours:plan.intervalHours}:{}),baselineHours,baselineDay,baselineSource,target,last:last?{id:last.id,...last.data}:null,readings:eligible.length,distinctDays:daily.size,rate,age,stale,remaining,estimatedHours,daysRemaining,predictedDay,overdue,due:overdue||near||forecastNear,reason:overdue?'ساعت ثبت‌شده از موعد سرویس عبور کرده':near?'ساعت ثبت‌شده نزدیک موعد سرویس است':forecastNear?'پیش‌بینی رسیدن به موعد سرویس در بازه هشدار':'هنوز به محدوده هشدار نرسیده',activeJobId:activeJob?.id||'',policy:p};
+ return {enabled:true,...(plan?{planId:plan.id,intervalHours:plan.intervalHours}:{}),baselineHours,baselineDay,baselineSource,target,last:last?{id:last.id,...last.data}:null,readings:eligible.length,distinctDays,rate,age,stale,remaining,estimatedHours,daysRemaining,predictedDay,overdue,due:overdue||near||forecastNear,reason:overdue?'ساعت ثبت‌شده از موعد سرویس عبور کرده':near?'ساعت ثبت‌شده نزدیک موعد سرویس است':forecastNear?'پیش‌بینی رسیدن به موعد سرویس در بازه هشدار':'هنوز به محدوده هشدار نرسیده',activeJobId:activeJob?.id||'',policy:p};
 }
 export function maintenanceForecast(asset:any,rows:any[],today=dayAt()){
  const plans=hospitalPlanList(asset.data);if(!plans.length)return singleForecast(asset,rows,today);
