@@ -782,7 +782,9 @@ button.hospital-network-option { cursor: pointer; }
 .chat-thread-hit{position:absolute;inset:0;width:100%;border:0;border-radius:inherit;background:transparent;cursor:pointer}
 .chat-avatar-trigger{position:relative;padding:0;border:0;border-radius:50%;background:transparent;cursor:zoom-in;flex:none}
 .chat-avatar-trigger img{display:block}
-.chat-profile-photo{margin:auto;padding:12px;width:min(92vw,640px);border:0;border-radius:16px;background:white;color:#203047}
+.direct-chat-photo{display:block;max-width:100%;border:0;background:transparent;padding:0;cursor:zoom-in}
+.chat-profile-photo{position:fixed;inset:0;margin:auto;padding:12px;width:fit-content;max-width:94vw;border:0;border-radius:16px;background:white;color:#203047}
 .chat-profile-photo::backdrop{background:#101827c9}
 .chat-profile-photo header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
-.chat-profile-photo>img{display:block;width:100%;height:min(68dvh,600px);object-fit:contain}
+.chat-profile-photo header strong{min-width:0;overflow-wrap:anywhere}
+.chat-profile-photo>img{display:block;margin:auto;width:auto;height:auto;max-width:min(88vw,1280px);max-height:76dvh;object-fit:contain}

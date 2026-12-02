@@ -367,6 +367,11 @@ const secondRow=await wait(()=>Array.from(document.querySelectorAll('.exhibition
 secondRow.querySelector('button').click();
 await checkCatalogPages();
 check(document.querySelector('a[download]')?.getAttribute('href')==='/pdf-fixture?catalog=second','Second catalog on the same visitor link opens its own file');
+const sheet=document.querySelector('.exhibition-pdf-sheet')!;
+document.querySelector<HTMLButtonElement>('[aria-label="بزرگ‌تر"]')!.click();
+await wait(()=>sheet.scrollWidth>sheet.clientWidth*1.4);
+document.querySelector<HTMLButtonElement>('[aria-label="کوچک‌تر"]')!.click();
+await wait(()=>sheet.scrollWidth<=sheet.clientWidth+1);
 const salesManagerProfile=roleProfiles.find(profile=>profile.id==='sales-manager')!;
 const managerIdentity={userId:'local:sales-manager',name:'مدیر فروش',isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:['manager']}};
 const managerWorkspaces=employeeWorkspaces(managerIdentity,['sales-manager']);

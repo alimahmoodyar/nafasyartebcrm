@@ -10,7 +10,7 @@ const nf=new Intl.NumberFormat('fa-IR');
 const sizeFormat=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:1});
 
 type CatalogEntry=ExhibitionCatalog&{file?:File};
-export function ExhibitionCatalogs({catalogs,asset,initialCatalogId}:{catalogs:CatalogEntry[];asset:string;initialCatalogId?:string}){
+export function ExhibitionCatalogs({catalogs,asset,initialCatalogId,listUrl}:{catalogs:CatalogEntry[];asset:string;initialCatalogId?:string;listUrl?:string}){
  const [selectedId,setSelectedId]=useState(initialCatalogId);
  const [attempt,setAttempt]=useState(0);
  const selected=catalogs.find(catalog=>catalog.id===selectedId);
@@ -20,7 +20,7 @@ export function ExhibitionCatalogs({catalogs,asset,initialCatalogId}:{catalogs:C
  return <section className="flow-card exhibition-catalogs" aria-label="کاتالوگ‌های رویداد">
   {selected?<CatalogReader key={selected.id+':'+attempt} catalog={selected} assetUrl={asset+separator+'catalog='+encodeURIComponent(selected.id)}
    initialPage={positions.current[selected.id]||1} onPage={page=>{positions.current[selected.id]=page}}
-   onRetry={()=>setAttempt(n=>n+1)} onBack={()=>setSelectedId(undefined)}/>:
+   onRetry={()=>setAttempt(n=>n+1)} onBack={()=>{if(listUrl)window.location.assign(listUrl);else setSelectedId(undefined)}}/>:
    <><h2>کاتالوگ‌ها</h2>{catalogs.map(file=><div className="exhibition-catalog-row" key={file.id}>
      <button type="button" className="btn" onClick={()=>setSelectedId(file.id)}>{file.title}</button>
     </div>)}</>}
@@ -30,6 +30,7 @@ export function ExhibitionCatalogs({catalogs,asset,initialCatalogId}:{catalogs:C
 function CatalogReader({catalog,assetUrl,initialPage,onPage,onRetry,onBack}:{catalog:CatalogEntry;assetUrl:string;initialPage:number;onPage:(page:number)=>void;onRetry:()=>void;onBack:()=>void}){
  const [doc,setDoc]=useState<Pdf>(),[page,setPage]=useState(initialPage),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const [status,setStatus]=useState(catalog.file?'در حال خواندن فایل انتخاب‌شده…':'در حال دریافت کاتالوگ…');
+ const [zoom,setZoom]=useState(1);
  const [localUrl,setLocalUrl]=useState('');
  const url=catalog.file?localUrl:assetUrl;
  const pageSurface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
@@ -83,7 +84,7 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onRetry,onBack}:{cat
    const sheet=await pdf.getPage(page),target=canvas.current;
    if(!live||!target)return;
    const viewport=sheet.getViewport({scale:1}),width=pageSurface.current?.clientWidth||320;
-   const scale=Math.min(width*2/viewport.width,3,Math.sqrt(4500000/(viewport.width*viewport.height)));
+   const scale=Math.min(width*zoom*2/viewport.width,6,Math.sqrt(4500000/(viewport.width*viewport.height)));
    const rendered=sheet.getViewport({scale});
    target.width=Math.ceil(rendered.width);target.height=Math.ceil(rendered.height);
    task=sheet.render({canvas:target,viewport:rendered});
@@ -91,7 +92,7 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onRetry,onBack}:{cat
   }
   render(doc).catch(()=>{if(live)setError('نمایش این صفحه ممکن نشد.');}).finally(()=>{if(live)setBusy(false);});
   return ()=>{live=false;task?.cancel();};
- },[doc,page]);
+ },[doc,page,zoom]);
 
  function turn(delta:number){
   if(!doc||busy)return;
@@ -109,8 +110,13 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onRetry,onBack}:{cat
   </div>
   {error&&<div className="notice error"><p role="alert">{error}</p><button className="btn" type="button" onClick={onRetry}>تلاش دوباره</button></div>}
   {busy&&<p role="status">{doc?'در حال باز کردن صفحه…':status}</p>}
-  <div className="exhibition-pdf-sheet" ref={pageSurface}
-   onPointerDown={event=>{if(event.pointerType==='touch'){swipe.current={id:event.pointerId,x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture(event.pointerId);}}}
+  {doc&&<div className="exhibition-reader-actions" role="group" aria-label="بزرگ‌نمایی صفحه">
+   <button type="button" className="btn" aria-label="کوچک‌تر" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,z-.5))}>−</button>
+   <button type="button" className="btn" title="بازگشت به اندازهٔ اولیه" onClick={()=>setZoom(1)}>{nf.format(zoom*100)}٪</button>
+   <button type="button" className="btn" aria-label="بزرگ‌تر" disabled={zoom>=3} onClick={()=>setZoom(z=>Math.min(3,z+.5))}>+</button>
+  </div>}
+  <div className="exhibition-pdf-sheet" data-zoomed={zoom>1} ref={pageSurface}
+   onPointerDown={event=>{if(zoom===1&&event.pointerType==='touch'){swipe.current={id:event.pointerId,x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture(event.pointerId);}}}
    onPointerCancel={()=>{swipe.current=null;}}
    onPointerUp={event=>{
     const start=swipe.current;swipe.current=null;
@@ -118,7 +124,7 @@ function CatalogReader({catalog,assetUrl,initialPage,onPage,onRetry,onBack}:{cat
     const x=event.clientX-start.x,y=event.clientY-start.y;
     if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)*1.4)turn(x>0?1:-1);
    }}>
-   <canvas ref={canvas} hidden={!doc||!!error} aria-label={'صفحهٔ '+nf.format(page)+' کاتالوگ '+catalog.title} role="img"/>
+   <canvas style={zoom>1?{width:zoom*100+'%',maxWidth:'none',maxHeight:'none'}:undefined} ref={canvas} hidden={!doc||!!error} aria-label={'صفحهٔ '+nf.format(page)+' کاتالوگ '+catalog.title} role="img"/>
   </div>
   {doc&&doc.numPages>1&&<nav className="exhibition-page-controls" aria-label="ورق زدن کاتالوگ">
    <button className="btn" type="button" disabled={busy||page<=1} onClick={()=>turn(-1)}>قبلی</button>

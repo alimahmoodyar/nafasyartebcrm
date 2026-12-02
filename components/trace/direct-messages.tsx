@@ -60,16 +60,20 @@ export function DirectMessages({workspace=''}:{workspace?:string}={}){
  return <>{available&&<div className="tools"><button type="button" className="btn" onClick={()=>setHistory(value=>!value)}>{history?'بازگشت به پیام‌های مستقیم':'سوابق پیام‌های صندوق نقش'}</button></div>}
  <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history}/></>;
 }
-function ProfilePhoto({contact,onClose}:{contact:Contact;onClose:()=>void}){
+type ChatPhoto={src:string;title:string};
+function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
  const ref=useRef<HTMLDialogElement>(null);
  useEffect(()=>{ref.current?.showModal()},[]);
- return <dialog ref={ref} className="chat-profile-photo" aria-label={'عکس پروفایل '+contact.name} onClose={onClose} onClick={event=>{if(event.target===event.currentTarget)ref.current?.close()}}>
-  <header><strong>{contact.name}</strong><button type="button" className="btn chat-icon" aria-label="بستن عکس" onClick={()=>ref.current?.close()}><X/></button></header>
-  <img src={contact.avatarUrl!} alt={'عکس پروفایل '+contact.name}/>
+ return <dialog ref={ref} className="chat-profile-photo" aria-label={photo.title} onClose={onClose} onClick={event=>{if(event.target===event.currentTarget)ref.current?.close()}}>
+  <header><strong>{photo.title}</strong><button type="button" className="btn chat-icon" aria-label="بستن عکس" onClick={()=>ref.current?.close()}><X/></button></header>
+  <img src={photo.src} alt={photo.title}/>
  </dialog>;
 }
 function DirectInbox({workspace,history}:{workspace:string;history:boolean}){
- const [photo,setPhoto]=useState<Contact|null>(null);
+ const [photo,setPhoto]=useState<ChatPhoto|null>(null);
+ function showProfilePhoto(contact:Contact){
+  if(contact.avatarUrl)setPhoto({src:contact.avatarUrl,title:'عکس پروفایل '+contact.name});
+ }
  const route=(path:string)=>history?cartableUrl(directInboxUrl(path,'history'),workspace):directInboxUrl(path);
  async function request<T>(url:string,options?:RequestInit):Promise<T>{
  const label=url.includes('view=directory')?'فهرست مخاطب‌ها':url.includes('?thread=')&&!options?.method?'سابقهٔ گفتگو':'صندوق پیام';
@@ -392,7 +396,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   });
  }
  return <div dir="rtl" className={'direct-messenger'+(contact?' has-thread':'')}>
-  {photo&&<ProfilePhoto contact={photo} onClose={()=>setPhoto(null)}/>}
+  {photo&&<PhotoViewer photo={photo} onClose={()=>setPhoto(null)}/>}
   <div className="direct-chat-brand"><img src="/brand/nafasyar-icon.svg" alt=""/><strong>نفس‌یار</strong><span>{history?'سوابق صندوق نقش':'پیام‌های مستقیم'}</span></div>
   {box?.directAccountName&&<p className="notice">پیام‌های مستقیم با حساب «{box.directAccountName}» خوانده و ارسال می‌شوند.</p>}
   {(error||threadError||listError||peopleError)&&<p className="notice error" role="alert">{error||threadError||listError||peopleError} <button type="button" className="btn" onClick={()=>{setError('');setRetryVersion(v=>v+1)}}>تلاش دوباره</button></p>}
@@ -400,7 +404,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    <aside className="inbox-list"><h3>گفت‌وگوها</h3><label className="field">جست‌وجوی نام یا نقش<input placeholder="جست‌وجوی همکار…" type="search" value={query} onChange={event=>setQuery(event.target.value)}/></label>
     {ordered.map(c=>{
      const items=grouped.get(c.id)||[],unread=items.filter(t=>t.unread).length;
-     return <div key={c.id} className={'inbox-thread '+(c.id===contactId?'selected ':'')+(unread?'unread':'')}><button data-pair-open="direct-messages:397ee31dba32" data-pair-item={JSON.stringify([c.id])} type="button" className="chat-thread-hit" aria-label={c.name} aria-pressed={c.id===contactId} onClick={()=>select(c.id)}></button><ContactIdentity contact={c} onPhoto={setPhoto}/>{items[0]?.lastMessage&&<span className="direct-chat-preview">{items[0].lastMessage}</span>}{items[0]&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}{unread>0&&<small><span className="direct-chat-unread">{unread.toLocaleString('fa-IR')}</span> گفت‌وگوی خوانده‌نشده</small>}</div>;
+     return <div key={c.id} className={'inbox-thread '+(c.id===contactId?'selected ':'')+(unread?'unread':'')}><button data-pair-open="direct-messages:397ee31dba32" data-pair-item={JSON.stringify([c.id])} type="button" className="chat-thread-hit" aria-label={c.name} aria-pressed={c.id===contactId} onClick={()=>select(c.id)}></button><ContactIdentity contact={c} onPhoto={showProfilePhoto}/>{items[0]?.lastMessage&&<span className="direct-chat-preview">{items[0].lastMessage}</span>}{items[0]&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}{unread>0&&<small><span className="direct-chat-unread">{unread.toLocaleString('fa-IR')}</span> گفت‌وگوی خوانده‌نشده</small>}</div>;
     })}
     {!ordered.length&&<p>{box?'مخاطبی پیدا نشد.':'در حال دریافت مخاطب‌ها…'}</p>}
     {box?.limited&&<small>فهرست شامل ۳۰۰ گفت‌وگوی اخیر است.</small>}
@@ -429,7 +433,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
     }}>
     {draggingFiles&&canAttach&&<div className="direct-chat-drop" role="status">فایل‌ها را اینجا رها کنید</div>}
     {!contact?<div className="empty direct-chat-empty"><MessageCircle size={52}/><h3>گفت‌وگو با همکاران</h3><p>برای شروع، یک مخاطب انتخاب کنید.</p></div>:<>
-     <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact} onPhoto={setPhoto}/></h3><button type="button" className="btn chat-icon" title="پیوست‌های گفت‌وگو" aria-label="پیوست‌های گفت‌وگو" disabled={voiceActive||!box?.me} onClick={()=>setArchiveOpen(true)}><FileText size={20}/></button><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{archiveOpen&&box?.me&&<ConversationAttachments key={box.me+':'+contact.id} name={contact.name} archiveUrl={route('/api/inbox/files?peer='+encodeURIComponent(contact.id)+'&mailbox='+encodeURIComponent(box.me))} fileBase={route('/api/inbox/files')} onClose={()=>setArchiveOpen(false)}/>}
+     <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact} onPhoto={showProfilePhoto}/></h3><button type="button" className="btn chat-icon" title="پیوست‌های گفت‌وگو" aria-label="پیوست‌های گفت‌وگو" disabled={voiceActive||!box?.me} onClick={()=>setArchiveOpen(true)}><FileText size={20}/></button><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{archiveOpen&&box?.me&&<ConversationAttachments key={box.me+':'+contact.id} name={contact.name} archiveUrl={route('/api/inbox/files?peer='+encodeURIComponent(contact.id)+'&mailbox='+encodeURIComponent(box.me))} fileBase={route('/api/inbox/files')} onClose={()=>setArchiveOpen(false)}/>}
      {showSearch&&<label className="direct-message-search">جست‌وجو در پیام‌های بارگذاری‌شده<input type="search" value={messageQuery} placeholder="متن پیام یا نام فایل…" onChange={e=>setMessageQuery(e.target.value)}/></label>}
      <div className="inbox-messages" ref={list}>
       {(threads.length>limit||details.some(d=>d.nextOffset!==null))&&<button type="button" className="btn" disabled={busy||loading} onClick={()=>void older()}>پیام‌های قدیمی‌تر</button>}
@@ -448,9 +452,9 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
           <audio controls preload="none" src={fileUrl+'&view=play'} aria-label="پیام صوتی"/>
           <a href={fileUrl}>دریافت پیام صوتی</a>
          </>: /\.(png|jpe?g)$/i.test(file.filename)?<>
-          <a href={fileUrl+'&view=image'} className="direct-chat-photo" target="_blank" rel="noopener noreferrer" aria-label={'نمایش اندازهٔ اصلی '+file.filename}>
+          <button type="button" className="direct-chat-photo" onClick={()=>setPhoto({src:fileUrl+'&view=image',title:file.filename})} aria-label={'نمایش اندازهٔ اصلی '+file.filename}>
            <img src={fileUrl+'&view=image'} loading="lazy" decoding="async" alt={file.filename}/>
-          </a>
+          </button>
           <a href={fileUrl} download={file.filename} aria-label={'دانلود '+file.filename}>دانلود عکس</a>
          </>:<a href={fileUrl}><FileText size={28}/><span>{file.filename}{file.byteSize&&<small>{Math.ceil(file.byteSize/1024).toLocaleString('fa-IR')} کیلوبایت</small>}</span></a>}</div>:<p>{m.body}</p>}
          <div className="direct-reply-message-meta">

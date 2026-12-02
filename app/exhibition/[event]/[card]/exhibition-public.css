@@ -17,3 +17,6 @@
 .exhibition-catalog-preview .exhibition-pdf-sheet canvas{max-height:min(53vh,680px);object-fit:contain}
 .exhibition-pdf-sheet canvas[hidden]{display:none}
 .exhibition-page-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+.exhibition-reader,.exhibition-catalogs{min-width:0}
+.exhibition-pdf-sheet[data-zoomed=true]{overflow:auto;max-height:75dvh;touch-action:pan-x pan-y pinch-zoom}

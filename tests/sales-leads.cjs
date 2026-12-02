@@ -111,6 +111,14 @@ const apply=(u,id,mode,extra={})=>post(u,{leadId:id,revision:row(id).revision,mo
  assert.equal((await deskPost(manager,publicForm)).status,200);
  assert.equal((await deskPost(manager,publicForm)).status,200,'retry does not duplicate event');
  const listing=(await deskGet(booth,'?event='+publicEvent)).data.event;
+ const landing=load('app/exhibition/[event]/[card]/route.ts');
+ const landingResponse=await landing.GET(req('/exhibition'),{params:Promise.resolve({event:publicEvent,card:listing.cardToken})});
+ const publicHtml=await landingResponse.text();
+ assert.equal(landingResponse.status,200);
+ assert.ok(publicHtml.includes('/read?catalog='+fileId)&&publicHtml.includes('/read?catalog='+largeCatalogId));
+ assert.ok(publicHtml.indexOf('/asset?contact=1')<publicHtml.indexOf('/read?catalog='));
+ assert.doesNotMatch(publicHtml,/<script|<iframe|<link[^>]+preload/i);
+ console.log('Public catalog landing HTML:',Buffer.byteLength(publicHtml),'bytes for two catalogs');
  assert.ok(listing.cardToken);assert.equal(listing.publicCards,undefined);assert.equal(listing.publicSettings,undefined);
  const leaderCard=(await deskGet(leader,'?event='+publicEvent)).data.event.cardToken;
  assert.notEqual(listing.cardToken,leaderCard,'each person has a different public card');

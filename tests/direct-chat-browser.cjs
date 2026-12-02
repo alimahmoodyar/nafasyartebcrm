@@ -163,7 +163,16 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===2);
  (dialog.querySelector('.direct-chat-draft-panel > button') as HTMLButtonElement).click();
  const inlinePhoto=await wait(()=>{const img=dialog.querySelector<HTMLImageElement>('.direct-chat-photo img');return img?.naturalWidth===1&&img;});
- check(inlinePhoto.closest('a').href.includes('view=image')&&dialog.querySelector('a[download="dropped.png"]'),'View inline and keep original download');
+ const photoTrigger=inlinePhoto.closest('button');
+ check(photoTrigger&&dialog.querySelector('a[download="dropped.png"]'),'Open photo in chat and keep original download');
+ photoTrigger.focus();photoTrigger.click();
+ const viewer=await wait(()=>dialog.querySelector<HTMLDialogElement>('.chat-profile-photo[open]'));
+ await wait(()=>viewer.querySelector('img')?.naturalWidth===1);
+ const bounds=viewer.getBoundingClientRect();
+ check(Math.abs(bounds.left+bounds.width/2-document.documentElement.clientWidth/2)<10&&Math.abs(bounds.top+bounds.height/2-innerHeight/2)<10,'Photo should be centered in viewport');
+ viewer.querySelector('button').click();
+ await wait(()=>!dialog.querySelector('.chat-profile-photo'));
+ check(dialog.open&&document.activeElement===photoTrigger,'Closing viewer should return to message photo');
  await wait(()=>!dialog.querySelector('.direct-chat-drafts'));
  check(uploadedPhotos.map(file=>file.filename).join(',')==='dropped.png,selected.csv','One action sends dropped and selected attachments');
  const close=dialog.querySelector(':scope > header button') as HTMLButtonElement;
