@@ -4,13 +4,13 @@ import {useEffect,useRef,useState} from 'react';
 import {StationSounds} from './station-sounds';
 
 type Mode='in'|'out'|'both';
-type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode;removed?:boolean;eventId?:string;faceModel?:'standard'|'minifasnet'};
+type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode;removed?:boolean;eventId?:string};
 type StationEvent={id:string;name:string};
 type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
-const stationPage='/attendance-station/index.html?v=153';
-const stationWorker='/attendance-station/sw.js?v=153';
+const stationPage='/attendance-station/index.html?v=154';
+const stationWorker='/attendance-station/sw.js?v=154';
 const storageError='این مرورگر به فضای ذخیرهٔ ایستگاه دسترسی ندارد. تنظیمات مرورگر را بررسی کنید.';
 
 async function request<T>(url:string,method='GET',payload?:unknown):Promise<T>{
@@ -165,13 +165,13 @@ export function AttendanceStations({back}:{back:()=>void}){
    }
    setPreparing('بررسی صفحه و فایل راه‌اندازی ایستگاه');
    if(!navigator.serviceWorker)throw Error('سرویس آفلاین در این مرورگر در دسترس نیست. هم‌نفس را با HTTPS در Chrome یا Edge باز کنید.');
-   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r153'],['station.js','const stationBuild=153;']]){
-    const path='/attendance-station/'+file+'?v=153';
+   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r154'],['station.js','const stationBuild=154;']]){
+    const path='/attendance-station/'+file+'?v=154';
     try{
      const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(20000)});
      if(!response.ok)throw Error('HTTP '+response.status);
      if(file==='sw.js'&&(response.redirected||!/(java|ecma)script/i.test(response.headers.get('Content-Type')||'')))throw Error('سرور باید فایل جاوااسکریپت را مستقیم برگرداند.');
-     if(!(await response.text()).includes(marker))throw Error('فایل نسخهٔ ۱۵۳ دریافت نشد. مسئول فنی فایل‌های نصب و حافظهٔ موقت سرور را بررسی کند.');
+     if(!(await response.text()).includes(marker))throw Error('فایل نسخهٔ ۱۵۴ دریافت نشد. مسئول فنی فایل‌های نصب و حافظهٔ موقت سرور را بررسی کند.');
     }catch(e){throw Error('بررسی فایل نصب ناموفق بود · '+path+' · '+(e as Error).message)}
    }
    setPreparing('به‌روزرسانی نسخهٔ قبلی ایستگاه');await updateStationShell(setPreparing);
@@ -236,7 +236,6 @@ export function AttendanceStations({back}:{back:()=>void}){
    <strong>{station.name}</strong>
    <p>{station.location} · {labels[station.mode]} · {station.state==='active'?'متصل':station.state==='pending'?'در انتظار اتصال':'قطع‌شده'}</p>
    {station.eventId&&<p>نمایشگاه · {events.find(event=>event.id===station.eventId)?.name||'رویداد قبلی'}</p>}
-   {station.faceModel==='minifasnet'&&<p>مدل تشخیص چهرهٔ این ایستگاه · MiniFASNetV2 آزمایشی</p>}
    {station.state==='active'&&eventStation===station.id&&<form className="tools" onSubmit={e=>{e.preventDefault();void run(async()=>{
     await request(endpoint,'PATCH',{action:'event_assignment',id:station.id,eventId});
     setEventStation('');await list();setNotice('محل ثبت تردد ایستگاه به‌روزرسانی شد.');
@@ -250,12 +249,6 @@ export function AttendanceStations({back}:{back:()=>void}){
     <button type="button" className="btn" disabled={busy} onClick={()=>setEventStation('')}>انصراف</button>
    </form>}
    <div className="tools">
-    {station.state==='active'&&<button type="button" className="btn" disabled={busy} onClick={()=>void run(async()=>{
-     const faceModel=station.faceModel==='minifasnet'?'standard':'minifasnet';
-     await request(endpoint,'PATCH',{action:'face_model',id:station.id,faceModel});
-     await list();
-     setNotice('مدل ایستگاه تغییر کرد. ایستگاه را یک‌بار آنلاین دوباره باز کنید.');
-    })}>{station.faceModel==='minifasnet'?'بازگشت به مدل قبلی':'آزمایش MiniFASNetV2'}</button>}
     {station.state==='active'&&eventStation!==station.id&&(events.length>0||!!station.eventId)&&<button type="button" className="btn" disabled={busy} onClick={()=>{setEventStation(station.id);setEventId(station.eventId||'')}}>اختصاص به نمایشگاه</button>}
     <button className="btn" disabled={busy} onClick={()=>void remove(station)}>حذف ایستگاه</button>
     {station.state==='active'&&local?.id===station.id&&<button type="button" className="btn" disabled={busy} onClick={()=>void openStation()}>باز کردن ایستگاه</button>}

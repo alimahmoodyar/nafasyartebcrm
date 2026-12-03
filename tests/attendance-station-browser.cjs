@@ -7,7 +7,7 @@ const root=path.resolve(process.argv[2]),sent=new Map();let deny=false,failSync=
 const setupOnly=process.argv[3]==='--setup-only',offlineAssets=process.argv[3]==='--offline-assets',firstKey='11111111-1111-4111-8111-111111111111',secondKey='22222222-2222-4222-8222-222222222222';
 const firstStationId='station:'+firstKey;
 let setupFailure=setupOnly,linksAttempted=0,oldRevoked=false;
-let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0,stationFaceModel='standard';
+let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0;
 let resumeCore;
 const sharedFaces=new Map();
 const firstCoreDownload=new Promise(resolve=>{resumeCore=resolve});
@@ -57,12 +57,12 @@ const server=require('node:http').createServer(async(req,res)=>{
   if(route.endsWith('/link')){
    if(req.method==='GET'){
     if(oldRevoked){res.statusCode=401;return res.end(JSON.stringify({error:'connection revoked'}));}
-    return res.end(JSON.stringify({station:{id:'station:'+firstKey,faceModel:stationFaceModel}}));
+    return res.end(JSON.stringify({station:{id:'station:'+firstKey}}));
    }
    linksAttempted++;
    if(setupFailure){setupFailure=false;res.statusCode=503;return res.end(JSON.stringify({error:'ارتباط موقتاً برقرار نشد.'}));}
    const stationId='station:'+body.ticket.split('.')[0];links++;
-   return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both',faceModel:stationFaceModel}}));
+   return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both',faceModel:'standard'}}));
   }
   if(route.endsWith('/roster')){if(deny){res.statusCode=403;return res.end('{}')}if(req.method==='POST')return res.end(JSON.stringify({enrolled:body.memberId==='Alice'}));return res.end(JSON.stringify(url.searchParams.has('after')?{people:[{id:'Alice',name:'Sample A',faceRevision:sharedFaces.get('Alice')?.revision}],next:null}:{people:[{id:'Bob',name:'Sample B'}],next:'n'}))}
   if(body.memberId==='Slow')await pause(4500);
@@ -198,7 +198,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r153').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r154').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -319,11 +319,10 @@ let ws;
   return;
  }
  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
- check(await ev("installation.station.faceModel==='standard'"),'station begins with the standard model');
- stationFaceModel='minifasnet';
+ check(await ev("installation.station.faceModel==='standard'"),'fixture contains the old saved model preference');
  await cmd('Page.reload',{});
  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
- check(await ev("installation.station.faceModel==='minifasnet'&&document.getElementById('location').textContent.includes('MiniFASNetV2')"),'online reopen refreshes the selected model without relinking');
+ check(await ev("installation.station.faceModel==='standard'&&document.getElementById('version').textContent.includes('MiniFASNetV2')"),'an older connection opens with MiniFASNetV2 without relinking');
  const setup="window.id=n=>document.getElementById(n);window.c=document.createElement('canvas');c.width=640;c.height=480;window.ctx=c.getContext('2d');navigator.mediaDevices.getUserMedia=async()=>{const s=c.captureStream(10);const track=s.getVideoTracks()[0];const pulse=setInterval(()=>{if(track.readyState==='ended')clearInterval(pulse);else ctx.fillRect(0,0,1,1)},90);return s};";
  await ev(setup);
  await ev(`window.played=[]; const originalStart=AudioBufferSourceNode.prototype.start;
@@ -401,7 +400,8 @@ let ws;
  check(await ev("queueCount()")===1&&links===1,'relaunch preserved connection and queue');
  await ev("window.offlinePlays=0;const originalPlay=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...args){if(this.buffer)offlinePlays++;return originalPlay.apply(this,args)};stationVoice.prepare();stationVoice.announce('station:11111111-1111-4111-8111-111111111111','in')");
  check(await ev('offlinePlays')===1,'cached recorded sound plays offline after cold relaunch');
- check(await ev("installation.station.faceModel==='minifasnet'&&loadStationPad('minifasnet-v2').then(s=>s.inputNames[0]==='face_bgr')"),'selected trial model initializes from cache after reopening offline');
+ check(await ev("loadStationPad('minifasnet-v2').then(s=>s.inputNames[0]==='face_bgr')"),'MiniFASNetV2 initializes from cache after reopening offline');
+ check(await ev("caches.open('attendance-station-shell-r154').then(cache=>cache.match('./pad/anti-spoof-mn3.onnx')).then(value=>!value)"),'the new offline shell does not download the retired model');
  check(await ev("!navigator.onLine"),'cold offline reopening of the installed shell and recognition models');
  await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
  audioVersion=0;await ev("stationVoice.refresh(installation)");await ev("stationVoice.refresh(installation)");check(await ev("read('station','sound:station:11111111-1111-4111-8111-111111111111:in')")==null,'deleted recording removed locally on reconnect');

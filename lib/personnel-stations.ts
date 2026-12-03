@@ -13,9 +13,8 @@ const headers={'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
 type Row={id:string;revision:number;data:string};
 type EventAssignment={eventId:string;from:string;until?:string};
-type FaceModel='standard'|'minifasnet';
-type Station={name:string;location:string;mode:'in'|'out'|'both';state:'pending'|'active'|'revoked';ticketHash?:string;tokenHash?:string;expiresAt?:string;createdBy:string;linkedAt?:string;revokedAt?:string;revokedBy?:string;eventAssignments?:EventAssignment[];faceModel?:FaceModel};
-const safe=(id:string,s:Station&{removedAt?:string})=>({id,name:s.name,location:s.location,mode:s.mode,state:s.state,linkedAt:s.linkedAt||null,eventId:s.eventAssignments?.findLast(item=>!item.until)?.eventId||'',faceModel:s.faceModel||'standard',...(s.removedAt?{removed:true}:{})});
+type Station={name:string;location:string;mode:'in'|'out'|'both';state:'pending'|'active'|'revoked';ticketHash?:string;tokenHash?:string;expiresAt?:string;createdBy:string;linkedAt?:string;revokedAt?:string;revokedBy?:string;eventAssignments?:EventAssignment[]};
+const safe=(id:string,s:Station&{removedAt?:string})=>({id,name:s.name,location:s.location,mode:s.mode,state:s.state,linkedAt:s.linkedAt||null,eventId:s.eventAssignments?.findLast(item=>!item.until)?.eventId||'',...(s.removedAt?{removed:true}:{})});
 const digest=(value:string)=>sha256(new TextEncoder().encode(value));
 function randomSecret(){return Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')}
 function input(value:unknown,max:number){
@@ -88,21 +87,6 @@ export async function createTicket(body:any){
  ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated WHERE flow_entities.type=excluded.type AND json_extract(flow_entities.data,'$.state')='pending' AND json_extract(flow_entities.data,'$.createdBy')=json_extract(excluded.data,'$.createdBy')`).bind(id,kind,JSON.stringify(data),now,now).run();
  if(!result.meta.changes)fail('این ایستگاه قبلاً متصل شده است.',409);
  return {ticket:key+'.'+secret,station:safe(id,data),expiresAt};
-}
-export async function setStationFaceModel(body:any){
- const who=await stationHr(),id=input(body.id,100),row=await stationRow(id);
- if(!row)return fail('ایستگاه پیدا نشد.',404);
- const station:Station=JSON.parse(row.data),model=body.faceModel;
- if(station.state!=='active')return fail('مدل تشخیص چهره فقط برای ایستگاه متصل قابل تغییر است.',409);
- if(model!=='standard'&&model!=='minifasnet')return fail('مدل تشخیص چهره معتبر نیست.');
- if((station.faceModel||'standard')===model)return {id,faceModel:model};
- const db=storage(),now=new Date().toISOString();
- const [result]=await db.batch([
-  db.prepare("UPDATE flow_entities SET data=json_set(data,'$.faceModel',?),revision=revision+1,updated=? WHERE id=? AND type=? AND revision=?").bind(model,now,id,kind,row.revision),
-  db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) SELECT ?,?,?,'personnel_station_face_model',?,? WHERE changes()=1").bind(crypto.randomUUID(),who,id,JSON.stringify({faceModel:model}),now),
- ]);
- if(!result.meta.changes)return fail('ایستگاه تغییر کرده است. فهرست را تازه کنید.',409);
- return {id,faceModel:model};
 }
 export async function renewStationTicket(body:any){
  await stationHr();
