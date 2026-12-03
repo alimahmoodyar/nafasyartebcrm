@@ -101,7 +101,9 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  const [box,setBox]=useState<Mailbox|null>(null),[directory,setDirectory]=useState<Contact[]>([]),[contactId,setContactId]=useState(''),[query,setQuery]=useState(''),[body,setBody]=useState(''),[details,setDetails]=useState<Conversation[]>([]),[limit,setLimit]=useState(2),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [fullDirectory,setFullDirectory]=useState(false),[moreContacts,setMoreContacts]=useState(false),[contactLimit,setContactLimit]=useState(24);
  const [listError,setListError]=useState(''),[peopleError,setPeopleError]=useState(''),[threadError,setThreadError]=useState('');
- const [change,setChange]=useState<{id:string;revision:number;body:string;remove:boolean}|null>(null);
+ const [deleting,setDeleting]=useState<string|null>(null);
+ const [edit,setEdit]=useState<{id:string;threadId:string;revision:number;text:string}|null>(null);
+ const inputText=edit?edit.text:body;
  const [retryVersion,setRetryVersion]=useState(0);
  const [voiceActive,setVoiceActive]=useState(false),[messageQuery,setMessageQuery]=useState(''),[showSearch,setShowSearch]=useState(false);
  const [outgoing,setOutgoing]=useState<Outgoing[]>([]);
@@ -284,8 +286,8 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   return()=>observer.disconnect();
  },[details,contactId,box,messageQuery,archiveOpen,panelVisible]);
  function select(id:string){
-  setChange(null);
   if(contactRef.current===id)return;
+  setEdit(null);setDeleting(null);
   if(id&&!history&&!contacts.get(id)?.active)setFullDirectory(true);
   contactRef.current=id;setThreadError('');setArchiveOpen(false);
   fileDragDepth.current=0;setDraggingFiles(false);setPendingFiles([]);
@@ -296,10 +298,14 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  const localRows=outgoing.filter(row=>row.payload.expectedMailbox===box?.me&&row.recipient===contactId&&
   !timeline.some(({m})=>m.id==='inbox-msg:'+row.payload.id)&&searchKey(row.payload.body).includes(searchKey(messageQuery)));
  const lastMessage=localRows.at(-1)?.payload.id||timeline.at(-1)?.m.id;
- useEffect(()=>{const input=composer.current;if(input){input.style.height='auto';input.style.height=Math.min(140,input.scrollHeight)+'px';}},[body,contactId]);
+ useEffect(()=>{const input=composer.current;if(input){input.style.height='auto';input.style.height=Math.min(140,input.scrollHeight)+'px';}},[inputText,contactId]);
  useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[contactId,lastMessage]);
  const target=threads.find(t=>open(t)&&!t.link);
- const canAttach=!!contact?.active&&!!box&&!history&&!busy&&!voiceActive&&!sendingFiles;
+ const editingRow=edit?timeline.find(({m})=>m.id===edit.id):undefined;
+ const editRead=!!editingRow&&Math.max(editingRow.d.peerReadRevision,visibleById.get(editingRow.d.thread.id)?.peerReadRevision??0)>=(editingRow.m.sentRevision??Infinity);
+ const editStale=!!edit&&(!editingRow||editingRow.m.messageRevision!==edit.revision);
+ const canSubmit=!busy&&!voiceActive&&!!inputText.trim()&&!editRead&&!editStale;
+ const canAttach=!edit&&!!contact?.active&&!!box&&!history&&!busy&&!voiceActive&&!sendingFiles;
  function queueFiles(files:File[]){
   if(!canAttach||!files.length)return;
   const valid=files.filter(file=>file.size>0&&file.size<=directAttachmentLimit);
@@ -322,6 +328,14 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   }
   catch(e){setError((e as Error).message);void refresh().catch(()=>{});return false;}
   finally{operation.current=false;setBusy(false)}
+ }
+ function submitComposer(){
+  if(!canSubmit)return;
+  if(!edit){void send();return;}
+  void act(async()=>{
+   await post({mode:'edit_message',id:crypto.randomUUID(),threadId:edit.threadId,messageId:edit.id,messageRevision:edit.revision,body:edit.text.trim(),expectedMailbox:box!.me});
+   setEdit(null);
+  });
  }
  function payloadFor(text:string,quote:InboxReplyQuote|null):SendPayload{
   const common={id:crypto.randomUUID(),body:text,expectedMailbox:box!.me,replyToMessageId:quote?.messageId};
@@ -467,12 +481,12 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
        return <div data-pair-row={JSON.stringify(m.id)} key={m.id} className={'direct-chat-row'+(own?' own':'')}>
         {(!i||formatDate(shownTimeline[i-1].m.created)!==day)&&<time className="direct-chat-day">{day}</time>}
         <article data-read-thread={!own&&m.id===d.messages.at(-1)?.id?d.thread.id:undefined} className={'inbox-message'+(own?' own':'')}>
-         {change?.id===m.id&&!read&&<form onSubmit={event=>{event.preventDefault();void act(async()=>{
-          await request('/api/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:change.remove?'delete_message':'edit_message',id:crypto.randomUUID(),threadId:d.thread.id,messageId:m.id,messageRevision:change.revision,body:change.remove?undefined:change.body,expectedMailbox:d.me})});setChange(null);
+         {deleting===m.id&&!read&&<form onSubmit={event=>{event.preventDefault();void act(async()=>{
+          await post({mode:'delete_message',id:crypto.randomUUID(),threadId:d.thread.id,messageId:m.id,messageRevision:m.messageRevision,expectedMailbox:d.me});setDeleting(null);
          })}}>
-          {change.remove?<p>این پیام برای هر دو نفر حذف شود؟</p>:<textarea aria-label="متن ویرایش‌شده" autoFocus maxLength={12000} value={change.body} onChange={e=>setChange({...change,body:e.target.value})}/>}
-          <button type="submit" disabled={busy||(!change.remove&&!change.body.trim())}>{change.remove?'تأیید حذف':'ذخیره'}</button>
-          <button type="button" disabled={busy} onClick={()=>setChange(null)}>انصراف</button>
+          <p>این پیام برای هر دو نفر حذف شود؟</p>
+          <button type="submit" disabled={busy}>تأیید حذف</button>
+          <button type="button" disabled={busy} onClick={()=>setDeleting(null)}>انصراف</button>
          </form>}
          {m.replyTo&&<ReplyExcerpt quote={m.replyTo}/>}
          {file?<div className="direct-chat-file">{(file.purpose==='voice'||file.audioMime)?<>
@@ -488,11 +502,11 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
          <div className="direct-reply-message-meta">
           <small><time dateTime={m.created}>{clock.format(new Date(m.created))}</time>{own&&<MessageReceipt state={read?'read':'sent'}/>}</small>
           {m.editedAt&&m.mode!=='deleted'&&<small>ویرایش‌شده</small>}
-          {own&&!history&&!read&&m.sentRevision&&m.messageRevision&&inboxQuotableThread(d.thread)&&['create','reply','attachment'].includes(m.mode)&&change?.id!==m.id&&<>
-           {m.mode!=='attachment'&&<button type="button" disabled={busy} onClick={()=>setChange({id:m.id,revision:m.messageRevision!,body:m.body,remove:false})}>ویرایش</button>}
-           <button type="button" disabled={busy} onClick={()=>setChange({id:m.id,revision:m.messageRevision!,body:'',remove:true})}>حذف</button>
+          {own&&!history&&!read&&m.sentRevision&&m.messageRevision&&inboxQuotableThread(d.thread)&&['create','reply','attachment'].includes(m.mode)&&deleting!==m.id&&!edit&&<>
+           {m.mode!=='attachment'&&contact.active&&<button type="button" disabled={busy||voiceActive||sendingFiles||loading} onClick={()=>{setDeleting(null);setError('');setEdit({id:m.id,threadId:d.thread.id,revision:m.messageRevision!,text:m.body});composer.current?.focus();}}>ویرایش</button>}
+           <button type="button" disabled={busy} onClick={()=>setDeleting(m.id)}>حذف</button>
           </>}
-          {canReply&&<button type="button" className="direct-reply-button" aria-label="پاسخ به این پیام" title="پاسخ به این پیام" disabled={busy||voiceActive} onClick={()=>chooseReply(m,d.thread)}><Reply size={16} aria-hidden="true"/></button>}
+          {canReply&&!edit&&<button type="button" className="direct-reply-button" aria-label="پاسخ به این پیام" title="پاسخ به این پیام" disabled={busy||voiceActive} onClick={()=>chooseReply(m,d.thread)}><Reply size={16} aria-hidden="true"/></button>}
          </div>
         </article>
        </div>;
@@ -505,23 +519,25 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
      </div>
      {showSearch&&!shownTimeline.length&&!localRows.length&&<p className="direct-search-empty">در پیام‌های بارگذاری‌شده نتیجه‌ای پیدا نشد.</p>}
      {contact.active&&<div className={'direct-chat-composer'+(voiceActive?' voice-active':'')}>
-      {!!pendingFiles.length&&<div className="direct-chat-draft-panel">
+      {!edit&&!!pendingFiles.length&&<div className="direct-chat-draft-panel">
        <ul className="direct-chat-drafts" aria-label="فایل‌های آمادهٔ ارسال">{pendingFiles.map((file,index)=><li key={index}><bdi>{file.name}</bdi>
         <button type="button" className="btn" disabled={sendingFiles} onClick={()=>setPendingFiles(files=>files.filter(item=>item!==file))} aria-label={'برداشتن '+file.name}><X size={16}/></button>
        </li>)}</ul>
        <button type="button" className="btn primary" disabled={!canAttach} onClick={()=>void sendPendingFiles()}>{sendingFiles?'در حال ارسال فایل‌ها…':'ارسال فایل‌ها ('+pendingFiles.length.toLocaleString('fa-IR')+')'}</button>
       </div>}
-      {replyTo&&<div className="direct-reply-draft" role="group" aria-label="پیش‌نمایش پاسخ">
+      {!edit&&replyTo&&<div className="direct-reply-draft" role="group" aria-label="پیش‌نمایش پاسخ">
        <ReplyExcerpt quote={replyTo}/>
        <button type="button" className="direct-reply-button" aria-label="لغو پاسخ به پیام" title="لغو پاسخ به پیام" disabled={busy||voiceActive} onClick={()=>{setReplyTo(null);composer.current?.focus();}}><X size={18} aria-hidden="true"/></button>
       </div>}
-      <form className="inbox-compose direct-chat-compose" onSubmit={event=>{event.preventDefault();if(!voiceActive)void send()}}>
-       <button type="submit" title="ارسال پیام" aria-label="ارسال پیام" className="btn direct-chat-send" disabled={busy||voiceActive||!body.trim()}><img src="/brand/nafasyar-icon.svg" alt=""/></button>
-       <div className="direct-chat-input"><textarea ref={composer} aria-label="متن پیام" rows={1} placeholder="پیام بنویسید…" value={body} maxLength={12000} disabled={busy||voiceActive} onChange={event=>setBody(event.target.value)} onKeyDown={event=>{if(event.key!=='Enter'||event.shiftKey||event.nativeEvent.isComposing||event.keyCode===229)return;event.preventDefault();if(!busy&&!voiceActive&&body.trim())event.currentTarget.form?.requestSubmit();}}/>
+      {edit&&<div className="direct-reply-draft"><small>{editRead?'پیام خوانده شد و دیگر قابل ویرایش نیست.':editStale?'پیام تغییر کرده است. ویرایش را دوباره باز کنید.':'ویرایش پیام'}</small>
+       <button type="button" className="direct-reply-button" aria-label="لغو ویرایش" disabled={busy} onClick={()=>{setEdit(null);composer.current?.focus();}}><X size={16}/></button></div>}
+      <form className="inbox-compose direct-chat-compose" onSubmit={event=>{event.preventDefault();submitComposer()}}>
+       <button type="submit" title="ارسال پیام" aria-label="ارسال پیام" className="btn direct-chat-send" disabled={!canSubmit}><img src="/brand/nafasyar-icon.svg" alt=""/></button>
+       <div className="direct-chat-input"><textarea ref={composer} aria-label="متن پیام" rows={1} placeholder="پیام بنویسید…" value={inputText} maxLength={12000} disabled={busy||voiceActive} onChange={event=>edit?setEdit({...edit,text:event.target.value}):setBody(event.target.value)} onKeyDown={event=>{if(event.key!=='Enter'||event.shiftKey||event.nativeEvent.isComposing||event.keyCode===229)return;event.preventDefault();if(canSubmit)event.currentTarget.form?.requestSubmit();}}/>
         <label className="btn chat-icon" title="انتخاب فایل‌ها، هرکدام تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" multiple aria-label="پیوست" disabled={!canAttach} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip,.mp3" onChange={event=>{queueFiles(Array.from(event.currentTarget.files||[]));event.currentTarget.value=''}}/></label>
        </div>
       </form>
-      <VoiceMessageRecorder visible={panelVisible} key={box?.me+':'+contact.id} disabled={busy||sendingFiles} onSend={async(file,duration)=>{await attach(file,duration)}} onActiveChange={voiceChange}/>
+      <VoiceMessageRecorder visible={panelVisible} key={box?.me+':'+contact.id} disabled={!!edit||busy||sendingFiles} onSend={async(file,duration)=>{await attach(file,duration)}} onActiveChange={voiceChange}/>
       {!voiceActive&&<small className="direct-chat-compose-help">Enter برای ارسال · Shift + Enter برای خط جدید</small>}
      </div>}
 

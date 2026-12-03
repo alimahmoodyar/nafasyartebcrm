@@ -42,7 +42,12 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   else{const id=file.name.endsWith('.png')?'img':file.name.endsWith('.mp3')?'song':'doc';uploadedPhotos.push({id,audioMime:id==='song'?'audio/mpeg':'',filename:file.name,byteSize:bytes.length});messages.push({id:'inbox-upload:'+id,author:'alice',created:new Date().toISOString(),mode:'attachment',body:'پیوست',sentRevision:thread.revision+1});}
   data={file:{id:'new-file'},threadId:thread.id};thread.revision++;
  }
- else if(options.method==='POST'){const b=JSON.parse(options.body);if(b.mode==='reply'||b.mode==='create'){
+ else if(options.method==='POST'){const b=JSON.parse(options.body);if(b.mode==='edit_message'){
+  const m=messages.find(item=>item.id===b.messageId);
+  if(!m||b.messageRevision!==(m.messageRevision||1))return Response.json({error:'stale revision'},{status:409});
+  m.body=b.body;m.messageRevision=b.messageRevision+1;m.editedAt=now;thread.contentVersion=b.id;thread.lastMessage=b.body;
+  return Response.json({threadId:thread.id});
+ }if(b.mode==='reply'||b.mode==='create'){
  attempts.push(b.id);
  if(b.mode==='create'){
   newThread={...thread,id:b.id,recipientId:b.recipientId,recipientName:b.title,revision:1,lastMessage:b.body};
@@ -55,7 +60,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  }if(b.mode==='read'){thread.unread=false;(window as any).lastSeen=b.revision;}data={threadId:thread.id};}
  else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['کارشناس فروش']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
- else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:messages.map(m=>({...m,messageRevision:1})),nextOffset:null,peerReadRevision,files:uploadedPhotos};}
+ else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:messages.map(m=>({messageRevision:1,...m})),nextOffset:null,peerReadRevision,files:uploadedPhotos};}
  else data={me:'alice',threads:[{...thread,peerReadRevision},...(newThread?[{...newThread,peerReadRevision:0}]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 let mediaCalls=0;Object.defineProperty(navigator,'mediaDevices',{value:{async getUserMedia(options:any){if(options.audio!==true||options.video!==false)throw Error('wrong media request');mediaCalls++;const context=new AudioContext(),oscillator=context.createOscillator(),target=context.createMediaStreamDestination();oscillator.frequency.value=440;oscillator.connect(target);oscillator.start();target.stream.getAudioTracks()[0].addEventListener('ended',()=>{oscillator.stop();void context.close()},{once:true});return target.stream;}}});
 createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sleep=(ms=20)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<150;i++){const v=test();if(v)return v;await sleep(30);}throw Error('UI wait timed out')},check=(ok:any,msg:string)=>{if(!ok)throw Error(msg)},contact=()=>Array.from(document.querySelectorAll('button[data-pair-item]')).find((b:any)=>b.getAttribute('data-pair-item')==='["bob"]') as HTMLButtonElement,click=(q:string)=>{const b=document.querySelector(q) as HTMLButtonElement;if(!b)throw Error('Missing '+q);b.click();};
@@ -72,7 +77,18 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  check([...document.querySelectorAll('.inbox-message p')].filter(p=>p.textContent==='پیام آزمایشی رابط').length===1,'confirmed echo must be deduplicated');
  check(receipt()?.dataset.state==='sent','reading a previous revision must not turn a newer message blue');
  const ownAction=(label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('[data-pair-row] article.own button')).find(button=>button.textContent===label);
- (await wait(()=>ownAction('ویرایش'))).click();await wait(()=>document.querySelector('[aria-label="متن ویرایش‌شده"]'));ownAction('انصراف')!.click();
+ const normalDraft='پیش‌نویس بعدی';
+ setter.call(textarea,normalDraft);textarea.dispatchEvent(new Event('input',{bubbles:true}));
+ const messageCount=messages.length;
+ for(const replacement of ['متن اصلاحی','پیام آزمایشی رابط']){
+  (await wait(()=>ownAction('ویرایش')&&!ownAction('ویرایش')!.disabled&&ownAction('ویرایش'))).click();
+  await wait(()=>document.querySelector('[aria-label="لغو ویرایش"]')&&textarea.value===messages.at(-1).body);
+  check(!document.querySelector('.inbox-message textarea'),'no second editor inside message');
+  setter.call(textarea,replacement);textarea.dispatchEvent(new Event('input',{bubbles:true}));await sleep(40);
+  click('[aria-label="ارسال پیام"]');
+  await wait(()=>textarea.value===normalDraft&&[...document.querySelectorAll('.inbox-message.own')].some(el=>el.querySelector('p')?.textContent===replacement&&el.textContent?.includes('ویرایش‌شده')));
+ }
+ check(messages.length===messageCount,'editing twice must update the original message');
  (await wait(()=>ownAction('حذف'))).click();await wait(()=>ownAction('تأیید حذف'));ownAction('انصراف')!.click();
  const countDetails=()=>calls.filter(c=>c.method==='GET'&&new URL(c.url).searchParams.has('thread')).length;
  const countDirectory=()=>calls.filter(c=>new URL(c.url).searchParams.get('view')==='directory').length;
