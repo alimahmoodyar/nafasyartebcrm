@@ -1,5 +1,5 @@
 import {MICRO,moneyMicro} from './costing';
-export const pricingKinds:Record<string,string>={representative:'نماینده',reseller:'عامل فروش',branch:'شعبه',end_customer:'مصرف‌کننده'};
+export const pricingKinds:Record<string,string>={representative:'نماینده فروش',reseller:'عامل فروش',branch:'شعبه',end_customer:'مصرف‌کننده'};
 const ceil=(n:bigint,d:bigint)=>(n+d-BigInt(1))/d;
 export function suggestedPrice(cost:string,targetBps:number,minBps:number,discountBps:number,roundTo:number){
  if(!Number.isSafeInteger(targetBps)||targetBps<0||targetBps>100000||!Number.isSafeInteger(minBps)||minBps<0||minBps>targetBps||!Number.isSafeInteger(discountBps)||discountBps<0||discountBps>9000||!Number.isSafeInteger(roundTo)||roundTo<1||roundTo>1000000)throw Error('الگوی سود، تخفیف یا گردکردن معتبر نیست.');

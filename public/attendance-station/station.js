@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=147;
+const stationBuild=149;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
@@ -157,7 +157,7 @@ async function punch(direction){
 }
 const windowHelperId='kloniieifgpiopchnggjglmcdkbggkde';
 async function windowCommand(action,cycle){
- if(!window.matchMedia('(display-mode: standalone)').matches||!window.chrome?.runtime?.sendMessage)return false;
+ if(!window.chrome?.runtime?.sendMessage)return false;
  try{return await chrome.runtime.sendMessage(windowHelperId,{action,cycle})===true}catch{return false}
 }
 let preparingWake=false;
@@ -168,7 +168,7 @@ async function onWake(){
  try{
   if(document.hidden){
    restored=await windowCommand('restore',cycle);
-   if(!restored)return;
+   if(!restored){say('فرمان شنیده شد. برای باز شدن دوربین، ایستگاه را در پنجرهٔ جدا باز کنید و اتصال افزونهٔ پنجرهٔ ایستگاه را بررسی کنید.',true);return;}
    const until=performance.now()+5000;
    while(document.hidden&&performance.now()<until&&stopWake===requestedBy)await pause(100);
   }

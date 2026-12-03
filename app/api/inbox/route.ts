@@ -9,18 +9,31 @@ import {inboxReplyGuards,prepareInboxReply} from '@/lib/inbox-reply';
 const json=(x:unknown)=>Response.json(x,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
 function due(v:any){const s=required(v,40);if(!/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d:00\+03:30$/.test(s)||!validDay(s.slice(0,10))||Date.parse(s)<=Date.now())fail('مهلت آینده با ساعت تهران انتخاب کنید.');return new Date(s).toISOString();}
-export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),id=q.get('thread')||'';if(q.get('view')==='directory')return json(await inboxDirectory(u));
+export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),id=q.get('thread')||'';if(q.get('view')==='directory'){
+  const firstPage=u.inboxChannel==='direct'&&q.get('page')==='first';
+  const directory=await inboxDirectory(u,firstPage);
+  if(!firstPage)return json(directory);
+  const people=directory.people.filter(person=>person.id!==directory.me);
+  return json({...directory,people:people.slice(0,24),hasMore:people.length>24});
+ }
  if(q.has('avatar'))return new Response(await inboxContactAvatar(u,q.get('avatar')||''),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','Vary':'Cookie, Authorization','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"}});
  if(id){
   const t=await inboxAccess(id,u),offset=Math.max(0,Math.min(10000,Number(q.get('offset'))||0));
+  const recentPage=!!u.inboxChannel&&q.get('page')==='recent';
+  const pageSize=recentPage?20:50;
+  const messageQuery="SELECT id,created,data FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?";
+  const fileQuery="SELECT id,data FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=?";
+  const attachments=recentPage
+   ?db.prepare(fileQuery+" AND id IN (SELECT substr(id,14) FROM ("+messageQuery+") WHERE id LIKE 'inbox-upload:%')").bind(id,id,pageSize,offset)
+   :db.prepare(fileQuery+' ORDER BY created DESC LIMIT 100').bind(id);
   const peer=t.data.kind==='message'&&t.data.recipientType==='person'?(t.isSender?t.data.recipientId:t.data.sender):'';
   const [messagePage,fileRows,thread,peerState,link]=await Promise.all([
-   db.prepare("SELECT id,created,data FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY created DESC,id DESC LIMIT 51 OFFSET ?").bind(id,offset).all(),
-   db.prepare("SELECT id,data FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=? ORDER BY created DESC LIMIT 100").bind(id).all(),
+   db.prepare(messageQuery).bind(id,pageSize+1,offset).all(),
+   attachments.all(),
    inboxView(t),peer?inboxState(id,peer):null,inboxLink(u,t.data.link).catch(()=>null)
   ]);
   const messages=messagePage.results,files=fileRows.results.map((r:any)=>{const d=JSON.parse(r.data);delete d.objectKey;return {id:r.id,...d};});
-  return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,50).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data)})),nextOffset:messages.length>50?offset+50:null,link,files});
+  return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,pageSize).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data)})),nextOffset:messages.length>pageSize?offset+pageSize:null,link,files});
  }
  const mailbox=await inboxMailbox(u);
  if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,count:await unreadDirectMessages(mailbox.id)});

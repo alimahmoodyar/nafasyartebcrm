@@ -2,10 +2,18 @@ import './vosk.js';
 
 const modelURL = new URL('./fa-0.42.tar.gz', import.meta.url).href;
 const wakeVariants = ['منو ببین', 'من رو ببین', 'من را ببین'];
-const grammar = JSON.stringify([...wakeVariants, '[unk]']);
+const minimumWordConfidence = 0.85;
 
 function normalize(text) {
-  return String(text).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '').trim();
+  return String(text).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, ' ').trim();
+}
+
+export function isWakePhrase(result) {
+  const phrase = normalize(result?.text || '');
+  if (!wakeVariants.includes(phrase) || !Array.isArray(result?.result)) return false;
+  const words = result.result;
+  return normalize(words.map(token => token.word).join(' ')) === phrase &&
+    words.every(token => Number.isFinite(token.conf) && token.conf >= minimumWordConfidence);
 }
 
 export async function startWake(onWake, onError = () => {}) {
@@ -39,10 +47,11 @@ export async function startWake(onWake, onError = () => {}) {
       });
       model.on('error', () => {clearTimeout(timeout);reject(new Error('مدل گفتار فارسی بارگذاری نشد.'));});
     });
-    recognizer = new model.KaldiRecognizer(context.sampleRate, grammar);
+    recognizer = new model.KaldiRecognizer(context.sampleRate);
+    recognizer.setWords(true);
     recognizer.on('result', async ({result}) => {
       if (stopped || processing || performance.now() - lastWake < 2500) return;
-      if (!wakeVariants.some(variant => normalize(result?.text) === normalize(variant))) return;
+      if (!isWakePhrase(result)) return;
       processing = true;
       lastWake = performance.now();
       try {await onWake();} catch (error) {onError(error);}

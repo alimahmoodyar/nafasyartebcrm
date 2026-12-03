@@ -27,7 +27,10 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  }
  if(options.method==='POST'&&url.pathname.endsWith('/files')){
   const file=options.body.get('file'),bytes=new Uint8Array(await file.arrayBuffer());
-  if(url.searchParams.get('purpose')==='voice')(window as any).voiceBytes=Array.from(bytes);
+  if(url.searchParams.get('purpose')==='voice'){
+   (window as any).voiceBytes=Array.from(bytes);
+   messages.push({id:'inbox-upload:voice',author:'alice',created:new Date().toISOString(),mode:'attachment',body:'پیام صوتی آزمایشی',sentRevision:thread.revision+1});
+  }
   else{const id=file.name.endsWith('.png')?'img':file.name.endsWith('.mp3')?'song':'doc';uploadedPhotos.push({id,audioMime:id==='song'?'audio/mpeg':'',filename:file.name,byteSize:bytes.length});messages.push({id:'inbox-upload:'+id,author:'alice',created:new Date().toISOString(),mode:'attachment',body:'پیوست',sentRevision:thread.revision+1});}
   data={file:{id:'new-file'},threadId:thread.id};thread.revision++;
  }
@@ -102,6 +105,7 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  check((window as any).replyMessageId==='m1'&&quoted.querySelector('blockquote')?.textContent?.includes(messages[0].body),'wrong original or missing saved quote');
  check(quoted.firstElementChild?.tagName==='BLOCKQUOTE'&&!document.querySelector('.direct-reply-draft'),'quote should precede sent body and clear draft');
  click('[aria-label="ضبط پیام صوتی"]');await wait(()=>document.querySelector('.voice-recording'));check(mediaCalls===1,'one explicit microphone request');await sleep(1100);const stop=Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.includes('پایان ضبط')) as HTMLButtonElement;stop.click();await wait(()=>document.querySelector('.voice-preview audio'));check(!calls.some(c=>c.url.includes('/files')),'voice uploaded before explicit send');click('[aria-label="ارسال پیام صوتی"]');await wait(()=>calls.some(c=>c.url.includes('/files')));await wait(()=>document.querySelector('.voice-idle'));check((window as any).voiceBytes?.length>0,'recording produced no bytes');
+ await wait(()=>[...document.querySelectorAll('.inbox-message p')].some(p=>p.textContent==='پیام صوتی آزمایشی'));
  if(innerWidth<=760){click('[aria-label="پاسخ به این پیام"]');await wait(()=>document.querySelector('.direct-reply-draft'));click('[aria-label="بازگشت به مخاطب‌ها"]');await wait(()=>!document.querySelector('.direct-chat.has-thread'));check(getComputedStyle(document.querySelector('.inbox-list')!).display!=='none','back must restore contacts');contact().click();await wait(()=>document.querySelector('.direct-chat.has-thread'));check(!document.querySelector('.direct-reply-draft'),'quote persisted after changing contact');}
  if(innerWidth<=760){click('[aria-label="بازگشت به مخاطب‌ها"]');await wait(()=>!document.querySelector('.direct-chat.has-thread'));}
  const charlie=Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-pair-item]')).find(b=>b.getAttribute('data-pair-item')===JSON.stringify(['charlie']));charlie!.click();
@@ -109,9 +113,10 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  await wait(()=>!(document.querySelector('[aria-label="ارسال پیام"]') as HTMLButtonElement).disabled);click('[aria-label="ارسال پیام"]');
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='شروع گفتگوی جدید'));
  check([...document.querySelectorAll('.inbox-message p')].length===1,'new conversation reconciles once without leaking messages from previous contact');
- const priorRequests=countDetails();contact().click();
+ const requestsForBob=()=>calls.filter(c=>c.method==='GET'&&new URL(c.url).searchParams.get('thread')===thread.id).length;
+ const priorRequests=requestsForBob();contact().click();
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
- check(countDetails()===priorRequests,'returning to unchanged conversation reuses message history');
+ check(requestsForBob()===priorRequests,'returning to unchanged conversation reuses message history');
  const work=document.createElement('section');document.body.append(work);
  createRoot(work).render(<><input aria-label="نمونه کار" defaultValue="یادداشت ناتمام"/><MessengerLauncher workspace="" accountId="alice"/></>);
  const launch=await wait(()=>work.querySelector('.workspace-messenger') as HTMLButtonElement);

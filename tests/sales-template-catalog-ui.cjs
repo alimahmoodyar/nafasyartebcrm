@@ -34,7 +34,7 @@ const control = (tree, label) => nodes(tree).find(n => n.props['aria-label'] ===
 const button = (tree, label) => nodes(tree).find(n => n.type === 'button' && text(n) === label);
 const templateIds = tree => nodes(tree).filter(n => n.type === 'article' && n.props['data-template-id']).map(n => n.props['data-template-id']);
 const priceIds = tree => nodes(tree).filter(n => n.type === 'tr' && n.props['data-price-product']).map(n => n.props['data-price-product']);
-const kinds = {representative: 'نماینده خریدار', reseller: 'عامل فروش', branch: 'شعبه', end_customer: 'مصرف‌کننده نهایی'};
+const kinds = {representative: 'نماینده فروش', reseller: 'عامل فروش', branch: 'شعبه', end_customer: 'مصرف‌کننده نهایی'};
 const productA = {productId: 'a', name: 'دستگاه یک', code: 'P-001', model: 'MODEL-A', unitPrice: '999999999999999999', unitNet: '799999999999999999'};
 const productB = {productId: 'b', name: 'دستگاه دوم', code: 'P-002', model: 'MODEL-B', unitPrice: '3333', unitNet: '2666'};
 const row = (id, title, values = {}) => ({id, revision: 3, kind: 'representative', title, version: 2, templateType: 'fixed', status: 'previous', temporalStatus: 'active', isSelected: false, isFixedBaseline: false, effectiveFrom: '2026-10-01', effectiveTo: null, durationDays: null, discountBps: 2000, cashBps: 5000, days: 30, maxDays: 60, productPrices: [productA, productB], ...values});
@@ -138,7 +138,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'component
   if (name === 'react/jsx-runtime') return require(name);
   if (name.startsWith('@/lib/')) return load(name.slice(2) + '.ts');
   return new Proxy({}, {get: (_, key) => leaf(key)});
-}, crypto: globalThis.crypto, Date, Intl, JSON, Set, Map, BigInt, console, fetch: async (url, options) => {
+}, window:new EventTarget(),Event,crypto: globalThis.crypto, Date, Intl, JSON, Set, Map, BigInt, console, fetch: async (url, options) => {
   requests.push({url, method: options?.method || 'GET', body: options?.body ? JSON.parse(options.body) : undefined});
   const failed = url === '/api/sales/templates' && reportFailure || url === '/api/sales/network' && networkFailure;
   return {ok: !failed, json: async () => failed ? {error: url === '/api/sales/network' ? 'Access revoked' : 'Report unavailable'} : options?.method === 'POST' ? {} : url === '/api/sales/templates' ? malformedReport ? {} : reportFixture : fixture};

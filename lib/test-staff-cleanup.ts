@@ -1,5 +1,6 @@
 import {AccessError} from './authorization';
 import {personnelStaff} from './personnel-profile';
+import {storedAccessPermissions} from './permissions';
 import {trainingContext} from './training-context';
 
 const action='cleanup_test_staff';
@@ -25,7 +26,7 @@ function mentionsReference(column:string){
 }
 
 export async function testStaffWasCleaned(db:D1Database,id:string){
- return !!await db.prepare("SELECT 1 FROM access_audit WHERE target=? AND action=? LIMIT 1").bind(id,action).first();
+ return !!await db.prepare("SELECT 1 FROM access_audit WHERE target=? AND action IN (?,'cleanup_test_sales_rep') LIMIT 1").bind(id,action).first();
 }
 
 export class StaffHistoryDependency extends AccessError{}
@@ -72,5 +73,30 @@ export async function testStaffCleanup(db:D1Database,member:any,subject:string|n
   keepHistory?db.prepare(`UPDATE flow_entities SET data=json_set(data,'$.testAccountArchivedAt',?),revision=revision+1,updated=? WHERE type='hr_employee' AND ${memberIdFrom('data')}=?`).bind(now,now,member.id):
    db.prepare(`UPDATE flow_entities SET type=?,revision=revision+1,updated=? WHERE type='hr_employee' AND ${memberIdFrom('data')}=?`).bind(profileType,now,member.id),
   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(op,actor,member.id,action,JSON.stringify({memberId:member.id,keepHistory}),now),
+ ];
+}
+
+
+export async function testSalesRepCleanup(db:D1Database,member:any,actor:string,now:string){
+ const p=storedAccessPermissions(member.permissions),agent=p.salesAgentId;
+ if(trainingContext.getStore()||!agent||p.serviceAgentId||p.hospitalCenterId||p.roleAssignment?.roles.some(role=>role!=='sales_agent')||
+    p.salesRoles?.some(role=>role!=='agent')||Object.entries(p).some(([key,value])=>key!=='salesRoles'&&Array.isArray(value)&&value.length>0)||p.finance&&p.finance!=='none')
+  throw new AccessError('این گزینه برای حساب اختصاصی نماینده فروش آزمایشی است.',400);
+ const guard=`EXISTS(SELECT 1 FROM app_members WHERE id=? AND revision=? AND status=?)
+  AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='sales_agent')
+  AND NOT EXISTS(SELECT 1 FROM app_members WHERE id<>? AND status<>'deleted' AND
+   (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?))
+  AND NOT EXISTS(SELECT 1 FROM flow_entities f WHERE f.id<>? AND
+   (f.type LIKE 'sales_%' OR f.type LIKE 'service_%' OR f.type IN ('hr_employee','agency_contract','representative_identity'))
+   AND EXISTS(SELECT 1 FROM json_tree(f.data) j WHERE j.type='text' AND j.value IN (?,?)))`;
+ const args=[member.id,member.revision,member.status,agent,member.id,agent,agent,agent,agent,member.id];
+ if(!(await db.prepare('SELECT 1 WHERE '+guard).bind(...args).first()))
+  throw new AccessError('پروندهٔ فروش پیدا نشد یا حساب دیگری، سفارش، قرارداد یا سابقهٔ کاری به آن وصل است.',409);
+ const id=crypto.randomUUID();
+ return [
+  db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'cleanup_test_sales_rep',?,?,?,CASE WHEN "+guard+" THEN 1 ELSE 0 END)").bind(id,JSON.stringify({agentId:agent,memberId:member.id}),actor,now,...args),
+  db.prepare("UPDATE flow_entities SET type='sales_agent_test_archive',data=json_set(data,'$.active',json('false')),revision=revision+1,updated=? WHERE id=? AND type='sales_agent'").bind(now,agent),
+  db.prepare("UPDATE flow_entities SET id='archived:'||?||':'||id,type='representative_party_archive',revision=revision+1,updated=? WHERE type='representative_party_scope' AND id LIKE '%:sales' AND json_extract(data,'$.agentId')=?").bind(id,now,agent),
+  db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'cleanup_test_sales_rep',?,?)").bind(id,actor,member.id,JSON.stringify({agentId:agent}),now)
  ];
 }

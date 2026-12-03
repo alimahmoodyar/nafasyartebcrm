@@ -26,7 +26,7 @@ const server=require('node:http').createServer(async(req,res)=>{
   res.writeHead(307,{Location:route});return res.end();
  }
  if(route==='/attendance-station/index.html'){res.writeHead(307,{Location:'/attendance-station/'+url.search});return res.end();}
- if(route.startsWith('/attendance-station/speech/'))speechRequests++;
+ if(route.startsWith('/attendance-station/speech/')&&!route.endsWith('/wake.js'))speechRequests++;
  if((missingCore&&route==='/brand/hamnafas-512.png')||(missingSpeech&&route==='/attendance-station/speech/fa-0.42.1.bin')){
   if(missingCore&&route==='/brand/hamnafas-512.png')await firstCoreDownload;
   res.statusCode=404;return res.end('fixture asset missing');
@@ -138,6 +138,13 @@ let ws;
   await new Promise(resolve=>ws.onopen=resolve);ws.onmessage=previous.onmessage;previous.close();
   await wait("typeof ready!=='undefined'&&ready");
   check(await ev("windowCommand('available')"),'installed station reaches the window helper');
+  check(await ev(`(async()=>{
+   const {isWakePhrase}=await import('./speech/wake.js');
+   const result=(text,conf)=>({text,result:text.split(' ').map(word=>({word,conf}))});
+   return ['منو ببین','من رو ببین','من را ببین'].every(s=>isWakePhrase(result(s,0.97))) &&
+    ['بیا ببین','منو بگیر','لطفاً منو ببین','منو ببین بعد برو'].every(s=>!isWakePhrase(result(s,1))) &&
+    !isWakePhrase(result('منو ببین',0.60))&&!isWakePhrase({text:'منو ببین'});
+  })()`),'only a whole, confident wake phrase can trigger capture');
   const {windowId}=await browser('Browser.getWindowForTarget',{targetId:target.id});
   const minimize=()=>browser('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
   const state=async()=>(await browser('Browser.getWindowBounds',{windowId})).bounds.windowState;
@@ -191,7 +198,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r147').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r149').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");

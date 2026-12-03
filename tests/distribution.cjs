@@ -17,9 +17,15 @@ const sales=load('app/api/distribution/route.ts',imports);
 (async()=>{
  assert.equal((await sales.GET(new Request('https://test.local/api/distribution?device=x'))).status,401);
  identity=user('owner','owner@example.com');
- assert.equal((await records.POST(request('POST',{kind:'product',data:{code:'NF5',name:'Test product',group:'اکسیژن‌ساز',model:'NF5',warrantyMonths:'24',status:'فعال'}}))).status,201);
- const createDevice=code=>records.POST(request('POST',{kind:'device',data:{code,product:'product:NF5',model:'NF5',design:'R1',date:'2026-09-01'}}));
- assert.equal((await createDevice('NF5-001')).status,201);assert.equal((await createDevice('NF5-002')).status,201);
+ const created=await records.POST(request('POST',{kind:'product',data:{name:'Test product',group:'اکسیژن‌ساز',model:'NF5',warrantyMonths:'24'}}));
+ assert.equal(created.status,201,await created.clone().text());
+ const {record:product}=await created.json();
+ const activated=await records.PATCH(request('PATCH',{id:product.id,previous:JSON.stringify(product.data),data:{...product.data,model:'NF5',warrantyMonths:'24',productionMode:'routine',status:'فعال'}}));
+ assert.equal(activated.status,200,await activated.clone().text());
+ for(const code of ['NF5-001','NF5-002']){
+  const device=await records.POST(request('POST',{kind:'device',data:{code,product:product.id,model:'NF5',design:'R1',date:'2026-09-01'}}));
+  assert.equal(device.status,201,await device.clone().text());
+ }
  const first={serial:'nf5-001',dealerCode:'۰۰۱',dealerName:'نماینده نمونه',dealerDate:'2026-09-01'};
  const previewRows=rows=>sales.POST(request('POST',{mode:'preview',rows}));
  let response=await previewRows([{row:2,data:first},{row:3,data:{...first,serial:'UNKNOWN'}},{row:4,data:first}]);assert.equal(response.status,200);let result=await response.json();assert.equal(result.preview[0].status,'new');assert.equal(result.preview[1].status,'unknown');assert.equal(result.preview[2].status,'invalid');assert.equal(sql.prepare("SELECT count(*) n FROM records WHERE kind='distribution'").get().n,0);
@@ -59,7 +65,7 @@ const sales=load('app/api/distribution/route.ts',imports);
  response=await sales.POST(request('POST',{mode:'import',rows:[{row:2,data:{...change,warrantyActivatedAt:'2030-01-01'}}]}));assert.equal(response.status,200);
  assert.equal(await warrantyResponse('device:NF5-001'),'2026-09-13T21:30:00.000Z','Excel cannot override activation');
  assert.ok(!distribution.distributionFields.some(f=>['deliveryDate','warrantyActivatedAt','warrantyStart'].includes(f.key)));
- response=await users.POST(request('POST',{email:'stock@example.com',name:'Stock',unit:'انبار',status:'active',permissions:permissions.presets['انبار']}));assert.equal(response.status,201);
+ response=await users.POST(request('POST',{personnelId:require('./personnel-test-fixture.cjs')(sql,'Stock'),email:'stock@example.com',name:'Stock',unit:'انبار',status:'active',permissions:permissions.presets['انبار']}));assert.equal(response.status,201,await response.clone().text());
  identity=user('stock','stock@example.com');assert.equal((await sales.POST(request('POST',{mode:'preview',rows:[]}))).status,403);assert.equal((await sales.GET(new Request('https://test.local/api/distribution?device=device%3ANF5-001'))).status,403);assert.ok(!(await (await records.GET()).json()).records.some(r=>r.kind==='distribution'));
  console.log('Distribution checks passed: preview/no mutation, unknown/duplicate serials, normalized identifiers, idempotent import, blank-field completion, conflicts, no partial writes on validation failure, reasoned updates, concurrency, history, date/phone errors, permission isolation, protected first code-issuance date and legacy delivery preservation.');
 })().catch(e=>{console.error(e);process.exitCode=1});

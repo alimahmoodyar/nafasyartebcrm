@@ -241,7 +241,11 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
   setIdentity(account);setReviewProfile(account.profileReview?{id:account.profileReview.id,title:account.profileReview.title}:null);if(account.mustChangePassword||account.permissions.hospitalCenterId||isUnscopedRepresentative(account)){setLive([]);return;}const r=await fetch("/api/records");const d=await r.json() as {accountId?:string;error?:string;records:Row[]};if(sequence!==sessionRequest.current)return;if(d.accountId&&d.accountId!==account.userId)throw new Error("حساب ورود تغییر کرده است؛ صفحه را تازه کنید.");if(!r.ok)throw new Error(d.error);setLive(d.records);}catch(e){if(sequence===sessionRequest.current)setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد.");}finally{if(sequence===sessionRequest.current){setLoading(false)}}}
  useEffect(()=>{void loadWorkspace(initialAccount)},[initialAccount]);
  useEffect(()=>{let checking=false;const refresh=async()=>{if(document.visibilityState==='hidden'||checking)return;checking=true;const sequence=++sessionRequest.current;try{const r=await fetch('/api/session',{cache:'no-store'}),account=await r.json() as Session;if(sequence!==sessionRequest.current)return;if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId)setLive([]);if(r.ok)setIdentity(account);else{setIdentity(null);setLive([])}}catch{}finally{checking=false}};window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);const timer=window.setInterval(refresh,60000);return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer)}},[]);
- useEffect(()=>{if(identity&&tab!=='home'&&!((identity.isAdmin&&tab==='users'||(identity.isAdmin||identity.profileReview)&&tab==='role-testing'))&&!visibleSections.some(s=>s.key===tab)){setTab('home');setWorkTarget('');setAssistantWorkspace(null)}},[identity,tab]);
+ useEffect(()=>{
+  if(tab==='home'&&identity?.profileReview?.id==='home-sales'){
+   setTab('role-testing');setWorkTarget('home-sales');return;
+  }
+  if(identity&&tab!=='home'&&!((identity.isAdmin&&tab==='users'||(identity.isAdmin||identity.profileReview)&&tab==='role-testing'))&&!visibleSections.some(s=>s.key===tab)){setTab('home');setWorkTarget('');setAssistantWorkspace(null)}},[identity,tab]);
  useEffect(()=>{
   const account=principal.current;
   const activeProfileId=account?.profileReview?.id;
@@ -310,7 +314,7 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
   navigationHistory.current=[];
   warehouseHistory.current=[];
   setWarehouseMenu('');
-  setEmployeeWorkspace(null);
+  if(selectedRole?.id!=='home-sales')setEmployeeWorkspace(null);
   setSelected(null);
   setForm(null);
   setAssistantWorkspace(null);
@@ -338,6 +342,9 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
   let entry=navigationHistory.current.pop();
   while(entry&&entry.section!=="home"&&!visibleSections.some(s=>s.key===entry?.section)&&!(identity?.isAdmin&&entry.section==="users"||(identity?.isAdmin||roleId)&&entry.section==="role-testing"))entry=navigationHistory.current.pop();
   if(entry){
+   if(roleId==='home-sales'&&(entry.section==='home'||entry.section==='role-testing'&&!entry.target)){
+    resetPageNavigation('role-testing',roleId);return;
+   }
    if(entry.hospital&&entry.hospital.scope===hospitalManagerScope)setHospitalCartableRestore(entry.hospital);
    resetPageNavigation(entry.section,entry.target);
    return;

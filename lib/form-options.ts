@@ -900,7 +900,7 @@ export const toolOptions:Record<string,Record<string,Record<string,string>>>={
    "letter": "نامه"
   },
   "kind": {
-   "representative": "نماینده",
+   "representative": "نماینده فروش",
    "reseller": "عامل فروش",
    "branch": "شعبه",
    "end_customer": "مصرف‌کننده نهایی",
@@ -1496,7 +1496,7 @@ for(const name of ['create_user','create_password_user','update_user','update_pa
 toolOptions.sales_bank_apply={mode:{terminal:'اتصال پوز به خریدار',import:'ورود اکسل بانک',archive_pos:'بایگانی اکسل پوز',reconcile:'تطبیق وصول و تخصیص بدهی',reverse:'برگشت وصول متصل به بانک'}};
 toolOptions.confirm_pricing_cost_basis={method:{standard:'استاندارد محاسبه‌شده',documented:'بهای تمام‌شدهٔ مستند'}};
 toolOptions.save_pricing_profit_policy={scope:{product:'محصول',group:'گروه محصول'}};
-toolOptions.approve_pricing_proposal={kind:{representative:'نماینده',reseller:'عامل فروش',branch:'شعبه',end_customer:'مصرف‌کننده'}};
+toolOptions.approve_pricing_proposal={kind:{representative:'نماینده فروش',reseller:'عامل فروش',branch:'شعبه',end_customer:'مصرف‌کننده'}};
 
 toolOptions.sales_apply.serviceDomain={home:'خدمات خانگی',hospital:'خدمات بیمارستانی'};
 toolOptions.get_representative_locations={workspace:{sales:'نمایندگی فروش',home:'خدمات خانگی',hospital:'خدمات بیمارستانی'},domain:{home:'خدمات خانگی',hospital:'خدمات بیمارستانی'}};
@@ -1749,7 +1749,7 @@ toolOptions["upload_personnel_file"]={...toolOptions["upload_personnel_file"],
 };
 toolOptions["upload_sales_resource"]={...toolOptions["upload_sales_resource"],
 "category":{...toolOptions["upload_sales_resource"]?.["category"],"catalog":"کاتالوگ","promotion":"محتوای معرفی و تبلیغ","training":"آموزش"},
-"audience":{...toolOptions["upload_sales_resource"]?.["audience"],"all":"همه","representative":"نماینده","reseller":"عامل فروش"},
+"audience":{...toolOptions["upload_sales_resource"]?.["audience"],"all":"همه","representative":"نماینده فروش","reseller":"عامل فروش"},
 };
 toolOptions["record_sales_call"]={...toolOptions["record_sales_call"],
 "callKind":{...toolOptions["record_sales_call"]?.["callKind"],"incoming":"ورودی","partner":"همکار تجاری","outreach":"تماس با مشتری جدید"},

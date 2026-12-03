@@ -5,14 +5,15 @@ async function stationWindow(message, sender) {
   if (page.origin !== 'https://newcrm.nafasyar.com' ||
       !['/attendance-station/', '/attendance-station/index.html'].includes(page.pathname) ||
       sender.frameId !== 0 || !sender.documentId || !tab?.active) return false;
-  if (message.action === 'available') return true;
-  if (!/^[a-f0-9-]{36}$/.test(message.cycle)) return false;
   const key = 'wake:' + tab.windowId;
   const current = await chrome.windows.get(tab.windowId, {populate: true});
   if (current.tabs?.length !== 1 || current.tabs[0].id !== tab.id) return false;
+  if (message.action === 'available') return true;
+  if (!/^[a-f0-9-]{36}$/.test(message.cycle)) return false;
   if (message.action === 'restore' && current.state === 'minimized') {
     await chrome.storage.session.set({[key]: {cycle: message.cycle, doc: sender.documentId}});
-    await chrome.windows.update(tab.windowId, {state: 'normal', focused: true});
+    await chrome.windows.update(tab.windowId, {state: 'normal'});
+    await chrome.windows.update(tab.windowId, {focused: true});
     return true;
   }
   if (message.action === 'finish') {

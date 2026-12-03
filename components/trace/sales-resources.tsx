@@ -7,7 +7,7 @@ import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/u
 const endpoint='/api/sales/resources';
 export const salesResourcesTitle='فایل‌های فروش و آموزش';
 const categories={catalog:'کاتالوگ',promotion:'تبلیغات',training:'آموزش'};
-const audiences={all:'همهٔ نماینده‌ها و عامل‌ها',representative:'نماینده‌ها',reseller:'عامل‌های فروش'};
+const audiences={all:'همهٔ نماینده‌ها و عامل‌ها',representative:'نمایندگان فروش',reseller:'عامل‌های فروش'};
 type SalesResource={id:string;revision:number;title:string;category:keyof typeof categories;audience:keyof typeof audiences;filename:string};
 type Library={manage:boolean;files:SalesResource[]};
 

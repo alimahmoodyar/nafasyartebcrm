@@ -1,6 +1,7 @@
 // Presentation metadata for open-object MCP contracts. Domain handlers remain the source of validation.
 // A space-separated list names fields, never default values or fabricated evidence.
 import {maxSalesPaymentDays} from './sales-payment-terms';
+import {partnerKinds} from './sales-network-contract';
 export const operationDataFields:Record<string,Record<string,string>>={
  sales_bank_apply:{terminal:'terminalId revision serial terminalCode provider accountId agentId handedDay validFrom validTo active notes',import:'accountId coverageFrom coverageTo emptyStatement filename contentBase64 sheet mapping rows',archive_pos:'accountId coverageFrom coverageTo emptyStatement filename contentBase64 sheet rows',reconcile:'rowIds',reverse:'rowId revision reason'},
  routine_production_apply:{plan:'routeId method count memberIds day days start end qcMemberId previewKey notes',start:'jobId revision count notes',cancel_job:'jobId revision notes',policy:'effective restMinutes setupMinutes lowerPercent upperPercent notes',route:'targetKind productId materialId steps notes',product_version:'productId design firmware effectiveFrom notes',lot:'routeId title count notes',assign:'lotId revision memberId memberIds day start end stage count rework notes',adjust:'jobId revision leaveMinutes downtimeMinutes setupMinutes overtimeApproved notes',output:'jobId revision good scrap reworkCount overtime overtimeReference allocations varianceReason notes',close:'jobId revision actualMinutes overtimeMinutes overtimeReference notes',reason:'jobId revision notes',review:'jobId revision notes',quality:'lotId revision good scrap reworkCount reference warehouseId notes',cost:'lotId revision rates overhead basis reference notes'},
@@ -24,7 +25,7 @@ export function operationDataSchema(tool:string,mode:string):any|undefined{
    p.productPrices={type:'array',title:'کالاها و قیمت پایه الگو',minItems:1,maxItems:100,items:{type:'object',properties:{productId:{type:'string',title:'کالا'},unitPrice:{type:'string',format:'money',title:'قیمت پایه هر واحد پیش از تخفیف',pattern:'^[1-9][0-9]{0,17}$'}},required:['productId','unitPrice']}};
    schema.required=['productPrices'];
   }else schema.required=mode==='assign'?['agentId','revision','ownerId']:['notes'];
-  choose('kind',['template','partner'].includes(mode)?{representative:'نماینده خریدار',reseller:'عامل خریدار',branch:'شعبه امانی',end_customer:'مصرف‌کننده نهایی',...(mode==='partner'?{referrer:'عامل معرف / پورسانتی'}:{})}:{training:'آموزش',marketing:'بازاریابی',support:'پشتیبانی',complaint:'شکایت',development:'درخواست توسعه'});
+  choose('kind',['template','partner'].includes(mode)?{representative:partnerKinds.representative,reseller:'عامل خریدار',branch:'شعبه امانی',end_customer:'مصرف‌کننده نهایی',...(mode==='partner'?{referrer:'عامل معرف / پورسانتی'}:{})}:{training:'آموزش',marketing:'بازاریابی',support:'پشتیبانی',complaint:'شکایت',development:'درخواست توسعه'});
   choose('channel',{call:'تماس تلفنی',visit:'مراجعه حضوری',meeting:'جلسه',message:'پیام'});
   choose('state',{open:'باز',closed:'بسته‌شده'});
  }

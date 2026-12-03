@@ -4,7 +4,7 @@ const operations=new Map();
 const hook=init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]};
 const useRef=init=>{const i=cursor++;return slots[i]??={current:init}};
 const useEffect=(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((d,j)=>d!==old[j])){slots[i]=deps;pendingEffects.push(fn)}};
-const jsx=(type,props)=>({type,props}),contract={partnerKinds:{representative:'نماینده خریدار',reseller:'عامل فروش',branch:'شعبه',end_customer:'مصرف‌کننده نهایی',referrer:'عامل معرف'}};
+const jsx=(type,props)=>({type,props}),contract={partnerKinds:{representative:'نماینده فروش',reseller:'عامل فروش',branch:'شعبه',end_customer:'مصرف‌کننده نهایی',referrer:'عامل معرف'}};
 const compile=(file,require,globals={})=>{const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require,...globals});return exports;};
 const buyerSearch=compile('lib/buyer-search.ts',()=>{}),assignments=compile('lib/sales-buyer-assignments.ts',n=>n.includes('buyer-search')?buyerSearch:contract);
 const fetch=async(url,options)=>{if(options?.method==='POST'){

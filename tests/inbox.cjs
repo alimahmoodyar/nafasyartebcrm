@@ -322,6 +322,30 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.deepEqual(followup.messages.find(m=>m.id==='inbox-upload:'+quotedFileId).replyTo,actualQuote);
  console.log('PASS specific direct replies: stored excerpt, closed conversation reference, attachment retry, and exact participant privacy.');
 
+
+ for(let i=0;i<30;i++)user('zz-contact-'+i);
+ const initialContacts=(await get(a,'','&view=directory&channel=direct&page=first')).data;
+ assert.equal(initialContacts.people.length,24);
+ assert.equal(initialContacts.hasMore,true);
+ assert.ok(!initialContacts.people.some(p=>p.id===a.userId));
+ const allContacts=(await get(a,'','&view=directory&channel=direct')).data.people;
+ assert.ok(allContacts.length>initialContacts.people.length);
+ for(let i=0;i<25;i++){
+  const file='page-file-'+i;
+  seed(file,'inbox_file',{thread:sharedId,filename:file+'.png'});
+  seed('inbox-upload:'+file,'inbox_message',{thread:sharedId,mode:'attachment',author:'alice'});
+ }
+ const recentPage=(await get(a,sharedId,'&channel=direct&page=recent')).data;
+ assert.equal(recentPage.messages.length,20);
+ assert.equal(recentPage.nextOffset,20);
+ const olderPage=(await get(a,sharedId,'&channel=direct&page=recent&offset=20')).data;
+ assert.ok(olderPage.messages.length>0);
+ assert.ok(olderPage.messages.every(m=>!recentPage.messages.some(n=>n.id===m.id)));
+ for(const page of [recentPage,olderPage]){
+  const attachments=page.messages.filter(m=>m.mode==='attachment').map(m=>m.id.slice('inbox-upload:'.length)).sort();
+  assert.deepEqual(page.files.map(f=>f.id).sort(),attachments);
+ }
+ console.log('PASS staged contact directory, recent messages, older page and page-specific attachments.');
  sql.exec("UPDATE reset_control SET phase='maintenance'");
  const frozenId=crypto.randomUUID();
  try{

@@ -1,6 +1,6 @@
 import {staffInitialCredentials} from '@/lib/staff-account';
 import {accountPersonnelLink,personnelAccountLinkPlan} from '@/lib/personnel-account-link';
-import {StaffHistoryDependency,testStaffCleanup,testStaffWasCleaned} from '@/lib/test-staff-cleanup';
+import {StaffHistoryDependency,testSalesRepCleanup,testStaffCleanup,testStaffWasCleaned} from '@/lib/test-staff-cleanup';
 import {hrRows} from '@/lib/personnel';
 import {personnelBaseApproved} from '@/lib/personnel-documents';
 import {requiredPersonnel} from '@/lib/personnel-employment';
@@ -132,7 +132,7 @@ export async function GET() {
     await memberContactAdminContext(actor);
     const personnelRows=await hrRows();
     const result=await storage().prepare("SELECT m.*,a.username FROM app_members m LEFT JOIN password_accounts a ON a.member_id=m.id WHERE m.status!='deleted' ORDER BY m.created DESC").all();
-    const deletedRows=(await storage().prepare("SELECT m.*,EXISTS(SELECT 1 FROM access_audit a WHERE a.target=m.id AND a.action='cleanup_test_staff') AS testCleaned FROM app_members m WHERE status='deleted' ORDER BY updated DESC,id").all()).results;
+    const deletedRows=(await storage().prepare("SELECT m.*,EXISTS(SELECT 1 FROM access_audit a WHERE a.target=m.id AND a.action IN ('cleanup_test_staff','cleanup_test_sales_rep')) AS testCleaned FROM app_members m WHERE status='deleted' ORDER BY updated DESC,id").all()).results;
     const deletedMembers=await Promise.all(deletedRows.map(async(row:any)=>{const identity=await archivedIdentity(row);return {id:row.id,name:row.name,unit:row.unit,status:'deleted',revision:row.revision,deletedAt:row.updated,localAccount:identity.localAccount,username:identity.username,email:identity.email,permissions:storedAccessPermissions(row.permissions),testCleaned:!!row.testCleaned};}));
     const warehouses=await materialWarehouses();
     const contacts=await memberContactsForAccounts(result.results.map((row:any)=>row.id));
@@ -273,12 +273,13 @@ export async function DELETE(request:Request) {
     if(!old)throw new AccessError('حساب یافت نشد.',404);
     if(await protectedAccount(old,actor))throw new AccessError('حساب مدیر اصلی یا حساب جاری قابل حذف نیست.',403);
     const keepHistory=body.mode==='archive_test_staff';
-    cleanup=body.mode==='cleanup_test_staff'||keepHistory;
+    const salesRepCleanup=body.mode==='cleanup_test_sales_rep';
+    cleanup=salesRepCleanup||body.mode==='cleanup_test_staff'||keepHistory;
     if(cleanup&&body.accountName!==old.name)return conflict();
     if(cleanup&&old.status==='deleted'&&await testStaffWasCleaned(db,old.id))return Response.json({deleted:true,testCleaned:true,id:old.id});
     if(cleanup&&old.revision!==body.revision)return conflict();
     const now=new Date().toISOString();
-    const cleanupStatements=cleanup?await testStaffCleanup(db,old,old.status==='deleted'?(await archivedIdentity(old)).subject:old.subject,actor.userId,now,keepHistory):[];
+    const cleanupStatements=salesRepCleanup?await testSalesRepCleanup(db,old,actor.userId,now):cleanup?await testStaffCleanup(db,old,old.status==='deleted'?(await archivedIdentity(old)).subject:old.subject,actor.userId,now,keepHistory):[];
     if(cleanup&&old.status==='deleted'){
       await db.batch([...cleanupStatements,db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=? AND revision=?').bind(now,old.id,old.revision)]);
       return Response.json({deleted:true,testCleaned:true,id:old.id});
