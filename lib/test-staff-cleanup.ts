@@ -85,16 +85,35 @@ export async function testSalesRepCleanup(db:D1Database,member:any,actor:string,
  const guard=`EXISTS(SELECT 1 FROM app_members WHERE id=? AND revision=? AND status=?)
   AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='sales_agent')
   AND NOT EXISTS(SELECT 1 FROM app_members WHERE id<>? AND status<>'deleted' AND
-   (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?))
-  AND NOT EXISTS(SELECT 1 FROM flow_entities f WHERE f.id<>? AND
-   (f.type LIKE 'sales_%' OR f.type LIKE 'service_%' OR f.type IN ('hr_employee','agency_contract','representative_identity'))
-   AND EXISTS(SELECT 1 FROM json_tree(f.data) j WHERE j.type='text' AND j.value IN (?,?)))`;
- const args=[member.id,member.revision,member.status,agent,member.id,agent,agent,agent,agent,member.id];
+   (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?))`;
+ const args=[member.id,member.revision,member.status,agent,member.id,agent,agent];
  if(!(await db.prepare('SELECT 1 WHERE '+guard).bind(...args).first()))
-  throw new AccessError('پروندهٔ فروش پیدا نشد یا حساب دیگری، سفارش، قرارداد یا سابقهٔ کاری به آن وصل است.',409);
+  throw new AccessError('پروندهٔ فروش پیدا نشد یا حساب فعال دیگری به آن وصل است.',409);
  const id=crypto.randomUUID();
+ // Follow ownership links only. Shared reports may mention several agents.
+ const owned=`WITH RECURSIVE owned(id) AS (
+  VALUES(?) UNION
+  SELECT f.id FROM owned parent JOIN flow_entities f
+   ON f.type IN ('sales_order','sales_contract','sales_invoice','sales_payment','sales_proforma_document',
+     'sales_alert','sales_contact','sales_lead','sales_lead_activity','sales_rep_application','sales_file',
+     'sales_case','sales_return','sales_custody_item','sales_opening','sales_reward','sales_commission_settlement',
+     'agency_contract','sale','sales_return_line','sales_allocation','sales_lead_task','representative_identity_file')
+   AND parent.id IN (f.data->>'$.agentId',f.data->>'$.salesAgentId',f.data->>'$.representativeId',
+     f.data->>'$.orderId',f.data->>'$.salesOrderId',f.data->>'$.contractId',f.data->>'$.invoiceId',
+     f.data->>'$.leadId',f.data->>'$.sourceId',f.data->>'$.returnId',f.data->>'$.saleId')
+ ) SELECT json_group_array(id) FROM owned`;
+ const targets="SELECT value FROM inventory_operations op,json_each(op.payload,'$.records') WHERE op.id=?";
+ const task=`(data->>'$.salesAgentId'=? OR data->>'$.sourceId' IN (${targets}) OR data->>'$.salesAlertId' IN (${targets}))`;
  return [
-  db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'cleanup_test_sales_rep',?,?,?,CASE WHEN "+guard+" THEN 1 ELSE 0 END)").bind(id,JSON.stringify({agentId:agent,memberId:member.id}),actor,now,...args),
+  db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'cleanup_test_sales_rep',
+   json_object('agentId',?,'memberId',?,'records',json((${owned}))),?,?,CASE WHEN ${guard} THEN 1 ELSE 0 END)`).bind(id,agent,member.id,agent,actor,now,...args),
+  db.prepare(`UPDATE duty_notices SET read_at=? WHERE read_at IS NULL AND task_id IN (SELECT id FROM duty_runs WHERE ${task})`).bind(now,agent,id,id),
+  db.prepare(`UPDATE duty_runs SET state='cancelled',revision=revision+1,updated=? WHERE state NOT IN ('completed','cancelled') AND ${task}`).bind(now,agent,id,id),
+  db.prepare(`UPDATE flow_entities SET data=json_set(data,'$.state','finished','$.saleId',NULL),revision=revision+1,updated=?
+   WHERE type='build' AND data->>'$.state'='reserved' AND data->>'$.saleId' IN
+   (SELECT id FROM flow_entities WHERE type='sale' AND id IN (${targets}))
+   AND EXISTS(SELECT 1 FROM inventory_balances b WHERE b.item_id=flow_entities.id AND b.warehouse='finished' AND b.quantity=1000)`).bind(now,id),
+  db.prepare(`UPDATE flow_entities SET type='test_archive_'||type,revision=revision+1,updated=? WHERE id<>? AND id IN (${targets})`).bind(now,agent,id),
   db.prepare("UPDATE flow_entities SET type='sales_agent_test_archive',data=json_set(data,'$.active',json('false')),revision=revision+1,updated=? WHERE id=? AND type='sales_agent'").bind(now,agent),
   db.prepare("UPDATE flow_entities SET id='archived:'||?||':'||id,type='representative_party_archive',revision=revision+1,updated=? WHERE type='representative_party_scope' AND id LIKE '%:sales' AND json_extract(data,'$.agentId')=?").bind(id,now,agent),
   db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'cleanup_test_sales_rep',?,?)").bind(id,actor,member.id,JSON.stringify({agentId:agent}),now)

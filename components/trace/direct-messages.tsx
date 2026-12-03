@@ -9,8 +9,8 @@ import {ConversationAttachments} from './conversation-attachments';
 import './direct-message-reply.css';
 
 type Contact={id:string;name:string;active:boolean;positions?:string[];avatarUrl?:string|null};
-type Thread={id:string;title:string;kind:string;recipientType:string;sender:string;senderName:string;recipientId:string;recipientName:string;isSender:boolean;state:string;updated:string;revision:number;peerReadRevision?:number;unread:boolean;lastMessage?:string;link?:unknown};
-type Message={id:string;author:string;authorName?:string;created:string;body:string;mode:string;sentRevision?:number;replyTo?:InboxReplyQuote};
+type Thread={contentVersion?:string;id:string;title:string;kind:string;recipientType:string;sender:string;senderName:string;recipientId:string;recipientName:string;isSender:boolean;state:string;updated:string;revision:number;peerReadRevision?:number;unread:boolean;lastMessage?:string;link?:unknown};
+type Message={messageRevision?:number;editedAt?:string;id:string;author:string;authorName?:string;created:string;body:string;mode:string;sentRevision?:number;replyTo?:InboxReplyQuote};
 type SendPayload={id:string;body:string;expectedMailbox:string;replyToMessageId?:string} & (
  {mode:'reply';threadId:string;revision:number}|{mode:'create';recipientId:string;recipientType:'person';kind:'message';priority:'normal';title:string});
 type Outgoing={payload:SendPayload;recipient:string;created:string;quote:InboxReplyQuote|null;status:'sending'|'sent'|'failed';error?:string;conflict?:boolean};
@@ -101,6 +101,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  const [box,setBox]=useState<Mailbox|null>(null),[directory,setDirectory]=useState<Contact[]>([]),[contactId,setContactId]=useState(''),[query,setQuery]=useState(''),[body,setBody]=useState(''),[details,setDetails]=useState<Conversation[]>([]),[limit,setLimit]=useState(2),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [fullDirectory,setFullDirectory]=useState(false),[moreContacts,setMoreContacts]=useState(false),[contactLimit,setContactLimit]=useState(24);
  const [listError,setListError]=useState(''),[peopleError,setPeopleError]=useState(''),[threadError,setThreadError]=useState('');
+ const [change,setChange]=useState<{id:string;revision:number;body:string;remove:boolean}|null>(null);
  const [retryVersion,setRetryVersion]=useState(0);
  const [voiceActive,setVoiceActive]=useState(false),[messageQuery,setMessageQuery]=useState(''),[showSearch,setShowSearch]=useState(false);
  const [outgoing,setOutgoing]=useState<Outgoing[]>([]);
@@ -129,7 +130,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
  }
  const threads=grouped.get(contactId)||[], visible=threads.slice(0,limit);
  const visibleById=new Map(visible.map(t=>[t.id,t]));
- const signature=JSON.stringify(visible.map(t=>[t.id,t.revision]));
+ const signature=JSON.stringify(visible.map(t=>[t.id,t.revision,t.contentVersion]));
  const legacyMailbox=visible.some(t=>t.peerReadRevision===undefined)?box:null;
  const terms=searchKey(query).split(/\s+/).filter(Boolean);
  const ordered=[...contacts.values()].filter(contact=>{
@@ -217,7 +218,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   const key=(id:string)=>JSON.stringify([me,id]);
   const current=new Map(detailCache.current.filter(d=>d.me===me).map(d=>[d.thread.id,d]));
   const cached=(t:Thread)=>current.get(t.id)||recent.current.get(key(t.id));
-  const pending=visible.filter(t=>legacyMailbox||cached(t)?.thread.revision!==t.revision);
+  const pending=visible.filter(t=>legacyMailbox||cached(t)?.thread.revision!==t.revision||cached(t)?.thread.contentVersion!==t.contentVersion);
   const known=visible.flatMap(t=>cached(t)||[]);
   setDetails(known);setLoading(pending.length>0);setThreadError('');
   if(!pending.length)return;
@@ -230,7 +231,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    setDetails(previous=>{
     const old=previous.find(d=>d.me===me&&d.thread.id===t.id);
     let value=next;
-    if(old&&old.messages.length>20){
+    if(old&&old.thread.contentVersion===next.thread.contentVersion&&old.messages.length>20){
      const merged=new Map([...old.messages,...next.messages].map(m=>[m.id,m]));
      value={...next,files:[...new Map([...old.files,...next.files].map(f=>[f.id,f])).values()],messages:[...merged.values()],nextOffset:old.nextOffset===null?null:old.nextOffset+Math.max(0,next.thread.revision-old.thread.revision)};
     }
@@ -274,6 +275,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   return()=>observer.disconnect();
  },[details,contactId,box,messageQuery,archiveOpen]);
  function select(id:string){
+  setChange(null);
   if(contactRef.current===id)return;
   if(id&&!history&&!contacts.get(id)?.active)setFullDirectory(true);
   contactRef.current=id;setThreadError('');setArchiveOpen(false);
@@ -397,7 +399,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    if(contactRef.current!==selected)return;
    setDetails(previous=>previous.map(d=>{
     const page=pages.find(p=>p.thread.id===d.thread.id);
-    if(!page)return d;
+    if(!page||page.thread.contentVersion!==d.thread.contentVersion)return d;
     return {...d,files:[...new Map([...page.files,...d.files].map(f=>[f.id,f])).values()],messages:[...new Map([...page.messages,...d.messages].map(m=>[m.id,m])).values()],nextOffset:page.nextOffset};
    }));
    if(threads.length>limit)setLimit(limit+8);
@@ -456,6 +458,13 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
        return <div data-pair-row={JSON.stringify(m.id)} key={m.id} className={'direct-chat-row'+(own?' own':'')}>
         {(!i||formatDate(shownTimeline[i-1].m.created)!==day)&&<time className="direct-chat-day">{day}</time>}
         <article data-read-thread={!own&&m.id===d.messages.at(-1)?.id?d.thread.id:undefined} className={'inbox-message'+(own?' own':'')}>
+         {change?.id===m.id&&!read&&<form onSubmit={event=>{event.preventDefault();void act(async()=>{
+          await request('/api/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:change.remove?'delete_message':'edit_message',id:crypto.randomUUID(),threadId:d.thread.id,messageId:m.id,messageRevision:change.revision,body:change.remove?undefined:change.body,expectedMailbox:d.me})});setChange(null);
+         })}}>
+          {change.remove?<p>این پیام برای هر دو نفر حذف شود؟</p>:<textarea aria-label="متن ویرایش‌شده" autoFocus maxLength={12000} value={change.body} onChange={e=>setChange({...change,body:e.target.value})}/>}
+          <button type="submit" disabled={busy||(!change.remove&&!change.body.trim())}>{change.remove?'تأیید حذف':'ذخیره'}</button>
+          <button type="button" disabled={busy} onClick={()=>setChange(null)}>انصراف</button>
+         </form>}
          {m.replyTo&&<ReplyExcerpt quote={m.replyTo}/>}
          {file?<div className="direct-chat-file">{(file.purpose==='voice'||file.audioMime)?<>
           {file.purpose!=='voice'&&<strong dir="auto">{file.filename}</strong>}
@@ -469,6 +478,11 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
          </>:<a href={fileUrl}><FileText size={28}/><span>{file.filename}{file.byteSize&&<small>{Math.ceil(file.byteSize/1024).toLocaleString('fa-IR')} کیلوبایت</small>}</span></a>}</div>:<p>{m.body}</p>}
          <div className="direct-reply-message-meta">
           <small><time dateTime={m.created}>{clock.format(new Date(m.created))}</time>{own&&<MessageReceipt state={read?'read':'sent'}/>}</small>
+          {m.editedAt&&m.mode!=='deleted'&&<small>ویرایش‌شده</small>}
+          {own&&!history&&!read&&m.sentRevision&&m.messageRevision&&inboxQuotableThread(d.thread)&&['create','reply','attachment'].includes(m.mode)&&change?.id!==m.id&&<>
+           {m.mode!=='attachment'&&<button type="button" disabled={busy} onClick={()=>setChange({id:m.id,revision:m.messageRevision!,body:m.body,remove:false})}>ویرایش</button>}
+           <button type="button" disabled={busy} onClick={()=>setChange({id:m.id,revision:m.messageRevision!,body:'',remove:true})}>حذف</button>
+          </>}
           {canReply&&<button type="button" className="direct-reply-button" aria-label="پاسخ به این پیام" title="پاسخ به این پیام" disabled={busy||voiceActive} onClick={()=>chooseReply(m,d.thread)}><Reply size={16} aria-hidden="true"/></button>}
          </div>
         </article>

@@ -168,9 +168,9 @@ export function UsersPanel({owner}: {owner: Session}) {
   </Dialog>
   <AlertDialog open={!!deleteTarget} onOpenChange={v=>{if(!v&&!deleting)setDeleteTarget(null);}}>
       <AlertDialogContent dir="rtl"><AlertDialogTitle>حذف حساب «{deleteTarget?.name}»؟</AlertDialogTitle>
-        <AlertDialogDescription>{cleanupTest&&salesRepCleanup?'حساب ورود و پروندهٔ آزمایشی نماینده فروش بایگانی می‌شوند.':cleanupTest?'حساب آزمایشی و پروندهٔ متصل بایگانی می‌شوند و پرونده از فهرست اداری برداشته می‌شود.':'ورود این کاربر قطع و حساب از فهرست حذف می‌شود. پرونده پرسنلی و سوابق کاری حفظ می‌شوند.'}</AlertDialogDescription>
+        <AlertDialogDescription>{cleanupTest&&salesRepCleanup?'حساب، پروندهٔ نماینده و سوابق فروش وابسته بایگانی می‌شوند و کارهای باز مربوط به آن‌ها لغو می‌شوند.':cleanupTest?'حساب آزمایشی و پروندهٔ متصل بایگانی می‌شوند و پرونده از فهرست اداری برداشته می‌شود.':'ورود این کاربر قطع و حساب از فهرست حذف می‌شود. پرونده پرسنلی و سوابق کاری حفظ می‌شوند.'}</AlertDialogDescription>
         <p dir="ltr" className="subtle">{deleteTarget?.username||deleteTarget?.email}</p>
-        {deleteTarget?.status!=='deleted'&&<label className="tools"><input type="checkbox" checked={cleanupTest} disabled={deleting} onChange={e=>{setCleanupTest(e.target.checked);setDeleteError('');}}/>{salesRepCleanup?'این نماینده آزمایشی است. پروندهٔ فروش را هم بایگانی کن.':'این حساب آزمایشی است. پروندهٔ متصل را هم از فهرست اداری بردار.'}</label>}
+        {deleteTarget?.status!=='deleted'&&<label className="tools"><input type="checkbox" checked={cleanupTest} disabled={deleting} onChange={e=>{setCleanupTest(e.target.checked);setDeleteError('');}}/>{salesRepCleanup?'تأیید می‌کنم این نماینده و سوابق فروش وابسته به آن آزمایشی هستند. همه را بایگانی کن.':'این حساب آزمایشی است. پروندهٔ متصل را هم از فهرست اداری بردار.'}</label>}
         {cleanupTest&&salesRepCleanup&&<p className="notice">پس از پاک‌سازی، کارشناس فروش می‌تواند نماینده را دوباره ثبت کند.</p>}
         {cleanupTest&&!salesRepCleanup&&!(deleteError&&historyBlock)&&<p className="notice">برای حساب آزمایشی کارکنان، ابتدا سوابق متصل بررسی می‌شوند. اگر سابقه‌ای پیدا شود، می‌توانید بایگانی با حفظ سوابق را تأیید کنید.</p>}
         {deleteError&&<p className="notice error" role="alert">{deleteError}</p>}

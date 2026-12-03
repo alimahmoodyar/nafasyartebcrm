@@ -4,7 +4,7 @@ import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
 import {taskRequired as required,taskText as text,validDay} from '@/lib/duties';
 import {requireInboxAccess,prepareInboxCreate,inboxCreateGuards,inboxAccess,inboxAssistantExecution,inboxClosed,inboxDecode,inboxDirectory,inboxContactAvatar,inboxMailbox,checkInboxMailbox,inboxLink,directInboxList,unreadDirectMessages,inboxList,inboxState,inboxView} from '@/lib/inbox';
-import {inboxModes,inboxStates,inboxHelp} from '@/lib/inbox-contract';
+import {inboxReplyExcerpt,inboxQuotableThread,inboxModes,inboxStates,inboxHelp} from '@/lib/inbox-contract';
 import {inboxReplyGuards,prepareInboxReply} from '@/lib/inbox-reply';
 const json=(x:unknown)=>Response.json(x,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
@@ -21,7 +21,7 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
   const t=await inboxAccess(id,u),offset=Math.max(0,Math.min(10000,Number(q.get('offset'))||0));
   const recentPage=!!u.inboxChannel&&q.get('page')==='recent';
   const pageSize=recentPage?20:50;
-  const messageQuery="SELECT id,created,data FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?";
+  const messageQuery="SELECT id,created,data,revision FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?";
   const fileQuery="SELECT id,data FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=?";
   const attachments=recentPage
    ?db.prepare(fileQuery+" AND id IN (SELECT substr(id,14) FROM ("+messageQuery+") WHERE id LIKE 'inbox-upload:%')").bind(id,id,pageSize,offset)
@@ -33,7 +33,7 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
    inboxView(t),peer?inboxState(id,peer):null,inboxLink(u,t.data.link).catch(()=>null)
   ]);
   const messages=messagePage.results,files=fileRows.results.map((r:any)=>{const d=JSON.parse(r.data);delete d.objectKey;return {id:r.id,...d};});
-  return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,pageSize).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data)})),nextOffset:messages.length>pageSize?offset+pageSize:null,link,files});
+  return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,pageSize).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data),messageRevision:r.revision})),nextOffset:messages.length>pageSize?offset+pageSize:null,link,files});
  }
  const mailbox=await inboxMailbox(u);
  if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,count:await unreadDirectMessages(mailbox.id)});
@@ -43,15 +43,37 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
  const d=direct?{threads:direct.threads,limited:direct.limited}:await inboxList(u);
  const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت صندوق ممکن نشد؛ دوباره تلاش کنید.'},{status:503})}}
-export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();if(!/^[a-f0-9-]{36}$/i.test(id)||!inboxModes[mode])fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);
+export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();const changing=mode==='edit_message'||mode==='delete_message';if(!/^[a-f0-9-]{36}$/i.test(id)||!(changing?u.inboxChannel==='direct':inboxModes[mode]))fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);
  if(u.inboxChannel==='history'&&mode!=='read')fail('سوابق صندوق نقش فقط برای مشاهده در دسترس است.',403);
- if(u.inboxChannel==='direct'&&(!['create','read','reply'].includes(mode)||mode==='create'&&(b.kind!=='message'||b.recipientType!=='person'||b.link?.id)))fail('این بخش برای پیام مستقیم به اشخاص است.',400);
+ if(u.inboxChannel==='direct'&&!changing&&(!['create','read','reply'].includes(mode)||mode==='create'&&(b.kind!=='message'||b.recipientType!=='person'||b.link?.id)))fail('این بخش برای پیام مستقیم به اشخاص است.',400);
  if(b.replyToMessageId!==undefined&&mode!=='reply'&&mode!=='create')fail('برای پاسخ به پیام، عملیات ارسال را انتخاب کنید.');
  const viaAssistant=inboxAssistantExecution.getStore()===true;if(mailbox.profileTitle&&viaAssistant&&b.expectedMailbox!==me)fail('پیام را در صندوق همین پروفایل دوباره آماده کنید.',409);
  const signature=JSON.stringify(mailbox.profileTitle?{mailbox:me,operation:b}:b);let t:any=null;if(mode!=='create')t=await inboxAccess(required(b.threadId,200),u);const previous:any=await db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(id).first();if(previous){if(previous.actor!==u.userId||previous.payload!==signature)fail('شناسه عملیات تکراری است.',409);return json({saved:true,repeated:true,threadId:t?.id||id});}
  const statements:D1PreparedStatement[]=[],target=t?.id||id;let d:any=t?{...t.data}:null;let body=typeof b.body==='string'?text(b.body,12000):'';
  const guard=(sql:string,...args:any[])=>statements.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id));
- if(mode==='read'||mode==='snooze'){
+ if(changing){
+  if(!inboxQuotableThread(d)||![d.sender,d.recipientId].includes(me)||d.sender===d.recipientId)fail('فقط پیام مستقیم خودتان قابل تغییر است.',403);
+  const messageId=required(b.messageId,200),other=d.sender===me?d.recipientId:d.sender;
+  const row=await db.prepare("SELECT data,revision FROM flow_entities WHERE id=? AND type='inbox_message' AND data->>'$.thread'=?").bind(messageId,target).first<{data:string;revision:number}>();
+  if(!row)throw new AccessError('پیام پیدا نشد.',404);
+  const m=JSON.parse(row.data),removing=mode==='delete_message';
+  if(m.author!==me)fail('فقط فرستنده می‌تواند پیام را تغییر دهد.',403);
+  if(!['create','reply',...(removing?['attachment']:[])].includes(m.mode)||!Number.isSafeInteger(m.sentRevision)||m.sentRevision<1||row.revision!==b.messageRevision)fail('این نسخهٔ پیام قابل تغییر نیست.',409);
+  const peerState='inbox-state:'+target+':'+other;
+  if((await inboxState(target,other)).readRevision>=m.sentRevision)fail('گیرنده این پیام را خوانده است.',409);
+  guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?) AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?) AND NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='inbox_state' AND data->>'$.readRevision'>=?)",messageId,row.revision,target,t.revision,peerState,m.sentRevision);
+  body=removing?'پیام حذف شد':required(b.body,12000);
+  if(removing&&m.mode==='attachment')statements.push(db.prepare("UPDATE flow_entities SET type='inbox_file_deleted',updated=?,revision=revision+1 WHERE type='inbox_file' AND id=? AND data->>'$.thread'=?").bind(now,messageId.slice('inbox-upload:'.length),target));
+  if(removing){m.mode='deleted';delete m.replyTo;}
+  else m.editedAt=now;
+  m.body=body;
+  statements.push(db.prepare('UPDATE flow_entities SET data=?,updated=?,revision=revision+1 WHERE id=?').bind(JSON.stringify(m),now,messageId));
+  // Invalidate cached conversations without counting an edit as another unread message.
+  statements.push(db.prepare(`UPDATE flow_entities SET data=json_set(data,'$.contentVersion',?) WHERE type='inbox_thread' AND
+   (id=? OR id IN (SELECT q.data->>'$.thread' FROM flow_entities q WHERE q.type='inbox_message' AND q.data->>'$.replyTo.messageId'=?))`).bind(id,target,messageId));
+  statements.push(db.prepare("UPDATE flow_entities SET data=json_set(data,'$.replyTo.excerpt',?),revision=revision+1 WHERE type='inbox_message' AND data->>'$.replyTo.messageId'=?").bind(inboxReplyExcerpt(body),messageId));
+  if(m.sentRevision===t.revision)statements.push(db.prepare("UPDATE flow_entities SET data=json_set(data,'$.lastMessage',?) WHERE id=?").bind(body.slice(0,160),target));
+ }else if(mode==='read'||mode==='snooze'){
   const s=await inboxState(target,me);if(mode==='read'){if(!Number.isInteger(b.revision)||b.revision<1||b.revision>t.revision)fail('نسخه پیام معتبر نیست.');s.readRevision=Math.max(s.readRevision||0,b.revision);}else{s.snoozeUntil=due(b.until);if(Date.parse(s.snoozeUntil)>Date.now()+7*86400000)fail('یادآوری حداکثر هفت روز بعد باشد.');}
   const sid='inbox-state:'+target+':'+me;statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_state',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=json_set(flow_entities.data,'$.readRevision',MAX(COALESCE(json_extract(flow_entities.data,'$.readRevision'),0),?),'$.snoozeUntil',?),revision=flow_entities.revision+1,updated=excluded.updated").bind(sid,JSON.stringify(s),now,now,s.readRevision||0,s.snoozeUntil||''));
  }else{
@@ -85,7 +107,7 @@ export async function POST(request:Request){try{checkOrigin(request);const u=awa
   const reply=await prepareInboxReply(db,u,d,b.replyToMessageId);
   statements.push(...inboxReplyGuards(db,id,target,reply));
   if(d.kind==='message'&&d.recipientType==='person')d.lastMessage=body.slice(0,160);
-  statements.push(t?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(d),now,target,t.revision):db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_thread',?,1,?,?)").bind(target,JSON.stringify(d),now,now));
+  statements.push(t?db.prepare("UPDATE flow_entities SET data=json_patch(?,json_object('contentVersion',data->>'$.contentVersion')),revision=revision+1,updated=? WHERE id=? AND revision=?").bind(JSON.stringify(d),now,target,t.revision):db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_thread',?,1,?,?)").bind(target,JSON.stringify(d),now,now));
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_message',?,1,?,?)").bind('inbox-msg:'+id,JSON.stringify({thread:target,body,mode,author:me,authorName:mailbox.name,viaAssistant,sentRevision:(t?.revision||0)+1,...(reply?{replyTo:reply.quote}:{})}),now,now));
   // The sender has seen this exact action; other participants stay unread.
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_state',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated").bind('inbox-state:'+target+':'+me,JSON.stringify({readRevision:(t?.revision||0)+1,snoozeUntil:''}),now,now));

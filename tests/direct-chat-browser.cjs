@@ -47,7 +47,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  }if(b.mode==='read'){thread.unread=false;(window as any).lastSeen=b.revision;}data={threadId:thread.id};}
  else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['کارشناس فروش']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
- else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:[...messages],nextOffset:null,peerReadRevision,files:uploadedPhotos};}
+ else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:messages.map(m=>({...m,messageRevision:1})),nextOffset:null,peerReadRevision,files:uploadedPhotos};}
  else data={me:'alice',threads:[{...thread,peerReadRevision},...(newThread?[{...newThread,peerReadRevision:0}]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 let mediaCalls=0;Object.defineProperty(navigator,'mediaDevices',{value:{async getUserMedia(options:any){if(options.audio!==true||options.video!==false)throw Error('wrong media request');mediaCalls++;const context=new AudioContext(),oscillator=context.createOscillator(),target=context.createMediaStreamDestination();oscillator.frequency.value=440;oscillator.connect(target);oscillator.start();target.stream.getAudioTracks()[0].addEventListener('ended',()=>{oscillator.stop();void context.close()},{once:true});return target.stream;}}});
 createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sleep=(ms=20)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<150;i++){const v=test();if(v)return v;await sleep(30);}throw Error('UI wait timed out')},check=(ok:any,msg:string)=>{if(!ok)throw Error(msg)},contact=()=>Array.from(document.querySelectorAll('button[data-pair-item]')).find((b:any)=>b.getAttribute('data-pair-item')==='["bob"]') as HTMLButtonElement,click=(q:string)=>{const b=document.querySelector(q) as HTMLButtonElement;if(!b)throw Error('Missing '+q);b.click();};
@@ -63,11 +63,15 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  releaseDetail!();await wait(()=>document.querySelector('[data-pair-row] p')&&[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
  check([...document.querySelectorAll('.inbox-message p')].filter(p=>p.textContent==='پیام آزمایشی رابط').length===1,'confirmed echo must be deduplicated');
  check(receipt()?.dataset.state==='sent','reading a previous revision must not turn a newer message blue');
+ const ownAction=(label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('[data-pair-row] article.own button')).find(button=>button.textContent===label);
+ (await wait(()=>ownAction('ویرایش'))).click();await wait(()=>document.querySelector('[aria-label="متن ویرایش‌شده"]'));ownAction('انصراف')!.click();
+ (await wait(()=>ownAction('حذف'))).click();await wait(()=>ownAction('تأیید حذف'));ownAction('انصراف')!.click();
  const countDetails=()=>calls.filter(c=>c.method==='GET'&&new URL(c.url).searchParams.has('thread')).length;
  const countDirectory=()=>calls.filter(c=>new URL(c.url).searchParams.get('view')==='directory').length;
  const previousDetails=countDetails(),previousDirectory=countDirectory();
  window.dispatchEvent(new Event('focus'));peerReadRevision=thread.revision;notifyPeer();
  await wait(()=>receipt()?.dataset.state==='read');
+ check(!ownAction('ویرایش')&&!ownAction('حذف'),'read messages have no edit or delete actions');
  check(countDetails()===previousDetails&&countDirectory()===previousDirectory,'focus and read receipts must not download unchanged contacts or message history');
  check(receipt()?.querySelector('svg.lucide-check-check')&&getComputedStyle(receipt()!).color==='rgb(8, 118, 201)','two blue ticks only with the recipient read receipt');
  check(![...document.querySelectorAll('.inbox-message:not(.own)')].some(el=>el.querySelector('.direct-message-receipt')),'incoming messages have no sender ticks');

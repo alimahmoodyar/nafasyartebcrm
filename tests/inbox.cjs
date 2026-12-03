@@ -158,6 +158,26 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal((await directPost(a,'personal',{...sharedMessage,recipientId:'@role:custodian'})).status,400);
  const unread=async user=>(await get(user,'','&channel=direct&view=unread-count')).data.count;
  const initialBob=await unread(bobWithRoles),initialAlice=await unread(a);
+ const trial=await directPost(a,'personal',sharedMessage);
+ const trialId=(await trial.json()).threadId;
+ const modify=(actor,mode,revision)=>directPost(actor,'personal',{mode,threadId:trialId,messageId:'inbox-msg:'+trialId,messageRevision:revision,body:'corrected'});
+ assert.equal((await modify(b,'edit_message',1)).status,403);
+ assert.equal((await modify(a,'edit_message',1)).status,200);
+ assert.equal(entity(trialId).data.lastMessage,'corrected');
+ assert.equal((await modify(a,'delete_message',1)).status,409);
+ assert.equal(await unread(b),initialBob+1);
+ assert.equal((await modify(a,'delete_message',2)).status,200);
+ assert.equal(entity('inbox-msg:'+trialId).data.mode,'deleted');
+ assert.equal(await unread(b),initialBob);
+ const raced=(await (await directPost(a,'personal',sharedMessage)).json()).threadId;
+ const orderedBatch=db.batch;
+ db.batch=statements=>{
+  db.batch=orderedBatch;
+  seed('inbox-state:'+raced+':bob','inbox_state',{readRevision:1});
+  return orderedBatch(statements);
+ };
+ assert.equal((await directPost(a,'personal',{mode:'delete_message',threadId:raced,messageId:'inbox-msg:'+raced,messageRevision:1})).status,409);
+ assert.equal(entity('inbox-msg:'+raced).data.body,sharedMessage.body);
  const shared=await directPost(a,'personal',sharedMessage);
  assert.equal(shared.status,200,await shared.clone().text());
  const sharedId=(await shared.json()).threadId;
@@ -175,6 +195,7 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal(await listReceipt(),0);
  assert.equal((await directPost(bobWithRoles,'technical',{mode:'read',threadId:sharedId,revision:1,expectedMailbox:'bob'})).status,200);
  assert.equal(await unread(bobWithRoles),initialBob);
+ for(const mode of ['edit_message','delete_message'])assert.equal((await directPost(a,'personal',{mode,threadId:sharedId,messageId:'inbox-msg:'+sharedId,messageRevision:1,body:'late'})).status,409);
  assert.equal(await listReceipt(),1);
  assert.equal((await get(bobWithRoles,sharedId,'&channel=direct&workspace=custodian')).data.thread.unread,false);
  assert.equal((await directPost(bobWithRoles,'custodian',{mode:'reply',threadId:sharedId,revision:1,expectedMailbox:'bob',body:'Reply from custodian workspace'})).status,200);
@@ -346,6 +367,12 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
   assert.deepEqual(page.files.map(f=>f.id).sort(),attachments);
  }
  console.log('PASS staged contact directory, recent messages, older page and page-specific attachments.');
+ const uploaded=await upload(a,trialId);
+ assert.equal(uploaded.status,201);
+ const fid=uploaded.data.file.id;
+ assert.equal((await directPost(a,'personal',{mode:'delete_message',threadId:trialId,messageId:'inbox-upload:'+fid,messageRevision:1})).status,200);
+ assert.equal((await run(b,()=>files.GET(request('/api/inbox/files?channel=direct&thread='+trialId+'&id='+fid)))).status,404);
+ assert.ok(!(await archive(b,'alice')).files.some(f=>f.id===fid));
  sql.exec("UPDATE reset_control SET phase='maintenance'");
  const frozenId=crypto.randomUUID();
  try{
