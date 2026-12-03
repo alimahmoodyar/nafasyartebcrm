@@ -1,3 +1,15 @@
+export function exhibitionMobile(value:string){
+ const digits=value.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776))
+  .replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[\s()-]/g,'');
+ const iran=digits.match(/^(?:\+98|0098|0)?(9\d{9})$/);
+ if(iran)return '0'+iran[1];
+ const afghanistan=digits.match(/^(?:\+93|0093|0)(7\d{8})$/);
+ if(afghanistan)return '+93'+afghanistan[1];
+ const international=digits.replace(/^00/,'+');
+ if(international.startsWith('+98')||international.startsWith('+93'))return '';
+ return /^\+[1-9]\d{7,14}$/.test(international)?international:'';
+}
+
 export const companyContactName='نفس یار طب';
 export const companyExhibitionLandline='02145715000';
 export const companyExhibitionWebsite='https://www.nafasyar.com/';

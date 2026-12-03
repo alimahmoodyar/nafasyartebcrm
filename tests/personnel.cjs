@@ -299,9 +299,66 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const legacyPlan=await eventsPost(eventLead,{...planFields,event:legacyId,mode:'attendance_plan',revision:row(legacyId).revision});
  assert.equal(legacyPlan.status,200,JSON.stringify(legacyPlan));
  assert.deepEqual(row(legacyId).data.attendanceExceptions,planFields.attendanceExceptions);
+ const retainedPlan={...planFields,event:legacyId,mode:'attendance_plan',revision:row(legacyId).revision};
+ sql.prepare("UPDATE app_members SET status='inactive' WHERE id IN (?,?)").run(planFields.manager,planFields.team[0]);
+ const otherManager=actor('other-event-manager',[],{salesRoles:['manager']});
+ const retained=await eventsPost(otherManager,retainedPlan);
+ assert.equal(retained.status,200,JSON.stringify(retained));
+ assert.equal(row(legacyId).data.manager,planFields.manager);
+ assert.deepEqual(row(legacyId).data.team,planFields.team);
+ assert.equal((await eventsPost(otherManager,{...retainedPlan,manager:planFields.team[0],revision:row(legacyId).revision})).status,400);
+ assert.equal((await eventsPost(otherManager,{...retainedPlan,event:'event-'+crypto.randomUUID(),mode:'create',name:'Test'})).status,400);
+ sql.prepare("UPDATE app_members SET status='active' WHERE id IN (?,?)").run(planFields.manager,planFields.team[0]);
+ const movedId='event-'+crypto.randomUUID();
+ const replacements=[['retired-director','planned-booth-lead','1234567891'],['retired-seller','planned-booth-member','1234567892']];
+ for(const [retired,active,code] of replacements){
+  actor(retired);
+  sql.prepare("UPDATE app_members SET name=?,status='deleted' WHERE id=?").run(active,retired);
+  seed('archive-file-'+retired,'staff_test_archive',{memberId:retired,nationalId:code});
+  seed('active-file-'+active,'hr_employee',{memberId:active,nationalId:code});
+ }
+ const movedPlan={manager:'retired-director',managerName:'planned-booth-lead',team:['retired-seller'],start:today,end:next,attendanceExceptions:[{memberId:'retired-seller',days:[next]}]};
+ seed(movedId,'booth_event',{...movedPlan,name:'Existing exhibition'});
+ const transferred=await eventsPost(otherManager,{...movedPlan,event:movedId,revision:1,mode:'attendance_plan'});
+ assert.equal(transferred.status,200,JSON.stringify(transferred));
+ assert.deepEqual(transferred.data.unresolvedMembers,[]);
+ assert.equal(row(movedId).data.manager,'planned-booth-lead');
+ assert.deepEqual(row(movedId).data.team,['planned-booth-member']);
+ assert.deepEqual(row(movedId).data.attendanceExceptions,[{memberId:'planned-booth-member',days:[next]}]);
+ const qrAfterTransfer=await eventsPost(eventLead,{mode:'attendance_qr',event:movedId,action:'field_start'});
+ assert.equal(qrAfterTransfer.status,200);
+ for(const [,active] of replacements)sql.prepare("DELETE FROM flow_entities WHERE id=?").run('active-file-'+active);
  const create={...planFields,mode:'create',name:'نمایشگاه برنامه‌ریزی‌شده',place:'تهران',brief:''};
  assert.equal((await eventsPost(eventLead,{...create,attendanceExceptions:[{memberId:'bob',days:[today]}]})).status,400);
  assert.equal((await eventsPost(eventLead,create)).status,200);
+ const visitSave={mode:'visit',event:eventId,id:'visit-'+crypto.randomUUID(),revision:0,draft:true,fields:{person:'Test visitor'}};
+ for(const revision of [0,1]){
+  const request={...visitSave,revision,fields:{person:'Test visitor '+revision}};
+  const accepted=await eventsPost(attendant,request);
+  assert.equal(accepted.status,200);
+  assert.deepEqual(await eventsPost(attendant,request),accepted,'Replay after losing the save response');
+  assert.equal(row(request.id).revision,revision+1);
+  assert.equal((await eventsPost(attendant,{...request,fields:{person:'Different'}})).status,409);
+ }
+ assert.equal((await eventsPost(secondAttendant,visitSave)).status,409);
+ assert.equal(sql.prepare("SELECT count(*) AS n FROM access_audit WHERE target=? AND action='exhibition_visit_save'").get(visitSave.id).n,2);
+ const mobile=load('lib/exhibition-contract.ts').exhibitionMobile;
+ for(const raw of ['+93 700 123 456','۰۰۹۳۷۰۰۱۲۳۴۵۶','٠٧٠٠١٢٣٤٥٦'])assert.equal(mobile(raw),'+93700123456');
+ assert.equal(mobile('+۹۸۹۱۲۱۲۳۴۵۶۷'),'09121234567');
+ assert.equal(mobile('+93700123'),'');
+ for(const phone of ['+9647701234567','+905321234567','+37477123456','+994501234567','+99365123456','+923001234567',
+  '+971501234567','+96892123456','+97455123456','+97336123456','+96551234567','+966501234567','+79161234567','+77011234567']){
+  assert.equal(mobile(phone),phone);
+  assert.equal(mobile('00'+phone.slice(1)),phone);
+  assert.equal(load('lib/sales-leads.ts').leadPhone(mobile(phone)),phone);
+ }
+ for(const invalid of ['+964-ABC-1234','+00012345678','+9711234567890123456','+98','+93'])assert.equal(mobile(invalid),'');
+ const afghanVisit={...visitSave,id:'visit-'+crypto.randomUUID(),presented:true,fields:{person:'Test visitor',city:'Kabul',phone:'۰۷۰۰۱۲۳۴۵۶',subject:'Catalog'}};
+ assert.equal((await eventsPost(attendant,afghanVisit)).status,200);
+ assert.equal(row(afghanVisit.id).data.phone,'+93700123456');
+ const referred=await eventsPost(eventLead,{id:afghanVisit.id,event:eventId,revision:1,mode:'refer',ownerId:planFields.manager,segment:'hospital',nextAction:'Call',nextDue:next});
+ assert.equal(referred.status,200,JSON.stringify(referred));
+ assert.equal(row(referred.data.id).data.phone,'+93700123456');
  const planView=(await eventsRead(eventLead,'attendance=1')).data;
  assert.equal(planView.people.length,4);
  assert.equal(planView.event.attendanceExceptions[0].days[0],today);

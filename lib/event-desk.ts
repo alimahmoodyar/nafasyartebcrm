@@ -1,4 +1,5 @@
 import {AccessError} from './authorization';
+import {digest} from './password-auth';
 import {storage} from './storage';
 import {storedAccessPermissions,type Session} from './permissions';
 import {salesManager} from './sales-access';
@@ -9,7 +10,7 @@ import {syncLeadTasks} from './sales-lead-tasks';
 import {commitVisit,visitFields} from './exhibition-visits';
 import {recordDailyVisit} from './daily-work';
 import {coordinatePair,googleMapLocationLink,googleMapLinkPoint} from './hospital-location';
-import {eventIdPattern} from './exhibition-contract';
+import {eventIdPattern,exhibitionMobile} from './exhibition-contract';
 import {boothCards,exhibitionSettings} from './exhibition-public';
 import {ownBoothHome,ownBoothReport} from './exhibition-report';
 import {parseBoothAttendance} from './exhibition-attendance';
@@ -52,20 +53,51 @@ function eventView(a:Actor,id:string,revision:number,data:any){
 async function boothTeam(db:D1Database,ids:string[]){
  return (await db.prepare('SELECT id,name,unit,status,permissions FROM app_members WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<any>()).results;
 }
-async function eventAttendanceFields(db:D1Database,b:any){
+async function boothSuccessor(db:D1Database,oldId:string,name:string){
+ const identifiers=await db.prepare(`SELECT json_extract(data,'$.nationalId') AS code FROM flow_entities
+  WHERE type IN ('hr_employee','staff_test_archive') AND json_extract(data,'$.memberId')=?
+  UNION SELECT json_extract(before,'$.username') FROM access_audit
+  WHERE id=(SELECT id FROM access_audit WHERE target=? AND action='delete_member' ORDER BY at DESC,rowid DESC LIMIT 1)`).bind(oldId,oldId).all<{code:string|null}>();
+ const codes=[...new Set(identifiers.results.map(row=>row.code).filter((code):code is string=>!!code&&/^\d{10}$/.test(code)))];
+ if(codes.length!==1)return;
+ const candidates=await db.prepare(`SELECT DISTINCT m.id,m.name,m.status,m.permissions FROM flow_entities p
+  JOIN app_members m ON m.id=json_extract(p.data,'$.memberId')
+  WHERE p.type='hr_employee' AND json_extract(p.data,'$.nationalId')=? AND m.status='active'`).bind(codes[0]).all<any>();
+ const [candidate]=candidates.results;
+ if(candidates.results.length===1&&internal(candidate)&&candidate.name.trim()===name.trim())return candidate;
+}
+async function eventAttendanceFields(db:D1Database,b:any,previous?:{manager:string;managerName?:string;team:string[]}){
  if(!validDay(b.start)||!validDay(b.end)||b.start>b.end||!Array.isArray(b.team)||typeof b.manager!=='string'||!b.manager)fail('بازه و مسئول رویداد را کامل کنید.');
  const team=[...new Set<string>(b.team.filter((id:unknown)=>id!==b.manager))];
  const ids=[b.manager,...team];
  if(ids.some(id=>typeof id!=='string'||!id||id.length>200))fail('تیم رویداد معتبر نیست.');
  const members=await boothTeam(db,ids);
- const ineligible=ids.filter(id=>!members.some(member=>member.id===id&&internal(member)));
+ // Editing the calendar may retain existing assignments. New members and manager promotions need fresh eligibility.
+ const retained=new Set(previous?.team||[]);
+ if(previous)retained.add(previous.manager);
+ const ineligible=ids.filter(id=>{
+  if(id===b.manager?previous?.manager===id:retained.has(id))return false;
+  return !members.some(member=>member.id===id&&internal(member));
+ });
  if(ineligible.length){
   const names=ineligible.map(id=>members.find(member=>member.id===id)?.name||'عضو بدون پرونده');
   fail('برای ذخیره، افراد زیر را از تیم بردارید یا جایگزین کنید. فقط پرسنل فعال قابل انتخاب هستند. '+names.join('، '));
  }
  try{
-  return {start:b.start,end:b.end as string,manager:b.manager as string,managerName:members.find(m=>m.id===b.manager)?.name,team,
-   attendanceExceptions:parseBoothAttendance(b.attendanceExceptions??[],ids,b.start,b.end)};
+  const exceptions=parseBoothAttendance(b.attendanceExceptions??[],ids,b.start,b.end);
+  const replacements=new Map<string,string>();
+  const unavailable:string[]=ids.filter(id=>!members.some(member=>member.id===id)).map(id=>id===previous?.manager?previous?.managerName||'مسئول قبلی':'عضو بدون پرونده');
+  const occupied=new Set(ids);
+  for(const member of members){
+   if(!retained.has(member.id)||member.status!=='deleted')continue;
+   const successor=await boothSuccessor(db,member.id,member.name);
+   if(!successor||occupied.has(successor.id)){unavailable.push(member.name);continue;}
+   replacements.set(member.id,successor.id);
+   occupied.add(successor.id);
+  }
+  const resolve=(id:string)=>replacements.get(id)||id;
+  return {plan:{start:b.start,end:b.end as string,manager:resolve(b.manager),managerName:members.find(m=>m.id===b.manager)?.name||(previous?.manager===b.manager?previous?.managerName:undefined),team:team.map(resolve),
+   attendanceExceptions:exceptions.map(item=>({...item,memberId:resolve(item.memberId)}))},unavailable};
  }catch(error){return fail((error as Error).message);}
 }
 async function insert(type:string,id:string,data:unknown){
@@ -111,7 +143,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(!a.manager)fail('تعریف رویداد با مدیر فروش است.',403);
   const name=text(b.name,120),place=text(b.place,200),brief=text(b.brief,1500);
   if(!name)fail('نام رویداد را کامل کنید.');
-  const plan=await eventAttendanceFields(db,b);
+  const {plan}=await eventAttendanceFields(db,b);
   const id=b.event??'event-'+crypto.randomUUID();
   if(typeof id!=='string'||!eventIdPattern.test(id))fail('شناسهٔ رویداد معتبر نیست.');
   const config=b.publicSettings===undefined?undefined:await exhibitionSettings(db,id,u.userId,b.publicSettings,undefined);
@@ -132,7 +164,8 @@ export async function deskWrite(u:Session,a:Actor,b:any){
  if(b.mode==='location'||b.mode==='public_settings'||b.mode==='attendance_plan'){
   if(!a.manager)fail('ویرایش تنظیمات رویداد با مدیر فروش است.',403);
   if(e.revision!==b.revision)fail('رویداد تغییر کرده است. فهرست را تازه کنید.',409);
-  const plan=b.mode==='attendance_plan'?await eventAttendanceFields(db,b):null;
+  const attendance=b.mode==='attendance_plan'?await eventAttendanceFields(db,b,e.data):null;
+  const plan=attendance?.plan;
   const changes=plan?{...plan,...(e.data.publicSettings?{publicCards:boothCards(plan.manager,plan.team,e.data.publicCards)}:{})}:b.mode==='location'?eventLocation(b):{
    publicSettings:await exhibitionSettings(db,e.id,u.userId,b.publicSettings,e.data.publicSettings),
    eventCardToken:e.data.eventCardToken||crypto.randomUUID(),
@@ -151,7 +184,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
    db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(typeof b.operationId==='string'&&/^[0-9a-f-]{36}$/i.test(b.operationId)?b.operationId:crypto.randomUUID(),u.userId,e.id,'booth_event_'+b.mode,'{}',at),
   ]);
   if(!result.meta.changes)fail(removed.length?'رویداد تغییر کرده یا یکی از اعضای حذف‌شده هنوز پایان حضورش را ثبت نکرده است.':'رویداد تغییر کرده است. فهرست را تازه کنید.',409);
-  return eventView(a,e.id,e.revision+1,data);
+  return {...eventView(a,e.id,e.revision+1,data),unresolvedMembers:attendance?.unavailable};
  }
  if(b.mode==='refer'){
   if(!supervise)fail('ارجاع فقط با مسئول رویداد است.',403);
@@ -159,7 +192,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(v.event!==e.id||visit.revision!==b.revision)fail('پرونده تغییر کرده است. تازه‌سازی کنید.',409);
   const id=crypto.randomUUID(),ownerId=text(b.ownerId,200),notes='ارجاع بازدید '+e.data.name+' · ثبت‌کننده '+v.creatorName;
   if(!v.phone)fail('ابتدا شمارهٔ تماس را در بازدید تکمیل کنید.');
-  const phone=leadPhone(v.phone);
+  const phone=leadPhone(exhibitionMobile(v.phone)||v.phone);
   const existing=!v.leadId?await db.prepare("SELECT id FROM flow_entities WHERE type='sales_lead' AND json_extract(data,'$.phone')=? AND json_extract(data,'$.stage') NOT IN ('lost','converted') LIMIT 1").bind(phone).first<{id:string}>():null;
   const prior=v.leadId||existing?.id,leadId=prior||id,old=prior?await record('sales_lead',prior):null;
   if(existing&&(!b.linkExisting||old.data.ownerId!==ownerId))fail('یک سرنخ باز با همین شماره وجود دارد. برای اتصال، مسئول فعلی آن را انتخاب و اتصال به سرنخ موجود را تأیید کنید.',409);
@@ -168,7 +201,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(!old&&(!v.person||!v.city||!(v.subject||v.note)))fail('برای ساخت سرنخ، نام، شهر و موضوع گفت‌وگو یا یادداشت را در بازدید تکمیل کنید.');
   const guard=db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=? AND type='booth_visit') THEN guard ELSE 0 END WHERE id=?").bind(visit.id,visit.revision,id);
   const link=db.prepare("UPDATE flow_entities SET data=json_set(data,'$.leadId',?,'$.assignee',?),revision=revision+1,updated=? WHERE id=?").bind(leadId,ownerId,new Date().toISOString(),visit.id);
-  const input={id,confirmed:true,mode:existing?'activity':old?'assign':'save',activityType:'visit',day:dayAt(),leadId,revision:old?.revision||0,title:v.company||v.person,contactName:v.person,phone:leadPhone(v.phone),city:v.city,company:v.company,segment:b.segment,source:'exhibition',sourceDetail:e.data.name,items:[],interest:v.subject||v.note,ownerId,nextAction:b.nextAction,nextDue:b.nextDue,notes};
+  const input={id,confirmed:true,mode:existing?'activity':old?'assign':'save',activityType:'visit',day:dayAt(),leadId,revision:old?.revision||0,title:v.company||v.person,contactName:v.person,phone,city:v.city,company:v.company,segment:b.segment,source:'exhibition',sourceDetail:e.data.name,items:[],interest:v.subject||v.note,ownerId,nextAction:b.nextAction,nextDue:b.nextDue,notes};
   await applyLead(u,input,{guard,link,eventId:e.id,visitId:visit.id,creator:v.creator});
   try{await syncLeadTasks()}catch{return {id:leadId,pending:true}}return {id:leadId};
  }
@@ -178,16 +211,24 @@ export async function deskWrite(u:Session,a:Actor,b:any){
  const fields=Object.fromEntries(visitFields.map(k=>[k,text(b.fields?.[k]||'',k==='note'?2000:200)]));
  if(b.presented!==undefined&&typeof b.presented!=='boolean')fail('وضعیت پرزنت معتبر نیست.');
  const presented=b.presented??old?.data.presented??false;
- if(presented){
-  fields.phone=leadPhone(fields.phone);
-  if(!/^09\d{9}$/.test(fields.phone))fail('برای ثبت پرزنت، شمارهٔ همراه معتبر لازم است.');
- }
- const data={...old?.data,...fields,event:e.id,day:old?.data.day||(old?undefined:dayAt()),presented,creator:old?.data.creator||a.id,creatorName:old?.data.creatorName||a.name,assignee:old?.data.assignee||'',draft:b.draft!==false||!fields.person||!fields.company||!fields.position||!fields.specialty};
+ const mobile=exhibitionMobile(fields.phone);
+ if(presented&&!mobile)fail('برای ثبت پرزنت، شمارهٔ همراه را کامل وارد کنید. برای شمارهٔ خارجی کد کشور لازم است.');
+ if(mobile)fields.phone=mobile;
+ // Bind recovery after a lost response to this actor, revision and exact submitted visit.
+ const saveFingerprint=await digest(JSON.stringify([u.userId,a.id,e.id,b.id,b.revision,b.draft!==false,presented,fields]));
+ const data={...old?.data,...fields,saveFingerprint,event:e.id,day:old?.data.day||(old?undefined:dayAt()),presented,creator:old?.data.creator||a.id,creatorName:old?.data.creatorName||a.name,assignee:old?.data.assignee||'',draft:b.draft!==false||!fields.person||!fields.company||!fields.position||!fields.specialty};
  const now=new Date().toISOString();
  const write=old?db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_visit' AND revision=?")
   .bind(JSON.stringify(data),now,b.id,b.revision):db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'booth_visit',?,1,?,?) ON CONFLICT(id) DO NOTHING")
   .bind(b.id,JSON.stringify(data),now,now);
- await commitVisit(db,write,u.userId,b.id,data.draft,now);
+ try{
+  await commitVisit(db,write,u.userId,b.id,data.draft,now);
+ }catch(error){
+  if(!(error instanceof AccessError)||error.status!==409)throw error;
+  const committed=await db.prepare("SELECT revision,data FROM flow_entities WHERE type='booth_visit' AND id=?").bind(b.id).first<{revision:number;data:string}>();
+  if(!committed||committed.revision!==b.revision+1||JSON.parse(committed.data).saveFingerprint!==saveFingerprint)throw error;
+  return {id:b.id,draft:data.draft};
+ }
  const saved={id:b.id,draft:data.draft};
  await recordDailyVisit(db,u,saved).catch(()=>{});
  return saved;

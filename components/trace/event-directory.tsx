@@ -20,7 +20,7 @@ import type {BoothAttendanceException} from '@/lib/exhibition-attendance';
 import '@/app/events/events.css';
 import '@/app/exhibition/[event]/[card]/exhibition-public.css';
 
-type Event=BoothEvent&{manager:string;managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings;eventCardToken?:string;attendanceExceptions?:BoothAttendanceException[]};
+type Event=BoothEvent&{unresolvedMembers?:string[];manager:string;managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings;eventCardToken?:string;attendanceExceptions?:BoothAttendanceException[]};
 type Directory={manager:boolean;events:Event[];workAccount?:string};
 type Edit='create'|'location'|'public'|'attendance'|'';
 type Preview={kind:'card'}|{kind:'catalogs';catalogId?:string};
@@ -202,7 +202,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    </fieldset>
   </form>:active?<>
    <section className="flow-card exhibition-event-summary">
-    {savedPlan===active.id&&<p className="notice" role="status">برنامهٔ حضور تیم غرفه ذخیره شد.</p>}
+    {savedPlan===active.id&&<p className="notice" role="status">برنامهٔ حضور تیم غرفه ذخیره شد.{!!active.unresolvedMembers?.length&&' برای اتصال حساب فعلی این افراد، مشخصات هویتی پروندهٔ پرسنلی باید بررسی شود: '+active.unresolvedMembers.join('، ')}</p>}
     {active.brief&&<p>{active.brief}</p>}
     <p>{active.place} · {formatDate(active.start)} تا {formatDate(active.end)}</p>
     <p>مسئول رویداد {active.managerName} · {active.team.length.toLocaleString('fa-IR')} عضو دیگر</p>

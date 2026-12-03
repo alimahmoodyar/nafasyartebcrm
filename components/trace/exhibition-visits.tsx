@@ -4,14 +4,33 @@ import {Referral} from './event-controls';
 import {SolarDate} from './solar-date';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {useWorkspaceBack} from './program-workspace';
+import {exhibitionMobile} from '@/lib/exhibition-contract';
 import type {VisitData} from '@/lib/exhibition-visits';
 
 const blank:VisitData={person:'',phone:'',city:'',company:'',position:'',specialty:'',roles:'',subject:'',note:'',action:'',assignee:'',due:''};
 export type Visit={progress?:{owner:string;stage:string;next:string;due:string;order:string;state:string;invoice?:string;last?:string;history?:{at:string;name:string;notes:string}[]}|null;id:string;revision:number;created?:string;updated:string;data:VisitData&{draft:boolean;presented?:boolean;creator?:string;creatorName?:string;leadId?:string}};
 type Member={id:string;name:string};
 async function request<T>(query='',body?:unknown,managed=false,account=''){
- const r=await fetch((managed?'/api/events':'/api/sales/exhibitions')+query,body?{method:'POST',headers:{'Content-Type':'application/json',...(account?{'x-assistant-account':account}:{})},body:JSON.stringify(body)}:{cache:'no-store'});
- const data=await r.json() as T&{error?:string};if(!r.ok)throw Error(data.error||'ثبت بازدید انجام نشد.');return data;
+ const url=(managed?'/api/events':'/api/sales/exhibitions')+query;
+ const headers={'Content-Type':'application/json',...(account?{'x-assistant-account':account}:{})};
+ const init:RequestInit=body?{method:'POST',headers,body:JSON.stringify(body)}:{cache:'no-store'};
+ const attempts=managed&&body?2:1;
+ for(let attempt=1;;attempt++){
+  try{
+   const response=await fetch(url,init);
+   if(response.status===502||response.status===503||response.status===504){
+    if(attempt<attempts)continue;
+    throw Error('سرور موقتاً پاسخ نمی‌دهد. دوباره تلاش کنید.');
+   }
+   if(response.status===401)throw Error('نشست شما منقضی شده است. دوباره وارد حساب شوید.');
+   const data=await response.json() as T&{error?:string};
+   if(!response.ok)throw Error(data.error||'درخواست بازدید انجام نشد.');
+   return data;
+  }catch(error){
+   if(!(error instanceof TypeError||error instanceof SyntaxError))throw error;
+   if(attempt>=attempts)throw Error(body?'تأیید ذخیره از سرور نرسید. فرم را باز نگه دارید و دوباره ذخیره را بزنید.':'ارتباط با سرور برقرار نشد. دوباره تلاش کنید.');
+  }
+ }
 }
 type KnownContact=Pick<VisitData,'phone'|'person'|'company'|'city'>;
 export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,editorOnly=false,initialVisit,onSaved,account=''}:{
@@ -36,8 +55,8 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
  function change(k:keyof VisitData,v:string){setForm(f=>({...f,[k]:v}))}
  async function save(draft=step<2){
   if(busy)return;
-  if(managed&&presented&&!/^09[0-9]{9}$/.test(phone)){
-   setStep(0);setError('برای ثبت پرزنت، شماره همراه بازدیدکننده را کامل وارد کنید.');
+  if(managed&&presented&&!phone){
+   setStep(0);setError('برای ثبت پرزنت، شماره همراه را کامل وارد کنید؛ برای شمارهٔ خارجی، کد کشور را هم وارد کنید.');
    requestAnimationFrame(()=>phoneInput.current?.focus());
    return;
   }
@@ -48,10 +67,9 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
    setId('');setNotice(result.draft?'بازدید ناقص ذخیره شد. از همین فهرست می‌توانید تکمیلش کنید.':'بازدید ذخیره شد.');refresh(n=>n+1);
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- const digits=(v:string)=>(v||'').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[\s()-]/g,'').replace(/^(?:\+98|0098)/,'0').replace(/^9(?=\d{9}$)/,'09');
- const phone=digits(form.phone);
- const previous=!revision&&/^09[0-9]{9}$/.test(phone)?[...visits.map(v=>v.data),...contacts].find(c=>digits(c.phone)===phone&&c.person):undefined;
- const field=(key:keyof VisitData,label:string)=><label className="field">{label}<input ref={key==='phone'?phoneInput:undefined} value={form[key]} maxLength={200} type={key==='phone'?'tel':'text'} onChange={e=>change(key,e.target.value)}/></label>;
+ const phone=exhibitionMobile(form.phone);
+ const previous=!revision&&phone?[...visits.map(v=>v.data),...contacts].find(c=>exhibitionMobile(c.phone)===phone&&c.person):undefined;
+ const field=(key:keyof VisitData,label:string)=><label className="field">{label}<input ref={key==='phone'?phoneInput:undefined} value={form[key]} maxLength={200} dir={key==='phone'?'ltr':undefined} type={key==='phone'?'tel':'text'} onChange={e=>change(key,e.target.value)}/>{key==='phone'&&<small>شمارهٔ خارجی را با کد کشور وارد کنید، مثل <bdi>+9647701234567</bdi>.</small>}</label>;
  if(editorOnly&&!id)return null;
  if(!open)return <button type="button" className="btn" onClick={()=>show(true)}>بازدیدهای قبلی نمایشگاه</button>;
  return <section ref={backRef} className="flow-card" aria-label="غرفهٔ نمایشگاه"><h3>{managed?.name||event||'غرفهٔ نمایشگاه'}</h3>
