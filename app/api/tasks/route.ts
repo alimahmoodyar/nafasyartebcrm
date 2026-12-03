@@ -7,6 +7,7 @@ import {serviceContractRights} from '@/lib/service-contracts-contract';
 import {withRepresentativeSample} from '@/lib/representative-sample';
 import {runServiceRolePreview} from '@/lib/service-role-preview';
 import {staffMissionProfileWork} from '@/lib/staff-mission-tasks';
+import {salesManager} from '@/lib/sales-access';
 import {profileWork,handoffShortageWork,warehouseRoleWork} from '@/lib/profile-work';
 import {materialHistory} from '@/lib/process-history';
 import {syncReceiptTemplates} from '@/lib/receipt-template-sync';
@@ -90,6 +91,11 @@ async function get(request?:Request,missions?:Awaited<ReturnType<typeof staffMis
  const activeTaskIds=new Set(allowedTasks.filter(t=>!['completed','cancelled'].includes(t.state)).map(t=>t.id));
  const templateSync=await syncReceiptTemplates(u);if(templateSync.needsTaskSync)await syncMaterialTasks();
  const positionQueue:Awaited<ReturnType<typeof profileWork>>=u.profileReview?await profileWork(u,missions):{work:[],pendingQuality:0};
+ if(!u.profileReview&&!u.isAdmin&&salesManager(u)&&(!workspace||workspace.roleId==='sales-manager')){
+  const {pendingSalesEnrollments}=await import('@/lib/sales-representative-enrollment');
+  const assigned=new Set(allowedTasks.filter(t=>t.assignee===mid&&!['submitted','completed','cancelled'].includes(t.state)).map(t=>t.template_id));
+  positionQueue.work.push(...(await pendingSalesEnrollments(db,u,mid)).filter(w=>!assigned.has('sales:rep-enrollment:'+w.sourceId)));
+ }
  if(workspace?.inventory){
   const represented=new Set(allowedTasks.filter(t=>!['completed','cancelled'].includes(t.state)).flatMap(t=>[t.data.sourceId,t.data.receiptId].filter(Boolean)));
   positionQueue.work.push(...(await warehouseRoleWork(workspace.inventory)).filter(w=>!represented.has(w.sourceId)));

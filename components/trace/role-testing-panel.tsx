@@ -10,7 +10,7 @@ import {salesManagerProfileId} from '@/lib/sales-manager-navigation';
 import {ServiceExpertDashboard} from './service-expert-dashboard';
 import {DriverDashboard} from './driver-dashboard';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeftRight,Boxes,ClipboardList,Search,UserRound} from 'lucide-react';
+import {ArrowLeftRight,Boxes,CarFront,ChevronLeft,ClipboardList,Search,UserRound} from 'lucide-react';
 import {batchScanCode} from '@/lib/batch-qr';
 import type {CartableRow} from '@/lib/cartable-view';
 import {DomesticSupplyHome} from './domestic-supply-home';
@@ -99,7 +99,10 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
  }
  if(snapshot?.profile.id===salesManagerProfileId&&!choosing&&salesManager(user)){
   const work=assigned?(assigned.tasks||[]).map(row=>({
-   id:row.id,title:row.title,context:row.context,section:'tasks',target:row.id,review:row.review,
+   id:row.id,title:row.title,context:row.context,
+   ...(row.kind==='position'?{section:row.source.section,target:row.source.target}:
+    row.source.template_id?.startsWith('sales:rep-enrollment:')?{section:'sales',target:row.source.data.sourceId}:{section:'tasks',target:row.id}),
+   review:row.review,
   })):snapshot.work.filter(row=>row.state!=='awaiting_other_reviewer');
   return <SalesManagerHome user={user} profile={snapshot.profile} work={work} count={assigned?.count??work.length}
    loading={assigned?.loading??loading} error={assigned?.error||error} limited={assigned?.limited||snapshot.workHasMore} onNavigate={onNavigate}/>;
@@ -118,7 +121,7 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   firstTask={assigned?.tasks?.[0]?.title??snapshot.work[0]?.title}
   loading={assigned?!!assigned.loading:loading} error={assigned?assigned.error:error}/>;
  const hospitalProfile=isHospitalServiceProfile(id);
- if((hospitalProfile||['line-manager','central-store','line-store'].includes(id))&&snapshot?.profile.id===id&&!choosing){
+ if((hospitalProfile||['line-manager','central-store','line-store','office-manager'].includes(id))&&snapshot?.profile.id===id&&!choosing){
   const work=assigned?(assigned.tasks||[]).map(row=>({
    id:row.id,title:row.title,context:row.context,reference:row.subtitle,
    section:row.kind==='position'?row.source.section:
@@ -130,6 +133,18 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   const home={profile:selectedWarehouseTitle?{...snapshot.profile,title:selectedWarehouseTitle}:snapshot.profile,work,loading:assigned?!!assigned.loading:loading,error:assigned?assigned.error:error,
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};
   if(hospitalProfile)return <HospitalSpecialistHome {...home} onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}/>;
+  if(id==='office-manager')return <OperationalRoleHome {...home} onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}>
+   <section aria-label="ابزارهای نقش">
+    <h2>ابزارهای نقش</h2>
+    <div className="line-warehouse-tools">
+     {home.profile.links.map(link=><button type="button" className="line-manager-tile line-warehouse-tile" key={link.section+':'+link.target} onClick={()=>onNavigate(link.section,link.target)}>
+      <span className="line-manager-icon"><CarFront size={20} aria-hidden="true"/></span>
+      <span className="line-warehouse-tile-copy"><strong>{link.title}</strong><small>خودروهای شرکت، مأموریت‌ها و سوابق سرویس</small></span>
+      <ChevronLeft className="line-warehouse-arrow" size={17} aria-hidden="true"/>
+     </button>)}
+    </div>
+   </section>
+  </OperationalRoleHome>;
   if(id==='line-store')return <LineWarehouseHome {...home}/>;
   return id==='line-manager'?<LineManagerHome {...home}/>:<OperationalRoleHome {...home} groupLabel="انبار">
    {centralWarehouseTools||<p>ابزارهای انبار برای دسترسی فعلی در دسترس نیستند.</p>}

@@ -298,6 +298,7 @@ resetHelp.push('راهنماهای عیب‌یابی محصول، تاریخچه
 
 // hospital_gas_survey uses operational flow_entities. Both scopes back up/delete questionnaires; 0016 freezes all create, revoke and answer writes. No new tables, files or foreign keys.
 
+// Fleet vehicles, handover events and compressed photo evidence use operational flow_entities. Both resets, their backups and generic freeze triggers include these types.
 // Staff missions/source requests/reports/location points/files use shared operational flow_entities.
 // Both reset scopes and all-row backup include them; 0016 generic freeze applies.
 // The bounded task-repair cursor staff-mission-task-sweep is workflow_health JSON;

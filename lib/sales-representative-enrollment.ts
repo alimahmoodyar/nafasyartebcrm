@@ -6,6 +6,7 @@ import {memberId} from './duties';
 import {homeSalesAdminReview,homeSalesStaff,salesManager,salesStaff} from './sales-access';
 import {salesDecode,salesScope,salesFail,sreq,stxt} from './sales';
 import {automaticRepresentativeAccount,otherRepresentativeDossier,representativeParty,representativeIdentity} from './representative-account';
+import type {ProfileWork} from './role-profiles';
 
 export const enrollmentActions={rep_application_create:'ایجاد پیش‌نویس نماینده فروش',rep_enrollment_save:'ذخیره پیش‌نویس پرونده',rep_enrollment_submit:'ارسال پرونده نماینده برای ساخت حساب',rep_enrollment_approve:'تأیید و ساخت حساب نماینده',rep_enrollment_return:'برگشت پرونده نماینده برای اصلاح'};
 export const salesAccountScope="status!='deleted' AND (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?)";
@@ -36,6 +37,24 @@ export async function enrollmentRecord(db:D1Database,u:Session,id:string){
  const row=await db.prepare("SELECT * FROM flow_entities WHERE type='sales_rep_application' AND id=?").bind(id).first();
  if(!row)return salesScope(u,id);
  const a=salesDecode(row);if(u.profileReview?.buyerId&&u.profileReview.buyerId!==id)salesFail('پرونده در دسترسی شما نیست.',404);await rights(db,u,a);return a;
+}
+export async function pendingSalesEnrollments(db:D1Database,u:Session,mid:string):Promise<ProfileWork[]>{
+ if(!salesManager(u))return [];
+ const {results}=await db.prepare(`SELECT id,data FROM flow_entities
+  WHERE (type='sales_rep_application' OR (type='sales_agent' AND json_extract(data,'$.active')=1))
+   AND json_extract(data,'$.profileEnrollment.state')='pending'
+   AND json_extract(data,'$.profileTestOwner') IS NULL
+   AND (?='' OR id=?)
+   AND (?=1 OR COALESCE(json_extract(data,'$.managerId'),'') IN ('',?))
+   AND COALESCE(json_extract(data,'$.profileEnrollment.submittedBy'),'')<>?
+   AND (?='' OR COALESCE(json_extract(data,'$.profileEnrollment.submitterMember'),'')<>?)
+  ORDER BY json_extract(data,'$.profileEnrollment.submittedAt') DESC,id`).bind(
+   u.profileReview?.buyerId||'',u.profileReview?.buyerId||'',u.isAdmin?1:0,mid,u.userId,mid,mid,
+ ).all<{id:string;data:string}>();
+ return results.map(({id,data})=>({
+  id:'sales-enrollment:'+id,title:'بررسی پروندهٔ فروش · '+JSON.parse(data).name,
+  section:'sales',target:'sales-view:profiles:'+id,sourceId:id,state:'pending',review:true,
+ }));
 }
 async function rights(db:D1Database,u:Session,a:any){
  const mid=await memberId(u), manager=salesManager(u);

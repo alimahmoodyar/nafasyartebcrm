@@ -92,6 +92,13 @@ export async function applyStaffMission(user:Session,b:any){const a=await missio
  const snapshot=missionSourceSnapshot({...source,revision:source.revision+1});const d={kind:source.type==='sales_lead'?'sales':'service',domain:source.type==='hospital_job'?'hospital':source.data.domain||'',source:snapshot,state:'draft',plannerId:a.id,memberIds:[],goal:snapshot.purpose||'',expectedResult:'',objectives:[],createdBy:user.userId,createdAt:now,history:[{mode:'request',at:now,actor:user.userId,name:user.name}]};writes.push(insert(op,'staff_mission',d));await missionCommit(user,a,op,signature,checks,writes,op,b.mode,{sourceId:source.id,state:'draft'});return {id:op};}
  const {r,source,rights}=await missionAccess(user,required(b.missionId)),d=structuredClone(r.data);if(b.mode!=='locate'&&(!Number.isSafeInteger(b.revision)||b.revision!==r.revision))missionFail('مأموریت تغییر کرده؛ تازه‌سازی کنید.',409);checks.push(revisionCheck(db,op,r));
  if(['plan','submit'].includes(b.mode)&&(!rights.plan||d.state!=='draft'))missionFail('تکمیل برنامه در این مرحله مجاز نیست.',403);
+ if(['plan','approve'].includes(b.mode)&&typeof b.vehicleNeeded==='boolean'){
+  const stamp=(v:unknown)=>{if(!v)return '';if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'+03:30')))return missionFail('تاریخ پیشنهادی خودرو معتبر نیست.');return v};
+  const previousVehicleTiming=JSON.stringify([d.vehicleNeeded,d.vehicleFrom,d.vehicleTo]);
+  d.vehicleNeeded=b.vehicleNeeded;d.vehicleFrom=b.vehicleNeeded?stamp(b.vehicleFrom):'';d.vehicleTo=b.vehicleNeeded?stamp(b.vehicleTo):'';
+  if(d.vehicleTo&&d.vehicleFrom&&d.vehicleTo<=d.vehicleFrom)missionFail('بازگشت تقریبی باید پس از شروع باشد.');
+  if(previousVehicleTiming!==JSON.stringify([d.vehicleNeeded,d.vehicleFrom,d.vehicleTo]))d.vehicleScheduledBy=user.name;
+ }
  if(b.mode==='plan'){
  const ids=b.memberIds;if(!Array.isArray(ids)||!ids.length||ids.length>20||new Set(ids).size!==ids.length)missionFail('افراد اعزام‌شونده را مشخص کنید.');for(const id of ids){const m:any=await db.prepare('SELECT id,name,status,subject,permissions FROM app_members WHERE id=?').bind(required(id)).first();if(!internalMissionMember(m))missionFail('کارمند فعال شرکت انتخاب کنید.');checks.push(memberCheck(db,op,m));}
  d.memberIds=ids;d.memberNames=[];for(const id of ids){const m:any=await db.prepare('SELECT name FROM app_members WHERE id=?').bind(id).first();d.memberNames.push(m.name)}

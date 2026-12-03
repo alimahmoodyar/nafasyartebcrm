@@ -118,7 +118,7 @@ const requestSequence=useRef(0);
   const target=row.kind==='position'&&row.source.section==='hospital'?row.source.target:row.source.data?.hospitalWorkflow?hospitalTaskTarget(row.source):undefined;
   if(target&&hospitalNavigation?.open(target,{view:'cartable',rowId:row.id,search}))return;
   if(row.kind==='position')goToWork(row.source.section,row.source.target);
-  else if(row.source.data.assetDeclaration||row.source.data.projectDailyWorkflow||row.source.data.employeePurchaseWorkflow||workspace===hospitalManagerProfileId&&row.source.data.hospitalWorkflow)openWork(row.source);
+  else if(row.source.template_id?.startsWith('sales:rep-enrollment:')||row.source.data.assetDeclaration||row.source.data.projectDailyWorkflow||row.source.data.employeePurchaseWorkflow||workspace===hospitalManagerProfileId&&row.source.data.hospitalWorkflow)openWork(row.source);
   else void show(row.source);
  }} emptyMessage={data.pendingQuality>0?'محموله‌های قرنطینه هنوز منتظر کنترل کیفیت هستند؛ پس از تأیید، کار جانمایی همین‌جا ظاهر می‌شود.':'کاری در انتظار اقدام شما نیست. پیام‌های همکاران از دکمه پیام‌ها در دسترس‌اند.'}/>}
  {tab==='mine'&&followUps.length>0&&<CartableRows rows={followUps} heading="پیگیری اعلام‌های خودم" searchable={false} onOpen={row=>onNavigate(row.source.section,row.source.target)}/>}

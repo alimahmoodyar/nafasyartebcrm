@@ -14,7 +14,7 @@ import {roleProfiles,materialProfileWork,treasuryTestTarget,salesBankRowTarget,s
 import {coverage,nextWork} from './sourcing';
 import type {Session} from './permissions';
 import {rewardPeriods,salesRewardProgress} from './sales-rewards';
-import {dayAt} from './duties';
+import {dayAt,memberId} from './duties';
 import {rial,salesAccounts,salesOrderProgress} from './sales-contract';
 import {shortageRoles,canActOnShortage,shortageStages,type Shortage} from './handoff-shortage';
 import {treasuryProfileTest,treasuryRows} from './treasury';
@@ -191,6 +191,8 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
    }
   }
   if(profile.id==='sales-manager'){
+   const {pendingSalesEnrollments}=await import('./sales-representative-enrollment');
+   work.push(...await pendingSalesEnrollments(db,user,await memberId(user)));
    const {readSalesCalls}=await import('./sales-calls');
    const callReview=await readSalesCalls(user);
    for(const call of callReview.referrals.filter(row=>row.data.referral.state==='open')){

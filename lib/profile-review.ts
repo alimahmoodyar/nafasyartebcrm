@@ -13,6 +13,7 @@ export function profileReviewSelection(raw:string){const [storedProfileId,buyerI
 export const profileReviewCookie='__Host-nafasyar-profile-review';
 export const profileJobRoles:Record<string,string[]>={
  'personnel-hr':['personnel_hr'],
+ 'office-manager':[],
  custodian:['custodian'],
  'central-store':['inventory','service_inventory'],'line-store':['production_store_assistant'],'line-manager':['production'],
  'warehouse-worker':[],'production-worker':[],'packaging-worker':[],'repair-worker':[],

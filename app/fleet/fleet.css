@@ -1,0 +1,76 @@
+.fleet-workspace {
+  max-width: 68rem;
+  margin: auto;
+  padding: 1rem clamp(12px, 3vw, 28px) 2rem;
+}
+.fleet-breadcrumb {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.fleet-workspace .line-warehouse-tile[aria-pressed="true"] {
+  background: var(--line-home-wash);
+  border-color: var(--line-home-muted);
+}
+.fleet-workspace .line-manager-icon {
+  flex: none;
+}
+.fleet-workspace .fleet-detail > .inside {
+  display: grid;
+  gap: 10px;
+}
+.fleet-workspace .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-block: 0.8rem;
+}
+.fleet-workspace fieldset {
+  border: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.9rem;
+  align-items: end;
+}
+.fleet-workspace legend {
+  font-weight: bold;
+  font-size: 1.15rem;
+}
+.fleet-workspace label {
+  min-width: 0;
+  margin: 0;
+}
+.fleet-workspace input,
+.fleet-workspace select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.6rem;
+  font: inherit;
+}
+.fleet-workspace fieldset > div:not(.fleet-form-actions) {
+  display: contents;
+}
+.fleet-workspace .panel {
+  background: var(--line-home-paper);
+  border-color: var(--line-home-border);
+}
+.fleet-workspace .fleet-form {
+  padding-block-start: 16px;
+}
+.fleet-form-actions,
+.fleet-workspace fieldset > .notice {
+  grid-column: 1 / -1;
+}
+.fleet-history {
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line-home-border);
+}
+.fleet-workspace details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fleet-workspace img {
+  max-width: 100%;
+  height: auto;
+}

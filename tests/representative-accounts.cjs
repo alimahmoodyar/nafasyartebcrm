@@ -120,9 +120,26 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const newFields={...fields,nationalId:'0018834567',mobile:'09121110047',name:'Complete outlet',province:'تهران',city:'تهران'};
  assert.equal((await application('rep_enrollment_submit',2,homeExpert,newFields)).status,200);
  assert.ok(sql.prepare("SELECT 1 FROM duty_runs WHERE json_extract(data,'$.sourceId')=? AND state='open'").get('sales-view:profiles:'+applicationId));
+ const previewManager=load('lib/profile-review.ts').profileSession(admin,'sales-manager',[]);
+ const {profileWork}=load('lib/profile-work.ts');
+ const previewQueue=async()=> (await profileWork(previewManager,{work:[],hasMore:false})).work;
+ const enrollmentWork=(await previewQueue()).find(w=>w.sourceId===applicationId);
+ assert.ok(enrollmentWork?.review,'Submitted representative is visible in the manager role preview');
+ assert.equal(enrollmentWork.target,'sales-view:profiles:'+applicationId);
+ const tasks=load('app/api/tasks/route.ts');
+ const managerQueue=async()=> {
+  const response=await ctx.run(manager,()=>tasks.GET(new Request(origin+'/api/tasks?workspace=sales-manager')));
+  assert.equal(response.status,200,await response.clone().text());
+  return load('lib/cartable-view.ts').cartableRows(await response.json());
+ };
+ assert.equal((await managerQueue()).filter(row=>row.source?.data?.sourceId===enrollmentWork.target||row.source?.sourceId===applicationId).length,1,'Existing duty and source projection do not duplicate');
+ const repDuty=sql.prepare("SELECT id FROM duty_runs WHERE template_id=? AND assignee=?").get('sales:rep-enrollment:'+applicationId,'review-manager');
+ sql.prepare("UPDATE duty_runs SET state='cancelled' WHERE id=?").run(repDuty.id);
+ assert.ok((await managerQueue()).some(row=>row.kind==='position'&&row.source.target===enrollmentWork.target),'A pending dossier survives a missing open duty');
  assert.equal(sql.prepare("SELECT 1 FROM password_accounts WHERE username=?").get(newFields.nationalId),undefined);
  setApplicationOwner.run('home-expert','home-expert',applicationId);
  assert.equal((await application('rep_enrollment_approve',3,manager)).status,200);
+ assert.ok(!(await previewQueue()).some(w=>w.sourceId===applicationId),'Approved dossier leaves the manager queue');
  assert.deepEqual(trackedBuyer(),['completed'],'The submitter gets one completed buyer form even after replay, edits and approval');
  const after=await desk(homeExpert);assert.ok(!after.applications.some(a=>a.id===applicationId));assert.ok(after.agents.some(a=>a.id===applicationId&&a.data.active&&a.data.city==='تهران'));
  assert.equal((await login.POST(req('/api/auth/login',{username:newFields.nationalId,password:newFields.mobile}))).status,200);
@@ -190,8 +207,9 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal((await mutate('rep_enrollment_approve',3,manager)).status,200);
  assert.equal(directRow().kind,'end_customer');
  assert.equal(directRow().profileEnrollment.accountId,accountId);
- const intakeId=crypto.randomUUID(),intake={...direct,id:intakeId,mobile:'09121110049',nationalId:'0018834569',deferAssignment:true};
+ const intakeId=crypto.randomUUID(),intake={...direct,id:intakeId,kind:'reseller',mobile:'09121110049',nationalId:'0018834569',deferAssignment:true};
  assert.equal((await post(sales,'/api/sales',intake,homeExpert)).status,200);
+ assert.ok((await previewQueue()).some(w=>w.target==='sales-view:profiles:'+intakeId&&w.review),'Direct sales reseller submission is available to the manager');
  assert.ok((await desk(homeExpert)).applications.some(a=>a.id===intakeId));
  assert.equal((await post(sales,'/api/sales',{id:crypto.randomUUID(),mode:'rep_enrollment_approve',agentId:intakeId,revision:1,confirmed:true},manager)).status,200);
  const waiting=await desk(homeExpert),summary=waiting.registrationDirectory.find(a=>a.id===intakeId);

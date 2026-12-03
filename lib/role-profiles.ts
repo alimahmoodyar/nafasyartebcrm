@@ -26,6 +26,7 @@ export const bankTestGapTarget='sales-bank-test-gap:';
 // Explicit admin assignment materializes a reviewed, scoped grant snapshot through member-role-assignments.
 export const roleProfiles:RoleProfile[]=[
  {id:'personnel-hr',title:'مسئول اداری',group:'اداری و اموال',operational:true,workflowRoles:[],links:[link('پرسنل، مدارک و قراردادها','personnel','hr-admin:')],gaps:[]},
+ {id:'office-manager',title:'مسئول دفتر',group:'اداری و اموال',operational:true,workflowRoles:[],links:[link('مدیریت خودروها','personnel','company-fleet')],gaps:[]},
  {id:'custodian',title:'اموال‌دار',group:'اداری و اموال',operational:true,workflowRoles:[],links:[link('مدیریت اموال، تحویل و پیگیری','assets')],gaps:[]},
  {id:'central-store',title:'مسئول انبار مرکزی',group:'انبار',operational:true,workflowRoles:['inventory'],links:[link('انبارگردانی و مغایرت‌ها','routine-production','inventory-counts'),link('درخواست فروش ضایعات','routine-production','worker-custody:request-scrap-sale'),warehouse('دریافت کالا و محصول','flow','receipts'),warehouse('شناسنامه و محل کالا','flow','materials'),warehouse('ثبت درخواست تأمین مواد','sourcing','supply'),assigned(warehouse('تحویل مواد به خط','flow','requests')),assigned(warehouse('سفارشات ارسال','fulfillment','dispatch')),warehouse('موجودی','inventory','material-stock'),link('آماده‌سازی قطعات خدمات خانگی','after-sales','service-orders:')],gaps:[]},
  {id:'line-store',title:'مسئول انبار خط تولید',group:'تولید',operational:true,workflowRoles:[],links:lineWarehouseLinks.map(item=>link(item.title,item.section,item.target)),gaps:[]},

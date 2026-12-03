@@ -16,7 +16,7 @@ export function cartableRows(data:any):CartableRow[]{
   const isMember=(id:string)=>!!data.memberId&&id===data.memberId;
   if(t.state==='submitted')return isMember(t.supervisor)||!!data.isAdmin&&(!t.supervisor||t.supervisor==='@admin');
   return isMember(t.assignee)||!!data.isAdmin&&t.assignee==='@admin';
- }).map((t:any)=>({id:'task:'+t.id,title:t.data.title||'وظیفه',subtitle:t.data.sourceId||t.id,context:t.data.positionName||'وظیفه سازمانی',instructions:t.data.instructions||t.guidance?.steps?.[0]||'',due:t.due||'',review:t.state==='submitted',kind:'task',source:t}));
+ }).map((t:any)=>({id:'task:'+t.id,title:t.data.title||'وظیفه',subtitle:t.data.sourceId||t.id,context:t.data.positionName||'وظیفه سازمانی',instructions:t.data.instructions||t.guidance?.steps?.[0]||'',due:t.due||'',review:t.state==='submitted'||t.template_id?.startsWith('sales:rep-enrollment:')===true,kind:'task',source:t}));
  return [...positions,...tasks];
 }
 export function actionableCartableRows(rows:CartableRow[]){
