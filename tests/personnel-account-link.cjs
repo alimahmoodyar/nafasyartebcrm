@@ -138,6 +138,17 @@ const makeBody=async(memberId,personnelId)=>{const d=await list(admin),m=d.membe
  assert.ok(!archivedRecords.some(r=>r.id==='history-test-dossier'));
  assert.ok(archivedRecords.some(r=>r.id==='history-test-contract'));
  assert.equal((await patch(admin,{mode:'restore',id:archive.id,revision:archive.revision,accountName:archive.name,confirmed:true})).status,409);
+ // Directory reads hide only demonstrably redundant auto-created bases; the real records remain available to history.
+ const directory=profile.personnelDirectoryRows;
+ const baseRow={id:'hr-profile:a',type:'hr_employee',data:profile.personnelBaseProfile({id:'a',name:'Shared Name'},admin,now)};
+ const coded={id:'canonical',type:'hr_employee',data:{name:'Shared Name',memberId:'a',state:'active',code:'5010'}};
+ const namesake={...baseRow,id:'hr-profile:b',data:{...baseRow.data,memberId:'b'}};
+ assert.deepEqual(Array.from(directory([baseRow,coded,namesake],[]),r=>r.id),['canonical','hr-profile:b']);
+ assert.deepEqual(Array.from(directory([baseRow],[{id:'a',status:'deleted'}]),r=>r.id),[]);
+ assert.deepEqual(Array.from(directory([baseRow],[{id:'a',status:'active'}]),r=>r.id),[baseRow.id]);
+ const withFile=[baseRow,coded,{id:'doc',type:'hr_file',data:{caseId:baseRow.id}}];
+ assert.equal(directory(withFile,[]).length,3);
+ assert.equal(directory([{...baseRow,data:{...baseRow.data,location:'Office'}},coded],[]).length,2);
  const repId='legacy-test-agency',repNational='0123456789';
  seed(repId,'sales_agent',{name:'Test agency',active:true});
  const agencyAccount=load('lib/representative-account.ts').automaticRepresentativeAccount;

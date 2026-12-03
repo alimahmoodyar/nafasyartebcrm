@@ -3,6 +3,22 @@ import {validatePermissions} from './permissions';
 export const personnelSetupFields=['code','location','employment','managerId','start','leaveMinutes'] as const;
 function objectPermissions(value:unknown):Record<string,any>|null{try{const p=typeof value==='string'?JSON.parse(value):value;return p&&typeof p==='object'&&!Array.isArray(p)?p:null;}catch{return null;}}
 export function archivedTestEmployee(row:{type:string;data:any}){return row.type==='hr_employee'&&!!row.data.testAccountArchivedAt;}
+/** Directory projection only. Never remove history records from mutation or payroll snapshots. */
+export function personnelDirectoryRows<T extends {id:string;type:string;data:any}>(rows:T[],members:{id:string;status:string}[]):T[]{
+ const deleted=new Set(members.filter(member=>member.status==='deleted').map(member=>member.id));
+ const established=new Set(rows.filter(r=>r.type==='hr_employee'&&!archivedTestEmployee(r)&&
+  (r.data.code||r.data.profileApprovedAt||r.data.identityCompleteAt)).map(r=>r.data.memberId));
+ const referenced=new Set(rows.flatMap(r=>[r.data.caseId,r.data.employeeId]).filter(Boolean));
+ const baseFields=new Set(['memberId','name','state','setupMissing','createdBy','createdAt','history','code']);
+ return rows.filter(r=>{
+  if(archivedTestEmployee(r))return false;
+  const d=r.data;
+  if(r.type!=='hr_employee'||!d.memberId||d.state!=='setup'||d.code||referenced.has(r.id))return true;
+  const autoBase=r.id===personnelProfileId(d.memberId)&&Object.keys(d).every(k=>baseFields.has(k))&&
+   Array.isArray(d.history)&&d.history.length>0&&d.history.every((entry:any)=>entry.mode==='profile_setup');
+  return !autoBase||(!deleted.has(d.memberId)&&!established.has(d.memberId));
+ });
+}
 export function personnelStaff(member:any){
  const raw=objectPermissions(member?.permissions);if(member?.status!=='active'||!raw)return false;let p=raw;if(raw.roleAssignment!==undefined){try{p=validatePermissions(raw as any)}catch{return false}};
  if(p.salesAgentId||p.serviceAgentId||p.hospitalCenterId)return false;

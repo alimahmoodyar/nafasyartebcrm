@@ -13,7 +13,7 @@ import {dayAt,addDay} from '@/lib/duties';
 import {syncPersonnelTasks} from '@/lib/personnel-tasks';
 import {ownLeaveSummary} from '@/lib/personnel';
 import {isIsoDay} from '@/lib/persian-date';
-import {archivedTestEmployee} from '@/lib/personnel-profile';
+import {personnelDirectoryRows} from '@/lib/personnel-profile';
 import {storage} from '@/lib/storage';
 import {managerDirectory,managerSource,pendingManagerRequests,readManagerBindings} from '@/lib/personnel-manager';
 import {fieldEvents} from '@/lib/personnel-field-work';
@@ -42,12 +42,14 @@ export async function GET(request:Request){try{const u=await requireAccess(),mem
    pending:pendingManagerRequests(rows,data.memberId).map(row=>({id:row.id,revision:row.revision,title:row.data.title,start:row.data.start,end:row.data.end}))
   },{headers});
  }
- const dates=range(q.get('from')||addDay(dayAt(),-30),q.get('to')||dayAt(),93),visible=rows.filter(r=>hrVisible(r,a,rows)),employees=visible.filter(r=>r.type==='hr_employee'&&!archivedTestEmployee(r)),summaries=employees.filter(r=>r.data.memberId===a.id||a.has('hr')||a.has('payroll')||!a.roles.length).map(r=>{try{return {memberId:r.data.memberId,...workSummary(rows,r.data.memberId,dates.start,dates.end)}}catch(e){return {memberId:r.data.memberId,error:(e as Error).message}}});
+ const listedIds=new Set(personnelDirectoryRows(snapshot.rows,members).filter(row=>row.type==='hr_employee').map(row=>row.id));
+ const inDirectory=(r:any)=>r.type!=='hr_employee'||listedIds.has(r.id);
+ const dates=range(q.get('from')||addDay(dayAt(),-30),q.get('to')||dayAt(),93),visible=rows.filter(r=>hrVisible(r,a,rows)),employees=visible.filter(r=>r.type==='hr_employee'&&inDirectory(r)),summaries=employees.filter(r=>r.data.memberId===a.id||a.has('hr')||a.has('payroll')||!a.roles.length).map(r=>{try{return {memberId:r.data.memberId,...workSummary(rows,r.data.memberId,dates.start,dates.end)}}catch(e){return {memberId:r.data.memberId,error:(e as Error).message}}});
  const leaveMonth=q.get('leaveMonth')||dayAt();if(!isIsoDay(leaveMonth))hrFail('ماه تقویم مرخصی معتبر نیست.');
  const leaveSummary=ownLeaveSummary(rows,a.id,dayAt(),leaveMonth);
  const dataWarnings=snapshot.issues.length?['بخشی از داده‌های پرسنلی نامعتبر است؛ سوابق سالم نمایش داده می‌شوند، اما ثبت تغییر تا بررسی مسئول سامانه متوقف است.']:[];
  const advances=employees.filter(r=>r.data.memberId===a.id||a.has('hr')||a.has('payroll')||a.has('finance')||a.has('treasury')).map(r=>{try{return advanceSummary(rows,r.data.memberId,dayAt())}catch{return {memberId:r.data.memberId,error:'گزارش مساعده به دلیل دادهٔ مالی یا تاریخ نامعتبر قابل محاسبه نیست؛ مسئول اداری باید داده را بررسی کند.'}}});
- const records=visible.filter(r=>!archivedTestEmployee(r)&&(r.type!=='hr_file'||visible.some(p=>p.id===r.data.caseId))).map(r=>({...presentHr(r,a,rows),reviewers:responsible(r,rows,members)}));
+ const records=visible.filter(r=>inDirectory(r)&&(r.type!=='hr_file'||visible.some(p=>p.id===r.data.caseId))).map(r=>({...presentHr(r,a,rows),reviewers:responsible(r,rows,members)}));
  const leaveReport=visible.filter(r=>canReadLeaveReport(r,a,rows)).map(r=>({...presentHr(r,a,rows),reviewers:responsible(r,rows,members),readOnly:!a.admin&&!a.has('hr')&&!a.has('payroll')}));
  const managementInbox={enabled:a.admin||a.has('hr')||a.has('executive_viewer')||a.has('reporter')||employees.some(e=>e.data.managerId===a.id),leaveReportReadOnly:!a.admin&&!a.has('hr')&&!a.has('payroll'),leaveReport};
  const contactProjection=await personnelContactProjection(u,employees.map(e=>e.data.memberId));
