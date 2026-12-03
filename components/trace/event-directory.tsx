@@ -10,7 +10,7 @@ import {ExhibitionPrint} from './exhibition-print';
 import {ExhibitionCatalogs} from '@/app/exhibition/[event]/[card]/exhibition-catalogs';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {SolarDate} from './solar-date';
-import {formatDate,localDay} from '@/lib/persian-date';
+import {formatDate,isIsoDay,localDay} from '@/lib/persian-date';
 import {googleMapLinkPoint,hospitalCenterMapLink} from '@/lib/hospital-location';
 import {defaultExhibitionContact,exhibitionCardPath,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
 import type {SalesEventEntry} from '@/lib/sales-manager-navigation';
@@ -54,6 +54,7 @@ const entryTitles:Record<SalesEventEntry,string>={
 export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const [list,setList]=useState<Directory>(),[active,select]=useState<Event>(),[edit,setEdit]=useState<Edit>('');
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[booth,setBooth]=useState(false);
+ const [savedPlan,setSavedPlan]=useState('');
  const [attendanceOnly,setAttendanceOnly]=useState(false);
  const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay),[end,setEnd]=useState(localDay);
  const [exceptions,setExceptions]=useState<BoothAttendanceException[]>([]);
@@ -99,7 +100,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
   void load(quick,attendance?'':query.get('event')||'');
  },[]);
  function begin(mode:Edit){
-  setError('');setEdit(mode);
+  setError('');setSavedPlan('');setEdit(mode);
   if(mode==='create'){
    requestId.current='event-'+crypto.randomUUID();
    select(undefined);setManager([]);setTeam([]);setExceptions([]);setStart(localDay());setEnd(localDay());setSettings(exhibitionSettingsDraft());
@@ -142,7 +143,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    const plan={start,end,manager:manager[0]?.id,team:team.map(person=>person.id),attendanceExceptions:exceptions
     .filter(item=>boothPeople.some(person=>person.id===item.memberId))
     .map(item=>({...item,days:item.days.filter(day=>day>=start&&day<=end)}))};
-   if((edit==='create'||edit==='attendance')&&(!plan.manager||!start||!end||start>end))throw Error('مسئول و بازهٔ درست رویداد را انتخاب کنید.');
+   if((edit==='create'||edit==='attendance')&&(!plan.manager||!isIsoDay(start)||!isIsoDay(end)||start>end))throw Error('مسئول و بازهٔ درست رویداد را انتخاب کنید.');
    if(edit==='create'){
     const publicSettings=await uploadExhibitionSettings(requestId.current,settings,account);
     const created=await eventApi<{id:string}>('',{...data,...plan,mode:'create',event:requestId.current,publicSettings},undefined,account);
@@ -153,6 +154,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
     const updated=await eventApi<Event>('',{...data,...(edit==='attendance'?plan:{}),operationId:requestId.current,mode,event:active.id,revision:active.revision,publicSettings},undefined,account);
     setList(current=>current&&({...current,events:current.events.map(event=>event.id===updated.id?{...event,...updated}:event)}));
     select({...active,...updated});setEdit('');
+    if(edit==='attendance')setSavedPlan(updated.id);
     if(openCard)setPreview({kind:'card'});
    }
   }catch(e){setError((e as Error).message);}
@@ -168,8 +170,8 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    <a href="/" className="btn">خانهٔ هم‌نفس</a>
   </header>}
   <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&(!entry||entry==='directory')&&!active&&!edit&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}</div>
-  {error&&<p className="notice error" role="alert">{error}{!edit&&<button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button>}</p>}
-  {edit?<form data-work-operation={requestId.current} className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget,((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value==='publish-card')}}>
+  {error&&!edit&&<p className="notice error" role="alert">{error} <button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button></p>}
+  {edit?<form noValidate={edit==='attendance'} data-work-operation={requestId.current} className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget,((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value==='publish-card')}}>
    <fieldset disabled={busy}>
     {(edit==='create'||edit==='attendance')&&<>
      <section className="flow-card"><h3>مشخصات و زمان رویداد</h3>
@@ -192,6 +194,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
     </>}
     {(edit==='create'||edit==='location')&&<section className="flow-card"><h3>پین محل رویداد</h3><EventMapFields key={active?.id||'new'} event={active}/></section>}
     {(edit==='create'||edit==='public')&&<ExhibitionSettingsFields value={settings} onChange={setSettings} onError={setError} onPreviewCatalog={openCatalogs} previewActions={previewActions}/>}
+    {error&&<p className="notice error" role="alert">{error}</p>}
     <div className="exhibition-form-actions">
      <button type="submit" className="btn primary" disabled={busy}>{busy?'در حال ذخیره…':edit==='create'?'ایجاد رویداد':edit==='public'?'ذخیره تنظیمات رویداد':edit==='attendance'?'ذخیرهٔ برنامهٔ حضور':'ذخیرهٔ محل'}</button>
      <button className="btn" type="button" onClick={()=>begin('')}>انصراف</button>
@@ -199,6 +202,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    </fieldset>
   </form>:active?<>
    <section className="flow-card exhibition-event-summary">
+    {savedPlan===active.id&&<p className="notice" role="status">برنامهٔ حضور تیم غرفه ذخیره شد.</p>}
     {active.brief&&<p>{active.brief}</p>}
     <p>{active.place} · {formatDate(active.start)} تا {formatDate(active.end)}</p>
     <p>مسئول رویداد {active.managerName} · {active.team.length.toLocaleString('fa-IR')} عضو دیگر</p>

@@ -294,6 +294,11 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
   const res=await ctx.run(user,()=>events.GET(req('/api/events?event='+eventId+'&'+query)));
   return {status:res.status,data:await res.json()};
  };
+ const legacyId='event-'+crypto.randomUUID();
+ seed(legacyId,'booth_event',{name:'Legacy booth',start:today,end:next,team:planFields.team,manager:planFields.manager});
+ const legacyPlan=await eventsPost(eventLead,{...planFields,event:legacyId,mode:'attendance_plan',revision:row(legacyId).revision});
+ assert.equal(legacyPlan.status,200,JSON.stringify(legacyPlan));
+ assert.deepEqual(row(legacyId).data.attendanceExceptions,planFields.attendanceExceptions);
  const create={...planFields,mode:'create',name:'نمایشگاه برنامه‌ریزی‌شده',place:'تهران',brief:''};
  assert.equal((await eventsPost(eventLead,{...create,attendanceExceptions:[{memberId:'bob',days:[today]}]})).status,400);
  assert.equal((await eventsPost(eventLead,create)).status,200);

@@ -58,7 +58,11 @@ async function eventAttendanceFields(db:D1Database,b:any){
  const ids=[b.manager,...team];
  if(ids.some(id=>typeof id!=='string'||!id||id.length>200))fail('تیم رویداد معتبر نیست.');
  const members=await boothTeam(db,ids);
- if(members.filter(internal).length!==ids.length)fail('همهٔ افراد انتخابی باید پرسنل فعال باشند.');
+ const ineligible=ids.filter(id=>!members.some(member=>member.id===id&&internal(member)));
+ if(ineligible.length){
+  const names=ineligible.map(id=>members.find(member=>member.id===id)?.name||'عضو بدون پرونده');
+  fail('برای ذخیره، افراد زیر را از تیم بردارید یا جایگزین کنید. فقط پرسنل فعال قابل انتخاب هستند. '+names.join('، '));
+ }
  try{
   return {start:b.start,end:b.end as string,manager:b.manager as string,managerName:members.find(m=>m.id===b.manager)?.name,team,
    attendanceExceptions:parseBoothAttendance(b.attendanceExceptions??[],ids,b.start,b.end)};
