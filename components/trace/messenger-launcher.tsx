@@ -1,30 +1,45 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
-import {X} from 'lucide-react';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Minus} from 'lucide-react';
 import {directInboxUrl} from '@/lib/cartable-url';
 import {DirectMessages} from './direct-messages';
 
 export function MessengerLauncher({workspace,accountId}:{workspace:string;accountId:string}){
- const [open,setOpen]=useState(false);
+ const [panelState,setPanelState]=useState<'idle'|'open'|'minimized'>('idle');
+ const open=panelState==='open';
+ const visiblePeer=useRef('');
+ const rememberPeer=useCallback((peer:string)=>{visiblePeer.current=peer},[]);
  const [unread,setUnread]=useState(0);
  useEffect(()=>{
+  let previous:Map<string,number>|null=null;
+  let audio:HTMLAudioElement|undefined;
+  let lastSound=-Infinity;
   let controller:AbortController|undefined;
   async function refresh(){
-   if(document.hidden)return;
    controller?.abort();
    const request=new AbortController();controller=request;
    try{
     const response=await fetch(directInboxUrl('/api/inbox?view=unread-count'),{cache:'no-store',signal:request.signal});
     if(!response.ok)return;
-    const value=await response.json() as {accountId:string;count:number};
-    if(!request.signal.aborted)setUnread(value.accountId===accountId&&Number.isSafeInteger(value.count)?value.count:0);
+    const value=await response.json() as {accountId:string;count:number;threads?:{id:string;peer:string;revision:number}[]};
+    if(request.signal.aborted)return;
+    if(value.accountId!==accountId){previous=null;setUnread(0);return;}
+    setUnread(Number.isSafeInteger(value.count)?value.count:0);
+    const threads=value.threads||[];
+    const heard=previous;
+    previous=new Map(threads.map(t=>[t.id,t.revision]));
+    if(heard&&threads.some(t=>t.revision>(heard.get(t.id)??0)&&(document.hidden||t.peer!==visiblePeer.current))&&performance.now()-lastSound>=5000){
+     lastSound=performance.now();
+     audio??=new Audio('/audio/hamnafas-message-chime.wav');
+     void audio.play().catch(()=>{});
+    }
    }catch{/* Retry when the inbox changes or the page becomes visible. */}
   }
   void refresh();
-  const timer=setInterval(refresh,30000);
+  const timer=setInterval(refresh,15000);
   document.addEventListener('visibilitychange',refresh);
   window.addEventListener('nafasyar-tasks-changed',refresh);
-  return ()=>{controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);};
+  return ()=>{audio?.pause();controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);};
  },[accountId,workspace]);
  const trigger=useRef<HTMLButtonElement>(null);
  const dialog=useRef<HTMLDialogElement>(null);
@@ -35,12 +50,16 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
   return ()=>{if(panel.open)panel.close();};
  },[open]);
  return <>
-  <button type="button" className="workspace-messenger" ref={trigger} title="پیام‌رسان" aria-label={unread?'باز کردن پیام‌رسان، '+unread.toLocaleString('fa-IR')+' پیام خوانده‌نشده':'باز کردن پیام‌رسان'} aria-haspopup="dialog" onClick={()=>setOpen(true)}>
+  <button type="button" className="workspace-messenger" ref={trigger} title="پیام‌رسان" aria-label={unread?'باز کردن پیام‌رسان، '+unread.toLocaleString('fa-IR')+' پیام خوانده‌نشده':'باز کردن پیام‌رسان'} aria-haspopup="dialog" aria-expanded={open} onClick={()=>setPanelState('open')}>
    <span className="messenger-icon-wrap"><img src="/brand/hamnafas-messenger.svg" width="34" height="34" alt=""/>{unread>0&&<b className="messenger-count" aria-hidden="true">{unread.toLocaleString('fa-IR')}</b>}</span><span>پیام‌رسان</span>
   </button>
-  {open&&<dialog ref={dialog} className="workspace-messenger-dialog" aria-label="پیام‌رسان هم‌نفس" onClose={()=>{if(!dialog.current?.open){setOpen(false);trigger.current?.focus({preventScroll:true});}}}>
-   <header><button type="button" autoFocus className="btn workspace-messenger-close" aria-label="بستن پیام‌رسان و بازگشت به کار" onClick={()=>dialog.current?.close()}><X size={40} strokeWidth={2.2} aria-hidden="true"/></button></header>
-   <div className="workspace-messenger-content"><DirectMessages workspace={workspace}/></div>
+  {panelState!=='idle'&&<dialog ref={dialog} className="workspace-messenger-dialog" aria-label="پیام‌رسان هم‌نفس" onClick={event=>{
+   if(event.target!==event.currentTarget)return;
+   const r=event.currentTarget.getBoundingClientRect();
+   if(event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom)event.currentTarget.close();
+  }} onClose={()=>{if(!dialog.current?.open){setPanelState('minimized');trigger.current?.focus({preventScroll:true});}}}>
+   <header><button type="button" autoFocus className="btn workspace-messenger-close" aria-label="کوچک‌سازی پیام‌رسان" title="کوچک‌سازی پیام‌رسان" onClick={()=>dialog.current?.close()}><Minus size={40} strokeWidth={2.2} aria-hidden="true"/></button></header>
+   <div className="workspace-messenger-content"><DirectMessages workspace={workspace} visible={open} onVisiblePeer={rememberPeer}/></div>
   </dialog>}
  </>;
 }

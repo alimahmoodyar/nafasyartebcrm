@@ -193,6 +193,9 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal(await unread(bobWithRoles),initialBob+1);
  assert.equal(await unread(a),initialAlice);
  assert.equal(await listReceipt(),0);
+ const badgeThreads=async user=>(await get(user,'','&channel=direct&view=unread-count')).data.threads;
+ assert.deepEqual((await badgeThreads(bobWithRoles)).find(t=>t.id===sharedId),{id:sharedId,peer:'alice',revision:1,unread:1});
+ assert.ok(!(await badgeThreads(c)).some(t=>t.id===sharedId));
  assert.equal((await directPost(bobWithRoles,'technical',{mode:'read',threadId:sharedId,revision:1,expectedMailbox:'bob'})).status,200);
  assert.equal(await unread(bobWithRoles),initialBob);
  for(const mode of ['edit_message','delete_message'])assert.equal((await directPost(a,'personal',{mode,threadId:sharedId,messageId:'inbox-msg:'+sharedId,messageRevision:1,body:'late'})).status,409);

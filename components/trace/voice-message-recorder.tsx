@@ -2,12 +2,17 @@
 import {useEffect,useRef,useState} from 'react';
 import {Mic,Square,Trash2} from 'lucide-react';
 type Draft={file:File;durationMs:number;url:string};
-export function VoiceMessageRecorder({disabled,onSend,onActiveChange}:{disabled:boolean;onSend:(file:File,durationMs:number)=>Promise<void>;onActiveChange:(active:boolean)=>void}){
+export function VoiceMessageRecorder({disabled,onSend,onActiveChange,visible=true}:{visible?:boolean;disabled:boolean;onSend:(file:File,durationMs:number)=>Promise<void>;onActiveChange:(active:boolean)=>void}){
  const [state,setState]=useState<'idle'|'requesting'|'recording'|'preview'|'sending'>('idle'),[draft,setDraft]=useState<Draft|null>(null),[seconds,setSeconds]=useState(0),[error,setError]=useState('');
  const stream=useRef<MediaStream|null>(null),recorder=useRef<MediaRecorder|null>(null),generation=useRef(0),started=useRef(0),timer=useRef<ReturnType<typeof setInterval>|null>(null),preview=useRef(''),alive=useRef(true),requesting=useRef(false),sending=useRef(false);
  function stopTracks(){stream.current?.getTracks().forEach(t=>t.stop());stream.current=null;if(timer.current)clearInterval(timer.current);timer.current=null;}
  function discard(){generation.current++;requesting.current=false;const r=recorder.current;recorder.current=null;if(r&&r.state!=='inactive')r.stop();stopTracks();if(preview.current)URL.revokeObjectURL(preview.current);preview.current='';setDraft(null);setState('idle');setSeconds(0);onActiveChange(false);}
  useEffect(()=>{alive.current=true;const hide=()=>{if(document.hidden&&(recorder.current||requesting.current))discard();};document.addEventListener('visibilitychange',hide);return()=>{alive.current=false;generation.current++;const r=recorder.current;recorder.current=null;if(r&&r.state!=='inactive')r.stop();stopTracks();if(preview.current)URL.revokeObjectURL(preview.current);document.removeEventListener('visibilitychange',hide);onActiveChange(false);}},[onActiveChange]);
+ useEffect(()=>{
+  if(visible)return;
+  if(recorder.current?.state==='recording')recorder.current.stop();
+  if(requesting.current)discard();
+ },[visible]);
  async function start(){
   if(disabled||requesting.current||recorder.current)return;setError('');if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){setError('ضبط صدا در این مرورگر در دسترس نیست؛ از مرورگر به‌روز و نشانی امن استفاده کنید.');return;}
   const token=++generation.current;requesting.current=true;setState('requesting');onActiveChange(true);

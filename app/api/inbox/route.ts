@@ -36,7 +36,7 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
   return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,pageSize).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data),messageRevision:r.revision})),nextOffset:messages.length>pageSize?offset+pageSize:null,link,files});
  }
  const mailbox=await inboxMailbox(u);
- if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,count:await unreadDirectMessages(mailbox.id)});
+ if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,...await unreadDirectMessages(mailbox.id)});
  const availability=u.inboxChannel==='history'&&q.get('view')==='availability';
  const direct=u.inboxChannel?await directInboxList(mailbox.id,u.inboxChannel,availability):null;
  if(availability)return json({available:direct!.available});

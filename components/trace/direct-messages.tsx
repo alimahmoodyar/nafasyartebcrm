@@ -47,7 +47,7 @@ function ContactIdentity({contact,onPhoto}:{contact:Contact;onPhoto:(contact:Con
   <span><strong>{contact.name}</strong>{title&&<small>{title}</small>}</span>
  </span>;
 }
-export function DirectMessages({workspace=''}:{workspace?:string}={}){
+export function DirectMessages({workspace='',visible=true,onVisiblePeer}:{workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void}={}){
  const [history,setHistory]=useState(false),[available,setAvailable]=useState(false);
  useEffect(()=>{
   const abort=new AbortController();
@@ -58,7 +58,7 @@ export function DirectMessages({workspace=''}:{workspace?:string}={}){
   return()=>abort.abort();
  },[workspace]);
  return <>{available&&<div className="tools"><button type="button" className="btn" onClick={()=>setHistory(value=>!value)}>{history?'بازگشت به پیام‌های مستقیم':'سوابق پیام‌های صندوق نقش'}</button></div>}
- <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history}/></>;
+ <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history} panelVisible={visible} onVisiblePeer={onVisiblePeer}/></>;
 }
 type ChatPhoto={src:string;title:string};
 function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
@@ -69,7 +69,7 @@ function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
   <img src={photo.src} alt={photo.title}/>
  </dialog>;
 }
-function DirectInbox({workspace,history}:{workspace:string;history:boolean}){
+function DirectInbox({workspace,history,panelVisible,onVisiblePeer}:{workspace:string;history:boolean;panelVisible:boolean;onVisiblePeer?:(peer:string)=>void}){
  const [photo,setPhoto]=useState<ChatPhoto|null>(null);
  function showProfilePhoto(contact:Contact){
   if(contact.avatarUrl)setPhoto({src:contact.avatarUrl,title:'عکس پروفایل '+contact.name});
@@ -145,19 +145,26 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   }catch(e){if(version===refreshVersion.current)setListError((e as Error).message);throw e;}
  }
  useEffect(()=>{
+  onVisiblePeer?.(panelVisible&&!history?contactId:'');
+  return ()=>onVisiblePeer?.('');
+ },[panelVisible,history,contactId,onVisiblePeer]);
+ const directoryCache=useRef({key:'',at:0});
+ useEffect(()=>{
   let active=true;
+  if(!panelVisible)return;
   const failed=(e:Error)=>{if(active)setPeopleError(e.message)};
   const controller=new AbortController();
-  let directoryPending=false,lastDirectoryLoad=0;
+  let directoryPending=false;
+  const cacheKey=JSON.stringify([retryVersion,fullDirectory]);
   const refreshContacts=async(force=false)=>{
-   if(history||directoryPending||(!force&&Date.now()-lastDirectoryLoad<60000))return;
+   if(history||directoryPending||(!force&&directoryCache.current.key===cacheKey&&Date.now()-directoryCache.current.at<60000))return;
    directoryPending=true;
    try{
     const result=await request<{me:string;people:Contact[];hasMore?:boolean}>('/api/inbox?view=directory'+(fullDirectory?'':'&page=first'),{signal:controller.signal});
-    if(active){setDirectory(result.people.filter(c=>c.id!==result.me).map(c=>({...c,active:true})));setMoreContacts(!!result.hasMore);setPeopleError('');lastDirectoryLoad=Date.now();}
+    if(active){setDirectory(result.people.filter(c=>c.id!==result.me).map(c=>({...c,active:true})));setMoreContacts(!!result.hasMore);setPeopleError('');directoryCache.current={key:cacheKey,at:Date.now()};}
    }catch(e){if(active)failed(e as Error)}finally{directoryPending=false}
   };
-  const photoChanged=()=>{lastDirectoryLoad=0;void refreshContacts(true)};
+  const photoChanged=()=>{void refreshContacts(true)};
   const wake=()=>{if(!document.hidden){void refreshContacts();}};
   wake();
   window.addEventListener('focus',wake);
@@ -165,17 +172,18 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   document.addEventListener('visibilitychange',wake);
   const timer=setInterval(wake,15000);
   return()=>{active=false;controller.abort();clearInterval(timer);window.removeEventListener('focus',wake);window.removeEventListener('nafasyar-profile-photo-changed',photoChanged);document.removeEventListener('visibilitychange',wake)};
- },[retryVersion,fullDirectory,history]);
+ },[retryVersion,fullDirectory,history,panelVisible]);
  useEffect(()=>{
+  if(!panelVisible)return;
   const wake=()=>{if(!document.hidden)void refresh().catch(()=>{})};
   wake();window.addEventListener('focus',wake);document.addEventListener('visibilitychange',wake);
   const timer=setInterval(wake,15000);
   return()=>{refreshVersion.current++;clearInterval(timer);window.removeEventListener('focus',wake);document.removeEventListener('visibilitychange',wake)};
- },[retryVersion]);
+ },[retryVersion,panelVisible]);
  // Hold one request for the visible conversation. Its cursor survives lost
  // responses and server restarts, including the first message between two people.
  useEffect(()=>{
-  if(history||!contactId||!box?.me)return;
+  if(!panelVisible||history||!contactId||!box?.me)return;
   const mailbox=box.me;
   let controller:AbortController|null=null;
   let retry:ReturnType<typeof setTimeout>;
@@ -209,9 +217,10 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    controller?.abort();
    document.removeEventListener('visibilitychange',start);
   };
- },[history,box?.me,contactId]);
+ },[history,box?.me,contactId,panelVisible]);
  useEffect(()=>{
   let active=true;
+  if(!panelVisible)return;
   const me=box?.me;
   if(!visible.length||!me){setDetails([]);setLoading(false);return;}
   const controller=new AbortController();
@@ -246,12 +255,12 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    setLoading(false);
   });
   return()=>{active=false;controller.abort()};
- },[contactId,signature,box?.me,legacyMailbox,retryVersion]);
+ },[contactId,signature,box?.me,legacyMailbox,retryVersion,panelVisible]);
  // A receipt belongs to a message rendered in the visible conversation.
  // Filtering messages, switching contacts or hiding the tab must not mark it seen.
  const pendingReads=useRef(new Set<string>());
  useEffect(()=>{
-  if(archiveOpen||!list.current||!contactId||!box?.me)return;
+  if(!panelVisible||archiveOpen||!list.current||!contactId||!box?.me)return;
   const root=list.current;
   const unread=new Map(details.filter(d=>d.me===box.me&&peer(d.thread)===contactId&&(visibleById.get(d.thread.id)?.unread??d.thread.unread))
    .map(d=>[d.thread.id,d]));
@@ -273,7 +282,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   },{root});
   root.querySelectorAll<HTMLElement>('[data-read-thread]').forEach(element=>observer.observe(element));
   return()=>observer.disconnect();
- },[details,contactId,box,messageQuery,archiveOpen]);
+ },[details,contactId,box,messageQuery,archiveOpen,panelVisible]);
  function select(id:string){
   setChange(null);
   if(contactRef.current===id)return;
@@ -512,7 +521,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
         <label className="btn chat-icon" title="انتخاب فایل‌ها، هرکدام تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" multiple aria-label="پیوست" disabled={!canAttach} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip,.mp3" onChange={event=>{queueFiles(Array.from(event.currentTarget.files||[]));event.currentTarget.value=''}}/></label>
        </div>
       </form>
-      <VoiceMessageRecorder key={box?.me+':'+contact.id} disabled={busy||sendingFiles} onSend={async(file,duration)=>{await attach(file,duration)}} onActiveChange={voiceChange}/>
+      <VoiceMessageRecorder visible={panelVisible} key={box?.me+':'+contact.id} disabled={busy||sendingFiles} onSend={async(file,duration)=>{await attach(file,duration)}} onActiveChange={voiceChange}/>
       {!voiceActive&&<small className="direct-chat-compose-help">Enter برای ارسال · Shift + Enter برای خط جدید</small>}
      </div>}
 

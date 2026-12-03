@@ -192,10 +192,12 @@ const directUnreadCount=`MAX(0,t.revision-COALESCE(own.data->>'$.readRevision',0
  WHERE m.type='inbox_message' AND json_extract(m.data,'$.thread')=t.id AND m.data->>'$.mode'='deleted'
  AND m.data->>'$.sentRevision'>COALESCE(own.data->>'$.readRevision',0)) END)`;
 export async function unreadDirectMessages(me:string){
- const sql=`SELECT COALESCE(SUM(${directUnreadCount}),0) AS count
-  FROM flow_entities t LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'`;
- const result=await storage().prepare(sql+directThreadFilter('direct')).bind(me,me,me).first<{count:number}>();
- return result?.count??0;
+ const sql=`SELECT t.id,t.revision,CASE WHEN t.data->>'$.sender'=? THEN t.data->>'$.recipientId' ELSE t.data->>'$.sender' END AS peer,
+  ${directUnreadCount} AS unread FROM flow_entities t
+  LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'`;
+ const rows=await storage().prepare(sql+directThreadFilter('direct')+" AND t.revision>COALESCE(own.data->>'$.readRevision',0)").bind(me,me,me,me).all<{id:string;revision:number;peer:string;unread:number}>();
+ const threads=rows.results.filter(t=>t.unread>0);
+ return {count:threads.reduce((sum,t)=>sum+t.unread,0),threads};
 }
 export async function directInboxList(me:string,channel:'direct'|'history',availabilityOnly:boolean){
  const where=directThreadFilter(channel);
