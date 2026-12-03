@@ -94,7 +94,7 @@
     const options=new faceapi.TinyFaceDetectorOptions({inputSize,scoreThreshold:.42});
     return faceapi.detectAllFaces(image,options).withFaceLandmarks(true).withFaceDescriptors();
   }
-  async function describe(canvas){
+  async function faceObservation(canvas){
     const {image,guide,blank}=detectorFallback(canvas);
     if(blank)throw new FaceFrameError('چهره پیدا نشد. '+guide);
     let faces=await detectFaces(canvas,416);
@@ -105,7 +105,10 @@
     if(faces.length!==1)throw new FaceFrameError('چند چهره در تصویر است. فقط یک نفر مقابل دوربین بایستد.');
     const f=faces[0];if(f.detection.box.width<canvas.width*.14)throw new FaceFrameError('کمی به دوربین نزدیک‌تر شوید.');
     if(f.descriptor.length!==128||!f.descriptor.every(Number.isFinite))throw new FaceFrameError('کیفیت تصویر کافی نیست. روبه نور بایستید.');
-    return Array.from(f.descriptor);
+    return f;
+  }
+  async function describe(canvas){
+    return Array.from((await faceObservation(canvas)).descriptor);
   }
   const distance=(a,b)=>Math.sqrt(a.reduce((sum,x,i)=>sum+(x-b[i])**2,0));
   // Require agreement with at least two enrollment samples and separation from the runner-up.
@@ -117,34 +120,39 @@
   }
   async function recognizePunch(ticket,registered){
     const searchUntil=performance.now()+15000;
-    let confirmUntil=searchUntil;
-    let candidate=null,lastFrame,guide='تصویر تازه‌ای از دوربین دریافت نشد.';
-    say('صورت را داخل کادر نگه دارید. جست‌وجوی چهره تا ۱۵ ثانیه ادامه دارد.');
+    let deadline=searchUntil,candidate=null,lastFrame,firstPixels=null,count=0,changed=false,checking=false;
+    let guide='به دوربین نگاه کنید.';
+    say(guide);
     await pause(850);
-    while(performance.now()<confirmUntil){
+    while(performance.now()<deadline){
       assertCurrent(ticket);
       const currentFrame=frameCallback!==null?presentedFrames:video.getVideoPlaybackQuality?.().totalVideoFrames||video.currentTime;
       if(video.readyState>=2&&currentFrame!==lastFrame){
         lastFrame=currentFrame;
-        const confirming=performance.now()>=searchUntil;
         try{
-          const id=identify(await describe(frame()),registered);
+          const image=frame(),face=await faceObservation(image);
+          const id=identify(face.descriptor,registered);
           assertCurrent(ticket);
-          if(id===candidate)return id;
-          if(confirming)break;
+          const result=await assessStationFace(image,face.detection.box);
+          assertCurrent(ticket);
+          if(!checking){checking=true;deadline=performance.now()+25000;}
+          if(id!==candidate||!result.live){firstPixels=null;count=0;changed=false;}
           candidate=id;
-          // A slow first inference still gets a fresh frame to confirm the match.
-          confirmUntil=Math.max(searchUntil,performance.now()+1500);
-          guide='چهره پیدا شد. یک لحظه روبه دوربین بمانید.';
+          if(result.live){
+            if(firstPixels)changed=changed||changedFaceFrame(firstPixels,result.pixels);
+            else firstPixels=result.pixels;
+            if(++count>=3&&changed)return id;
+          }
+          guide='در حال بررسی زنده‌بودن چهره؛ به دوربین نگاه کنید.';
         }catch(error){
           assertCurrent(ticket);
           if(!(error instanceof FaceFrameError))throw error;
-          candidate=null;confirmUntil=searchUntil;guide=error.message;
+          candidate=null;count=0;firstPixels=null;changed=false;guide=error.message;
         }
         say(guide);
       }
-      await pause(240);
+      await pause(160);
     }
     assertCurrent(ticket);
-    fail('مهلت تشخیص تمام شد و ترددی ثبت نشد. '+(candidate?'تطبیق در تصویر دوم تأیید نشد.':guide));
+    fail('ترددی ثبت نشد. '+(candidate?'زنده‌بودن چهره تأیید نشد. دوباره تلاش کنید.':guide));
   }
