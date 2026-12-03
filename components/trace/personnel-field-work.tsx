@@ -5,16 +5,18 @@ import {useEffect,useRef,useState} from 'react';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {hospitalDirections,type HospitalPoint} from '@/lib/hospital-location';
 import {personnelStates} from '@/lib/personnel-contract';
+import type {BoothAttendancePoint} from '@/lib/exhibition-contract';
 import {SolarDate} from './solar-date';
 
 type WorkEvent={id:string;name:string;start:string;end:string};
 type Person={id:string;name:string};
-type Point={at:string;distance:number;accuracy:number;match:'inside'|'outside'|'uncertain'};
+type Point=BoothAttendancePoint;
 type FieldRecord={id:string;revision:number;type:string;reviewers:string[];data:{
  kind:string;memberId:string;state:string;start:string;description:string;distanceKm:number;radius:number;
  fieldPlaces:{start:string;end:string;startPoint?:HospitalPoint;endPoint?:HospitalPoint};fieldStart?:Point;fieldEnd?:Point;eventAttendanceNote?:string;
 }};
 const matches={inside:'داخل محدوده',outside:'خارج از محدوده',uncertain:'دقت موقعیت برای تطبیق کافی نیست'};
+const boothEvidence={qr:'ثبت با کد مسئول رویداد',station:'ثبت با ایستگاه نمایشگاه'};
 export function currentPosition(){
  return new Promise((resolve,reject)=>{
   if(!navigator.geolocation){reject(Error('دریافت موقعیت در این مرورگر در دسترس نیست.'));return;}
@@ -123,9 +125,9 @@ export function PersonnelFieldWork({data,targetId='',onSaved,onBack}:{
      {work.fieldPlaces.startPoint&&<a className="btn" href={hospitalDirections(work.fieldPlaces.startPoint)} target="_blank" rel="noopener noreferrer">مسیر محل شروع</a>}
      {work.fieldPlaces.endPoint&&<a className="btn" href={hospitalDirections(work.fieldPlaces.endPoint)} target="_blank" rel="noopener noreferrer">مسیر محل پایان</a>}
     </div>}
-    {[work.fieldStart,work.fieldEnd].map((point,i)=>point&&<p key={i}>{i?'پایان':'شروع'} · {formatDateTime(point.at)} · {matches[point.match]} · فاصله {point.distance} متر · دقت {Math.round(point.accuracy)} متر</p>)}
+    {[work.fieldStart,work.fieldEnd].map((point,i)=>point&&<p key={i}>{i?'پایان':'شروع'} · {formatDateTime(point.at)} · {'distance' in point?<>{matches[point.match]} · فاصله {point.distance} متر · دقت {Math.round(point.accuracy)} متر</>:boothEvidence[point.match]}</p>)}
     {work.eventAttendanceNote&&<p>{work.eventAttendanceNote}</p>}
-    {own&&['field_planned','field_running'].includes(work.state)&&<button type="button" className="btn primary" disabled={busy||work.start!==data.today}
+    {own&&['field_planned','field_running'].includes(work.state)&&(work.state==='field_running'?work.fieldPlaces.endPoint:work.fieldPlaces.startPoint)&&<button type="button" className="btn primary" disabled={busy||work.start!==data.today}
      onClick={()=>void decision(record,work.state==='field_running'?'field_end':'field_start')}>{work.state==='field_running'?'ثبت پایان و موقعیت':'ثبت شروع و موقعیت'}</button>}
     {(review||cancel)&&<form className="hr-field-decision" onSubmit={event=>{
      event.preventDefault();const mode=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value;

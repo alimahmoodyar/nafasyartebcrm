@@ -12,6 +12,8 @@ import {coordinatePair,googleMapLocationLink,googleMapLinkPoint} from './hospita
 import {eventIdPattern} from './exhibition-contract';
 import {boothCards,exhibitionSettings} from './exhibition-public';
 import {ownBoothHome,ownBoothReport} from './exhibition-report';
+import {parseBoothAttendance} from './exhibition-attendance';
+import {issueBoothAttendanceQr} from './exhibition-attendance-qr';
 
 const boothIntakeGraceDays=7;
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
@@ -43,9 +45,24 @@ async function record(type:string,id:string){
 function allowed(a:Actor,event:any){return a.manager||event.manager===a.id||event.team.includes(a.id)}
 async function open(a:Actor,id:string){const e=await record('booth_event',id);if(!allowed(a,e.data))fail('به این رویداد دسترسی ندارید.',403);return e}
 function eventView(a:Actor,id:string,revision:number,data:any){
- const {publicCards,publicSettings,eventCardToken,createdBy,...event}=data;
+ const {publicCards,publicSettings,eventCardToken,createdBy,attendanceExceptions,...event}=data;
  const cardToken=publicSettings?.enabled?(publicCards?.[a.id]||(a.manager?publicCards?.[event.manager]:undefined)):undefined;
- return {...event,id,revision,cardToken,...(a.manager?{publicSettings,eventCardToken:publicSettings?.enabled?eventCardToken:undefined}: {})};
+ return {...event,id,revision,cardToken,...(a.manager?{publicSettings,attendanceExceptions,eventCardToken:publicSettings?.enabled?eventCardToken:undefined}: {})};
+}
+async function boothTeam(db:D1Database,ids:string[]){
+ return (await db.prepare('SELECT id,name,unit,status,permissions FROM app_members WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<any>()).results;
+}
+async function eventAttendanceFields(db:D1Database,b:any){
+ if(!validDay(b.start)||!validDay(b.end)||b.start>b.end||!Array.isArray(b.team)||typeof b.manager!=='string'||!b.manager)fail('بازه و مسئول رویداد را کامل کنید.');
+ const team=[...new Set<string>(b.team.filter((id:unknown)=>id!==b.manager))];
+ const ids=[b.manager,...team];
+ if(ids.some(id=>typeof id!=='string'||!id||id.length>200))fail('تیم رویداد معتبر نیست.');
+ const members=await boothTeam(db,ids);
+ if(members.filter(internal).length!==ids.length)fail('همهٔ افراد انتخابی باید پرسنل فعال باشند.');
+ try{
+  return {start:b.start,end:b.end as string,manager:b.manager as string,managerName:members.find(m=>m.id===b.manager)?.name,team,
+   attendanceExceptions:parseBoothAttendance(b.attendanceExceptions??[],ids,b.start,b.end)};
+ }catch(error){return fail((error as Error).message);}
 }
 async function insert(type:string,id:string,data:unknown){
  const now=new Date().toISOString();await storage().prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(id,type,JSON.stringify(data),now,now).run();
@@ -67,7 +84,16 @@ export async function deskRead(a:Actor,q:URLSearchParams){
  if(!key){const rows=await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='booth_event' AND (?=1 OR json_extract(data,'$.manager')=? OR EXISTS(SELECT 1 FROM json_each(data,'$.team') WHERE value=?)) ORDER BY created DESC").bind(Number(a.manager),a.id,a.id).all<any>();return {manager:a.manager,events:rows.results.map(r=>eventView(a,r.id,r.revision,JSON.parse(r.data)))}}
  const e=await open(a,key),supervise=a.manager||e.data.manager===a.id;
  if(q.has('reportDay'))return ownBoothReport(db,e.id,a.id,q);
- if(q.get('home')==='1')return ownBoothHome(db,e.id,a.id);
+ if(q.get('home')==='1')return ownBoothHome(db,e,a.id);
+ if(q.get('attendance')==='1'){
+  if(!a.manager)fail('ویرایش برنامهٔ حضور با مدیر فروش است.',403);
+  const ids=[e.data.manager,...e.data.team];
+  const members=await boothTeam(db,ids);
+  return {event:eventView(a,e.id,e.revision,e.data),people:ids.map(id=>{
+   const member=members.find(m=>m.id===id);
+   return {id,name:member?.name||'عضو تیم',unit:member?.unit||''};
+  })};
+ }
  const rows=await db.prepare(`SELECT v.id,v.revision,v.created,v.updated,v.data,l.data AS lead,o.data AS sale,m.name AS owner
  FROM flow_entities v LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=json_extract(v.data,'$.leadId')
  LEFT JOIN flow_entities o ON o.type='sales_order' AND o.id=json_extract(l.data,'$.orderId')
@@ -80,38 +106,47 @@ export async function deskWrite(u:Session,a:Actor,b:any){
  if(b.mode==='create'){
   if(!a.manager)fail('تعریف رویداد با مدیر فروش است.',403);
   const name=text(b.name,120),place=text(b.place,200),brief=text(b.brief,1500);
-  if(!name||!validDay(b.start)||!validDay(b.end)||b.start>b.end||!Array.isArray(b.team)||typeof b.manager!=='string'||!b.manager)fail('نام، بازه و مسئول رویداد را کامل کنید.');
-  const team=[...new Set<string>(b.team.filter((id:unknown)=>id!==b.manager))];
-  const ids=[b.manager,...team];
-  if(ids.some(id=>typeof id!=='string'||!id||id.length>200))fail('تیم رویداد معتبر نیست.');
-  const selected=await db.prepare('SELECT id,name,status,permissions FROM app_members WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<any>();
-  if(selected.results.filter(internal).length!==ids.length)fail('همهٔ افراد انتخابی باید پرسنل فعال باشند.');
+  if(!name)fail('نام رویداد را کامل کنید.');
+  const plan=await eventAttendanceFields(db,b);
   const id=b.event??'event-'+crypto.randomUUID();
   if(typeof id!=='string'||!eventIdPattern.test(id))fail('شناسهٔ رویداد معتبر نیست.');
   const config=b.publicSettings===undefined?undefined:await exhibitionSettings(db,id,u.userId,b.publicSettings,undefined);
-  const data={name,place,brief,start:b.start,end:b.end,manager:b.manager,managerName:selected.results.find(m=>m.id===b.manager)?.name,team,
-   ...eventLocation(b),createdBy:u.userId,...(config?{publicSettings:config,publicCards:boothCards(b.manager,team),eventCardToken:crypto.randomUUID()}:{})};
+  const data={name,place,brief,...plan,
+   ...eventLocation(b),createdBy:u.userId,...(config?{publicSettings:config,publicCards:boothCards(plan.manager,plan.team),eventCardToken:crypto.randomUUID()}:{})};
   const now=new Date().toISOString();
   const saved=await db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'booth_event',?,1,?,?) ON CONFLICT(id) DO NOTHING").bind(id,JSON.stringify(data),now,now).run();
   if(!saved.meta.changes&&(await record('booth_event',id)).data.createdBy!==u.userId)fail('این شناسهٔ رویداد قبلاً استفاده شده است.',409);
   return {id};
  }
  const e=await open(a,b.event),supervise=a.manager||e.data.manager===a.id;
- if(b.mode==='location'||b.mode==='public_settings'){
+ if(b.mode==='attendance_qr'){
+  if(u.profileReview||a.id!==e.data.manager)fail('نمایش کد حضور فقط با حساب مسئول همین رویداد ممکن است.',403);
+  const today=dayAt();
+  if(today<e.data.start||today>e.data.end)fail('کد حضور در روزهای برگزاری رویداد در دسترس است.',409);
+  return issueBoothAttendanceQr(e.id,e.revision,b.action);
+ }
+ if(b.mode==='location'||b.mode==='public_settings'||b.mode==='attendance_plan'){
   if(!a.manager)fail('ویرایش تنظیمات رویداد با مدیر فروش است.',403);
   if(e.revision!==b.revision)fail('رویداد تغییر کرده است. فهرست را تازه کنید.',409);
-  const changes=b.mode==='location'?eventLocation(b):{
+  const plan=b.mode==='attendance_plan'?await eventAttendanceFields(db,b):null;
+  const changes=plan?{...plan,...(e.data.publicSettings?{publicCards:boothCards(plan.manager,plan.team,e.data.publicCards)}:{})}:b.mode==='location'?eventLocation(b):{
    publicSettings:await exhibitionSettings(db,e.id,u.userId,b.publicSettings,e.data.publicSettings),
    eventCardToken:e.data.eventCardToken||crypto.randomUUID(),
    publicCards:boothCards(e.data.manager,e.data.team,e.data.publicCards),
   };
   const data={...e.data,...changes};
   const at=new Date().toISOString();
+  const update="UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_event' AND revision=?";
+  const removed=plan?[e.data.manager,...e.data.team].filter(id=>id!==plan.manager&&!plan.team.includes(id)):[];
+  const write=removed.length?db.prepare(update+` AND NOT EXISTS(SELECT 1 FROM flow_entities
+   WHERE type='hr_request' AND json_extract(data,'$.fieldEvent.id')=? AND json_extract(data,'$.state')='field_running'
+   AND json_extract(data,'$.memberId') IN (SELECT value FROM json_each(?)))`).bind(JSON.stringify(data),at,e.id,e.revision,e.id,JSON.stringify(removed)):
+   db.prepare(update).bind(JSON.stringify(data),at,e.id,e.revision);
   const [result]=await db.batch([
-   db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_event' AND revision=?").bind(JSON.stringify(data),at,e.id,e.revision),
+   write,
    db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) SELECT ?,?,?,?,?,? WHERE changes()=1').bind(typeof b.operationId==='string'&&/^[0-9a-f-]{36}$/i.test(b.operationId)?b.operationId:crypto.randomUUID(),u.userId,e.id,'booth_event_'+b.mode,'{}',at),
   ]);
-  if(!result.meta.changes)fail('رویداد تغییر کرده است. فهرست را تازه کنید.',409);
+  if(!result.meta.changes)fail(removed.length?'رویداد تغییر کرده یا یکی از اعضای حذف‌شده هنوز پایان حضورش را ثبت نکرده است.':'رویداد تغییر کرده است. فهرست را تازه کنید.',409);
   return eventView(a,e.id,e.revision+1,data);
  }
  if(b.mode==='refer'){

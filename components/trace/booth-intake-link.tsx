@@ -1,6 +1,6 @@
 "use client";
 
-import {ClipboardPlus} from 'lucide-react';
+import {CalendarCheck,ClipboardPlus} from 'lucide-react';
 import {useEffect,useState} from 'react';
 
 export function BoothIntakeLink({accountId,card=false}:{accountId:string;card?:boolean}){
@@ -23,7 +23,15 @@ export function BoothIntakeLink({accountId,card=false}:{accountId:string;card?:b
   const timer=window.setInterval(refresh,300000);
   return ()=>{stop.abort();clearInterval(timer);window.removeEventListener('focus',refresh);};
  },[accountId]);
- return eligible===accountId&&eligible?<a className={card?'employee-home-card':'btn'} href="/events?booth=1">
-  <span className={card?'employee-service-icon':undefined}><ClipboardPlus size={20} aria-hidden="true"/></span><strong>ثبت سرنخ نمایشگاه</strong>
- </a>:null;
+ if(!eligible||eligible!==accountId)return null;
+ const className=card?'employee-home-card':'btn';
+ const iconClass=card?'employee-service-icon':undefined;
+ return <>
+  <a className={className} href="/events?booth=1&view=attendance">
+   <span className={iconClass}><CalendarCheck size={20} aria-hidden="true"/></span><strong>حضور و غیاب نمایشگاه</strong>
+  </a>
+  <a className={className} href="/events?booth=1">
+   <span className={iconClass}><ClipboardPlus size={20} aria-hidden="true"/></span><strong>ثبت سرنخ نمایشگاه</strong>
+  </a>
+ </>;
 }

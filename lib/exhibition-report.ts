@@ -1,7 +1,9 @@
 import {AccessError} from './authorization';
 import {dayAt} from './duties';
 import {isIsoDay,latinDigits} from './persian-date';
-import type {BoothAttendance} from './exhibition-contract';
+import type {BoothAttendance,PlannedBoothAttendance} from './exhibition-contract';
+import {boothAttendanceScheduled} from './exhibition-attendance';
+import {hospitalPoint} from './hospital-location';
 
 const pageSize=25;
 const daySQL="coalesce(json_extract(data,'$.day'),date(created,'+03:30'))";
@@ -31,16 +33,20 @@ export async function ownBoothReport(db:D1Database,event:string,member:string,qu
  return {day,summary:{visits:total?.visits||0,drafts:total?.drafts||0,presented:total?.presented||0},count,page,pages:Math.ceil(count/pageSize),visits:result.results.map(row=>({...row,data:JSON.parse(row.data)}))};
 }
 
-export async function ownBoothHome(db:D1Database,event:string,member:string){
+export async function ownBoothHome(db:D1Database,event:{id:string;revision:number;data:any},member:string){
+ const day=dayAt();
  const [drafts,work]=await Promise.all([
-  db.prepare("SELECT id,revision,created,updated,data FROM flow_entities WHERE type='booth_visit' AND json_extract(data,'$.event')=? AND json_extract(data,'$.creator')=? AND json_extract(data,'$.draft')=1 ORDER BY updated DESC,id LIMIT 5").bind(event,member).all<ReportRow>(),
-  db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='hr_request' AND json_extract(data,'$.kind')='field_work' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.fieldEvent.id')=? AND json_extract(data,'$.start')=? AND json_extract(data,'$.state') NOT IN ('cancelled','rejected') ORDER BY updated DESC LIMIT 1").bind(member,event,dayAt()).first<{id:string;revision:number;data:string}>()
+  db.prepare("SELECT id,revision,created,updated,data FROM flow_entities WHERE type='booth_visit' AND json_extract(data,'$.event')=? AND json_extract(data,'$.creator')=? AND json_extract(data,'$.draft')=1 ORDER BY updated DESC,id LIMIT 5").bind(event.id,member).all<ReportRow>(),
+  db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='hr_request' AND json_extract(data,'$.kind')='field_work' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.fieldEvent.id')=? AND json_extract(data,'$.start')=? ORDER BY CASE WHEN json_extract(data,'$.state') IN ('cancelled','rejected') THEN 1 ELSE 0 END,updated DESC LIMIT 1").bind(member,event.id,day).first<{id:string;revision:number;data:string}>()
  ]);
- let attendance:BoothAttendance|undefined;
+ let attendance:BoothAttendance|PlannedBoothAttendance|undefined;
  if(work){
   const data=JSON.parse(work.data);
   const point=(value:any)=>value&&({distance:value.distance,accuracy:value.accuracy,at:value.at,match:value.match});
-  attendance={id:work.id,revision:work.revision,state:data.state,start:point(data.fieldStart),end:point(data.fieldEnd),note:data.eventAttendanceNote};
+  attendance={id:work.id,revision:work.revision,state:data.state,start:point(data.fieldStart),end:point(data.fieldEnd),note:data.eventAttendanceNote,needsLocation:!hospitalPoint(data.fieldPlaces?.endPoint)};
+ }else if(boothAttendanceScheduled(event.data,member,day)){
+  attendance={state:'field_planned',eventId:event.id,eventRevision:event.revision,needsLocation:!hospitalPoint(event.data.mapPoint)};
  }
- return {attendance,drafts:drafts.results.map(row=>({...row,data:JSON.parse(row.data)}))};
+ return {attendance,canShowAttendanceQr:member===event.data.manager&&day>=event.data.start&&day<=event.data.end,
+  drafts:drafts.results.map(row=>({...row,data:JSON.parse(row.data)}))};
 }

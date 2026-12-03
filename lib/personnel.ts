@@ -16,6 +16,9 @@ import {accessPermissions} from './permissions';
 import {advanceMonth,workScheduleInUse} from './personnel-contract';
 import {cartableSearch} from './cartable-view';
 import {checkInRadius,defaultLocationRadius,fieldCheckIn,fieldEvents,fieldWorkDistance,fieldWorkMatch,fieldWorkPoint,fieldWorkTitle} from './personnel-field-work';
+import {boothAttendanceScheduled} from './exhibition-attendance';
+import {hospitalPoint} from './hospital-location';
+import {boothAttendanceQrEvidence} from './exhibition-attendance-qr';
 import {readManagerBindings,managerBindingGuard,managerDirectory,pendingManagerRequests} from './personnel-manager';
 import {storage} from './storage';
 import {AccessError,requireProfileAdmin} from './authorization';
@@ -126,16 +129,18 @@ async function setupPersonnelProfile(u:Session,b:any,a:HrActor,rows:any[],member
  const id=personnelProfileId(mid);if(rows.some(r=>r.id===id))hrFail('شناسهٔ پروندهٔ پایه قبلاً استفاده شده است.',409);
  await commitHr(u,b.id,signature,rows,members,[{id,type:'hr_employee',revision:0,data:personnelBaseProfile(member,u,now)}],'profile_setup');return {saved:true,id};
 }
-export async function applyPersonnel(u:Session,b:any){
+type BoothStationEvidence={id:string;name:string;capturedAt:string;direction:'in'|'out'|'auto';eventId:string;guard:D1PreparedStatement};
+export async function applyPersonnel(u:Session,b:any,station?:BoothStationEvidence){
  const db=storage(),members=await leadMembers(),a=await hrActor(u,members),rows=await hrRows(),now=new Date().toISOString();
  if(b.confirmed!==true||!personnelModes.includes(b.mode)||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.id))hrFail('شناسه عملیات و تأیید صریح لازم است.');
  if(b.mode==='profile_setup')return setupPersonnelProfile(u,b,a,rows,members,now);
- const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)hrFail('شناسه عملیات تکراری با محتوای متفاوت است.',409);return {saved:true,id:b.mode==='personnel_create'?personnelProfileId('person:'+b.id):b.recordId||b.id,repeated:true};}
+ const actor=station?.id||u.userId,actorName=station?.name||u.name;
+ const signature=JSON.stringify(station?{...b,stationEvent:{id:station.id,memberId:a.id,eventId:station.eventId,capturedAt:station.capturedAt,direction:station.direction}}:b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.id).first();if(prior){if(prior.actor!==actor||prior.payload!==signature)hrFail('شناسه عملیات تکراری با محتوای متفاوت است.',409);return {saved:true,id:b.mode==='personnel_create'?personnelProfileId('person:'+b.id):b.recordId||b.id,repeated:true};}
  const id=b.recordId||b.id,old=rows.find(r=>r.id===id);if(old&&!hrVisible(old,a,rows))hrFail('پرونده در دسترس نیست.',404);if(!Number.isSafeInteger(b.revision)||b.revision!==(old?.revision||0))hrFail('نسخه تغییر کرده؛ تازه‌سازی کنید.',409);
  const mode=b.mode;
- const note=['field_start','field_end'].includes(mode)?'ثبت موقعیت و زمان کار از گوشی':mode==='assignment'?stxt(b.notes??'',4000)||'تخصیص برنامه کاری'
+ const note=['field_start','field_end'].includes(mode)?(station?'ثبت حضور با ایستگاه نمایشگاه':b.qr===undefined?'ثبت موقعیت و زمان کار از گوشی':'ثبت حضور با کد مسئول رویداد'):mode==='assignment'?stxt(b.notes??'',4000)||'تخصیص برنامه کاری'
   :mode==='employee'||[...employmentModes,...familyModes,...payrollModes].includes(mode)?stxt(b.notes||'',4000):sreq(b.notes,4000);
- let type=old?.type||'',d:any=old?structuredClone(old.data):{},changes:any[]=[],financialExtra:D1PreparedStatement[]=[];
+ let type=old?.type||'',d:any=old?structuredClone(old.data):{},changes:any[]=[],financialExtra:D1PreparedStatement[]=station?[station.guard]:[];
  const role=(r:string)=>{if(!a.has(r))hrFail('دسترسی '+personnelRoles[r]+' لازم است.',403)};
  const member=(mid:string)=>{if(!members.some(m=>m.id===mid&&internal(m)))hrFail('کارمند فعال انتخاب کنید.');return mid};
  const assignableShift=(sid:unknown)=>{const shift=findHr(rows,sreq(sid),'hr_shift');if(shift.data.state==='deleted')hrFail('این برنامهٔ کاری حذف شده است؛ برنامهٔ دیگری انتخاب کنید.',409);return shift;};
@@ -143,7 +148,22 @@ export async function applyPersonnel(u:Session,b:any){
  const isType=(t:string)=>{if(!old||type!==t)hrFail('نوع پرونده معتبر نیست.')};
  const independent=()=>{if(d.memberId===a.id||d.createdBy===u.userId)hrFail('تهیه‌کننده یا صاحب پرونده نمی‌تواند تأییدکننده باشد.',403)};
  const put=(r:any,data:any)=>changes.push({...r,data});
- const history=(prev:any,data:any)=>{if((prev?.history||[]).length>=500)hrFail('سقف تاریخچه پرونده پر شده است؛ پرونده جایگزین بسازید.');return ({...data,history:[...(prev?.history||[]),{at:now,actor:u.userId,name:u.name,mode,notes:note,state:data.state,...(mode==='punch_edit'?{previousAt:prev.at,newAt:data.at}:{}),...(['employee','contract_save','contract_finalize','contract_edit'].includes(mode)&&prev?{previous:{...prev,history:undefined}}:{})}]});};
+ const history=(prev:any,data:any)=>{if((prev?.history||[]).length>=500)hrFail('سقف تاریخچه پرونده پر شده است؛ پرونده جایگزین بسازید.');return ({...data,history:[...(prev?.history||[]),{at:now,actor,name:actorName,mode,notes:note,state:data.state,...(mode==='punch_edit'?{previousAt:prev.at,newAt:data.at}:{}),...(['employee','contract_save','contract_finalize','contract_edit'].includes(mode)&&prev?{previous:{...prev,history:undefined}}:{})}]});};
+ const eventGuard=(eventId:string,revision:number)=>db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='booth_event' AND revision=?) THEN guard ELSE 0 END WHERE id=?")
+  .bind(eventId,revision,b.id);
+ const fieldEvidence=async(eventId:string|undefined,action:'field_start'|'field_end',point:Parameters<typeof fieldCheckIn>[1]|null,radius:number)=>{
+  if(station){
+   if(station.eventId!==eventId||dayAt(new Date(station.capturedAt))!==dayAt(new Date(now)))hrFail('تردد ایستگاه نمایشگاه باید در همان روزِ رویداد ثبت شود.',409);
+   return {at:now,match:'station' as const,stationId:station.id,capturedAt:station.capturedAt};
+  }
+  if(b.qr!==undefined){
+   const evidence=await boothAttendanceQrEvidence(eventId,a.id,action,b.qr,now);
+   financialExtra.push(eventGuard(eventId!,evidence.revision));
+   return evidence.point;
+  }
+  if(!point)return hrFail('برای ثبت با موقعیت گوشی، پین محل رویداد لازم است.');
+  return fieldCheckIn(b.position,point,radius,now);
+ };
  if(mode==='pay'&&old?.data.engine==='contract-v2')hrFail('پرداخت این فیش باید از گزارش موفق بانک تطبیق داده شود؛ قالب بانک هنوز پیکربندی نشده است.',409);
  if((payrollModes as readonly string[]).includes(mode)||mode==='approve_payroll'&&old?.data.engine==='contract-v2'){
   const period=old?.type==='hr_period'?old:rows.find(r=>r.id===old?.data.periodId&&r.type==='hr_period');
@@ -185,6 +205,23 @@ export async function applyPersonnel(u:Session,b:any){
   type='hr_request';
   d={memberId:mid,kind:'field_work',title:fieldWorkTitle,description:note,start:day,end:day,state:'field_planned',
    distanceKm,radius:checkInRadius(b.radius??defaultLocationRadius),fieldPlaces,...(event?{fieldEvent:{id:event.id,name:event.name,revision:event.revision}}:{})};
+ }else if(mode==='field_start'&&b.eventId&&!b.recordId&&!old){
+  const mid=member(a.id),day=dayAt(new Date(now)),employee=emp(mid);
+  if(day<employee.data.start||employee.data.end&&day>employee.data.end)hrFail('تاریخ حضور باید در دورهٔ همکاری باشد.');
+  assertUnlocked(rows,mid,day,day);
+  const event=await db.prepare("SELECT revision,data FROM flow_entities WHERE id=? AND type='booth_event'").bind(sreq(b.eventId,200)).first<{revision:number;data:string}>();
+  if(!event||event.revision!==b.eventRevision)hrFail('برنامهٔ رویداد تغییر کرده است. صفحه را تازه کنید.',409);
+  const eventData=JSON.parse(event!.data),point=hospitalPoint(eventData.mapPoint);
+  if(!boothAttendanceScheduled(eventData,mid,day))hrFail('برای امروز در این رویداد برنامهٔ حضور ندارید.',403);
+  if(rows.some(row=>row.type==='hr_request'&&row.data.kind==='field_work'&&row.data.memberId===mid&&row.data.start===day&&
+     (row.data.fieldEvent?.id===b.eventId||!['cancelled','rejected'].includes(row.data.state))))hrFail('برای امروز سابقهٔ کار خارج شرکت ثبت شده است. وضعیت را در پرتال پرسنلی بررسی کنید.',409);
+  type='hr_request';
+  d={memberId:mid,kind:'field_work',title:fieldWorkTitle,description:'حضور در '+eventData.name,start:day,end:day,state:'field_running',
+   radius:defaultLocationRadius,fieldPlaces:{start:eventData.name,end:eventData.name,startPoint:point,endPoint:point},
+   fieldEvent:{id:b.eventId,name:eventData.name,revision:event!.revision},
+   fieldStart:await fieldEvidence(b.eventId,'field_start',point,defaultLocationRadius)};
+  if(!responsible({type,data:{...d,state:'manager'}},rows,members).length)hrFail('برای بررسی حضور، مدیر مستقیم یا جانشین فعال تعیین کنید.',409);
+  financialExtra.push(eventGuard(b.eventId,event!.revision));
  }else if(['field_start','field_end','field_cancel'].includes(mode)){
   isType('hr_request');
   if(d.kind!=='field_work')hrFail('پروندهٔ کار خارج شرکت پیدا نشد.',404);
@@ -197,12 +234,13 @@ export async function applyPersonnel(u:Session,b:any){
    if(d.memberId!==a.id)hrFail('ثبت موقعیت فقط با حساب همکار اعزام‌شده ممکن است.',403);
    if(mode==='field_start'){
     if(d.state!=='field_planned'||d.start!==dayAt())hrFail('شروع کار در تاریخ برنامه و پیش از پایان قابل ثبت است.',409);
-    d.fieldStart=fieldCheckIn(b.position,d.fieldPlaces.startPoint,d.radius,now);
+    d.fieldStart=await fieldEvidence(d.fieldEvent?.id,'field_start',d.fieldPlaces.startPoint,d.radius);
     d.state='field_running';
    }else{
     if(d.state!=='field_running'||!d.fieldStart||d.start!==dayAt())hrFail('پایان کار باید پس از شروع در همان روز ثبت شود؛ برای ثبت ناقص به مدیر اطلاع دهید.',409);
     if(Date.parse(now)<=Date.parse(d.fieldStart.at))hrFail('زمان پایان باید بعد از شروع باشد.');
-    d.fieldEnd=fieldCheckIn(b.position,d.fieldPlaces.endPoint,d.radius,now);
+    if(station?.direction==='auto'&&Date.parse(now)-Date.parse(d.fieldStart.at)<60000)hrFail('ورود در یک دقیقهٔ گذشته ثبت شده است.',409);
+    d.fieldEnd=await fieldEvidence(d.fieldEvent?.id,'field_end',d.fieldPlaces.endPoint,d.radius);
     d.inAt=d.fieldStart.at;d.outAt=d.fieldEnd.at;
     d.eventAttendanceNote=fieldWorkMatch(d);
     d.state='manager';
@@ -365,8 +403,8 @@ export async function applyPersonnel(u:Session,b:any){
  }else if(mode==='close_period'){
   role('approver');isType('hr_period');if(d.state!=='review')hrFail('دوره آماده بستن نیست.');const slips=rows.filter(r=>r.type==='hr_payroll'&&r.data.periodId===id&&r.data.state!=='cancelled');if(slips.length!==d.memberIds.length||slips.some(r=>r.data.state!=='paid'||!r.data.published))hrFail('همه فیش‌ها باید منتشر و پرداخت کامل شده باشند.');for(const slip of slips)put(slip,history(slip.data,{...slip.data,state:'closed'}));d.state='closed';
  }else hrFail('عملیات ناشناخته است.');
- if(!old){d.createdBy=u.userId;d.createdAt=now;}d=history(old?.data,d);changes.push({id,type,revision:old?.revision||0,data:d});
+ if(!old){d.createdBy=actor;d.createdAt=now;}d=history(old?.data,d);changes.push({id,type,revision:old?.revision||0,data:d});
  if(mode==='approve_payment'&&d.engine==='contract-v2')financialExtra.push(...economicStatements(db,{kind:'payroll_accrual',sourceId:id,sourceVersion:(old?.revision||0)+1,operationId:b.id,day:dayAt(),actor:u.userId,payload:{currency:'IRR',partyId:d.employeeId||d.memberId,employeeId:d.employeeId||d.memberId,amount:d.gross,gross:d.gross,net:d.net,insurance:d.insurance,employerInsurance:d.employerInsurance,unemployment:d.unemployment,tax:d.tax,loanTotal:String((d.loanDeductions||[]).reduce((n:bigint,l:any)=>n+BigInt(l.amount),BigInt(0))),otherDeduction:d.adjustmentDeduction||'0',description:'حقوق '+d.title,dimensions:{employee:d.memberId}}}));
- await commitHr(u,b.id,signature,rows,members,changes,mode,financialExtra);return {saved:true,id};
+ await commitHr(station?{...u,userId:actor}:u,b.id,signature,rows,members,changes,mode,financialExtra);return {saved:true,id};
 }
 export async function commitHr(u:Session,op:string,signature:string,rows:any[],members:any[],changes:any[],mode:string,extra:D1PreparedStatement[]=[]){const db=storage(),now=new Date().toISOString(),codes=await personnelCodePlan(db,changes,op,u.userId);await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(op,'personnel_'+mode,signature,u.userId,now),leadMemberGuard(db,op,members),db.prepare("UPDATE inventory_operations SET guard=CASE WHEN (SELECT COUNT(*) FROM flow_entities WHERE type GLOB 'hr_*')=? AND (SELECT COALESCE(SUM(revision),0) FROM flow_entities WHERE type GLOB 'hr_*')=? THEN guard ELSE 0 END WHERE id=?").bind(rows.length,rows.reduce((n,r)=>n+r.revision,0),op),...changes.filter(r=>r.type==='hr_employee'&&(r.data.state==='disabled'||r.data.end)).map(r=>db.prepare("UPDATE inventory_operations SET guard=CASE WHEN NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='asset_item' AND json_extract(data,'$.holderKind')='employee' AND json_extract(data,'$.holderId')=?) AND (NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='asset_item' AND EXISTS(SELECT 1 FROM json_each(data,'$.history') WHERE json_extract(value,'$.holderKind')='employee' AND json_extract(value,'$.holderId')=?)) OR EXISTS(SELECT 1 FROM flow_entities WHERE type='asset_clearance' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.state')='cleared')) THEN guard ELSE 0 END WHERE id=?").bind(r.data.memberId,r.data.memberId,r.data.memberId,op)),...extra,...codes.statements,...changes.map(r=>r.revision?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=?').bind(JSON.stringify(r.data),now,r.id,r.type,r.revision):db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(r.id,r.type,JSON.stringify(r.data),now,now)),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(op,u.userId,changes.at(-1)?.id||op,'personnel_'+mode,JSON.stringify(changes.map(r=>({id:r.id,type:r.type,revision:r.revision+1,state:r.data.state}))),now)]);}

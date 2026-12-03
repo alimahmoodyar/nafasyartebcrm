@@ -5,21 +5,24 @@ import {ClipboardPlus,FileBarChart,MapPin,QrCode} from 'lucide-react';
 import {DailyWorkNotice} from './daily-work-tracker';
 import {eventApi} from './event-controls';
 import {ExhibitionVisits,type Visit} from './exhibition-visits';
+import {CameraCodeScanner} from './camera-code-scanner';
+import {BoothAttendanceQr} from './booth-attendance-qr';
 import {currentPosition} from './personnel-field-work';
 import {SolarDate} from './solar-date';
 import {formatDate,formatDateTime,localDay} from '@/lib/persian-date';
 import {hospitalCenterMapLink,type HospitalPoint} from '@/lib/hospital-location';
-import type {BoothAttendance} from '@/lib/exhibition-contract';
+import type {BoothAttendance,PlannedBoothAttendance} from '@/lib/exhibition-contract';
 
 export type BoothEvent={id:string;revision:number;name:string;brief:string;place:string;start:string;end:string;mapLink?:string;mapPoint?:HospitalPoint|null;cardToken?:string};
-type BoothData={attendance?:BoothAttendance;drafts:Visit[]};
+type Attendance=BoothAttendance|PlannedBoothAttendance;
+type BoothData={attendance?:Attendance;canShowAttendanceQr?:boolean;drafts:Visit[]};
 type ReportData={day:string;summary:{visits:number;drafts:number;presented:number};count:number;page:number;pages:number;visits:Visit[]};
 type Screen='home'|'report'|'visit'|'qr';
 const nf=new Intl.NumberFormat('fa-IR');
-const matchText={inside:'داخل محدوده',outside:'خارج از محدوده',uncertain:'دقت برای تطبیق کافی نیست'};
-const workState={field_planned:'آمادهٔ ثبت شروع',field_running:'شروع ثبت شده',manager:'در انتظار تأیید مدیر',approved:'تأیید شده'} as Record<string,string>;
+const matchText={inside:'داخل محدوده',outside:'خارج از محدوده',uncertain:'دقت برای تطبیق کافی نیست',qr:'ثبت با کد مسئول رویداد',station:'ثبت با ایستگاه نمایشگاه'};
+const workState={field_planned:'آمادهٔ ثبت شروع',field_running:'شروع ثبت شده',manager:'در انتظار تأیید مدیر',approved:'تأیید شده',cancelled:'لغو شده',rejected:'رد شده'} as Record<string,string>;
 
-export function BoothHome({event,account,onExit}:{event:BoothEvent;account:string;onExit:()=>void}){
+export function BoothHome({event,account,onExit,attendanceOnly=false}:{event:BoothEvent;account:string;onExit:()=>void;attendanceOnly?:boolean}){
  const [screen,setScreen]=useState<Screen>('home'),[returnTo,setReturnTo]=useState<'home'|'report'>('home'),[visit,setVisit]=useState<Visit>();
  const [data,setData]=useState<BoothData>(),[refresh,setRefresh]=useState(0),[error,setError]=useState(''),[message,setMessage]=useState('');
  const link=hospitalCenterMapLink(event.mapLink,event.mapPoint);
@@ -50,12 +53,15 @@ export function BoothHome({event,account,onExit}:{event:BoothEvent;account:strin
   </section>
   {message&&<p className="notice" role="status">{message}</p>}
   {screen==='home'&&<>
-   <button type="button" className="btn primary exhibition-new-visit" onClick={()=>openVisit()}><ClipboardPlus size={20} aria-hidden="true"/> ثبت بازدید جدید</button>
-   <button type="button" className="btn exhibition-home-tool" onClick={()=>{setScreen('report');setMessage('')}}><FileBarChart size={18} aria-hidden="true"/> گزارش روزانهٔ من</button>
-   {publicPath&&<button type="button" className="btn exhibition-home-tool" onClick={()=>setScreen('qr')}><QrCode size={18} aria-hidden="true"/> کارت ویزیت و کاتالوگ‌ها</button>}
+   {!attendanceOnly&&<>
+    <button type="button" className="btn primary exhibition-new-visit" onClick={()=>openVisit()}><ClipboardPlus size={20} aria-hidden="true"/> ثبت بازدید جدید</button>
+    <button type="button" className="btn exhibition-home-tool" onClick={()=>{setScreen('report');setMessage('')}}><FileBarChart size={18} aria-hidden="true"/> گزارش روزانهٔ من</button>
+    {publicPath&&<button type="button" className="btn exhibition-home-tool" onClick={()=>setScreen('qr')}><QrCode size={18} aria-hidden="true"/> کارت ویزیت و کاتالوگ‌ها</button>}
+   </>}
+   {data?.canShowAttendanceQr&&<BoothAttendanceQr eventId={event.id} account={account}/>}
    {error?<p className="notice error" role="alert">{error} <button className="link" type="button" onClick={()=>setRefresh(n=>n+1)}>تلاش دوباره</button></p>:
     data?<BoothAttendanceCard work={data.attendance} account={account} onSaved={()=>setRefresh(n=>n+1)}/>:<p role="status">در حال دریافت برنامهٔ حضور…</p>}
-   {data&&<section className="flow-card"><h3>بازدیدهای ناقص من</h3>
+   {!attendanceOnly&&data&&<section className="flow-card"><h3>بازدیدهای ناقص من</h3>
     {!data.drafts.length?<p className="subtle">بازدید ناقصی برای تکمیل ندارید.</p>:data.drafts.map(row=><VisitRow key={row.id} row={row} onOpen={()=>openVisit(row)}/>)}
    </section>}
   </>}
@@ -123,16 +129,21 @@ function PersonalReport({event,account,refresh,onOpen,onBack}:{event:BoothEvent;
  </section>;
 }
 
-function BoothAttendanceCard({work,account,onSaved}:{work?:BoothAttendance;account:string;onSaved:()=>void}){
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+function BoothAttendanceCard({work,account,onSaved}:{work?:Attendance;account:string;onSaved:()=>void}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[scanning,setScanning]=useState(false);
  const pending=useRef(false);
- async function mark(){
-  if(!work||pending.current)return;
+ const needsLocation=work?.needsLocation;
+ const recorded=work&&'id' in work?work:undefined;
+ const canMark=work?.state==='field_planned'||work?.state==='field_running';
+ async function mark(qr?:string){
+  if(!work||!canMark||qr===undefined&&needsLocation||pending.current)return;
+  setScanning(false);
   pending.current=true;setBusy(true);setError('');
   try{
-   const position=await currentPosition();
+   const evidence=qr===undefined?{position:await currentPosition()}:{qr};
+   const target='eventId' in work?{eventId:work.eventId,eventRevision:work.eventRevision,revision:0}:{recordId:work.id,revision:work.revision};
    const response=await fetch('/api/personnel',{method:'POST',headers:{'Content-Type':'application/json','x-assistant-account':account},
-    body:JSON.stringify({id:crypto.randomUUID(),mode:work.state==='field_running'?'field_end':'field_start',recordId:work.id,revision:work.revision,notes:'',confirmed:true,position})});
+    body:JSON.stringify({id:crypto.randomUUID(),mode:work.state==='field_running'?'field_end':'field_start',...target,notes:'',confirmed:true,...evidence})});
    const value=await response.json() as {error?:string};
    if(!response.ok)throw Error(value.error||'ثبت موقعیت انجام نشد.');
    window.dispatchEvent(new Event('nafasyar-tasks-changed'));onSaved();
@@ -143,11 +154,14 @@ function BoothAttendanceCard({work,account,onSaved}:{work?:BoothAttendance;accou
   <h3>حضور امروز</h3>
   {!work?<p className="subtle">برای امروز برنامهٔ حضور در این رویداد ثبت نشده است.</p>:<>
    <p>{workState[work.state]||work.state}</p>
-   {([['شروع',work.start],['پایان',work.end]] as const).map(([label,point])=>point&&<p className="subtle" key={label}>{label} · {formatDateTime(point.at)} · {matchText[point.match]} · {nf.format(point.distance)} متر</p>)}
-   {work.note&&<p>{work.note}</p>}
-   {(work.state==='field_planned'||work.state==='field_running')&&<button type="button" className="btn" disabled={busy} onClick={()=>void mark()}>
+   {([['شروع',recorded?.start],['پایان',recorded?.end]] as const).map(([label,point])=>point&&<p className="subtle" key={label}>{label} · {formatDateTime(point.at)} · {matchText[point.match]}{'distance' in point&&' · '+nf.format(point.distance)+' متر'}</p>)}
+   {recorded?.note&&<p>{recorded.note}</p>}
+   {canMark&&needsLocation&&<p className="subtle">برای ثبت با موقعیت گوشی، پین دقیق رویداد باید ثبت شده باشد. اسکن کد مسئول رویداد در دسترس است.</p>}
+   {canMark&&<div className="tools"><button type="button" className="btn" disabled={busy||needsLocation} onClick={()=>void mark()}>
     {busy?'در حال ثبت موقعیت…':work.state==='field_running'?'ثبت پایان و موقعیت':'ثبت شروع و موقعیت'}
-   </button>}
+   </button>
+   {!scanning&&<button type="button" className="btn" disabled={busy} onClick={()=>setScanning(true)}>{work.state==='field_running'?'اسکن کد خروج':'اسکن کد ورود'}</button>}</div>}
+   {scanning&&canMark&&<CameraCodeScanner autoStart disabled={busy} onScan={code=>void mark(code)}/>}
   </>}
   {error&&<p role="alert" className="notice error">{error}</p>}
  </section>;

@@ -47,6 +47,10 @@ export async function fieldEvents(memberId:string,eventId=''){
 }
 
 export function fieldWorkMatch(data:any){
+ if(data.fieldEvent?.name&&[data.fieldStart,data.fieldEnd].some(point=>point?.match==='station'))
+  return data.fieldStart?.match==='station'&&data.fieldEnd?.match==='station'?'شروع و پایان حضور با ایستگاه نمایشگاه ثبت شد.':'بخشی از حضور با ایستگاه نمایشگاه ثبت شد.';
+ if(data.fieldEvent?.name&&[data.fieldStart,data.fieldEnd].some(point=>point?.match==='qr'))
+  return (data.fieldStart?.match==='qr'&&data.fieldEnd?.match==='qr'?'شروع و پایان حضور با کد مسئول رویداد ثبت شد.':'بخشی از حضور با کد مسئول رویداد ثبت شد.');
  return data.fieldEvent?.name&&data.fieldStart?.match==='inside'&&data.fieldEnd?.match==='inside'
   ?'شروع و پایان کار در محدودهٔ '+data.fieldEvent.name+' تأیید شد.'
   :'';

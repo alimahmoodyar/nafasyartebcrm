@@ -128,7 +128,7 @@ export default function Fleet() {
     retry.current = { key: '', id: '' };
   }
   const btn = (action: string, ref = '') => (
-    <button type="button" className="btn" onClick={() => open(action, ref)}>
+    <button type="button" className={action === 'register' ? 'btn primary' : 'btn'} onClick={() => open(action, ref)}>
       {labels[action]}
     </button>
   );

@@ -49,5 +49,6 @@ export function exhibitionVCard(contact:ExhibitionContact){
  return [...fields,'END:VCARD',''].join('\r\n');
 }
 
-export type BoothAttendancePoint={distance:number;accuracy:number;at:string;match:'inside'|'outside'|'uncertain'};
-export type BoothAttendance={id:string;revision:number;state:string;start?:BoothAttendancePoint;end?:BoothAttendancePoint;note?:string};
+export type BoothAttendancePoint={at:string;distance:number;accuracy:number;match:'inside'|'outside'|'uncertain'}|{at:string;match:'qr'|'station'};
+export type BoothAttendance={id:string;revision:number;state:string;start?:BoothAttendancePoint;end?:BoothAttendancePoint;note?:string;needsLocation?:boolean};
+export type PlannedBoothAttendance={state:'field_planned';eventId:string;eventRevision:number;needsLocation:boolean};

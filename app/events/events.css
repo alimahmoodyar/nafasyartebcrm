@@ -9,6 +9,17 @@
 .exhibition-settings h4{margin:0}
 .exhibition-checkbox{display:flex;align-items:center;gap:7px;min-height:44px}
 .exhibition-checkbox input{width:17px;height:17px}
+.exhibition-attendance-plan{display:grid;gap:12px;margin-block-start:12px}
+.exhibition-attendance-plan h4{margin:0}
+.exhibition-attendance-person{margin:0;padding:8px 12px 12px;min-width:0;border:1px solid var(--border);border-radius:10px}
+.exhibition-attendance-person legend{padding-inline:6px;font-weight:600;overflow-wrap:anywhere;max-width:100%}
+.exhibition-attendance-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));gap:7px;margin-block-start:6px}
+.exhibition-attendance-days label{display:flex;align-items:center;justify-content:center;gap:7px;padding:5px 8px;min-height:44px;border:1px solid var(--border);border-radius:8px}
+.exhibition-attendance-days label:has(input:checked){background:light-dark(#eff7f1,#253c35)}
+.exhibition-attendance-days input{width:17px;height:17px;flex:none;accent-color:#147346}
+.exhibition-attendance-days label span{display:grid}
+.exhibition-attendance-qr{display:grid;gap:8px}
+.exhibition-attendance-qr img{justify-self:center;max-width:100%;height:auto}
 .exhibition-file-row,.exhibition-visit-row{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;padding-block:8px;border-top:1px solid var(--border)}
 .exhibition-file-row span{flex:1;min-width:0;overflow-wrap:anywhere}
 .exhibition-form-actions{display:flex;gap:8px;flex-wrap:wrap;padding:10px 0}

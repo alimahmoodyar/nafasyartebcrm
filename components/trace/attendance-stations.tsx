@@ -4,7 +4,8 @@ import {useEffect,useRef,useState} from 'react';
 import {StationSounds} from './station-sounds';
 
 type Mode='in'|'out'|'both';
-type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode;removed?:boolean};
+type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode;removed?:boolean;eventId?:string};
+type StationEvent={id:string;name:string};
 type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
@@ -108,10 +109,12 @@ export function AttendanceStations({back}:{back:()=>void}){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[next,setNext]=useState(''),[preparing,setPreparing]=useState('');
  const [localRemoved,setLocalRemoved]=useState(false),[notice,setNotice]=useState('');
  const [local,setLocal]=useState<LocalStation|null>(),[localState,setLocalState]=useState<Station['state']>();
+ const [events,setEvents]=useState<StationEvent[]>([]),[eventStation,setEventStation]=useState(''),[eventId,setEventId]=useState('');
  const working=useRef(false),draft=useRef('');
  async function list(after=''){
-  const result=await request<{stations:Station[];next:string|null}>(endpoint+(after?'?after='+encodeURIComponent(after):''));
+  const result=await request<{stations:Station[];next:string|null;events?:StationEvent[]}>(endpoint+(after?'?after='+encodeURIComponent(after):''));
   setStations(old=>after?[...old,...result.stations]:result.stations);setNext(result.next||'');
+  setEvents(result.events||[]);
  }
  async function checkBrowser(){
   if(!window.isSecureContext||!window.indexedDB)throw Error('برای نصب ایستگاه، هم‌نفس را در یک مرورگر با نشانی امن باز کنید.');
@@ -223,7 +226,21 @@ export function AttendanceStations({back}:{back:()=>void}){
   {stations.map(station=><article className="flow-card" key={station.id}>
    <strong>{station.name}</strong>
    <p>{station.location} · {labels[station.mode]} · {station.state==='active'?'متصل':station.state==='pending'?'در انتظار اتصال':'قطع‌شده'}</p>
+   {station.eventId&&<p>نمایشگاه · {events.find(event=>event.id===station.eventId)?.name||'رویداد قبلی'}</p>}
+   {station.state==='active'&&eventStation===station.id&&<form className="tools" onSubmit={e=>{e.preventDefault();void run(async()=>{
+    await request(endpoint,'PATCH',{action:'event_assignment',id:station.id,eventId});
+    setEventStation('');await list();setNotice('محل ثبت تردد ایستگاه به‌روزرسانی شد.');
+   })}}>
+    <label className="field">رویداد ایستگاه<select value={eventId} onChange={e=>setEventId(e.target.value)} disabled={busy}>
+     <option value="">تردد عادی شرکت</option>
+     {station.eventId&&!events.some(event=>event.id===station.eventId)&&<option value={station.eventId} disabled>رویداد قبلی</option>}
+     {events.map(event=><option key={event.id} value={event.id}>{event.name}</option>)}
+    </select></label>
+    <button className="btn primary" disabled={busy||eventId===(station.eventId||'')}>ذخیرهٔ اختصاص ایستگاه</button>
+    <button type="button" className="btn" disabled={busy} onClick={()=>setEventStation('')}>انصراف</button>
+   </form>}
    <div className="tools">
+    {station.state==='active'&&eventStation!==station.id&&(events.length>0||!!station.eventId)&&<button type="button" className="btn" disabled={busy} onClick={()=>{setEventStation(station.id);setEventId(station.eventId||'')}}>اختصاص به نمایشگاه</button>}
     <button className="btn" disabled={busy} onClick={()=>void remove(station)}>حذف ایستگاه</button>
     {station.state==='active'&&local?.id===station.id&&<a className="btn" href={stationPage}>باز کردن ایستگاه</a>}
     {station.state!=='revoked'&&<>

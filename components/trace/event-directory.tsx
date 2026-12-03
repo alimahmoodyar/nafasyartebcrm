@@ -15,12 +15,14 @@ import {googleMapLinkPoint,hospitalCenterMapLink} from '@/lib/hospital-location'
 import {defaultExhibitionContact,exhibitionCardPath,type ExhibitionPublicSettings} from '@/lib/exhibition-contract';
 import type {SalesEventEntry} from '@/lib/sales-manager-navigation';
 import {useWorkspaceBack} from './program-workspace';
+import {BoothAttendanceDays} from './booth-attendance-days';
+import type {BoothAttendanceException} from '@/lib/exhibition-attendance';
 import '@/app/events/events.css';
 import '@/app/exhibition/[event]/[card]/exhibition-public.css';
 
-type Event=BoothEvent&{managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings;eventCardToken?:string};
+type Event=BoothEvent&{manager:string;managerName:string;team:string[];publicSettings?:ExhibitionPublicSettings;eventCardToken?:string;attendanceExceptions?:BoothAttendanceException[]};
 type Directory={manager:boolean;events:Event[];workAccount?:string};
-type Edit='create'|'location'|'public'|'';
+type Edit='create'|'location'|'public'|'attendance'|'';
 type Preview={kind:'card'}|{kind:'catalogs';catalogId?:string};
 
 export function EventProfileLink(){
@@ -52,7 +54,10 @@ const entryTitles:Record<SalesEventEntry,string>={
 export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const [list,setList]=useState<Directory>(),[active,select]=useState<Event>(),[edit,setEdit]=useState<Edit>('');
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[booth,setBooth]=useState(false);
+ const [attendanceOnly,setAttendanceOnly]=useState(false);
  const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay),[end,setEnd]=useState(localDay);
+ const [exceptions,setExceptions]=useState<BoothAttendanceException[]>([]);
+ const boothPeople=[...manager,...team.filter(person=>person.id!==manager[0]?.id)];
  const [settings,setSettings]=useState(exhibitionSettingsDraft);
  const [preview,setPreview]=useState<Preview>();
  const requestId=useRef(''),saving=useRef(false);
@@ -89,30 +94,63 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  useEffect(()=>{
   if(entry){void load(false);return;}
   const query=new URLSearchParams(window.location.search),quick=query.get('booth')==='1';
-  setBooth(quick);void load(quick,query.get('event')||'');
+  const attendance=quick&&query.get('view')==='attendance';
+  setBooth(quick);setAttendanceOnly(attendance);
+  void load(quick,attendance?'':query.get('event')||'');
  },[]);
  function begin(mode:Edit){
   setError('');setEdit(mode);
   if(mode==='create'){
    requestId.current='event-'+crypto.randomUUID();
-   select(undefined);setManager([]);setTeam([]);setStart(localDay());setEnd(localDay());setSettings(exhibitionSettingsDraft());
+   select(undefined);setManager([]);setTeam([]);setExceptions([]);setStart(localDay());setEnd(localDay());setSettings(exhibitionSettingsDraft());
   }
   if(mode!=='create')requestId.current=crypto.randomUUID();
   if(mode==='public')setSettings(exhibitionSettingsDraft(active?.publicSettings));
+ }
+ async function editAttendance(){
+  if(!active)return;
+  setBusy(true);setError('');
+  try{
+   const {event,people}=await eventApi<{event:Event;people:Person[]}>('?event='+encodeURIComponent(active.id)+'&attendance=1');
+   select(event);setStart(event.start);setEnd(event.end);
+   setManager(people.filter(person=>person.id===event.manager));
+   setTeam(people.filter(person=>event.team.includes(person.id)));
+   setExceptions(event.attendanceExceptions||[]);
+   begin('attendance');
+  }catch(e){setError((e as Error).message);}
+  finally{setBusy(false);}
+ }
+ function changeAttendance(memberId:string,day:string,checked:boolean){
+  setExceptions(current=>{
+   const days=new Set(current.find(item=>item.memberId===memberId)?.days);
+   if(checked)days.delete(day);
+   else days.add(day);
+   return [...current.filter(item=>item.memberId!==memberId),...(days.size?[{memberId,days:[...days]}]:[])];
+  });
+ }
+ function changePeople(kind:'manager'|'team',values:Person[]){
+  const updated=kind==='manager'?[...values,...team]:[...manager,...values];
+  setExceptions(current=>current.filter(item=>updated.some(person=>person.id===item.memberId)));
+  if(kind==='manager')setManager(values);
+  else setTeam(values);
  }
  async function save(form:HTMLFormElement,openCard:boolean){
   if(saving.current||!edit)return;
   const data=Object.fromEntries(new FormData(form)),account=list?.workAccount||'';
   saving.current=true;setBusy(true);setError('');
   try{
+   const plan={start,end,manager:manager[0]?.id,team:team.map(person=>person.id),attendanceExceptions:exceptions
+    .filter(item=>boothPeople.some(person=>person.id===item.memberId))
+    .map(item=>({...item,days:item.days.filter(day=>day>=start&&day<=end)}))};
+   if((edit==='create'||edit==='attendance')&&(!plan.manager||!start||!end||start>end))throw Error('مسئول و بازهٔ درست رویداد را انتخاب کنید.');
    if(edit==='create'){
-    if(!manager.length||!start||!end||start>end)throw Error('مسئول و بازهٔ درست رویداد را انتخاب کنید.');
     const publicSettings=await uploadExhibitionSettings(requestId.current,settings,account);
-    const created=await eventApi<{id:string}>('',{...data,start,end,mode:'create',event:requestId.current,manager:manager[0].id,team:team.map(m=>m.id),publicSettings},undefined,account);
+    const created=await eventApi<{id:string}>('',{...data,...plan,mode:'create',event:requestId.current,publicSettings},undefined,account);
     setEdit('');await load(false,created.id,openCard);
    }else if(active){
     const publicSettings=edit==='public'?await uploadExhibitionSettings(active.id,settings,account):undefined;
-    const updated=await eventApi<Event>('',{...data,operationId:requestId.current,mode:edit==='public'?'public_settings':'location',event:active.id,revision:active.revision,publicSettings},undefined,account);
+    const mode=edit==='public'?'public_settings':edit==='attendance'?'attendance_plan':'location';
+    const updated=await eventApi<Event>('',{...data,...(edit==='attendance'?plan:{}),operationId:requestId.current,mode,event:active.id,revision:active.revision,publicSettings},undefined,account);
     setList(current=>current&&({...current,events:current.events.map(event=>event.id===updated.id?{...event,...updated}:event)}));
     select({...active,...updated});setEdit('');
     if(openCard)setPreview({kind:'card'});
@@ -120,9 +158,9 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
   }catch(e){setError((e as Error).message);}
   finally{setBusy(false);saving.current=false;}
  }
- if(booth&&active)return <BoothHome key={active.id} event={active} account={list?.workAccount||''} onExit={()=>select(undefined)}/>;
+ if(booth&&active)return <BoothHome key={active.id} event={active} account={list?.workAccount||''} attendanceOnly={attendanceOnly} onExit={()=>select(undefined)}/>;
  const showVisits=entry!=='materials',showMaterials=entry!=='visits';
- const title=edit==='create'?'تعریف رویداد جدید':active?.name||(entry?entryTitles[entry]:list?.manager?'رویدادهای فروش':'رویدادهای من');
+ const title=attendanceOnly?'حضور و غیاب نمایشگاه':edit==='create'?'تعریف رویداد جدید':edit==='attendance'?'برنامهٔ حضور تیم غرفه':active?.name||(entry?entryTitles[entry]:list?.manager?'رویدادهای فروش':'رویدادهای من');
  const Container=entry?'section':'main';
  return <Container ref={backRef} dir="rtl" className={entry?'exhibition-workspace':'shell exhibition-workspace'}>
   {!entry&&<header className="exhibition-header">
@@ -133,26 +171,29 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
   {error&&<p className="notice error" role="alert">{error}{!edit&&<button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button>}</p>}
   {edit?<form data-work-operation={requestId.current} className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget,((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value==='publish-card')}}>
    <fieldset disabled={busy}>
-    {edit==='create'&&<>
+    {(edit==='create'||edit==='attendance')&&<>
      <section className="flow-card"><h3>مشخصات و زمان رویداد</h3>
       <div className="formgrid">
-       <label className="field">نام رویداد<input name="name" maxLength={120} required/></label>
-       <label className="field">محل، سالن یا شمارهٔ غرفه<input name="place" maxLength={200}/></label>
+       {edit==='create'&&<>
+        <label className="field">نام رویداد<input name="name" maxLength={120} required/></label>
+        <label className="field">محل، سالن یا شمارهٔ غرفه<input name="place" maxLength={200}/></label>
+       </>}
        <SolarDate label="روز شروع" value={start} onChange={setStart}/>
        <SolarDate label="روز پایان" value={end} onChange={setEnd}/>
-       <label className="field wide">خلاصهٔ رویداد<textarea name="brief" maxLength={1500}/></label>
+       {edit==='create'&&<label className="field wide">خلاصهٔ رویداد<textarea name="brief" maxLength={1500}/></label>}
       </div>
      </section>
      <section className="flow-card"><h3>تیم غرفه</h3>
-      <PeoplePicker label="مسئول رویداد" values={manager} onChange={setManager}/>
+      <PeoplePicker label="مسئول رویداد" values={manager} onChange={people=>changePeople('manager',people)}/>
       <p className="subtle">مسئول رویداد به خانهٔ غرفه‌دار و فرم ثبت بازدید هم دسترسی دارد.</p>
-      <PeoplePicker label="اعضای غرفه" multi values={team} onChange={setTeam}/>
+      <PeoplePicker label="اعضای غرفه" multi values={team} onChange={people=>changePeople('team',people)}/>
+      <BoothAttendanceDays key={start+':'+end} people={boothPeople} start={start} end={end} exceptions={exceptions} onToggle={changeAttendance}/>
      </section>
     </>}
     {(edit==='create'||edit==='location')&&<section className="flow-card"><h3>پین محل رویداد</h3><EventMapFields key={active?.id||'new'} event={active}/></section>}
     {(edit==='create'||edit==='public')&&<ExhibitionSettingsFields value={settings} onChange={setSettings} onError={setError} onPreviewCatalog={openCatalogs} previewActions={previewActions}/>}
     <div className="exhibition-form-actions">
-     <button type="submit" className="btn primary" disabled={busy}>{busy?'در حال ذخیره…':edit==='create'?'ایجاد رویداد':edit==='public'?'ذخیره تنظیمات رویداد':'ذخیرهٔ محل'}</button>
+     <button type="submit" className="btn primary" disabled={busy}>{busy?'در حال ذخیره…':edit==='create'?'ایجاد رویداد':edit==='public'?'ذخیره تنظیمات رویداد':edit==='attendance'?'ذخیرهٔ برنامهٔ حضور':'ذخیرهٔ محل'}</button>
      <button className="btn" type="button" onClick={()=>begin('')}>انصراف</button>
     </div>
    </fieldset>
@@ -166,6 +207,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
      {showVisits&&<a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>}
      {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
      {list?.manager&&(!entry||entry==='directory')&&<button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button>}
+     {list?.manager&&showVisits&&<button className="btn" type="button" disabled={busy} onClick={()=>void editAttendance()}>ویرایش تیم و برنامهٔ حضور</button>}
      {list?.manager&&showMaterials&&<>
       <button className="btn" type="button" onClick={()=>openCatalogs()}>کاتالوگ‌های عمومی</button>
       <button className="btn" type="button" onClick={()=>begin('public')}>ویرایش کاتالوگ‌ها و اطلاعات تماس</button>
@@ -182,7 +224,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
    {!list&&!error&&<p role="status">در حال دریافت رویدادها…</p>}
    {list?.events.map(event=><article className="flow-card exhibition-event-summary" key={event.id}>
     <strong>{event.name}</strong>{event.brief&&<p>{event.brief}</p>}<p>{formatDate(event.start)} تا {formatDate(event.end)}</p>
-    <button type="button" className="btn" onClick={()=>select(event)}>{booth?'خانهٔ غرفه‌دار':entry==='visits'?'باز کردن بازدیدها':entry==='materials'?'باز کردن کاتالوگ و کارت':'باز کردن رویداد'}</button>
+    <button type="button" className="btn" onClick={()=>select(event)}>{attendanceOnly?'حضور امروز':booth?'خانهٔ غرفه‌دار':entry==='visits'?'باز کردن بازدیدها':entry==='materials'?'باز کردن کاتالوگ و کارت':'باز کردن رویداد'}</button>
    </article>)}
    {list&&!list.events.length&&<p>هنوز رویدادی برای شما تعریف نشده است.</p>}
   </>}

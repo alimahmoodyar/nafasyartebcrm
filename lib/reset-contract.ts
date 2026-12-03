@@ -334,3 +334,5 @@ resetHelp.push('راهنماهای عیب‌یابی محصول، تاریخچه
 
 // Event settings, personal visit metadata and booth_catalog_file use shared flow_entities.
 // Both reset scopes and the generic freeze cover them. resetFiles includes private catalog blobs.
+// Booth attendance exceptions, station assignments and punch evidence use existing operational rows.
+// Short-lived booth_attendance_qr rows store hashes and follow the same backup, deletion and freeze rules.
