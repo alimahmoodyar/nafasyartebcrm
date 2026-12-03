@@ -78,7 +78,7 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
   {!data&&loading&&<p role="status">در حال دریافت گزارش…</p>}
   {data&&<>
    <section aria-labelledby="activation-report-daily" className="activation-report-section">
-    <h3 id="activation-report-daily">فعال‌سازی روزانه</h3>
+    <h3 id="activation-report-daily">ثبت گارانتی و صدور کد روزانه</h3>
     <div className="activation-report-filters">
      <label className="field">بازهٔ گزارش
       <select value={range} onChange={e=>setRange(Number(e.target.value))}>
@@ -92,8 +92,9 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
      </label>
     </div>
     <p className="activation-report-totals" aria-live="polite">
-     <span><strong>{number(days.reduce((sum,row)=>sum+tally(row),0))}</strong> در بازهٔ انتخابی</span>
-     <span><strong>{number(tally(days.at(-1)!))}</strong> امروز</span>
+     <span><strong>{number(days.reduce((sum,row)=>sum+tally(row),0))}</strong> ثبت گارانتی در بازه</span>
+     <span><strong>{number(tally(days.at(-1)!))}</strong> ثبت گارانتی امروز</span>
+     {showSite&&<span><strong>{number(days.reduce((sum,row)=>sum+(row.siteLegacyCodes??0),0))}</strong> کد سریال قدیمی از فرم سایت در بازه</span>}
     </p>
     <div dir="ltr" className="activation-report-chart">
      <ResponsiveContainer width="100%" height="100%">
@@ -103,26 +104,27 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
        <YAxis orientation="right" width={42} allowDecimals={false} tickFormatter={number}/>
        <Tooltip contentStyle={{direction:'rtl'}} labelFormatter={day=>formatDate(String(day))} formatter={value=>number(Number(value))}/>
        <Legend/>
-       {showSite&&<Bar name="فرم عمومی سایت" dataKey="site" stackId="activation" fill="var(--activation-site)"/>}
-       {showStaff&&<Bar name="پروفایل کارشناسان" dataKey="staff" stackId="activation" fill="var(--activation-staff)"/>}
+       {showSite&&<Bar name="گارانتی از فرم سایت" dataKey="site" stackId="activation" fill="var(--activation-site)"/>}
+       {showStaff&&<Bar name="گارانتی از پروفایل کارشناس" dataKey="staff" stackId="activation" fill="var(--activation-staff)"/>}
+       {showSite&&<Bar name="کد سریال قدیمی از فرم سایت" dataKey="siteLegacyCodes" stackId="activation" fill="var(--activation-legacy)"/>}
       </BarChart>
      </ResponsiveContainer>
     </div>
     <details>
-     <summary>جدول تعداد فعال‌سازی به تفکیک روز</summary>
+     <summary>جدول ثبت گارانتی و صدور کد به تفکیک روز</summary>
      <div className="activation-report-table">
       <table>
-       <thead><tr><th scope="col">روز</th>{showSite&&<th scope="col">فرم سایت</th>}{showStaff&&<th scope="col">کارشناسان</th>}{source==='all'&&<th scope="col">جمع</th>}</tr></thead>
+       <thead><tr><th scope="col">روز</th>{showSite&&<><th scope="col">گارانتی از سایت</th><th scope="col">کد سریال قدیمی</th></>}{showStaff&&<th scope="col">گارانتی توسط کارشناس</th>}{source==='all'&&<th scope="col">جمع گارانتی</th>}</tr></thead>
        <tbody>{[...days].reverse().map(row=><tr key={row.day}><th scope="row">{formatDate(row.day)}</th>
-        {showSite&&<td>{number(row.site)}</td>}{showStaff&&<td>{number(row.staff)}</td>}{source==='all'&&<td>{number(tally(row))}</td>}
+        {showSite&&<><td>{number(row.site)}</td><td>{number(row.siteLegacyCodes??0)}</td></>}{showStaff&&<td>{number(row.staff)}</td>}{source==='all'&&<td>{number(tally(row))}</td>}
        </tr>)}</tbody>
       </table>
      </div>
     </details>
    </section>
    <section className="activation-report-section" aria-labelledby="activation-report-monthly">
-    <h3 id="activation-report-monthly">مجموع فعال‌سازی ماه‌ها</h3>
-    {completed&&<p>{number(completed.total)} فعال‌سازی در {monthName(completed.start)}
+    <h3 id="activation-report-monthly">مجموع ثبت گارانتی ماه‌ها</h3>
+    {completed&&<p>{number(completed.total)} ثبت گارانتی در {monthName(completed.start)}
      {trend!==null&&prior&&<span className="subtle"> · {trend===0?'بدون تغییر':percent.format(Math.abs(trend))+(trend>0?' افزایش':' کاهش')} نسبت به {monthName(prior.start)}</span>}
     </p>}
     <p className="subtle">نقطهٔ ماه جاری آمار تا {shortDay(data.today)} را نشان می‌دهد.</p>

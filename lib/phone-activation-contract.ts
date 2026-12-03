@@ -56,7 +56,7 @@ export type PhoneActivationDevice = {
 };
 export type PhoneActivationHistoryRow={
  id:string;
- kind:'legacy'|'first'|'board'|'code'|'legacy-correction';
+ kind:'legacy'|'first'|'board'|'code'|'legacy-correction'|'public-legacy-code';
  serial:string;
  at:string;
  activatedAt?:string;
@@ -66,6 +66,7 @@ export type PhoneActivationHistoryRow={
  months?:number;
  customer:Partial<PhoneActivationCustomer>;
  actor?:string;
+ channel?:'site'|'staff';
  legacy?:LegacyActivation;
 };
 export type PhoneActivationResult = {

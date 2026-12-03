@@ -350,7 +350,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
  const oldDevice={mode:'request',details:{...details,serial:'00980001'}};
  assert.equal((await publicRequest({mode:'request',details:{...oldDevice.details,nationalId:''}})).status,400);
- const oldResponse=await publicRequest(oldDevice);
+ const oldResponse=await context.run(actors[1],()=>publicRequest(oldDevice));
  assert.equal(oldResponse.status,200,await oldResponse.clone().text());
  assert.equal((await oldResponse.json()).legacyCodeOnly,true);
  assert.ok(sentSms[0].MessageText.includes(publicCode));
@@ -360,6 +360,12 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(JSON.parse(event.data).customer.nationalId,details.nationalId);
  assert.equal((await publicRequest(oldDevice)).status,200);
  assert.equal(sentSms.length,2);
+ const publicCodeHistory=(await history(actors[1],{view:'history',q:oldDevice.details.serial,kind:'public-legacy-code'})).data.rows;
+ assert.equal(publicCodeHistory.length,1,'A repeat of the same public request does not create another history row');
+ assert.equal(publicCodeHistory[0].channel,'site');
+ assert.equal(publicCodeHistory[0].months,undefined);
+ assert.equal((await history(actors[1],{view:'history',q:details.serial,kind:'first'})).data.rows[0].channel,'site');
+ assert.equal((await history(actors[1],{view:'history',q:serial,kind:'first'})).data.rows[0].channel,'staff');
  const generatedSerial='T-14050911-0001';
  const requestGenerated=()=>publicRequest({mode:'request',details:{...details,serial:generatedSerial}});
  sql.prepare("INSERT INTO serial_runs(id,product_id,actor,day,payload,created) VALUES('public-generated-run','phone-oxygen','owner','2026-12-02','{}',?)").run(now);
@@ -418,6 +424,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(report.daily.length,30);
  assert.equal(report.monthly.length,6);
  assert.equal(report.daily.at(-1).site,2,'two devices with established warranty terms');
+ assert.equal(report.daily.at(-1).siteLegacyCodes,1,'one legacy public issuance appears separately from warranties');
  assert.ok(report.daily.at(-1).staff>0);
  assert.equal(report.monthly.at(-1).partial,true);
  assert.ok(!JSON.stringify(report).includes(details.serial));
@@ -470,6 +477,15 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.deepEqual(await readiness(),{ready:false});
  assert.equal((await publicRequest(customerRequest)).status,503);
  assert.equal(sentSms.length,2);
+
+ const staffLookup=(await readPhone(actors[1],oldDevice.details.serial)).data;
+ const staffRegistration=await writePhone(actors[1],draft(staffLookup,'activate',{productId:'phone-oxygen',customer}));
+ assert.equal(staffRegistration.status,200,JSON.stringify(staffRegistration));
+ const combined=(await history(actors[1],{view:'history',q:oldDevice.details.serial})).data.rows;
+ const publicCodeRow=combined.find(row=>row.kind==='public-legacy-code');
+ assert.equal(publicCodeRow.channel,'site');
+ assert.equal(publicCodeRow.activatedAt,undefined,'The older public code must not inherit the later staff warranty date');
+ assert.equal(combined.find(row=>row.kind==='first').channel,'staff');
 
  console.log('PASS public warranty: gate, origin, known device, pilot number, single submission, warranty before SMS, no code in response, retry, two SMS and replay.');
 

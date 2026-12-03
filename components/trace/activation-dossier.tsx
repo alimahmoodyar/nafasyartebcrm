@@ -5,7 +5,7 @@ import {Archive,ChevronDown,ClipboardList,ShieldCheck,Store,UserRound} from 'luc
 import {calendarLocale,formatDate} from '@/lib/persian-date';
 import {activationWarranty,formatActivationTime,importedActivationWarranty,phoneCustomerFields,type PhoneActivationHistoryRow} from '@/lib/phone-activation-contract';
 
-type Dossier=Pick<PhoneActivationHistoryRow,'serial'|'at'|'activatedAt'|'warrantyStartDay'|'legacy'|'customer'|'dealer'|'model'|'months'|'actor'>;
+type Dossier=Pick<PhoneActivationHistoryRow,'serial'|'at'|'activatedAt'|'warrantyStartDay'|'legacy'|'customer'|'dealer'|'model'|'months'|'actor'>&Partial<Pick<PhoneActivationHistoryRow,'kind'>>;
 type Field=[label:string,value:ReactNode];
 const peopleDate=new Intl.DateTimeFormat(calendarLocale,{dateStyle:'long',timeZone:'UTC'});
 const count=new Intl.NumberFormat('fa-IR');
@@ -34,7 +34,7 @@ export function ActivationDossier({record,showCustomer=true,legacyDateConfirmed=
    </div>
    <Fields className="activation-dossier-overview" fields={[
     ['سریال ثبت‌شدهٔ دستگاه',serial],
-    [record.warrantyStartDay?'زمان ثبت اصلاح':'زمان ثبت فعال‌سازی',activationAt?formatActivationTime(activationAt,!!legacy&&!record.activatedAt&&!record.warrantyStartDay):undefined],
+    [record.kind==='public-legacy-code'?'زمان صدور کد':record.warrantyStartDay?'زمان ثبت اصلاح':'زمان ثبت فعال‌سازی',activationAt?formatActivationTime(activationAt,!!legacy&&!record.activatedAt&&!record.warrantyStartDay):undefined],
     ['محصول و مدل',record.model],
     ...(record.actor?[['ثبت‌کننده',record.actor] as Field]:[]),
    ]}/>

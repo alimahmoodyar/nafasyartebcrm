@@ -8,7 +8,7 @@ import {ActivationDossier} from './activation-dossier';
 type Filters={q:string;from:string;to:string;agency:string;kind:string};
 type Agency={id:string;name:string};
 const defaults:Filters={q:'',from:'',to:'',agency:'',kind:''};
-const types={legacy:'ثبت در سیستم قبلی',first:'فعال‌سازی اولیه',board:'تعویض برد',code:'صدور کد مجدد','legacy-correction':'اصلاح سامانه قدیم'};
+const types={legacy:'ثبت در سیستم قبلی',first:'فعال‌سازی اولیه',board:'تعویض برد',code:'صدور کد مجدد','legacy-correction':'اصلاح سامانه قدیم','public-legacy-code':'صدور کد برای سریال قدیمی'};
 
 export function ActivationHistoryPanel({accountId}:{accountId:string}){
  const [draft,setDraft]=useState(defaults),[advanced,setAdvanced]=useState(true);
@@ -75,10 +75,11 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
   {busy&&<p role="status">در حال جست‌وجوی سوابق…</p>}
   {!busy&&!error&&!rows.length&&<p role="status">سابقه‌ای با این جست‌وجو پیدا نشد.</p>}
   {!!rows.length&&<div className="as-table"><table>
-   <thead><tr><th>سریال دستگاه</th><th>مشتری</th><th>تاریخ</th><th>نمایندگی</th><th>رویداد</th></tr></thead>
+   <thead><tr><th>سریال دستگاه</th><th>مشتری</th><th>تاریخ</th><th>نمایندگی</th><th>رویداد</th><th>مسیر ثبت</th></tr></thead>
    <tbody>{rows.map(row=><tr key={row.id}>
     <td><button className="btn" type="button" aria-pressed={row.id===selected} onClick={()=>setSelected(row.id)}><bdi>{row.serial||'مشاهدهٔ سابقه'}</bdi></button></td>
     <td>{row.customer.name||'—'}</td><td>{formatActivationTime(row.at,row.kind==='legacy')}</td><td>{row.dealer||'—'}</td><td>{types[row.kind]}</td>
+    <td>{row.channel==='site'?'فرم عمومی سایت':row.channel==='staff'?'پروفایل کارشناس':row.kind==='legacy'?'سامانهٔ قبلی':'—'}</td>
    </tr>)}</tbody>
   </table></div>}
   {(more||page>1)&&<div className="tools">
