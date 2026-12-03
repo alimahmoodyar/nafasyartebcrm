@@ -16,8 +16,9 @@ async function request<T>(query='',body?:unknown,managed=false,account=''){
  const init:RequestInit=body?{method:'POST',headers,body:JSON.stringify(body)}:{cache:'no-store'};
  const attempts=managed&&body?2:1;
  for(let attempt=1;;attempt++){
+  const timeout=managed&&body?AbortSignal.timeout(10000):undefined;
   try{
-   const response=await fetch(url,init);
+   const response=await fetch(url,{...init,signal:timeout});
    if(response.status===502||response.status===503||response.status===504){
     if(attempt<attempts)continue;
     throw Error('سرور موقتاً پاسخ نمی‌دهد. دوباره تلاش کنید.');
@@ -27,7 +28,7 @@ async function request<T>(query='',body?:unknown,managed=false,account=''){
    if(!response.ok)throw Error(data.error||'درخواست بازدید انجام نشد.');
    return data;
   }catch(error){
-   if(!(error instanceof TypeError||error instanceof SyntaxError))throw error;
+   if(!timeout?.aborted&&!(error instanceof TypeError||error instanceof SyntaxError))throw error;
    if(attempt>=attempts)throw Error(body?'تأیید ذخیره از سرور نرسید. فرم را باز نگه دارید و دوباره ذخیره را بزنید.':'ارتباط با سرور برقرار نشد. دوباره تلاش کنید.');
   }
  }
@@ -70,7 +71,27 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
  const phone=exhibitionMobile(form.phone);
  const previous=!revision&&phone?[...visits.map(v=>v.data),...contacts].find(c=>exhibitionMobile(c.phone)===phone&&c.person):undefined;
  const field=(key:keyof VisitData,label:string)=><label className="field">{label}<input ref={key==='phone'?phoneInput:undefined} value={form[key]} maxLength={200} dir={key==='phone'?'ltr':undefined} type={key==='phone'?'tel':'text'} onChange={e=>change(key,e.target.value)}/>{key==='phone'&&<small>شمارهٔ خارجی را با کد کشور وارد کنید، مثل <bdi>+9647701234567</bdi>.</small>}</label>;
+ const presentation=managed&&<label className="exhibition-checkbox"><input type="checkbox" checked={presented} onChange={e=>setPresented(e.target.checked)}/> پرزنت انجام شد</label>;
+ const companyFields=<>{field('company','نام مجموعه یا محل فعالیت')}{field('position','سمت')}{field('specialty','حوزهٔ کاری')}{field('roles','نقش در خرید')}</>;
+ const noteField=<label className="field">یادداشت<textarea maxLength={2000} value={form.note} onChange={e=>change('note',e.target.value)}/></label>;
+ const nextAction=<label className="field">قدم بعدی<select value={form.action} onChange={e=>{const action=e.target.value;setForm(f=>({...f,action,assignee:action?f.assignee||me:'',due:action?f.due:''}))}}><option value="">بدون پیگیری</option>{['تماس تلفنی','ارسال کاتالوگ','هماهنگی دمو','ارسال پیش‌فاکتور'].map(a=><option key={a}>{a}</option>)}</select></label>;
+ const actionsStyle={position:'sticky',bottom:0,zIndex:2,background:'var(--card,Canvas)',padding:'10px 4px',borderTop:'1px solid var(--border,#ddd)'} as const;
  if(editorOnly&&!id)return null;
+ if(editorOnly)return <section className="flow-card exhibition-editor" aria-label="ثبت بازدید">
+  <h3>{initialVisit?'ویرایش بازدید':'ثبت بازدید جدید'}</h3>
+  <fieldset data-daily-work-visit={id} disabled={busy}>
+   <div className="formgrid">{field('person','نام و نام خانوادگی')}{field('phone','شماره همراه')}{noteField}</div>
+   <details>
+    <summary>جزئیات بازدید و پیگیری</summary>
+    <div className="formgrid">{field('city','شهر')}{companyFields}{field('subject','محصول یا موضوع گفت‌وگو')}{nextAction}{presentation}</div>
+   </details>
+   {error&&<p className="notice error" role="alert">{error}</p>}
+   <div className="tools" style={actionsStyle}>
+    <button type="button" className="btn primary" onClick={()=>void save(false)}>{busy?'در حال ذخیره…':'ذخیرهٔ بازدید'}</button>
+    <button type="button" className="btn" onClick={onExit}>انصراف</button>
+   </div>
+  </fieldset>
+ </section>;
  if(!open)return <button type="button" className="btn" onClick={()=>show(true)}>بازدیدهای قبلی نمایشگاه</button>;
  return <section ref={backRef} className="flow-card" aria-label="غرفهٔ نمایشگاه"><h3>{managed?.name||event||'غرفهٔ نمایشگاه'}</h3>
  {notice&&<p role="status">{notice}</p>}{error&&!id&&<p role="alert">{error} {!id&&<button type="button" className="btn" onClick={()=>refresh(n=>n+1)}>تلاش دوباره</button>}</p>}

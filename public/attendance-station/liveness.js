@@ -26,9 +26,8 @@ async function assessStationFace(canvas,box){
   }
   const output=await session.run({[session.inputNames[0]]:new ort.Tensor('float32',input,[1,3,128,128])});
   const scores=output[session.outputNames[0]].data;
-  if(scores.length!==2||!scores.every(Number.isFinite))throw Error('نتیجهٔ معتبر از مدل زنده‌بودن دریافت نشد.');
-  // Reject a frozen feed even if the classifier gives one still a high live score.
-  return {live:scores[0]>=0.95,pixels:rgba};
+  if(scores.length!==2||!scores.every(value=>Number.isFinite(value)&&value>=0&&value<=1))throw Error('نتیجهٔ معتبر از مدل زنده‌بودن دریافت نشد.');
+  return {liveScore:scores[0],pixels:rgba};
 }
 function changedFaceFrame(first,next){
   if(!first||!next||first.length!==next.length)return false;
@@ -37,4 +36,10 @@ function changedFaceFrame(first,next){
     if(Math.abs(first[i]-next[i])>3)changed++;
   }
   return changed>first.length/16*0.02;
+}
+function supportsLiveFace(recent){
+  const live=recent.filter(sample=>sample.liveScore>=0.60);
+  if(live.length<3||live.reduce((sum,sample)=>sum+sample.liveScore,0)/live.length<0.86)return false;
+  // Classifier agreement alone cannot verify a frozen image.
+  return live.slice(1).some(sample=>changedFaceFrame(live[0].pixels,sample.pixels));
 }

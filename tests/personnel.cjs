@@ -360,6 +360,10 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal(referred.status,200,JSON.stringify(referred));
  assert.equal(row(referred.data.id).data.phone,'+93700123456');
  const planView=(await eventsRead(eventLead,'attendance=1')).data;
+ assert.equal(planView.event.canManageBooth,true);
+ const memberVisitView=(await eventsRead(attendant,'')).data;
+ assert.equal(memberVisitView.event.canManageBooth,false);
+ assert.equal(memberVisitView.supervise,false);
  assert.equal(planView.people.length,4);
  assert.equal(planView.event.attendanceExceptions[0].days[0],today);
  assert.equal((await eventsRead(attendant,'attendance=1')).status,403);
@@ -374,6 +378,8 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const startArgs={mode:'field_start',eventId,eventRevision:scheduled.eventRevision,qr:entryCode};
  assert.equal((await post(excluded,startArgs)).status,403);
  assert.equal((await post(attendant,{...startArgs,qr:entryCode.replace(/.$/,entryCode.endsWith('0')?'1':'0')})).status,409);
+ const refreshedEntry=(await issue('field_start')).data.code;
+ assert.notEqual(refreshedEntry,entryCode);
  const joinId=await ok(attendant,startArgs);
  const secondJoinId=await ok(secondAttendant,startArgs);
  assert.notEqual(secondJoinId,joinId,'The same entry QR creates a separate attendance record for each member');
@@ -385,8 +391,14 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const nextPlan={...planFields,revision:1,mode:'attendance_plan',team:['planned-booth-excluded']};
  assert.equal((await eventsPost(eventLead,nextPlan)).status,409,'A member with a running attendance session cannot be removed');
  const exitCode=(await issue('field_end')).data.code;
+ const refreshedExit=(await issue('field_end')).data.code;
+ const exitKey='booth-attendance-qr:'+eventId+':field_end';
+ const activeExit=row(exitKey).data;
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.previous[0].expiresAt',0) WHERE id=?").run(exitKey);
+ assert.equal((await apply(attendant,joinId,'field_end',{qr:exitCode})).status,409,'Renewal does not extend the earlier code expiry');
+ sql.prepare('UPDATE flow_entities SET data=? WHERE id=?').run(JSON.stringify(activeExit),exitKey);
  await success(attendant,joinId,'field_end',{qr:exitCode});
- await success(secondAttendant,secondJoinId,'field_end',{qr:exitCode});
+ await success(secondAttendant,secondJoinId,'field_end',{qr:refreshedExit});
  assert.equal(row(secondJoinId).data.fieldEnd.match,'qr');
  assert.equal(row(joinId).data.inAt,startedAt);
  assert.equal(row(joinId).data.fieldEnd.match,'qr');

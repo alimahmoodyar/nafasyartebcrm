@@ -48,7 +48,7 @@ async function open(a:Actor,id:string){const e=await record('booth_event',id);if
 function eventView(a:Actor,id:string,revision:number,data:any){
  const {publicCards,publicSettings,eventCardToken,createdBy,attendanceExceptions,...event}=data;
  const cardToken=publicSettings?.enabled?(publicCards?.[a.id]||(a.manager?publicCards?.[event.manager]:undefined)):undefined;
- return {...event,id,revision,cardToken,...(a.manager?{publicSettings,attendanceExceptions,eventCardToken:publicSettings?.enabled?eventCardToken:undefined}: {})};
+ return {...event,id,revision,cardToken,canManageBooth:event.manager===a.id,...(a.manager?{publicSettings,attendanceExceptions,eventCardToken:publicSettings?.enabled?eventCardToken:undefined}: {})};
 }
 async function boothTeam(db:D1Database,ids:string[]){
  return (await db.prepare('SELECT id,name,unit,status,permissions FROM app_members WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<any>()).results;

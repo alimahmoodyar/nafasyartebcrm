@@ -56,6 +56,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[booth,setBooth]=useState(false);
  const [savedPlan,setSavedPlan]=useState('');
  const [attendanceOnly,setAttendanceOnly]=useState(false);
+ const [managerOnly,setManagerOnly]=useState(false);
  const [manager,setManager]=useState<Person[]>([]),[team,setTeam]=useState<Person[]>([]),[start,setStart]=useState(localDay),[end,setEnd]=useState(localDay);
  const [exceptions,setExceptions]=useState<BoothAttendanceException[]>([]);
  const boothPeople=[...manager,...team.filter(person=>person.id!==manager[0]?.id)];
@@ -81,23 +82,25 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
   <button className="btn" type="button" onClick={()=>setPreview({kind:'card'})}>پیش‌نمایش کارت کاتالوگ و تماس</button>
   {edit&&settings.enabled&&<button className="btn primary" type="submit" value="publish-card">ذخیره و نمایش QR عمومی</button>}
  </div>;
- async function load(quick=booth,open='',openCard=false){
+ async function load(quick=booth,open='',openCard=false,managedBooths=managerOnly){
   try{
    const result=await eventApi<Directory>(quick&&!open?'?booth=1':'');
-   setList(result);
+   const events=managedBooths?result.events.filter(event=>event.canManageBooth):result.events;
+   setList({...result,events});
    if(open){
-    const saved=result.events.find(event=>event.id===open);select(saved);
+    const saved=events.find(event=>event.id===open);select(saved);
     if(openCard&&saved)setPreview({kind:'card'});
    }
-   else if(quick&&result.events.length===1)select(result.events[0]);
+   else if(quick&&events.length===1)select(events[0]);
   }catch(e){setError((e as Error).message);}
  }
  useEffect(()=>{
   if(entry){void load(false);return;}
   const query=new URLSearchParams(window.location.search),quick=query.get('booth')==='1';
   const attendance=quick&&query.get('view')==='attendance';
-  setBooth(quick);setAttendanceOnly(attendance);
-  void load(quick,attendance?'':query.get('event')||'');
+  const managedBooths=quick&&query.get('view')==='manager';
+  setBooth(quick);setAttendanceOnly(attendance);setManagerOnly(managedBooths);
+  void load(quick,attendance||managedBooths?'':query.get('event')||'',false,managedBooths);
  },[]);
  function begin(mode:Edit){
   setError('');setSavedPlan('');setEdit(mode);
@@ -162,7 +165,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  }
  if(booth&&active)return <BoothHome key={active.id} event={active} account={list?.workAccount||''} attendanceOnly={attendanceOnly} onExit={()=>select(undefined)}/>;
  const showVisits=entry!=='materials',showMaterials=entry!=='visits';
- const title=attendanceOnly?'حضور و غیاب نمایشگاه':edit==='create'?'تعریف رویداد جدید':edit==='attendance'?'برنامهٔ حضور تیم غرفه':active?.name||(entry?entryTitles[entry]:list?.manager?'رویدادهای فروش':'رویدادهای من');
+ const title=attendanceOnly?'حضور و غیاب نمایشگاه':managerOnly?'مسئول غرفه':edit==='create'?'تعریف رویداد جدید':edit==='attendance'?'برنامهٔ حضور تیم غرفه':active?.name||(entry?entryTitles[entry]:list?.manager?'رویدادهای فروش':'رویدادهای من');
  const Container=entry?'section':'main';
  return <Container ref={backRef} dir="rtl" className={entry?'exhibition-workspace':'shell exhibition-workspace'}>
   {!entry&&<header className="exhibition-header">

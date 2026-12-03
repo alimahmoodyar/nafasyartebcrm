@@ -13,14 +13,32 @@ import {formatDate,formatDateTime,localDay} from '@/lib/persian-date';
 import {hospitalCenterMapLink,type HospitalPoint} from '@/lib/hospital-location';
 import type {BoothAttendance,PlannedBoothAttendance} from '@/lib/exhibition-contract';
 
-export type BoothEvent={id:string;revision:number;name:string;brief:string;place:string;start:string;end:string;mapLink?:string;mapPoint?:HospitalPoint|null;cardToken?:string};
+export type BoothEvent={id:string;revision:number;name:string;brief:string;place:string;start:string;end:string;mapLink?:string;mapPoint?:HospitalPoint|null;cardToken?:string;canManageBooth?:boolean};
 type Attendance=BoothAttendance|PlannedBoothAttendance;
 type BoothData={attendance?:Attendance;canShowAttendanceQr?:boolean;drafts:Visit[]};
 type ReportData={day:string;summary:{visits:number;drafts:number;presented:number};count:number;page:number;pages:number;visits:Visit[]};
-type Screen='home'|'report'|'visit'|'qr';
+type Screen='home'|'report'|'visit'|'qr'|'team-visits';
 const nf=new Intl.NumberFormat('fa-IR');
 const matchText={inside:'داخل محدوده',outside:'خارج از محدوده',uncertain:'دقت برای تطبیق کافی نیست',qr:'ثبت با کد مسئول رویداد',station:'ثبت با ایستگاه نمایشگاه'};
 const workState={field_planned:'آمادهٔ ثبت شروع',field_running:'شروع ثبت شده',manager:'در انتظار تأیید مدیر',approved:'تأیید شده',cancelled:'لغو شده',rejected:'رد شده'} as Record<string,string>;
+
+async function sendBoothAttendance(body:string,account:string){
+ const headers={'Content-Type':'application/json',...(account?{'x-assistant-account':account}:{})};
+ for(let attempt=0;attempt<2;attempt++){
+  const signal=AbortSignal.timeout(8000);
+  try{
+   const response=await fetch('/api/personnel',{method:'POST',headers,body,signal});
+   if(response.status===401)throw Error('نشست شما منقضی شده است. دوباره وارد هم‌نفس شوید.');
+   if([502,503,504].includes(response.status))continue;
+   const value=await response.json() as {error?:string;saved?:boolean};
+   if(!response.ok)throw Error(value.error||'ثبت حضور انجام نشد.');
+   if(value.saved)return true;
+  }catch(error){
+   if(!signal.aborted&&!(error instanceof TypeError||error instanceof SyntaxError))throw error;
+  }
+ }
+ return false;
+}
 
 export function BoothHome({event,account,onExit,attendanceOnly=false}:{event:BoothEvent;account:string;onExit:()=>void;attendanceOnly?:boolean}){
  const [screen,setScreen]=useState<Screen>('home'),[returnTo,setReturnTo]=useState<'home'|'report'>('home'),[visit,setVisit]=useState<Visit>();
@@ -48,17 +66,19 @@ export function BoothHome({event,account,onExit,attendanceOnly=false}:{event:Boo
   </header>
   <section className="exhibition-booth-hero">
    <h1>{event.name}</h1>
+   {event.canManageBooth&&!attendanceOnly&&<p>مسئول غرفه</p>}
    <p>{event.place} · {formatDate(event.start)} تا {formatDate(event.end)}</p>
    {link&&<a href={link} target="_blank" rel="noopener noreferrer"><MapPin size={16} aria-hidden="true"/> مسیر نمایشگاه</a>}
   </section>
   {message&&<p className="notice" role="status">{message}</p>}
   {screen==='home'&&<>
+   {data?.canShowAttendanceQr&&<BoothAttendanceQr eventId={event.id} account={account}/>}
    {!attendanceOnly&&<>
     <button type="button" className="btn primary exhibition-new-visit" onClick={()=>openVisit()}><ClipboardPlus size={20} aria-hidden="true"/> ثبت بازدید جدید</button>
+    {event.canManageBooth&&<button type="button" className="btn exhibition-home-tool" onClick={()=>setScreen('team-visits')}>بازدیدها و سرنخ‌های غرفه</button>}
     <button type="button" className="btn exhibition-home-tool" onClick={()=>{setScreen('report');setMessage('')}}><FileBarChart size={18} aria-hidden="true"/> گزارش روزانهٔ من</button>
     {publicPath&&<button type="button" className="btn exhibition-home-tool" onClick={()=>setScreen('qr')}><QrCode size={18} aria-hidden="true"/> کارت ویزیت و کاتالوگ‌ها</button>}
    </>}
-   {data?.canShowAttendanceQr&&<BoothAttendanceQr eventId={event.id} account={account}/>}
    {error?<p className="notice error" role="alert">{error} <button className="link" type="button" onClick={()=>setRefresh(n=>n+1)}>تلاش دوباره</button></p>:
     data?<BoothAttendanceCard work={data.attendance} account={account} onSaved={()=>setRefresh(n=>n+1)}/>:<p role="status">در حال دریافت برنامهٔ حضور…</p>}
    {!attendanceOnly&&data&&<section className="flow-card"><h3>بازدیدهای ناقص من</h3>
@@ -70,6 +90,7 @@ export function BoothHome({event,account,onExit,attendanceOnly=false}:{event:Boo
   </div>}
   {screen==='visit'&&<ExhibitionVisits managed={event} beginVisit editorOnly initialVisit={visit} account={account}
    onSaved={saved} onExit={()=>setScreen(returnTo)}/>}
+  {screen==='team-visits'&&event.canManageBooth&&<ExhibitionVisits managed={event} account={account} onExit={()=>setScreen('home')}/>}
   {screen==='qr'&&<BoothQR path={publicPath} onBack={()=>setScreen('home')}/>}
   <DailyWorkNotice/>
  </main>;
@@ -142,11 +163,12 @@ function BoothAttendanceCard({work,account,onSaved}:{work?:Attendance;account:st
   try{
    const evidence=qr===undefined?{position:await currentPosition()}:{qr};
    const target='eventId' in work?{eventId:work.eventId,eventRevision:work.eventRevision,revision:0}:{recordId:work.id,revision:work.revision};
-   const response=await fetch('/api/personnel',{method:'POST',headers:{'Content-Type':'application/json','x-assistant-account':account},
-    body:JSON.stringify({id:crypto.randomUUID(),mode:work.state==='field_running'?'field_end':'field_start',...target,notes:'',confirmed:true,...evidence})});
-   const value=await response.json() as {error?:string};
-   if(!response.ok)throw Error(value.error||'ثبت موقعیت انجام نشد.');
-   window.dispatchEvent(new Event('nafasyar-tasks-changed'));onSaved();
+   const body=JSON.stringify({id:crypto.randomUUID(),mode:work.state==='field_running'?'field_end':'field_start',...target,notes:'',confirmed:true,...evidence});
+   if(await sendBoothAttendance(body,account)){
+    window.dispatchEvent(new Event('nafasyar-tasks-changed'));onSaved();
+   }else{
+    setError('تأیید ثبت حضور از سرور نرسید. وضعیت حضور را تازه کنید.');
+   }
   }catch(e){setError((e as Error).message);}
   finally{setBusy(false);pending.current=false;}
  }
@@ -163,7 +185,7 @@ function BoothAttendanceCard({work,account,onSaved}:{work?:Attendance;account:st
    {!scanning&&<button type="button" className="btn" disabled={busy} onClick={()=>setScanning(true)}>{work.state==='field_running'?'اسکن کد خروج':'اسکن کد ورود'}</button>}</div>}
    {scanning&&canMark&&<CameraCodeScanner autoStart disabled={busy} onScan={code=>void mark(code)}/>}
   </>}
-  {error&&<p role="alert" className="notice error">{error}</p>}
+  {error&&<p role="alert" className="notice error">{error} <button type="button" className="btn" onClick={()=>{setError('');onSaved()}}>تازه‌سازی وضعیت حضور</button></p>}
  </section>;
 }
 

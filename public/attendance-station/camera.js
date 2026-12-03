@@ -119,8 +119,8 @@
     return ranked[0].id;
   }
   async function recognizePunch(ticket,registered){
-    const searchUntil=performance.now()+15000;
-    let deadline=searchUntil,candidate=null,lastFrame,firstPixels=null,count=0,changed=false,checking=false;
+    let deadline=performance.now()+15000,candidate=null,lastFrame,checking=false;
+    const recent=[];
     let guide='به دوربین نگاه کنید.';
     say(guide);
     await pause(850);
@@ -133,26 +133,25 @@
           const image=frame(),face=await faceObservation(image);
           const id=identify(face.descriptor,registered);
           assertCurrent(ticket);
+          say('در حال بررسی زنده‌بودن چهره؛ به دوربین نگاه کنید.');
           const result=await assessStationFace(image,face.detection.box);
           assertCurrent(ticket);
           if(!checking){checking=true;deadline=performance.now()+25000;}
-          if(id!==candidate||!result.live){firstPixels=null;count=0;changed=false;}
+          if(id!==candidate||result.liveScore<=0.40)recent.length=0;
           candidate=id;
-          if(result.live){
-            if(firstPixels)changed=changed||changedFaceFrame(firstPixels,result.pixels);
-            else firstPixels=result.pixels;
-            if(++count>=3&&changed)return id;
-          }
-          guide='در حال بررسی زنده‌بودن چهره؛ به دوربین نگاه کنید.';
+          recent.push(result);
+          if(recent.length>5)recent.shift();
+          if(supportsLiveFace(recent))return id;
+          guide='در حال بررسی زنده‌بودن چهره؛ کمی روبه‌روی دوربین بمانید.';
         }catch(error){
           assertCurrent(ticket);
           if(!(error instanceof FaceFrameError))throw error;
-          candidate=null;count=0;firstPixels=null;changed=false;guide=error.message;
+          candidate=null;recent.length=0;guide=error.message;
         }
         say(guide);
       }
       await pause(160);
     }
     assertCurrent(ticket);
-    fail('ترددی ثبت نشد. '+(candidate?'زنده‌بودن چهره تأیید نشد. دوباره تلاش کنید.':guide));
+    fail('ترددی ثبت نشد. '+(candidate?'چهره شناسایی شد اما زنده‌بودن آن تأیید نشد. روبه‌روی نور بایستید و دوباره تلاش کنید.':guide));
   }

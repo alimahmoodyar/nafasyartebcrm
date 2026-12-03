@@ -1,10 +1,10 @@
 "use client";
 
-import {CalendarCheck,ClipboardPlus} from 'lucide-react';
+import {CalendarCheck,ClipboardPlus,ContactRound} from 'lucide-react';
 import {useEffect,useState} from 'react';
 
 export function BoothIntakeLink({accountId,card=false}:{accountId:string;card?:boolean}){
- const [eligible,setEligible]=useState('');
+ const [access,setAccess]=useState<{account:string;manager:boolean}>();
  useEffect(()=>{
   const stop=new AbortController();
   let running=false;
@@ -13,9 +13,9 @@ export function BoothIntakeLink({accountId,card=false}:{accountId:string;card?:b
    running=true;
    try{
     const response=await fetch('/api/events?booth=1',{cache:'no-store',headers:{'x-assistant-account':accountId},signal:stop.signal});
-    const result=response.ok?await response.json() as {events?:unknown[]}:null;
-    if(!stop.signal.aborted)setEligible(result?.events?.length?accountId:'');
-   }catch{if(!stop.signal.aborted)setEligible('');}
+    const result=response.ok?await response.json() as {events?:{canManageBooth?:boolean}[]}:null;
+    if(!stop.signal.aborted)setAccess(result?.events?.length?{account:accountId,manager:result.events.some(event=>event.canManageBooth)}:undefined);
+   }catch{if(!stop.signal.aborted)setAccess(undefined);}
    finally{running=false;}
   }
   void refresh();
@@ -23,10 +23,13 @@ export function BoothIntakeLink({accountId,card=false}:{accountId:string;card?:b
   const timer=window.setInterval(refresh,300000);
   return ()=>{stop.abort();clearInterval(timer);window.removeEventListener('focus',refresh);};
  },[accountId]);
- if(!eligible||eligible!==accountId)return null;
+ if(access?.account!==accountId)return null;
  const className=card?'employee-home-card':'btn';
  const iconClass=card?'employee-service-icon':undefined;
  return <>
+  {access.manager&&<a className={className} href="/events?booth=1&view=manager">
+   <span className={iconClass}><ContactRound size={20} aria-hidden="true"/></span><strong>مسئول غرفه</strong>
+  </a>}
   <a className={className} href="/events?booth=1&view=attendance">
    <span className={iconClass}><CalendarCheck size={20} aria-hidden="true"/></span><strong>حضور و غیاب نمایشگاه</strong>
   </a>

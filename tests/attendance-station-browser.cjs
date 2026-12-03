@@ -198,7 +198,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r151').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r152').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -347,6 +347,12 @@ let ws;
  const punch=async dir=>{await ev("id('"+dir+"').click()");await wait("!id('in').disabled")};
 
  check(await ev("!location.hash")&&links===1,'single-use ticket removed from address');
+ check(await ev(`(() => {
+  const sample=(liveScore,level)=>({liveScore,pixels:new Uint8Array(64).fill(level)});
+  return supportsLiveFace([sample(.96,10),sample(.57,12),sample(.82,20),sample(.94,30)])
+   && !supportsLiveFace([sample(.96,10),sample(.98,10),sample(.97,10)])
+   && !supportsLiveFace([sample(.63,10),sample(.71,20),sample(.65,30)]);
+ })()`),'liveness tolerates variable confidence and rejects frozen or weak evidence');
  await loadImg(one,'png','95,8,275,265');await enroll('Alice');
  await enroll('Alice');check(sharedFaces.get('Alice').revision===2&&await ev("people().then(rows=>rows.length===1&&rows[0].revision===2)"),'recapture replaces three poses without duplicating employee');
 
@@ -366,8 +372,8 @@ let ws;
  await wait("!id('in').disabled");
  check(await ev("queueCount()")===0,'recognized static portrait cannot create an attendance record');
  await loadImg(one,'png','95,8,275,265',true);
- // The remaining checks exercise queue/audio with an injected positive PAD result.
- await ev("window.originalPad=assessStationFace;window.sample=0;assessStationFace=async()=>({live:true,pixels:new Uint8Array(64).fill(++sample*10)})");
+ // Exercise the attendance path with one inconclusive frame between positive observations.
+ await ev("window.originalPad=assessStationFace;window.sample=0;assessStationFace=async()=>({liveScore:[.96,.57,.82,.94][sample%4],pixels:new Uint8Array(64).fill(++sample*10)})");
  await punch('in');
  check(await ev("queueCount()")===1,'recognized enrolled employee in a shifted low-contrast frame, local pending event · '+await ev("id('message').textContent"));
  await wait("played.length===1");check(await ev("played[0].audible"),'selected recorded audio played after durable punch');
