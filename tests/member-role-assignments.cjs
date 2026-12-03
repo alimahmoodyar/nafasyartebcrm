@@ -61,6 +61,12 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  b=await draft([{profileId:'home-service-manager'},{profileId:'hospital-service'}]);assert.equal((await post(admin,b)).status,400);
  // Every operational profile in the approved catalog is assignable with a valid real scope.
  const profiles=load('lib/role-profiles.ts').roleProfiles;
+ const boothCatalog=(await (await get(admin,'')).json()).profiles.find(profile=>profile.id==='booth-manager');
+ assert.equal(boothCatalog?.title,'مسئول غرفه');
+ assert.equal(boothCatalog?.operational,true);
+ const boothPreview=await preview(await draft([{profileId:'booth-manager'}],'replace'));
+ assert.deepEqual(boothPreview.after.salesRoles||[],[],'the booth role does not grant sales-manager access');
+ assert.deepEqual(boothPreview.after.manualPrograms||[],[],'the booth role does not open unrelated programs');
  for(const profile of profiles.filter(p=>p.operational&&!['sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const test=await draft([binding],'replace'),r=await post(admin,test);assert.equal(r.status,200,profile.id+': '+await r.clone().text());const checked=await r.json(),real={...target,permissions:checked.after,assignedProfileIds:checked.bindings.map(b=>b.profileId)};for(const link of profile.links)assert.ok(load('lib/navigation-access.ts').canOpenSection(real,link.section),profile.id+' real account cannot open '+link.section);if(profile.id==='personnel-hr')assert.equal(load('components/trace/employee-home-policy.ts').personnelWorkEntry(real).target,'hr-admin:');}
  const homePolicy=load('lib/employee-workspaces.ts');
  const menuPolicy=load('lib/central-warehouse-menu.ts'),navigation=load('lib/navigation-access.ts'),warehouseRoutes=load('lib/warehouse-workspace.ts');

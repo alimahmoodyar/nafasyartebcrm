@@ -7,7 +7,7 @@ const root=path.resolve(process.argv[2]),sent=new Map();let deny=false,failSync=
 const setupOnly=process.argv[3]==='--setup-only',offlineAssets=process.argv[3]==='--offline-assets',firstKey='11111111-1111-4111-8111-111111111111',secondKey='22222222-2222-4222-8222-222222222222';
 const firstStationId='station:'+firstKey;
 let setupFailure=setupOnly,linksAttempted=0,oldRevoked=false;
-let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0;
+let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0,stationFaceModel='standard';
 let resumeCore;
 const sharedFaces=new Map();
 const firstCoreDownload=new Promise(resolve=>{resumeCore=resolve});
@@ -57,12 +57,12 @@ const server=require('node:http').createServer(async(req,res)=>{
   if(route.endsWith('/link')){
    if(req.method==='GET'){
     if(oldRevoked){res.statusCode=401;return res.end(JSON.stringify({error:'connection revoked'}));}
-    return res.end('{}');
+    return res.end(JSON.stringify({station:{id:'station:'+firstKey,faceModel:stationFaceModel}}));
    }
    linksAttempted++;
    if(setupFailure){setupFailure=false;res.statusCode=503;return res.end(JSON.stringify({error:'ارتباط موقتاً برقرار نشد.'}));}
    const stationId='station:'+body.ticket.split('.')[0];links++;
-   return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both'}}));
+   return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both',faceModel:stationFaceModel}}));
   }
   if(route.endsWith('/roster')){if(deny){res.statusCode=403;return res.end('{}')}if(req.method==='POST')return res.end(JSON.stringify({enrolled:body.memberId==='Alice'}));return res.end(JSON.stringify(url.searchParams.has('after')?{people:[{id:'Alice',name:'Sample A',faceRevision:sharedFaces.get('Alice')?.revision}],next:null}:{people:[{id:'Bob',name:'Sample B'}],next:'n'}))}
   if(body.memberId==='Slow')await pause(4500);
@@ -73,7 +73,7 @@ const server=require('node:http').createServer(async(req,res)=>{
  res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(res);
 });
 const windowWake=process.argv[3]==='--window-wake';
-const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless',...(windowWake?['--enable-unsafe-extension-debugging']:[]),'--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
+const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--mute-audio',...(windowWake?['--enable-unsafe-extension-debugging']:[]),'--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
 function pipeCommands(process){
  let next=0,pending=new Map(),rest='';
  process.stdio[4].setEncoding('utf8');
@@ -198,7 +198,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r152').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r153').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -319,6 +319,11 @@ let ws;
   return;
  }
  await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
+ check(await ev("installation.station.faceModel==='standard'"),'station begins with the standard model');
+ stationFaceModel='minifasnet';
+ await cmd('Page.reload',{});
+ await wait("document.querySelector('#message')?.textContent.includes('آماده ثبت')");
+ check(await ev("installation.station.faceModel==='minifasnet'&&document.getElementById('location').textContent.includes('MiniFASNetV2')"),'online reopen refreshes the selected model without relinking');
  const setup="window.id=n=>document.getElementById(n);window.c=document.createElement('canvas');c.width=640;c.height=480;window.ctx=c.getContext('2d');navigator.mediaDevices.getUserMedia=async()=>{const s=c.captureStream(10);const track=s.getVideoTracks()[0];const pulse=setInterval(()=>{if(track.readyState==='ended')clearInterval(pulse);else ctx.fillRect(0,0,1,1)},90);return s};";
  await ev(setup);
  await ev(`window.played=[]; const originalStart=AudioBufferSourceNode.prototype.start;
@@ -353,6 +358,7 @@ let ws;
    && !supportsLiveFace([sample(.96,10),sample(.98,10),sample(.97,10)])
    && !supportsLiveFace([sample(.63,10),sample(.71,20),sample(.65,30)]);
  })()`),'liveness tolerates variable confidence and rejects frozen or weak evidence');
+ check(await ev("loadStationPad('minifasnet-v2').then(s=>s.inputNames[0]==='face_bgr')"),'the packaged MiniFASNetV2 model loads in the station');
  await loadImg(one,'png','95,8,275,265');await enroll('Alice');
  await enroll('Alice');check(sharedFaces.get('Alice').revision===2&&await ev("people().then(rows=>rows.length===1&&rows[0].revision===2)"),'recapture replaces three poses without duplicating employee');
 
@@ -373,7 +379,7 @@ let ws;
  check(await ev("queueCount()")===0,'recognized static portrait cannot create an attendance record');
  await loadImg(one,'png','95,8,275,265',true);
  // Exercise the attendance path with one inconclusive frame between positive observations.
- await ev("window.originalPad=assessStationFace;window.sample=0;assessStationFace=async()=>({liveScore:[.96,.57,.82,.94][sample%4],pixels:new Uint8Array(64).fill(++sample*10)})");
+ await ev("window.originalPad=assessMiniFasNet;window.sample=0;assessMiniFasNet=async()=>({liveScore:[.96,.57,.82,.94,.96][sample%5],spoofScore:.01,pixels:new Uint8Array(64).fill(++sample*10)})");
  await punch('in');
  check(await ev("queueCount()")===1,'recognized enrolled employee in a shifted low-contrast frame, local pending event · '+await ev("id('message').textContent"));
  await wait("played.length===1");check(await ev("played[0].audible"),'selected recorded audio played after durable punch');
@@ -381,7 +387,7 @@ let ws;
  await ev("stationVoice.announce('station:11111111-1111-4111-8111-111111111111','out')");check(await ev("played.length===1"),'no fallback sound when direction has no recording');
  audioVersion=2;await ev("stationVoice.refresh(installation)");check(await ev("read('station','sound:station:11111111-1111-4111-8111-111111111111:in').then(x=>x.etag)")==='"voice-2"','replacement written to local cache');
  await punch('in');check(await ev("queueCount()")===1,'duplicate nearby detection suppressed');
- await ev("assessStationFace=originalPad;ctx.fillRect(0,0,640,480);id('out').click()");
+ await ev("assessMiniFasNet=originalPad;ctx.fillRect(0,0,640,480);id('out').click()");
  await wait("id('message').textContent.includes('چهره پیدا نشد')");
  await ev("id('camera-stop').click()");
  check(await ev("id('live').hidden&&!id('in').disabled")&&await ev("queueCount()")===1,'cancelling a scan closes the camera without a punch');
@@ -395,7 +401,7 @@ let ws;
  check(await ev("queueCount()")===1&&links===1,'relaunch preserved connection and queue');
  await ev("window.offlinePlays=0;const originalPlay=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...args){if(this.buffer)offlinePlays++;return originalPlay.apply(this,args)};stationVoice.prepare();stationVoice.announce('station:11111111-1111-4111-8111-111111111111','in')");
  check(await ev('offlinePlays')===1,'cached recorded sound plays offline after cold relaunch');
- check(await ev("loadStationPad().then(s=>!!s.inputNames.length)"),'passive liveness model initializes offline');
+ check(await ev("installation.station.faceModel==='minifasnet'&&loadStationPad('minifasnet-v2').then(s=>s.inputNames[0]==='face_bgr')"),'selected trial model initializes from cache after reopening offline');
  check(await ev("!navigator.onLine"),'cold offline reopening of the installed shell and recognition models');
  await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
  audioVersion=0;await ev("stationVoice.refresh(installation)");await ev("stationVoice.refresh(installation)");check(await ev("read('station','sound:station:11111111-1111-4111-8111-111111111111:in')")==null,'deleted recording removed locally on reconnect');

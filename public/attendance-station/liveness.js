@@ -1,24 +1,28 @@
 // Offline RGB presentation-attack detection. Preprocessing follows Open Model Zoo's
 // original anti-spoof-mn3 ONNX input contract (RGB, NCHW, class zero is live).
-let padSession;
-async function loadStationPad(){
-  if(!padSession){
-    padSession=(async()=>{
+const padSessions=new Map();
+async function loadStationPad(model='anti-spoof-mn3'){
+  if(!padSessions.has(model)){
+    const loading=(async()=>{
       ort.env.wasm.numThreads=1;
       ort.env.wasm.simd=true;
       ort.env.wasm.wasmPaths=new URL('./pad/',location.href).href;
-      return ort.InferenceSession.create(new URL('./pad/anti-spoof-mn3.onnx',location.href).href,{executionProviders:['wasm']});
-    })().catch(error=>{padSession=null;console.error('Station PAD initialization failed',error);throw Error('مدل تشخیص زنده‌بودن آماده نیست. وضعیت فایل‌های آفلاین ایستگاه را بررسی کنید.');});
+      return ort.InferenceSession.create(new URL('./pad/'+model+'.onnx',location.href).href,{executionProviders:['wasm']});
+    })().catch(error=>{padSessions.delete(model);console.error('Station PAD initialization failed',error);throw Error('مدل تشخیص زنده‌بودن آماده نیست. وضعیت فایل‌های آفلاین ایستگاه را بررسی کنید.');});
+    padSessions.set(model,loading);
   }
-  return padSession;
+  return padSessions.get(model);
+}
+function stationFacePixels(canvas,box,size){
+  const crop=document.createElement('canvas');
+  crop.width=size;crop.height=size;
+  const ctx=crop.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(canvas,box.x,box.y,box.width,box.height,0,0,size,size);
+  return ctx.getImageData(0,0,size,size).data;
 }
 async function assessStationFace(canvas,box){
   const session=await loadStationPad();
-  const crop=document.createElement('canvas');
-  crop.width=128;crop.height=128;
-  const ctx=crop.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(canvas,box.x,box.y,box.width,box.height,0,0,128,128);
-  const rgba=ctx.getImageData(0,0,128,128).data;
+  const rgba=stationFacePixels(canvas,box,128);
   const plane=128*128,input=new Float32Array(3*plane);
   const mean=[151.2405,119.5950,107.8395],scale=[63.0105,56.4570,55.0035];
   for(let i=0;i<plane;i++){

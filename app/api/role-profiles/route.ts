@@ -32,6 +32,7 @@ export async function GET(request:Request){try{
    .map(w=>({id:w.id,title:warehouseKeeperTitle([{name:w.data.name,central:false}])}));
   return json({profiles:roleProfiles.map(visibleProfile),warehouseRoles,centralWarehouseId,activeProfile:active?.id||''});
  }
+ if(profile.id==='booth-manager')return json({profile:visibleProfile(profile),work:[],activeProfile:active?.id||'',unverified:[],personalPreview:false});
  if(!profile.operational)return json({profile:visibleProfile(profile),work:[],activeProfile:active?.id||'',unverified:[],personalPreview:!profile.pendingWorkflow});
  const buyerId=params.get('buyer')||(active?.id===profile.id?active.warehouseId||active.buyerId||active.missionId:'')||'';
  if(!await validProfileScope(profile.id,buyerId)&&buyerId)throw new AccessError('پرونده خریدار یا مأموریت معتبر برای این پروفایل لازم است.',400);

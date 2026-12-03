@@ -1,5 +1,5 @@
 'use strict';
-const stationBuild=152;
+const stationBuild=153;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
@@ -44,8 +44,14 @@ async function link(ticket){
  if(!ticket){
   if(!current)fail('از پروفایل اداری، ایستگاه را انتخاب و نصب را ادامه دهید.');
   if(navigator.onLine){
-   try{await api('link',{credentials:'same-origin',mode:'same-origin',headers:{Authorization:'Bearer '+current.token}})}
+   let station;
+   try{({station}=await api('link',{credentials:'same-origin',mode:'same-origin',headers:{Authorization:'Bearer '+current.token}}))}
    catch(e){if(e.status===401)fail('اتصال این مرورگر معتبر نیست. از فهرست ایستگاه‌های اداری، اتصال مجدد را بزنید.')}
+   if(station?.id===current.station.id&&station.faceModel!==current.station.faceModel){
+    const updated={...current,station:{...current.station,faceModel:station.faceModel}};
+    await saveConnection(current,updated);
+    return updated;
+   }
   }
   return current;
  }
@@ -139,7 +145,7 @@ async function punch(direction){
   let registered=await people();
   if(!registered.length&&navigator.onLine){await refreshFaces();registered=await people()}assertCurrent(ticket);if(!registered.length)fail('ابتدا اداری چهرهٔ فرد را روی این ایستگاه ثبت کند.');
   say('در حال آماده‌سازی تصویر وب‌کم…');await camera(ticket);
-  const id=await recognizePunch(ticket,registered);
+  const id=await recognizePunch(ticket,registered,installation.station.faceModel);
   assertCurrent(ticket);stopCamera();
   const event=await record(installation.station.id,id,direction),name=registered.find(p=>p.id===id).name;
   if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(registration=>registration.sync?.register('attendance-send')).catch(()=>{});
@@ -335,7 +341,7 @@ async function start(){
   if(!installation){
    installation=await link(installTicket);
    el('setup-link').textContent='متصل به '+installation.station.name;
-   el('location').textContent=installation.station.name+' · '+installation.station.location;
+   el('location').textContent=installation.station.name+' · '+installation.station.location+(installation.station.faceModel==='minifasnet'?' · MiniFASNetV2 آزمایشی':'');
    if(installed)installedStatus();else{
     el('install').hidden=false;
     el('install-status').textContent='ایستگاه به این مرورگر وصل است. برای باز کردن آن در پنجرهٔ مستقل، نصب برنامه را انتخاب کنید.';

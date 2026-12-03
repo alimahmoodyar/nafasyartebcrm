@@ -229,6 +229,20 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const stations=load('lib/personnel-stations.ts');
  const ticket=await ctx.run(hr,()=>stations.createTicket({name:'Test station',location:'Office',mode:'both'}));
  const station=await stations.linkStation(ticket);
+ const faceModelRoute=load('app/api/personnel/stations/route.ts');
+ const setFaceModel=(user,faceModel)=>ctx.run(user,()=>faceModelRoute.PATCH(new Request(base+'/api/personnel/stations',{
+  method:'PATCH',headers:{origin:base,'Content-Type':'application/json'},
+  body:JSON.stringify({action:'face_model',id:station.station.id,faceModel}),
+ })));
+ const readStation=()=>stations.stationConnection(new Request(base+'/api/personnel/stations/link',{headers:{Authorization:'Bearer '+station.token}}));
+ assert.equal((await readStation()).station.faceModel,'standard');
+ assert.equal((await setFaceModel(colleague,'minifasnet')).status,403);
+ assert.equal((await setFaceModel(hr,'unknown')).status,400);
+ assert.equal((await setFaceModel(hr,'minifasnet')).status,200);
+ assert.equal((await readStation()).station.faceModel,'minifasnet');
+ assert.equal((await setFaceModel(hr,'standard')).status,200);
+ assert.equal((await readStation()).station.faceModel,'standard');
+ console.log('PASS HR can opt a station into MiniFASNetV2 and revert without changing the station connection');
  await ctx.run(hr,()=>stations.enrollMember({stationId:station.station.id,memberId:'station-colleague'}));
  const event={id:crypto.randomUUID(),memberId:'station-colleague',at:new Date().toISOString(),direction:'in'};
  const syncRoute=load('app/api/personnel/stations/sync/route.ts'),monthRoute=load('app/api/personnel/attendance-month/route.ts');

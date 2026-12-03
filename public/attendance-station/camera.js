@@ -94,18 +94,20 @@
     const options=new faceapi.TinyFaceDetectorOptions({inputSize,scoreThreshold:.42});
     return faceapi.detectAllFaces(image,options).withFaceLandmarks(true).withFaceDescriptors();
   }
-  async function faceObservation(canvas){
+  async function faceObservation(canvas,preferEnhanced=false){
     const {image,guide,blank}=detectorFallback(canvas);
     if(blank)throw new FaceFrameError('چهره پیدا نشد. '+guide);
-    let faces=await detectFaces(canvas,416);
+    let enhanced=preferEnhanced&&image!==canvas;
+    let faces=await detectFaces(enhanced?image:canvas,enhanced?512:416);
     if(!faces.length){
-      faces=await detectFaces(image,512);
+      enhanced=!enhanced;
+      faces=await detectFaces(enhanced?image:canvas,enhanced?512:416);
       if(!faces.length)throw new FaceFrameError('چهره پیدا نشد. '+guide);
     }
     if(faces.length!==1)throw new FaceFrameError('چند چهره در تصویر است. فقط یک نفر مقابل دوربین بایستد.');
     const f=faces[0];if(f.detection.box.width<canvas.width*.14)throw new FaceFrameError('کمی به دوربین نزدیک‌تر شوید.');
     if(f.descriptor.length!==128||!f.descriptor.every(Number.isFinite))throw new FaceFrameError('کیفیت تصویر کافی نیست. روبه نور بایستید.');
-    return f;
+    return {descriptor:f.descriptor,landmarks:f.landmarks,detection:f.detection,enhanced};
   }
   async function describe(canvas){
     return Array.from((await faceObservation(canvas)).descriptor);
@@ -118,8 +120,11 @@
     if(!ranked.length||ranked[0].d>.48||(ranked[1]&&ranked[1].d-ranked[0].d<.07))throw new FaceFrameError('چهره با نمونه‌های این ایستگاه تطبیق مطمئن ندارد. مستقیم به دوربین نگاه کنید.');
     return ranked[0].id;
   }
-  async function recognizePunch(ticket,registered){
-    let deadline=performance.now()+15000,candidate=null,lastFrame,checking=false;
+  async function recognizePunch(ticket,registered,faceModel){
+    const mini=faceModel==='minifasnet';
+    const assess=mini?assessMiniFasNet:assessStationFace;
+    const isLive=mini?supportsMiniFasNet:supportsLiveFace;
+    let deadline=performance.now()+15000,candidate=null,lastFrame,checking=false,preferEnhanced=false;
     const recent=[];
     let guide='به دوربین نگاه کنید.';
     say(guide);
@@ -130,18 +135,19 @@
       if(video.readyState>=2&&currentFrame!==lastFrame){
         lastFrame=currentFrame;
         try{
-          const image=frame(),face=await faceObservation(image);
+          const image=frame(),face=await faceObservation(image,preferEnhanced);
+          preferEnhanced=face.enhanced;
           const id=identify(face.descriptor,registered);
           assertCurrent(ticket);
           say('در حال بررسی زنده‌بودن چهره؛ به دوربین نگاه کنید.');
-          const result=await assessStationFace(image,face.detection.box);
+          const result=await assess(image,face.detection.box);
           assertCurrent(ticket);
           if(!checking){checking=true;deadline=performance.now()+25000;}
-          if(id!==candidate||result.liveScore<=0.40)recent.length=0;
+          if(id!==candidate||!mini&&result.liveScore<=0.40)recent.length=0;
           candidate=id;
           recent.push(result);
           if(recent.length>5)recent.shift();
-          if(supportsLiveFace(recent))return id;
+          if(isLive(recent))return id;
           guide='در حال بررسی زنده‌بودن چهره؛ کمی روبه‌روی دوربین بمانید.';
         }catch(error){
           assertCurrent(ticket);

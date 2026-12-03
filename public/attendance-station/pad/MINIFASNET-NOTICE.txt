@@ -1,0 +1,5 @@
+MiniFASNetV2 from Minivision AI's Silent-Face-Anti-Spoofing.
+Source: https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/tree/b6d5f04ad78778917853b25c778acef6d5626d15
+Weights: resources/anti_spoof_models/2.7_80x80_MiniFASNetV2.pth
+License: Apache License, Version 2.0. See MINIFASNET-LICENSE.txt.
+The bundled model was exported to ONNX opset 13 with a softmax output.

@@ -7,7 +7,7 @@ const output=resolve(process.argv[2]||'dist/client');
 const manifests=['face_landmark_68_tiny','face_recognition','tiny_face_detector'].map(name=>'models/'+name+'_model-weights_manifest.json');
 const speech=JSON.parse(readFileSync(join(source,'attendance-station/speech/assets.json'),'utf8'));
 const models=manifests.flatMap(name=>JSON.parse(readFileSync(join(source,'attendance-station',name),'utf8')).flatMap(group=>group.paths.map(file=>'models/'+file)));
-const station=['liveness.js','pad/ort.wasm.min.js','pad/ort-wasm-simd.wasm','pad/anti-spoof-mn3.onnx','index.html','manifest.webmanifest','sw.js','station.js','storage.js','camera.js','acknowledge.js','style.css','face-api.min.js','speech/assets.json',...manifests,...models,...speech];
+const station=['liveness.js','mini-liveness.js','pad/ort.wasm.min.js','pad/ort-wasm-simd.wasm','pad/anti-spoof-mn3.onnx','pad/minifasnet-v2.onnx','pad/MINIFASNET-LICENSE.txt','pad/MINIFASNET-NOTICE.txt','index.html','manifest.webmanifest','sw.js','station.js','storage.js','camera.js','acknowledge.js','style.css','face-api.min.js','speech/assets.json',...manifests,...models,...speech];
 const files=[...new Set(station.map(file=>'attendance-station/'+file)), 'downloads/hamnafas-station-window.zip','brand/nafasyar-logo.png','fonts/Vazirmatn.woff2','brand/hamnafas-192.png','brand/hamnafas-512.png'];
 
 const missing=files.filter(file=>{

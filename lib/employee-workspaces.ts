@@ -46,7 +46,7 @@ export function employeeWorkspaces(user:Session,assignedIds:string[],warehouses?
   .filter(profile=>profile.id!=='custodian'||p.assetRoles?.includes('custodian'))
   .filter(profile=>profile.id!==salesManagerProfileId||salesManager(scoped)&&canAccessSection(scoped,'sales'))
   .filter(profile=>profile.id!==hospitalManagerProfileId||p.serviceRoles?.includes('manager')&&p.serviceDomains?.includes('hospital'))
-  .filter(profile=>profile.links.some(link=>canAccessSection(scoped,link.section)))
+  .filter(profile=>profile.id==='booth-manager'||profile.links.some(link=>canAccessSection(scoped,link.section)))
   .flatMap(profile=>{const base:EmployeeWorkspace={
    id:profile.id,title:profile.title,group:profile.group,
    programs:[...new Set(profile.links.filter(link=>canAccessSection(scoped,link.section)).map(link=>sectionDestination(user,link.section).section))],
