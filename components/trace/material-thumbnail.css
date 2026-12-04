@@ -1,0 +1,23 @@
+.material-name-with-thumbnail{display:inline-flex;align-items:center;gap:7px;max-inline-size:100%;vertical-align:middle}
+.material-name-with-thumbnail>span{min-inline-size:0;overflow-wrap:anywhere}
+.material-thumbnail-anchor{display:inline-block;inline-size:1px;block-size:1px;flex:none}
+.material-thumbnail{position:relative;display:inline-grid;flex:none;inline-size:44px;block-size:44px;align-items:center;padding:0;overflow:hidden;
+ border:1px solid var(--border,#dce1eb);border-radius:8px;background:var(--card,Canvas);cursor:zoom-in}
+.material-thumbnail:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.material-thumbnail img{display:block;inline-size:100%;block-size:100%;object-fit:cover}
+.material-thumbnail>svg{position:absolute;inset-inline-end:2px;inset-block-end:2px;padding:2px;border-radius:3px;background:var(--card,Canvas);color:var(--foreground,CanvasText)}
+.material-thumbnail-large{inline-size:min(100%,160px);block-size:150px}
+.material-thumbnail-large img{object-fit:contain}
+.material-select-row{display:flex;align-items:center;padding-inline-start:6px;gap:2px}
+.material-select-row[data-active=true]{background:var(--accent,#eef2fb);color:var(--accent-foreground,inherit)}
+.material-select-row [role=option]{min-inline-size:0;overflow-wrap:anywhere}
+.material-select-input-row{display:flex;align-items:center;gap:6px}
+.material-select-input{position:relative;min-width:0;flex:1}
+.material-select-input input{inline-size:100%}
+.material-photo-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;inline-size:min(92vw,820px);max-block-size:92dvh;
+ border:1px solid var(--border,#dce1eb);border-radius:14px;padding:14px;background:var(--card,Canvas);color:var(--foreground,CanvasText)}
+.material-photo-dialog::backdrop{background:rgb(10 17 31 / .68)}
+.material-photo-dialog header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-block-end:8px}
+.material-photo-dialog header strong{min-inline-size:0;overflow-wrap:anywhere}
+.material-photo-dialog header button{flex:none}
+.material-photo-dialog img{display:block;inline-size:100%;max-block-size:76dvh;object-fit:contain}

@@ -3,6 +3,7 @@ import {dailyFormFetch} from '@/lib/daily-form-request';
 import {RefreshButton} from './refresh-button';
 import {warehousePath} from '@/lib/warehouse-tree';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
+import {MaterialName} from './material-thumbnail';
 import {MaterialAttachments} from './material-attachments';
 import {BatchLabelLink} from './batch-label-link';
 import {Fragment,useEffect,useState} from 'react';
@@ -83,7 +84,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
      <th scope="col" className="warehouse-stock__action-heading">جزئیات</th>
     </tr></thead><tbody>{groups.map((g:any)=><Fragment key={g.key}>
      <tr className={expanded.includes(g.key)?'warehouse-stock__row is-expanded':'warehouse-stock__row'}>
-      <td className="warehouse-stock__item"><button data-pair-open="warehouse-stock-panel:2d2ce641ff51" type="button" className="warehouse-stock__name" onClick={()=>setSelected(g)} aria-label={'مشاهده شناسنامه '+g.name}>{g.name}</button><button data-pair-open="warehouse-stock-panel:72a3e29f1114" type="button" className="warehouse-stock__code" onClick={()=>setSelected(g)} aria-label={'شناسنامه کد '+g.itemCode}><bdi dir="ltr">{g.itemCode||'—'}</bdi></button></td>
+      <td className="warehouse-stock__item"><MaterialName materialId={g.passport?.materialId} name={g.name}><button data-pair-open="warehouse-stock-panel:2d2ce641ff51" type="button" className="warehouse-stock__name" onClick={()=>setSelected(g)} aria-label={'مشاهده شناسنامه '+g.name}>{g.name}</button><button data-pair-open="warehouse-stock-panel:72a3e29f1114" type="button" className="warehouse-stock__code" onClick={()=>setSelected(g)} aria-label={'شناسنامه کد '+g.itemCode}><bdi dir="ltr">{g.itemCode||'—'}</bdi></button></MaterialName></td>
       <td className="warehouse-stock__unit">{g.unit}</td>
       {stockNumber(g.usable,'usable')}{stockNumber(g.pending,'pending')}{stockNumber(g.rejected,'rejected')}
       {showService&&<>{stockNumber(g.reserved)}{stockNumber(g.available)}</>}
@@ -109,7 +110,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
    <p className="warehouse-stock__note">منتظر کنترل در پوشش خرید حساب می‌شود؛ تحویل به تولید فقط از موجودی تأییدشده است. مردودی در سفارش‌دهی حساب نمی‌شود.</p>
   </>}
 
- <Dialog open={!!selected} onOpenChange={open=>{if(!open)setSelected(null)}}><DialogContent className="modal sm:max-w-3xl" style={{maxHeight:'85vh',overflowY:'auto'}}><DialogTitle>{selected?.passport?.title||'شناسنامه'} · {selected?.name}</DialogTitle><DialogDescription>مشخصات ثبت‌شدهٔ همین کالا یا محصول</DialogDescription>{selected&&<>
+ <Dialog open={!!selected} onOpenChange={open=>{if(!open)setSelected(null)}}><DialogContent className="modal sm:max-w-3xl" style={{maxHeight:'85vh',overflowY:'auto'}}><DialogTitle><MaterialName materialId={selected?.passport?.materialId} name={selected?.name||''}>{selected?.passport?.title||'شناسنامه'} · {selected?.name}</MaterialName></DialogTitle><DialogDescription>مشخصات ثبت‌شدهٔ همین کالا یا محصول</DialogDescription>{selected&&<>
   {selected.passport?.historical&&<p className="notice">شناسنامهٔ اصلی در سوابق موجود نیست؛ برای بررسی مشخصات ثبت‌شده، جزئیات بچ یا دستگاه را باز کنید.</p>}
   <dl className="formgrid">{(selected.passport?.details||[{label:'نام',value:selected.name},{label:'کد کالا / محصول',value:selected.itemCode}]).filter((f:any)=>f.value!==undefined&&f.value!==null&&f.value!=='').map((f:any)=><div key={f.label}><dt className="subtle">{f.label}</dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{String(f.value)}</dd></div>)}</dl>
   {!selected.grouped&&<><h3>{selected.kind==='material'?'بچ انتخاب‌شده':'دستگاه انتخاب‌شده'}</h3><dl className="formgrid">{(selected.passport?.lot||[{label:selected.kind==='material'?'کد بچ':'سریال دستگاه',value:selected.row.data.code}]).filter((f:any)=>f.value!==undefined&&f.value!==null&&f.value!=='').map((f:any)=><div key={f.label}><dt className="subtle">{f.label}</dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{String(f.value)}</dd></div>)}</dl></>}

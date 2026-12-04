@@ -38,7 +38,7 @@ export async function GET(request:Request){try{
   const belongs=u.isAdmin||events.length||balance.length||!!physical&&own.has(physical)||slots.some(s=>s.batch_id===r.id&&own.has(slotWarehouse(s.location,physical)))||!physical&&globalRead&&r.kind==='batch';
   if(!belongs)continue;
   const master=kind==='material'?(receipt?.data.materialId?byId.get(receipt.data.materialId):all.find(e=>e.type==='material'&&e.data.code===r.data.partCode)):rows.find(v=>v.kind==='product'&&v.id===r.data.product);
-  const item={id:r.id,kind,name:master?.data.name||(kind==='material'?r.data.part:r.data.productName||r.data.model)||'',itemCode:master?.data.code||(kind==='material'?r.data.partCode:r.data.productCode)||'',code:r.data.code||'',unit:r.data.unit||(kind==='product'?'دستگاه':''),quantity:balance.length?balance.reduce((n,e)=>n+e.quantity,0):events.length&&stock.ok?0:null};
+  const item={id:r.id,kind,materialId:kind==='material'?master?.id:undefined,name:master?.data.name||(kind==='material'?r.data.part:r.data.productName||r.data.model)||'',itemCode:master?.data.code||(kind==='material'?r.data.partCode:r.data.productCode)||'',code:r.data.code||'',unit:r.data.unit||(kind==='product'?'دستگاه':''),quantity:balance.length?balance.reduce((n,e)=>n+e.quantity,0):events.length&&stock.ok?0:null};
   if(!historyMatch(item,filter))continue;
   items.push({...item,...(filter.itemId?{movements:ledgerMovements(events,names)}:{})});
  }

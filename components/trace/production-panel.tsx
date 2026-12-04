@@ -6,6 +6,7 @@ import {BomEffectivity} from './bom-effectivity';
 import {RefreshButton} from './refresh-button';
 import {OpeningLabelSetup} from './opening-label-setup';
 import {BatchLabelLink} from './batch-label-link';
+import {materialIdForCode} from './material-thumbnail';
 import {MaterialSelect} from './material-select';
 import {MaterialAttachments} from './material-attachments';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
@@ -87,7 +88,7 @@ export function ProductionPanel({records,user,demo,onSaved,view='production',pro
   }}>
    <div className="formgrid">
     <label className="field wide">نوع ثبت<select value={useExistingBatch?'existing':'new'} onChange={e=>{setUseExistingBatch(e.target.value==='existing');selectOpeningBatch('')}}><option value="new">ثبت موجودی با بچ جدید</option><option value="existing">ثبت یا اصلاح بچ موجود</option></select></label>
-    {useExistingBatch?<MaterialSelect className="wide" title="بچ کالا" value={batch} onChange={selectOpeningBatch} choices={batches.filter(b=>!(data.initialized||[]).some((r:any)=>r.batch_id===b.id)||(data.openingReceipts||[]).some((r:any)=>r.id===b.id)).map(b=>({id:b.id,code:b.data.partCode||'',name:b.data.part+' · بچ '+b.data.code}))}/>:<>
+    {useExistingBatch?<MaterialSelect className="wide" title="بچ کالا" value={batch} onChange={selectOpeningBatch} choices={batches.filter(b=>!(data.initialized||[]).some((r:any)=>r.batch_id===b.id)||(data.openingReceipts||[]).some((r:any)=>r.id===b.id)).map(b=>({id:b.id,materialId:materialIdForCode(b.data.partCode),code:b.data.partCode||'',name:b.data.part+' · بچ '+b.data.code}))}/>:<>
      <MaterialSelect className="wide" title="کالا" value={openingMaterialId} onChange={setOpeningMaterialId} choices={data.openingMaterials||[]}/>
      <label className="field wide">شمارهٔ لات روی بسته (اختیاری)<input dir="auto" maxLength={200} value={manufacturerLot} onChange={e=>setManufacturerLot(e.target.value)}/></label>
     </>}
@@ -111,7 +112,7 @@ export function ProductionPanel({records,user,demo,onSaved,view='production',pro
  {write('batch')&&['all','transfer'].includes(stockMode)&&<form onSubmit={e=>{e.preventDefault();if(initialized)void save({mode:'move',batchId:batch,quantity:amount,from,to});}}>
   <h3>انتقال بین انبارها</h3>
   <div className="formgrid">
-   <MaterialSelect className="wide" title="بچ کالا" value={batch} onChange={v=>{setBatch(v);setAmount('')}} choices={batches.filter(b=>data.initialized.some((r:any)=>r.batch_id===b.id)).map(b=>({id:b.id,code:b.data.partCode||'',name:b.data.part+' · بچ '+b.data.code}))}/>
+   <MaterialSelect className="wide" title="بچ کالا" value={batch} onChange={v=>{setBatch(v);setAmount('')}} choices={batches.filter(b=>data.initialized.some((r:any)=>r.batch_id===b.id)).map(b=>({id:b.id,materialId:materialIdForCode(b.data.partCode),code:b.data.partCode||'',name:b.data.part+' · بچ '+b.data.code}))}/>
    <label className="field"><span>وضعیت مبدأ</span><select value={from} onChange={e=>setFrom(e.target.value)}>{[...warehouses.filter(w=>w.id!=='finished'),...(data.balances.some((b:any)=>b.item_id===batch&&b.warehouse==='semi'&&b.quantity>0)?[{id:'semi',name:'موجودی قدیمیِ بدون انبار تعیین‌شده'}]:[])].map(w=><option value={w.id} key={w.id}>{w.name}</option>)}</select></label>
    <label className="field"><span>وضعیت مقصد</span><select value={to} onChange={e=>setTo(e.target.value)}>{warehouses.filter(w=>w.id!=='finished').map(w=><option value={w.id} key={w.id}>{w.name}</option>)}</select></label>
    {input('مقدار ('+(find(batch)?.data.unit||'واحد بچ')+')',amount,setAmount)}

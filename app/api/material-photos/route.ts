@@ -1,12 +1,25 @@
 import {withServiceRolePreview} from '@/lib/service-role-preview';
-import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
+import {checkOrigin,accessResponse,AccessError,requireAccess} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {firmwareBucket,boundedBody} from '@/lib/firmware-storage';
 import {sha256} from '@/lib/firmware';
-import {materialPhotoAccess,photoMaterial,storedMaterialPhoto,publicMaterialPhoto,materialPhotoBytes,validateMaterialJpeg,photoBase64,materialVisualRules,MAX_MATERIAL_PHOTOS,MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from '@/lib/material-photos';
+import {materialPhotoAccess,photoMaterial,storedMaterialPhoto,publicMaterialPhoto,materialPhotoBytes,validateMaterialJpeg,photoBase64,materialVisualRules,materialThumbnailIndex,MAX_MATERIAL_PHOTOS,MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from '@/lib/material-photos';
+import {MATERIAL_THUMBNAIL_BATCH} from '@/lib/material-photo-limits';
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 const uuid=(v:unknown)=>{if(typeof v!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v))throw new AccessError('شناسه درخواست معتبر نیست.',400);return v;};
-async function previewGET(request:Request){try{await materialPhotoAccess();const q=new URL(request.url).searchParams,db=storage();if(q.get('view')==='candidates'){
+async function previewGET(request:Request){try{
+ const q=new URL(request.url).searchParams,view=q.get('view'),db=storage();
+ if(q.get('scope')==='employee-purchases'&&(view==='thumbnail-index'||!view&&!!q.get('id'))){
+  const {hrActor}=await import('@/lib/personnel');
+  await hrActor(await requireAccess());
+ }else await materialPhotoAccess();
+ if(view==='thumbnail-index'){
+  const ids=[...new Set(q.getAll('materialId'))];
+  if(!ids.length||ids.length>MATERIAL_THUMBNAIL_BATCH||ids.some(id=>!id.startsWith('material:')||id.length>200))
+   throw new AccessError('فهرست کالاهای پیش‌نمایش معتبر نیست.',400);
+  return json({photos:await materialThumbnailIndex(ids)});
+ }
+ if(view==='candidates'){
  const offset=Number(q.get('offset')||0),limit=Number(q.get('limit')||6),query=(q.get('query')||'').trim(),materialId=q.get('materialId')||'';if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>6||query.length>200)throw new AccessError('محدوده جست‌وجو معتبر نیست.',400);
  // Page in SQL: a large catalog never loads every photo manifest into the worker.
  const from=" FROM flow_entities p JOIN flow_entities m ON m.id=json_extract(p.data,'$.materialId') AND m.type='material' WHERE p.type='material_photo' AND json_extract(p.data,'$.active')=1 AND (?='' OR m.id=?) AND (?='' OR instr(lower(COALESCE(json_extract(m.data,'$.code'),'')||' '||COALESCE(json_extract(m.data,'$.name'),'')||' '||COALESCE(json_extract(m.data,'$.specs'),'')||' '||COALESCE(json_extract(p.data,'$.caption'),'')),lower(?))>0)",args=[materialId,materialId,query,query];

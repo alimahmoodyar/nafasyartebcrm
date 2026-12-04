@@ -1,5 +1,6 @@
 'use client';
 import {RefreshButton} from './refresh-button';
+import {MaterialName,materialIdForCode} from './material-thumbnail';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {IconActions,IconDisclosure} from './program-workspace';
@@ -31,7 +32,7 @@ export function PartRepairsPanel({domain,accountId}:{domain:string;accountId:str
   <div className="formgrid"><label className="field">جست‌وجوی رسید، قطعه، سریال یا نماینده<input value={search} onChange={e=>setSearch(e.target.value)}/></label><label className="field">وضعیت<select value={state} onChange={e=>setState(e.target.value)}><option value="">همه</option>{Object.entries(partRepairStates).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></div>
   {error&&<p role="alert" className="notice">{error}</p>}
   {!rows.length&&<p className="empty">قطعه‌ای با این شرایط ثبت نشده است.</p>}
-  <div className="as-grid">{rows.map((r:any)=>{const d=r.data;return <article data-pair-row={JSON.stringify(r.id)} className="flow-card" key={r.id}><h3>{d.partName} · {d.agentName}</h3><p>{d.receiptCode} · سریال: {d.serial||'ندارد / ناخوانا'}</p><p><strong>{partRepairStates[d.state]}</strong></p><p>اقدام مورد نیاز: {({repair:'تعمیر',program:'پروگرم',test:'تست'} as Record<string,string>)[d.requestedAction]}</p>
+  <div className="as-grid">{rows.map((r:any)=>{const d=r.data;return <article data-pair-row={JSON.stringify(r.id)} className="flow-card" key={r.id}><h3><MaterialName materialId={materialIdForCode(d.partCode)} name={d.partName}/> · {d.agentName}</h3><p>{d.receiptCode} · سریال: {d.serial||'ندارد / ناخوانا'}</p><p><strong>{partRepairStates[d.state]}</strong></p><p>اقدام مورد نیاز: {({repair:'تعمیر',program:'پروگرم',test:'تست'} as Record<string,string>)[d.requestedAction]}</p>
     <p>دریافت: {date(d.receivedDay)} · انجام: {date(d.doneDay)} · ارسال: {date(d.sentDay)}</p><p>تکنسین: {d.technicianName||'تعیین نشده'}</p>
     {d.review?.decision==='replace'&&<p>قطعهٔ نو: {d.review.partCode} · {d.review.coverage==='warranty'?'گارانتی — هزینه با شرکت':money(d.review.priceRial)}{d.consent?.approved===false?' · هزینه پذیرفته نشد؛ عودت همان قطعه':''}</p>}
     <IconActions scope={'part-repair:'+r.id}>{r.actions.map((mode:string)=><button className="btn" key={mode} onClick={()=>start(mode,r)}>{partRepairActions[mode]}</button>)}</IconActions>

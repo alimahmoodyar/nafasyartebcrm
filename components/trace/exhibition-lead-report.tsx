@@ -6,7 +6,8 @@ import {buyerSearchText} from '@/lib/buyer-search';
 import type {BoothLeadReport,BoothLeadStatus} from '@/lib/exhibition-report';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {eventApi} from './event-controls';
-import {ExhibitionVisits} from './exhibition-visits';
+import {ExhibitionVisits,type Visit} from './exhibition-visits';
+import {exhibitionCountryName} from './exhibition-phone-input';
 import {useWorkspaceBack} from './program-workspace';
 
 const statuses:Record<BoothLeadStatus,string>={
@@ -16,6 +17,61 @@ const statuses:Record<BoothLeadStatus,string>={
 const numbers=new Intl.NumberFormat('fa-IR');
 const pageSize=20;
 const includes=(haystack:string,query:string)=>buyerSearchText(query).split(' ').every(word=>haystack.includes(word));
+
+function ExhibitionLeadDetails({eventId,visitId,account,registrar,assignees}:{
+ eventId:string;visitId:string;account:string;registrar:string;assignees:Map<string,string>;
+}){
+ const [visit,setVisit]=useState<Visit>(),[error,setError]=useState(''),[retry,setRetry]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  const query=new URLSearchParams({event:eventId,visit:visitId});
+  eventApi<{visits:Visit[]}>('?'+query,undefined,controller.signal,account)
+   .then(({visits})=>{
+    if(controller.signal.aborted)return;
+    const selected=visits.find(row=>row.id===visitId);
+    if(selected)setVisit(selected);
+    else setError('پروندهٔ بازدید در دسترس نیست.');
+   })
+   .catch(e=>{if(!controller.signal.aborted)setError(e.message)});
+  return ()=>controller.abort();
+ },[eventId,visitId,account,retry]);
+ if(error)return <p className="notice error" role="alert">{error}{' '}
+  <button className="btn" type="button" onClick={()=>{setError('');setRetry(n=>n+1)}}>تلاش دوباره</button>
+ </p>;
+ if(!visit)return <p role="status">در حال دریافت جزئیات بازدید…</p>;
+ const {data,progress}=visit;
+ const due=progress?.due||data.due;
+ const groups=[
+  {title:'مشخصات بازدیدکننده',fields:[
+   ['نام و نام خانوادگی',data.person],['شمارهٔ همراه',data.phone&&<bdi dir="ltr">{data.phone}</bdi>],
+   ['کشور شمارهٔ همراه',data.phoneCountry&&exhibitionCountryName(data.phoneCountry)],['شهر',data.city],
+   ['نام شرکت یا مجموعه',data.company],['سمت',data.position],['حوزهٔ کاری',data.specialty],['نقش در خرید',data.roles],
+  ]},
+  {title:'ثبت بازدید و پیگیری',fields:[
+   ['ثبت‌کننده',registrar||data.creatorName],['زمان ثبت',formatDateTime(visit.created||visit.updated)],
+   ['وضعیت ثبت',data.draft?'نیاز به تکمیل':'ثبت‌شده'],['پرزنت',data.presented?'انجام شد':'ثبت نشده'],
+   ['محصول یا موضوع گفت‌وگو',data.subject],['یادداشت بازدید',data.note],
+   ['کارشناس پیگیری',progress?.owner||assignees.get(data.assignee)],['اقدام بعدی',progress?.next||data.action],
+   ['موعد پیگیری',due&&formatDate(due)],['مرحلهٔ فروش',progress?.stage],['سفارش',progress?.order],
+   ['وضعیت فاکتور',progress?.invoice?'فاکتورشده':undefined],['آخرین پیگیری',progress?.last],
+  ]},
+ ];
+ return <div className="exhibition-lead-detail-panel">
+  {groups.map(group=><section key={group.title}>
+   <h4>{group.title}</h4>
+   <dl className="exhibition-lead-details">{group.fields.map(([label,value])=><div key={String(label)}>
+    <dt className="subtle">{label}</dt><dd>{value||'—'}</dd>
+   </div>)}</dl>
+  </section>)}
+  {!!progress?.history?.length&&<details>
+   <summary>سابقهٔ ارجاع و پیگیری</summary>
+   <ul>{progress.history.map((entry,index)=><li key={entry.at+':'+index}>
+    <span className="subtle">{formatDateTime(entry.at)} · {entry.name}</span>
+    {entry.notes&&<p>{entry.notes}</p>}
+   </li>)}</ul>
+  </details>}
+ </div>;
+}
 
 export function ExhibitionLeadReport({event,events,account,onEvent,onBack,embedded=false}:{
  event:{id:string;name:string};events?:{id:string;name:string}[];account:string;
@@ -110,13 +166,11 @@ export function ExhibitionLeadReport({event,events,account,onEvent,onBack,embedd
          <td><button className="btn" type="button" aria-expanded={open} aria-label={(open?'بستن جزئیات ':'مشاهدهٔ جزئیات ')+name}
           onClick={()=>setExpanded(open?undefined:row.id)}>{open?'بستن':'مشاهده'}</button></td>
         </tr>
-        {open&&<tr><td colSpan={4}><dl className="exhibition-lead-details">
-         {[
-          ['زمان ثبت',formatDateTime(row.created)],['موضوع',row.topic],
-          ['کارشناس پیگیری',row.owner],['مرحلهٔ فروش',row.stage],['سفارش',row.order],
-          ['قدم بعدی',[row.next,row.due&&formatDate(row.due)].filter(Boolean).join(' · ')],['آخرین یادداشت',row.last],
-         ].map(([label,value])=>value&&<div key={label}><dt className="subtle">{label}</dt><dd>{value}</dd></div>)}
-        </dl><button className="btn" type="button" onClick={()=>setOperation({visitId:row.id})}>باز کردن پروندهٔ بازدید</button></td></tr>}
+        {open&&<tr><td colSpan={4}>
+         <ExhibitionLeadDetails key={refresh} eventId={event.id} visitId={row.id} account={account}
+          registrar={names.get(row.creator)||''} assignees={names}/>
+         <button className="btn" type="button" onClick={()=>setOperation({visitId:row.id})}>باز کردن پروندهٔ بازدید</button>
+        </td></tr>}
        </Fragment>;
       })}</tbody>
      </table>:<p>سرنخی با این جست‌وجو پیدا نشد.</p>}

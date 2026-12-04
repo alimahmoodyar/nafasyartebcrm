@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 let slots=[],cursor=0,changes=[];
 const react={...React,useId:()=> 'materials',useRef:()=>({current:null}),useEffect:()=>{},useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]}};
 const exports_={};
-vm.runInNewContext(ts.transpileModule(fs.readFileSync('components/trace/material-select.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports:exports_,require:n=>n==='react'?react:n==='lucide-react'?{ChevronDown:()=>null,Check:()=>null}:require(n)});
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('components/trace/material-select.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports:exports_,require:n=>n==='react'?react:n==='./material-thumbnail'?{MaterialThumbnail:()=>null}:n==='lucide-react'?{ChevronDown:()=>null,Check:()=>null}:require(n)});
 const {MaterialSelect,searchMaterials}=exports_,choices=[{id:'a',code:'20100040',name:'کاور پلاستیکی'},{id:'b',code:'29292929',name:'شیر'},{id:'c',code:'FILTER-32',name:'فیلتر کمپرسور'}];
 assert.equal(searchMaterials(choices,'پلاستيكي')[0].id,'a');assert.equal(searchMaterials(choices,'۲۰۱۰۰۰۴۰')[0].id,'a');assert.equal(searchMaterials(choices,'٢٩٢٩٢٩٢٩')[0].id,'b');assert.equal(searchMaterials(choices,'filter کمپرسور')[0].id,'c');assert.equal(searchMaterials(choices,'ناشناخته').length,0);
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[];

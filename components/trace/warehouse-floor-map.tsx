@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {floorBays,floorLocation,floorRows,type FloorStock} from '@/lib/warehouse-floor';
+import {materialIdForCode} from './material-thumbnail';
 import {MaterialSelect} from './material-select';
 
 const fa=new Intl.NumberFormat('fa-IR',{maximumFractionDigits:3});
@@ -87,8 +88,8 @@ export function WarehouseFloorPanel({workspace=''}:{workspace?:string}={}){
  const warehouses=available?.data?.warehouses||[],warehouseId=warehouse||warehouses[0]?.id||'';
  const result=useFloorData(warehouseId,!!warehouseId,workspace),stock=result?.data?.stock||[];
  const itemKey=(r:FloorStock)=>r.materialCode||r.name;
- const itemChoices=[...new Map(stock.map(r=>[itemKey(r),{id:itemKey(r),code:r.materialCode,name:r.name}])).values()];
- const batchChoices=[...new Map(stock.filter(r=>!item||itemKey(r)===item).map(r=>[r.batch,{id:r.batch,code:r.batch,name:r.name}])).values()];
+ const itemChoices=[...new Map(stock.map(r=>[itemKey(r),{id:itemKey(r),materialId:materialIdForCode(r.materialCode),code:r.materialCode,name:r.name}])).values()];
+ const batchChoices=[...new Map(stock.filter(r=>!item||itemKey(r)===item).map(r=>[r.batch,{id:r.batch,materialId:materialIdForCode(r.materialCode),code:r.batch,name:r.name}])).values()];
  if(available?.error)return <p className="notice error" role="alert">{available.error}</p>;
  return <div className="inside">
   {warehouses.length>1&&<label className="field">انبار<select value={warehouseId} onChange={event=>{setWarehouse(event.target.value);setItem('');setBatch('');setSelection('')}}>

@@ -23,10 +23,24 @@ await upload('missing',crypto.randomUUID(),{},404);await upload('material:11',cr
 const first=await upload();await upload('material:11',first.id,{},200);await upload('material:11',first.id,{caption:'changed'},409);assert.equal((await (await read('materialId=material:11')).json()).files.length,1);assert.ok(!JSON.stringify(first.data).includes('objectKey'));
 const content=await read('materialId=material:11&id='+first.data.file.id);assert.equal(content.headers.get('Content-Type'),'image/jpeg');assert.deepEqual(Buffer.from(await content.arrayBuffer()),bytes);await read('materialId=material:22&id='+first.data.file.id,404);
 const second=await upload('material:11',crypto.randomUUID(),{caption:'back'}),third=await upload('material:22');
+const indexQuery='view=thumbnail-index&materialId=material:11&materialId=material:22&materialId=material:missing';
+const index=async(query=indexQuery)=>(await (await read(query)).json()).photos;
+assert.deepEqual(await index(),[{materialId:'material:11',photoId:first.data.file.id},{materialId:'material:22',photoId:third.data.file.id}]);
+assert.deepEqual(await index('view=thumbnail-index&materialId=material:missing'),[]);
+await read('view=thumbnail-index&materialId=member:11',400);
+user=denied;await read(indexQuery,403);await read(indexQuery+'&scope=employee-purchases',403);
+sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,created,updated) VALUES('employee','employee@example.test','Employee','','active','employee','{}','2026-10-16','2026-10-16')").run();
+user={...denied,userId:'employee'};await read(indexQuery,403);
+assert.equal((await index(indexQuery+'&scope=employee-purchases')).length,2);
+const employeePhoto='scope=employee-purchases&materialId=material:11&id='+first.data.file.id;
+assert.deepEqual(Buffer.from(await (await read(employeePhoto)).arrayBuffer()),bytes);
+await read(employeePhoto+'&view=vision',403);
+user=admin;
 let page=await (await read('view=candidates&limit=1')).json();assert.equal(page.summary.coverage.totalFilteredPhotos,3);assert.equal(page.summary.coverage.nextOffset,1);assert.equal(page.content.filter(p=>p.type==='image').length,1);assert.equal(page.summary.candidates[0].code,'11');assert.equal(page.summary.candidates[0].imageAvailable,true);assert.ok(!JSON.stringify(page.summary).includes('objectKey'));assert.equal((await (await read('view=candidates&query=Motor')).json()).summary.candidates[0].code,'22');
 const rpc=await protocol.dispatchRpc({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'get_material_visual_candidates',arguments:{limit:2}}},'https://test.local',{user,scope:'read',tokenId:null});assert.equal(rpc.result.content.filter(p=>p.type==='image').length,2);assert.equal(rpc.result.structuredContent.coverage.nextOffset,2);assert.ok(rpc.result.content.some(p=>p.type==='text'&&p.text.includes('notAnAutomaticMatch')));
 const full=await protocol.dispatchRpc({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'get_material_photo',arguments:{materialId:'material:11',id:first.data.file.id}}},'https://test.local',{user,scope:'read',tokenId:null});assert.equal(full.result.content[1].type,'image');assert.deepEqual(Buffer.from(full.result.content[1].data,'base64'),bytes);
 const removed=await remove(first.data.file);await remove(first.data.file,removed);await read('materialId=material:11&id='+first.data.file.id,404);assert.equal((await (await read('view=candidates')).json()).summary.coverage.totalFilteredPhotos,2);assert.equal(objects.size,6,'removed originals remain private for backup');
+assert.equal((await index())[0].photoId,second.data.file.id,'Removing the first photo promotes the next active photo immediately');
 const before=objects.size;beforeBatch=()=>sql.prepare('UPDATE flow_entities SET revision=revision+1 WHERE id=?').run('material:22');await upload('material:22',crypto.randomUUID(),{},409);assert.equal(objects.size,before,'failed concurrent upload cleans both blobs');
 const raw=rawRow(second.data.file.id),original=objects.get(raw.data.objectKey);objects.set(raw.data.objectKey,new Uint8Array([1,2]));await read('materialId=material:11&id='+raw.id,503);objects.set(raw.data.objectKey,original);const preview=objects.get(raw.data.thumbObjectKey);objects.set(raw.data.thumbObjectKey,new Uint8Array([1]));page=await (await read('view=candidates&materialId=material:11')).json();assert.equal(page.summary.candidates[0].imageAvailable,false);objects.set(raw.data.thumbObjectKey,preview);
 // The same HTTP handler is reused by MCP writes; read tokens cannot upload.

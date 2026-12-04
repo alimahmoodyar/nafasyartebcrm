@@ -3,6 +3,7 @@ import {dailyFormFetch} from '@/lib/daily-form-request';
 import {ReceiptWarehouseFields} from './warehouse-receipt-fields';
 import {RefreshButton} from './refresh-button';
 import {NumberInput} from '@/components/trace/number-input';
+import {MaterialSelect} from './material-select';
 import {useEffect,useRef,useState} from 'react';
 import {SolarDate} from './solar-date';
 import {formatDate,formatDateTime,localDay,parseCalendarDay,latinDigits} from '@/lib/persian-date';
@@ -108,7 +109,7 @@ export function ForeignPurchasesPanel({targetId='',compact=false}:{targetId?:str
  {compact&&!focus&&(page>1||data.hasMore)&&<div className="tools" aria-label="صفحه‌های پرونده"><button className="btn" type="button" disabled={page===1} onClick={()=>setPage(page-1)}>صفحهٔ قبل</button><span>{page.toLocaleString('fa-IR')}</span><button className="btn" type="button" disabled={!data.hasMore} onClick={()=>setPage(page+1)}>صفحهٔ بعد</button></div>}
  </>}</div>
  <Dialog open={!!draft} onOpenChange={v=>{if(!busy&&!v)setDraft(null);}}><DialogContent className="modal sm:max-w-4xl"><DialogTitle>{modeTitles[draft?.mode]}</DialogTitle><DialogDescription>ثبت با نام شما، مدرک مرتبط و حفظ سابقه انجام می‌شود. نبود تخصیص ارز مانع مراحل خرید و حمل نیست.</DialogDescription>{draft&&<form data-work-operation={draft?.id} onSubmit={save}><fieldset disabled={busy} style={{border:0}}><div className="formgrid">{field('notes','شرح اقدام / علت')}<SolarDate label="تاریخ واقعی مرحله" value={draft.day} onChange={v=>change('day',v)}/>
- {draft.mode==='selection_create'&&<>{pick('materialId','کالا',data.materials.map((m:any)=>[m.id,m.code+' · '+m.name]))}{person('ownerId','کارشناس بازرگانی','buyer')}{person('managerId','مدیر بازرگانی','manager')}<SolarDate label="موعد انتخاب منبع" value={draft.due} onChange={v=>change('due',v)}/></>}
+ {draft.mode==='selection_create'&&<><MaterialSelect title="کالا" value={draft.materialId||''} choices={data.materials} onChange={id=>change('materialId',id)}/>{person('ownerId','کارشناس بازرگانی','buyer')}{person('managerId','مدیر بازرگانی','manager')}<SolarDate label="موعد انتخاب منبع" value={draft.due} onChange={v=>change('due',v)}/></>}
  {draft.mode==='selection_candidate'&&<>{pick('linkId','محصول تأمین‌کننده',data.links.filter((l:any)=>l.data.materialId===cases.find(s=>s.id===draft.caseId)?.data.materialId).map((l:any)=>[l.id,data.suppliers.find((s:any)=>s.id===l.data.supplierId)?.data.name+' · '+l.data.supplierCode]))}<SolarDate label="موعد دریافت نمونه" value={draft.sampleDue||''} onChange={v=>change('sampleDue',v)}/></>}
  {['selection_reopen','obligation_due'].includes(draft.mode)&&<SolarDate label={draft.mode==='obligation_due'?'تاریخ رفع تعهد تعیین‌شده توسط مدیر':'موعد دور جدید انتخاب'} value={draft.due} onChange={v=>change('due',v)}/>}
  {draft.mode==='configure'&&<>{person('ownerId','کارشناس بازرگانی','buyer')}{person('managerId','مدیر بازرگانی','manager')}{person('logisticsId','مسئول تدارکات','logistics')}{person('inventoryId','مسئول انبار','inventory')}{field('receiptDays','مهلت پیگیری دریافت صراف / روز',true,'number')}{field('reminderDays','روزهای یادآوری قبل از موعد، با ویرگول')}</>}

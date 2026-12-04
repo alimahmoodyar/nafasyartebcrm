@@ -7,6 +7,18 @@ import {sha256} from './firmware';
 import {MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from './material-photo-limits';
 export {MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from './material-photo-limits';
 export const MAX_MATERIAL_PHOTOS=20;
+export async function materialThumbnailIndex(ids:string[]){
+ const rows=await storage().prepare(`
+  SELECT materialId,photoId FROM (
+   SELECT m.id AS materialId,p.id AS photoId,
+    ROW_NUMBER() OVER (PARTITION BY m.id ORDER BY p.created,p.id) AS position
+   FROM flow_entities p JOIN flow_entities m ON m.id=json_extract(p.data,'$.materialId') AND m.type='material'
+   WHERE p.type='material_photo' AND json_extract(p.data,'$.active')=1
+    AND m.id IN (SELECT value FROM json_each(?))
+  ) WHERE position=1
+ `).bind(JSON.stringify(ids)).all<{materialId:string;photoId:string}>();
+ return rows.results;
+}
 export async function materialPhotoAccess(write=false){const u=await requireAccess();if(u.permissions.hospitalCenterId||u.permissions.salesAgentId||u.permissions.serviceAgentId||u.permissions.salesRoles?.includes('agent')||u.permissions.serviceRoles?.includes('agent')||(!u.isAdmin&&!materialCatalogEngineer(u)&&!['inventory','qc','production','procurement'].some(r=>flowRole(u,r))))throw new AccessError('دسترسی تصاویر کالا ندارید.',403);if(!u.isAdmin&&!materialCatalogEngineer(u)&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r))){const active=(await storage().prepare("SELECT id FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.active')=1").all()).results;if(!u.permissions.warehouseResponsibilities?.some(r=>active.some(w=>w.id===r.warehouseId)))throw new AccessError('مسئولیت انبار فعالی ندارید.',403);}if(write&&!canEditMaterialCatalog(u))throw new AccessError('تغییر عکس و فایل کالا با مسئول فنی یا نقش عمومی انبار است.',403);return u;}
 export async function photoMaterial(id:string|null){if(!id||id.length>200)throw new AccessError('کالا را انتخاب کنید.',400);const r:any=await storage().prepare("SELECT * FROM flow_entities WHERE id=? AND type='material'").bind(id).first();if(!r)throw new AccessError('کالا پیدا نشد.',404);return {...r,data:JSON.parse(r.data)};}
 // JPEG only; bound dimensions as well as bytes before serving or forwarding to a model.

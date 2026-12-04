@@ -399,7 +399,8 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const supervisedId='event-'+crypto.randomUUID(),yesterday=duties.addDay(today,-1);
  seed(supervisedId,'booth_event',{name:'گزارش غرفه',start:yesterday,end:yesterday,team:[secondAttendant.userId.slice(6),excluded.userId.slice(6)],manager:attendant.userId.slice(6)});
  const reportVisit=await eventsPost(secondAttendant,{...visitSave,event:supervisedId,id:'visit-'+crypto.randomUUID(),draft:false,fields:{
-  person:'بازدید امروز',company:'کلینیک آزمون',position:'مدیر',specialty:'خرید',phone:'09121234567',subject:'موضوع امروز'
+  person:'بازدید امروز',company:'کلینیک آزمون',position:'مدیر',specialty:'خرید',phone:'09121234567',phoneCountry:'IR',
+  subject:'موضوع امروز',city:'تهران',roles:'تصمیم‌گیر خرید',note:'یادداشت اختصاصی بازدید',action:'تماس تلفنی'
  }});
  assert.equal(reportVisit.status,200,JSON.stringify(reportVisit));
  const oldVisit='visit-'+crypto.randomUUID();
@@ -421,8 +422,13 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.ok(boothReport.data.staff.some(member=>member.id===excluded.userId.slice(6)),'The roster includes a coworker with zero visits');
  assert.ok(boothReport.data.staff.some(member=>member.name==='عضو سابق'),'Historical registrations retain their creator');
  assert.deepEqual(boothReport.data.leads.map(lead=>lead.status).sort(),['draft','invoiced','saved']);
- assert.equal(boothReport.data.leads.find(lead=>lead.id===historical).order,'SO-REPORT');
  assert.ok(!JSON.stringify(boothReport.data).includes('09121234567'),'Team report does not expose contact phones');
+ assert.ok(!JSON.stringify(boothReport.data).includes('یادداشت اختصاصی بازدید'),'Full notes are loaded only for the selected visit');
+ const fullVisit=(await getReport(attendant,'visit='+reportVisit.data.id)).data.visits[0].data;
+ for(const [key,value] of Object.entries({phone:'09121234567',phoneCountry:'IR',city:'تهران',roles:'تصمیم‌گیر خرید',note:'یادداشت اختصاصی بازدید',action:'تماس تلفنی'})){
+  assert.equal(fullVisit[key],value);
+ }
+ assert.equal((await getReport(eventLead,'visit='+historical)).data.visits[0].progress.order,'SO-REPORT');
  const detail=await getReport(eventLead,'visit='+oldVisit);
  assert.equal(detail.status,200);
  assert.deepEqual(detail.data.visits.map(visit=>visit.id),[oldVisit]);

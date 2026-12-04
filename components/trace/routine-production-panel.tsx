@@ -9,6 +9,7 @@ import {workMembers} from '@/lib/routine-planning';
 import {ProductionInbox} from './production-inbox';
 import {DailyProductionPlans} from './daily-production-plans';
 import {MaterialSelect} from './material-select';
+import {materialIdForCode} from './material-thumbnail';
 import {NumberInput} from '@/components/trace/number-input';
 import {IconDisclosure} from "./program-workspace";
 import {ProgramWorkspace,SubprogramNavigation} from "./program-workspace";
@@ -35,7 +36,7 @@ export function RoutineProductionPanel({demo=false,finishedProduction,targetId='
  if(demo)return <p className="notice">کنترل روزانه تولید در اطلاعات شرکت در دسترس است.</p>;
  if(!data)return <section className="panel"><p role="status">{error||'در حال دریافت تولید روزانه…'}</p><button className="btn" onClick={()=>void load().catch(e=>setError(e.message))}>تلاش دوباره</button></section>;
  const roles=data.roles,lot=data.lots.find((l:any)=>l.id===lotId),jobs=data.jobs.filter((j:any)=>(selectedPlan?j.data.planId===selectedPlan:j.data.day===day)),draftJob=data.jobs.find((j:any)=>j.id===draft?.jobId),draftLot=data.lots.find((l:any)=>l.id===draft?.lotId),route=draftLot?.data.route;
- const routeChoices=data.routes.filter((r:any)=>!r.data.productId).map((r:any)=>({id:r.id,code:r.data.partCode||data.materials.find((m:any)=>m.id===r.data.materialId)?.code||'',name:r.data.name+' · نسخه '+n(r.data.version)})),lotChoices=data.lots.map((l:any)=>({id:l.id,code:l.data.route.partCode||'',name:l.data.route.name+' · '+l.data.title}));
+ const routeChoices=data.routes.filter((r:any)=>!r.data.productId).map((r:any)=>({id:r.id,materialId:r.data.materialId||materialIdForCode(r.data.partCode),code:r.data.partCode||data.materials.find((m:any)=>m.id===r.data.materialId)?.code||'',name:r.data.name+' · نسخه '+n(r.data.version)})),lotChoices=data.lots.map((l:any)=>({id:l.id,materialId:l.data.route.materialId||materialIdForCode(l.data.route.partCode),code:l.data.route.partCode||'',name:l.data.route.name+' · '+l.data.title}));
  const daily=Object.values(jobs.flatMap((j:any)=>workMembers(j.data).map((m:any)=>({...j,data:{...j.data,memberId:m.id,memberName:m.name}}))).reduce((a:any,j:any)=>{const d=j.data,r=d.report,v=a[d.memberId]||{name:d.memberName,minutes:0,earned:0,low:0,high:0,provisional:false};v.minutes+=['scheduled','cancelled'].includes(d.state)?0:r.usefulMinutes;v.earned+=r.regular*d.step.minutes;v.low+=r.shortfall;v.provisional||=r.provisional;a[d.memberId]=v;return a;},{})) as any[];
  return <ProgramWorkspace direct={!!targetId} programId="routine-production-panel" title="تولید"><section className="panel routine-production" dir="rtl"><ProjectDailyWork workersOnly/><div className="panelhead"><div><h2>{{inbox:'کارتابل تولید',jobs:'برنامه تولید روزانه',lots:'موجودی و سوابق',settings:'تنظیمات و کارسنجی','worker-custody':'گردش موجودی کارگر'}[tab]}</h2><p className="subtle">سفارش‌ها، برنامه روزانه و کارهای تولید</p></div><RefreshButton retry={!!error} className="btn" onRefresh={()=>load().catch(e=>setError(e.message))} /></div>
  <div className="routine-production__body">

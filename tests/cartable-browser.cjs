@@ -29,14 +29,16 @@ import {salesEventEntry} from '${root.replaceAll('\\','/')}/lib/sales-manager-na
 import {directSalesView} from '${root.replaceAll('\\','/')}/lib/sales-navigation.ts';
 import {TestSalesOrdersPanel} from '${root.replaceAll('\\','/')}/app/admin/test-sales-orders/test-sales-orders-panel.tsx';
 import {AttendanceStations} from '${root.replaceAll('\\','/')}/components/trace/attendance-stations.tsx';
+import {MaterialSelect} from '${root.replaceAll('\\','/')}/components/trace/material-select.tsx';
+import {MaterialPassport} from '${root.replaceAll('\\','/')}/components/trace/material-passport.tsx';
 const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌دار'],['personnel-hr','مسئول اداری'],['central-store','مسئول انبار مرکزی'],['quality','کنترل کیفیت'],['production','مسئول تولید'],['hospital-sales','کارشناس فروش بیمارستانی']],navigation:any[]=[],calls:any[]=[];let active=roles[0],personal=false,leaveMode=false,boothShortcut=true,fieldFlow=false,eventManager=false;
 import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-catalogs.tsx';import '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-public.css';
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
 const boothEvent={id:'event-test',revision:1,name:'نمایشگاه نمونه',brief:'غرفه تست',place:'تهران',managerName:'مسئول',team:['me'],start:'2026-11-29',end:'2026-11-30'};
 const secondBooth={...boothEvent,id:'event-test-second',name:'نمایشگاه دوم'};
-let boothSupervisor=false,checkingLeadReport=false;
-const reportLead={id:'lead-one',creator:'a',person:'نیلوفر صادقی',company:'مرکز سپید',topic:'اکسیژن‌ساز',status:'follow',
- referred:true,invoiced:false,stage:'نیازسنجی',owner:'کارشناس فروش',next:'ارسال پیش‌فاکتور',due:'',last:'نیاز مشتری ثبت شد',order:'',created:'2026-12-04T09:00:00Z'};
+let boothSupervisor=false,checkingLeadReport=false,failReportDetail=false;
+const reportLead={id:'lead-one',creator:'a',person:'نیلوفر صادقی',company:'مرکز سپید',topic:'اکسیژن‌ساز',status:'follow',referred:true,invoiced:false};
+const reportCreated='2026-12-04T09:00:00Z';
 const eventPeople=[{id:'event-owner',name:'سارا کریمی',unit:'فروش'},{id:'booth-worker',name:'علی رستمی',unit:'بازاریابی'}];
 let eventSaved:any,visitSaved:any,projectReport:any;
 const work={id:'work-1',unitId:'unit-1',unitTitle:'تجهیز اول',description:'مونتاژ همین قطعه',memberId:'me',memberName:'کارگر آزمون',day:'2026-11-30',state:'open',target:null,reports:[]};
@@ -60,7 +62,10 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   check(url.searchParams.get('projectId')==='build:project-1','Cartable selects the exact project');
   data={me:'me',projects:[{id:'build:project-1',revision:projectReport?3:2,data:{title:'پروژهٔ ساخت آزمون',customer:'مشتری آزمون',units:[{id:'unit-1'}],due:'2026-12-01',dailyWorks:[projectReport?{...work,state:'done'}:work,{...work,id:'work-2',description:'کار مجاور'}]}}]};
  }
-}else if(url.pathname==='/api/events'){
+}else if(url.pathname==='/api/material-photos'&&url.searchParams.get('view')==='thumbnail-index'){
+ data={photos:url.searchParams.getAll('materialId').includes('material:photo')?[{materialId:'material:photo',photoId:'material-photo:fixture'}]:[]};
+}else if(url.pathname==='/api/material-files'||url.pathname==='/api/material-photos')data={files:[]};
+else if(url.pathname==='/api/events'){
  const search=url.searchParams.get('search');
  if(search)data={people:eventPeople.filter(person=>person.name.includes(search))};
  else if(options.method==='POST'){
@@ -73,8 +78,15 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   data={id:eventSaved.id};
  }else if(url.searchParams.get('leadReport')==='1')data={staff:[{id:'a',name:'سارا احمدی'},{id:'b',name:'علی رضایی'}],leads:
   url.searchParams.get('event')===secondBooth.id?[]:[reportLead,{...reportLead,id:'lead-two',person:'آرش تهرانی',company:'بیمارستان آفتاب',status:'draft',referred:false}]};
- else if(url.searchParams.get('visit')===reportLead.id)data={supervise:true,members:[],me:'me',visits:[{id:reportLead.id,revision:1,
-  updated:reportLead.created,data:{person:reportLead.person,company:reportLead.company,draft:false}}]};
+ else if(url.searchParams.get('visit')===reportLead.id){
+  if(failReportDetail)return Response.json({error:'دریافت آزمایشی جزئیات انجام نشد.'},{status:503});
+  data={supervise:true,members:[],me:'me',visits:[{id:reportLead.id,revision:1,created:reportCreated,updated:reportCreated,
+   data:{person:reportLead.person,company:reportLead.company,subject:reportLead.topic,draft:false,presented:true,
+    phone:'09120000000',phoneCountry:'IR',city:'تهران',position:'مدیر خرید',specialty:'تجهیزات پزشکی',roles:'تصمیم‌گیر خرید',note:'یادداشت بازدید غرفه'},
+   progress:{stage:'نیازسنجی',owner:'کارشناس فروش',next:'ارسال پیش‌فاکتور',due:'2026-12-06',last:'نیاز مشتری ثبت شد',
+    history:[{at:reportCreated,name:'کارشناس فروش',notes:'تماس اول انجام شد'}]}
+  }]};
+ }
  else if(url.searchParams.has('reportDay'))data={day:'2026-12-04',summary:{visits:1,drafts:0,presented:0},count:1,page:1,pages:1,
   visits:[{id:'today-visit',created:'2026-12-04T09:00:00Z',data:{person:'بازدید ثبت‌شده امروز'}}]};
  else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
@@ -86,6 +98,31 @@ const app=createRoot(document.getElementById('root')!),render=(key:string)=>app.
  }}/>),sleep=(ms=25)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<200;i++){const value=test();if(value)return value;await sleep()}throw Error('UI timeout')},check=(v:any,msg:string)=>{if(!v)throw Error(msg)},button=(text:string)=>Array.from(document.querySelectorAll('button')).find((b:any)=>b.textContent?.trim()===text&&b.getBoundingClientRect().width>0) as HTMLButtonElement;
 window.addEventListener('error',(e:any)=>{(window as any).fixtureError=e.message;});
 (async()=>{const layouts:any[]=[];
+const photoChoices=[
+ {id:'material:photo',code:'11',name:'فیلتر نمونه'},
+ {id:'material:no-photo',code:'22',name:'اورینگ نمونه'},
+];
+let selectedMaterial='';
+app.render(<><MaterialSelect choices={photoChoices} onChange={id=>{selectedMaterial=id}} value=""/>
+ <MaterialPassport material={{...photoChoices[0],unit:'عدد'}}/></>);
+const materialSearch=await wait(()=>document.querySelector<HTMLInputElement>('input[role=combobox]'));
+materialSearch.focus();
+const thumb=await wait(()=>document.querySelector<HTMLButtonElement>('.material-select-row .material-thumbnail'));
+check(document.querySelectorAll('.material-select-row .material-thumbnail').length===1,'Only registered material images appear');
+check(calls.some(c=>c.url.includes('materialId=material%3Aphoto')&&c.url.includes('materialId=material%3Ano-photo')),'Product photo lookup is batched');
+thumb.click();
+const photoDialog=await wait(()=>document.querySelector<HTMLDialogElement>('.material-photo-dialog[open]'));
+const original=photoDialog.querySelector('img')!;
+await wait(()=>original.naturalWidth>0);
+check(!original.src.includes('thumb=1')&&selectedMaterial===''&&photoDialog.textContent?.includes('فیلتر نمونه'),'Thumbnail opens the original without selecting the material');
+photoDialog.querySelector('button')!.click();
+await wait(()=>!document.querySelector('.material-photo-dialog[open]')&&document.querySelector('[role=listbox]'));
+button('مشاهده شناسنامه کالا').click();
+const passportThumb=await wait(()=>document.querySelector<HTMLButtonElement>('[aria-label="شناسنامه کالا"] .material-thumbnail'));
+passportThumb.click();
+const passportPhoto=await wait(()=>document.querySelector<HTMLDialogElement>('.material-photo-dialog[open]'));
+passportPhoto.querySelector('button')!.click();
+await wait(()=>!document.querySelector('.material-photo-dialog[open]'));
 for(const role of roles){active=role;render(role[0]);await wait(()=>document.querySelectorAll('.cartable-row').length===3&&document.querySelector('.cartable-role')?.textContent?.includes(role[1]));await sleep(60);check(document.querySelectorAll('.cartable-tabs button').length===3,'Exactly three work status tabs: '+document.querySelectorAll('.cartable-tabs button').length+'; runtime='+(window as any).fixtureError+'; html='+document.getElementById('root')!.innerHTML.slice(0,1500));check(document.documentElement.scrollWidth<=innerWidth+1,'Horizontal overflow in '+role[0]);for(const b of Array.from(document.querySelectorAll('.cartable-open')) as HTMLElement[]){const r=b.getBoundingClientRect();check(r.left>=0&&r.right<=innerWidth+1,'Open action clipped');}const main=document.querySelector('.cartable-main')!.getBoundingClientRect();layouts.push({role:role[0],width:innerWidth,main:main.toJSON()});(document.querySelector('.cartable-open') as HTMLButtonElement).click();check(JSON.stringify(navigation.at(-1))===JSON.stringify(['assets','asset-1']),'Exact authorized work target');
 const input=document.querySelector('[aria-label="جست‌وجو در کارها"]') as HTMLInputElement,setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!;setter.call(input,'۰۰۰۱۲۴');input.dispatchEvent(new Event('input',{bubbles:true}));await wait(()=>document.querySelectorAll('.cartable-row').length===1);setter.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));await wait(()=>document.querySelectorAll('.cartable-row').length===3);
 button('در انتظار دیگران').click();await wait(()=>document.querySelector('.process-history .cartable-row'));check(!document.querySelector('.cartable-row-due.late'),'An old history event must not become an overdue task');button('سوابق').click();await wait(()=>document.querySelector('.cartable-list-tools strong')?.textContent==='سوابق کارها');button('پیام‌ها').click();await wait(()=>document.querySelectorAll('.direct-chat .inbox-thread').length===2);
@@ -245,8 +282,16 @@ setVisitInput(reportSearches[0],'سپيد');
 await wait(()=>teamReport.querySelectorAll('tbody tr').length===1&&teamReport.textContent?.includes('نیلوفر صادقی'));
 const salesStatus=teamReport.querySelector('select')!;
 salesStatus.value='follow';salesStatus.dispatchEvent(new Event('change',{bubbles:true}));
+check(!calls.some(call=>call.url.includes('&visit=')),'Summary does not request full visits');
+failReportDetail=true;
 (await wait(()=>button('مشاهده'))).click();
-await wait(()=>teamReport.querySelector('.exhibition-lead-details')?.textContent?.includes('ارسال پیش‌فاکتور'));
+const detailError=await wait(()=>teamReport.querySelector<HTMLButtonElement>('[role=alert] button'));
+failReportDetail=false;
+detailError.click();
+const fullLead=await wait(()=>teamReport.querySelector('.exhibition-lead-detail-panel'));
+for(const value of ['09120000000','تهران','مدیر خرید','تصمیم‌گیر خرید','اکسیژن‌ساز','یادداشت بازدید غرفه','ارسال پیش‌فاکتور','تماس اول انجام شد']){
+ check(fullLead.textContent?.includes(value),'Expanded report includes '+value);
+}
 check(document.documentElement.scrollWidth<=innerWidth+1,'Team lead report fits the booth screen');
 checkingLeadReport=true;eventManager=true;history.replaceState(null,'','/events');
 app.render(<EventDirectory key="sales-lead-report" entry="visits"/>);
@@ -643,6 +688,6 @@ document.getElementById('result')!.textContent=JSON.stringify({passed:true,width
  const {build}=await import('vite');await build({configFile:false,root,publicDir:false,resolve:{alias:{'react-dom/client':require.resolve('react-dom/client'),'react/jsx-runtime':require.resolve('react/jsx-runtime'),'react':require.resolve('react'),'@':root}},define:{'process.env.NODE_ENV':JSON.stringify('production')},logLevel:'silent',build:{outDir:out,emptyOutDir:false,minify:false,lib:{entry,formats:['iife'],name:'CartableFixture',fileName:()=> 'fixture.js'}}});
  const cssDir=path.join(root,'dist/client/_next/static/css'),css=fs.readdirSync(cssDir).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(cssDir,f),'utf8')).join('\n')+'\n'+fs.readdirSync(out).filter(f=>f.endsWith('.css')).map(f=>fs.readFileSync(path.join(out,f),'utf8')).join('\n'),font=fs.readFileSync(path.join(root,'public/fonts/Vazirmatn.woff2')).toString('base64');
  fs.writeFileSync(path.join(out,'index.html'),'<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><style>@font-face{font-family:Vazirmatn;src:url(data:font/woff2;base64,'+font+');font-weight:100 900}body,button,input,select,textarea{font-family:Vazirmatn,sans-serif}body{padding:14px;margin:0;background:#f5f7fa}#root{max-width:1500px;margin:auto}#result{display:none}</style><body><img src="/hold" style="display:none" alt=""><div id="root"></div><pre id="result"></pre><script src="/fixture.js"></script></body></html>');
- const held=[],server=http.createServer((request,response)=>{const url=new URL(request.url,'http://localhost');if(url.pathname==='/pdf-fixture'){response.setHeader('Content-Type','application/pdf');response.end(samplePdf);return;}if(url.pathname==='/hold'){held.push(response);return;}if(url.pathname==='/done'){for(const h of held.splice(0)){h.setHeader('Content-Type','image/png');h.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=','base64'));}response.end('ok');return;}const file=/^\/(brand|label-pdf)\//.test(url.pathname)?path.join(root,'public',url.pathname):path.join(out,url.pathname==='/'?'index.html':path.basename(url.pathname));if(!fs.existsSync(file)){response.writeHead(404);response.end();return;}response.setHeader('Content-Type',/\.m?js$/.test(file)?'text/javascript':file.endsWith('.svg')?'image/svg+xml':'text/html');response.end(fs.readFileSync(file));});await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port,results=[];
+ const held=[],server=http.createServer((request,response)=>{const url=new URL(request.url,'http://localhost');if(url.pathname==='/api/material-photos'&&url.searchParams.has('id')){response.setHeader('Content-Type','image/jpeg');response.end(fs.readFileSync(path.join(root,'tests/fixtures/material-reference.jpg')));return;}if(url.pathname==='/pdf-fixture'){response.setHeader('Content-Type','application/pdf');response.end(samplePdf);return;}if(url.pathname==='/hold'){held.push(response);return;}if(url.pathname==='/done'){for(const h of held.splice(0)){h.setHeader('Content-Type','image/png');h.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=','base64'));}response.end('ok');return;}const file=/^\/(brand|label-pdf)\//.test(url.pathname)?path.join(root,'public',url.pathname):path.join(out,url.pathname==='/'?'index.html':path.basename(url.pathname));if(!fs.existsSync(file)){response.writeHead(404);response.end();return;}response.setHeader('Content-Type',/\.m?js$/.test(file)?'text/javascript':file.endsWith('.svg')?'image/svg+xml':'text/html');response.end(fs.readFileSync(file));});await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port,results=[];
  try{for(const width of [1440,820,500]){const output=await new Promise((resolve,reject)=>{let stdout='',stderr='';const p=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--disable-extensions','--no-first-run','--force-device-scale-factor=1','--window-size='+width+',1050','--user-data-dir='+path.join(out,'chrome-'+width),'--timeout=30000','--dump-dom','--screenshot='+path.join(out,'cartable-'+width+'.png'),'http://127.0.0.1:'+port],{windowsHide:true});const timer=setTimeout(()=>{p.kill();reject(Error('Browser timeout'))},60000);p.stdout.on('data',b=>stdout+=b);p.stderr.on('data',b=>stderr+=b);p.on('exit',()=>{clearTimeout(timer);resolve({stdout,stderr})});});fs.writeFileSync(path.join(out,'dom-'+width+'.html'),output.stdout);const raw=/<pre id="result"[^>]*>([\s\S]*?)<\/pre>/.exec(output.stdout)?.[1];assert.ok(raw,output.stderr);const data=JSON.parse(raw.replaceAll('&quot;','"').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>'));assert.ok(!data.error,data.error);assert.equal(data.passed,true);results.push(data);console.log('PASS actual React cartable '+data.width+'px: six roles, three tabs, exact form navigation, normalized search, shared history, messages, direct leave review, completed decision, event creation, QR decoding and print sheets, PDF page rendering, and no overflow');}fs.writeFileSync(path.join(out,'results.json'),JSON.stringify(results,null,2));}finally{server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
