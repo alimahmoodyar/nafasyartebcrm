@@ -73,6 +73,8 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   data={id:eventSaved.id};
  }else if(url.searchParams.get('leadReport')==='1')data={staff:[{id:'a',name:'سارا احمدی'},{id:'b',name:'علی رضایی'}],leads:
   url.searchParams.get('event')===secondBooth.id?[]:[reportLead,{...reportLead,id:'lead-two',person:'آرش تهرانی',company:'بیمارستان آفتاب',status:'draft',referred:false}]};
+ else if(url.searchParams.get('visit')===reportLead.id)data={supervise:true,members:[],me:'me',visits:[{id:reportLead.id,revision:1,
+  updated:reportLead.created,data:{person:reportLead.person,company:reportLead.company,draft:false}}]};
  else if(url.searchParams.has('reportDay'))data={day:'2026-12-04',summary:{visits:1,drafts:0,presented:0},count:1,page:1,pages:1,
   visits:[{id:'today-visit',created:'2026-12-04T09:00:00Z',data:{person:'بازدید ثبت‌شده امروز'}}]};
  else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
@@ -253,6 +255,19 @@ const reportEvent=await wait(()=>document.querySelector<HTMLSelectElement>('.exh
 reportEvent.value=secondBooth.id;reportEvent.dispatchEvent(new Event('change',{bubbles:true}));
 await wait(()=>document.querySelector('.exhibition-lead-report')?.textContent?.includes('سرنخی با این جست‌وجو پیدا نشد.'));
 check(calls.some(call=>call.url.includes('event='+secondBooth.id+'&leadReport=1')),'Sales manager can switch report events');
+button('بازگشت به رویداد').click();
+(await wait(()=>button('باز کردن بازدیدها'))).click();
+await wait(()=>document.querySelector('.exhibition-event-summary')&&document.querySelector('.exhibition-lead-table'));
+check(!document.querySelector('[aria-label="غرفهٔ نمایشگاه"]'),'Opening a sales event shows the report in place of the visit list');
+const inlineFilter=document.querySelector<HTMLInputElement>('.exhibition-lead-report input[type=search]')!;
+setVisitInput(inlineFilter,'سپید');
+await wait(()=>document.querySelectorAll('.exhibition-lead-table tbody tr').length===1);
+button('مشاهده').click();
+(await wait(()=>button('باز کردن پروندهٔ بازدید'))).click();
+await wait(()=>button('ارجاع به کارشناس تخصصی'));
+check(calls.some(call=>call.url.includes('event='+boothEvent.id+'&visit='+reportLead.id)),'Only the selected visit is loaded for edit or referral');
+button('بازگشت به گزارش').click();
+await wait(()=>button('باز کردن پروندهٔ بازدید')&&inlineFilter.value==='سپید');
 checkingLeadReport=false;
 eventManager=true;history.replaceState(null,'','/events');
 app.render(<EventDirectory key="event-manager"/>);

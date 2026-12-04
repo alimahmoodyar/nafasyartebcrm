@@ -135,11 +135,15 @@ export async function deskRead(a:Actor,q:URLSearchParams){
    return {id,name:member?.name||'عضو تیم',unit:member?.unit||''};
   })};
  }
+ const visit=q.get('visit')||'';
+ if(q.has('visit')&&!/^visit-[a-f0-9-]{36}$/.test(visit))fail('شناسه بازدید معتبر نیست.');
  const rows=await db.prepare(`SELECT v.id,v.revision,v.created,v.updated,v.data,l.data AS lead,o.data AS sale,m.name AS owner
  FROM flow_entities v LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=json_extract(v.data,'$.leadId')
  LEFT JOIN flow_entities o ON o.type='sales_order' AND o.id=json_extract(l.data,'$.orderId')
  LEFT JOIN app_members m ON m.id=json_extract(l.data,'$.ownerId')
- WHERE v.type='booth_visit' AND json_extract(v.data,'$.event')=? AND (?=1 OR json_extract(v.data,'$.creator')=?) ORDER BY v.updated DESC`).bind(key,Number(supervise),a.id).all<any>();
+ WHERE v.type='booth_visit' AND json_extract(v.data,'$.event')=? AND (?=1 OR json_extract(v.data,'$.creator')=?)
+  AND (?='' OR v.id=?) ORDER BY v.updated DESC`).bind(key,Number(supervise),a.id,visit,visit).all<any>();
+ if(visit&&!rows.results.length)fail('بازدید در دسترس نیست.',404);
  return {me:a.id,supervise,event:eventView(a,e.id,e.revision,e.data),members:[],visits:rows.results.map(({lead,sale,owner,...r})=>{const l=lead&&JSON.parse(lead),o=sale&&JSON.parse(sale);return {...r,data:JSON.parse(r.data),progress:l?{owner,stage:leadStages[l.stage],next:l.nextAction,due:l.nextDue,order:o?.code||l.orderId,state:o?.state,invoice:o?.invoiceId,last:l.lastContact?.summary,history:supervise?(l.history||[]).filter((h:any)=>h.at>=r.created).map((h:any)=>({at:h.at,name:h.name,notes:h.notes})):[]}:null}})};
 }
 export async function deskWrite(u:Session,a:Actor,b:any){

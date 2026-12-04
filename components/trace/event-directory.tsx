@@ -223,7 +223,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
     <div className="tools">
      <button className="btn" type="button" onClick={()=>select(undefined)}>فهرست رویدادها</button>
      {showVisits&&<a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>}
-     {showVisits&&(list?.manager||active.canManageBooth)&&<button className="btn" type="button" onClick={()=>setReportEvent(active)}>گزارش سرنخ‌های نمایشگاه</button>}
+     {showVisits&&!list?.manager&&active.canManageBooth&&<button className="btn" type="button" onClick={()=>setReportEvent(active)}>گزارش سرنخ‌های نمایشگاه</button>}
      {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
      {list?.manager&&(!entry||entry==='directory')&&<button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button>}
      {list?.manager&&showVisits&&<button className="btn" type="button" disabled={busy} onClick={()=>void editAttendance()}>ویرایش تیم و برنامهٔ حضور</button>}
@@ -238,7 +238,9 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
      {previewActions}
     </div>}
    </section>
-   {showVisits&&<ExhibitionVisits key={active.id} managed={active} account={list?.workAccount} onExit={()=>select(undefined)}/>}
+   {showVisits&&(list?.manager
+    ?<ExhibitionLeadReport key={active.id} event={active} account={list.workAccount||''} embedded/>
+    :<ExhibitionVisits key={active.id} managed={active} account={list?.workAccount} onExit={()=>select(undefined)}/>)}
   </>:<>
    {!list&&!error&&<p role="status">در حال دریافت رویدادها…</p>}
    {list?.events.map(event=><article className="flow-card exhibition-event-summary" key={event.id}>

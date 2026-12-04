@@ -423,6 +423,11 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.deepEqual(boothReport.data.leads.map(lead=>lead.status).sort(),['draft','invoiced','saved']);
  assert.equal(boothReport.data.leads.find(lead=>lead.id===historical).order,'SO-REPORT');
  assert.ok(!JSON.stringify(boothReport.data).includes('09121234567'),'Team report does not expose contact phones');
+ const detail=await getReport(eventLead,'visit='+oldVisit);
+ assert.equal(detail.status,200);
+ assert.deepEqual(detail.data.visits.map(visit=>visit.id),[oldVisit]);
+ assert.equal((await getReport(excluded,'visit='+oldVisit)).status,404);
+ assert.equal((await getReport(eventLead,'visit='+oldVisit,legacyId)).status,404);
  const todayReport=await getReport(secondAttendant,'reportDay=today');
  const yesterdayReport=await getReport(secondAttendant,'reportDay='+yesterday);
  assert.equal(todayReport.data.day,today);

@@ -36,6 +36,7 @@
 .exhibition-report-counts dd{margin:0;font-size:1.3rem;font-weight:750}
 .exhibition-visit-row p{margin:.25rem 0}
 .exhibition-lead-report{display:grid;gap:12px;min-width:0}
+.exhibition-lead-report[hidden]{display:none}
 .exhibition-lead-report-header{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
 .exhibition-lead-report-header h2,.exhibition-lead-report-body h3{margin:0}
 .exhibition-lead-report-header .btn{color:var(--foreground);background:var(--card)}
@@ -60,6 +61,7 @@
 .exhibition-lead-status[data-status="closed"]{background:light-dark(#fbecef,#48303d);color:light-dark(#963e47,#ffc0c6)}
 .exhibition-lead-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:8px;background:var(--muted);border-radius:8px}
 .exhibition-lead-details dd{margin:0;white-space:pre-wrap}
+.exhibition-lead-details+.btn{margin-block-start:8px}
 @media(max-width:600px){
  .exhibition-lead-report-body{grid-template-columns:minmax(0,1fr)}
  .exhibition-lead-roster-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr))}

@@ -6,6 +6,8 @@ import {buyerSearchText} from '@/lib/buyer-search';
 import type {BoothLeadReport,BoothLeadStatus} from '@/lib/exhibition-report';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {eventApi} from './event-controls';
+import {ExhibitionVisits} from './exhibition-visits';
+import {useWorkspaceBack} from './program-workspace';
 
 const statuses:Record<BoothLeadStatus,string>={
  draft:'نیاز به تکمیل',saved:'ثبت‌شده',assigned:'ارجاع‌شده',follow:'در حال پیگیری',
@@ -15,14 +17,16 @@ const numbers=new Intl.NumberFormat('fa-IR');
 const pageSize=20;
 const includes=(haystack:string,query:string)=>buyerSearchText(query).split(' ').every(word=>haystack.includes(word));
 
-export function ExhibitionLeadReport({event,events,account,onEvent,onBack}:{
+export function ExhibitionLeadReport({event,events,account,onEvent,onBack,embedded=false}:{
  event:{id:string;name:string};events?:{id:string;name:string}[];account:string;
- onEvent?:(id:string)=>void;onBack:()=>void;
+ onEvent?:(id:string)=>void;onBack?:()=>void;embedded?:boolean;
 }){
  const heading=useId();
  const [data,setData]=useState<BoothLeadReport>(),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
  const [person,setPerson]=useState(''),[staffSearch,setStaffSearch]=useState(''),[status,setStatus]=useState('');
  const [staffId,setStaffId]=useState<string|null>(null),[expanded,setExpanded]=useState<string>(),[page,setPage]=useState(1);
+ const [operation,setOperation]=useState<{visitId?:string}>();
+ const operationBack=useWorkspaceBack(()=>setOperation(undefined),!!operation,100);
  useEffect(()=>{
   const controller=new AbortController();
   eventApi<BoothLeadReport>('?' + new URLSearchParams({event:event.id,leadReport:'1'}),undefined,controller.signal,account)
@@ -46,12 +50,17 @@ export function ExhibitionLeadReport({event,events,account,onEvent,onBack}:{
   ['فروش فاکتورشده',leads.filter(row=>row.invoiced).length],
  ] as const;
  function resetPage(){setPage(1);setExpanded(undefined)}
- return <section className="exhibition-lead-report" aria-labelledby={heading}>
-  <header className="exhibition-booth-hero exhibition-lead-report-header">
-   <div><p>{event.name}</p><h2 id={heading}>گزارش سرنخ‌های نمایشگاه</h2></div>
-   <button type="button" className="btn" onClick={onBack}>بازگشت به رویداد</button>
+ function refreshReport(){setError('');setRefresh(n=>n+1)}
+ return <>
+ <section hidden={!!operation} className="exhibition-lead-report" aria-labelledby={heading}>
+  <header className={embedded?'exhibition-lead-report-header':'exhibition-booth-hero exhibition-lead-report-header'}>
+   <div>{!embedded&&<p>{event.name}</p>}<h2 id={heading}>گزارش سرنخ‌های نمایشگاه</h2></div>
+   <div className="tools">
+    {data&&<button type="button" className="btn" onClick={()=>setOperation({})}>ثبت بازدیدکننده</button>}
+    {onBack&&<button type="button" className="btn" onClick={onBack}>بازگشت به رویداد</button>}
+   </div>
   </header>
-  {error&&<p role="alert" className="notice error">{error} <button className="btn" type="button" onClick={()=>{setError('');setRefresh(n=>n+1)}}>تلاش دوباره</button></p>}
+  {error&&<p role="alert" className="notice error">{error} <button className="btn" type="button" onClick={refreshReport}>تلاش دوباره</button></p>}
   {!data&&!error&&<p role="status">در حال دریافت سرنخ‌ها…</p>}
   <div className="formgrid exhibition-lead-report-filters" role="search" aria-label="فیلتر گزارش سرنخ‌ها">
    {onEvent&&events&&events.length>1&&<label className="field">رویداد
@@ -107,7 +116,7 @@ export function ExhibitionLeadReport({event,events,account,onEvent,onBack}:{
           ['کارشناس پیگیری',row.owner],['مرحلهٔ فروش',row.stage],['سفارش',row.order],
           ['قدم بعدی',[row.next,row.due&&formatDate(row.due)].filter(Boolean).join(' · ')],['آخرین یادداشت',row.last],
          ].map(([label,value])=>value&&<div key={label}><dt className="subtle">{label}</dt><dd>{value}</dd></div>)}
-        </dl></td></tr>}
+        </dl><button className="btn" type="button" onClick={()=>setOperation({visitId:row.id})}>باز کردن پروندهٔ بازدید</button></td></tr>}
        </Fragment>;
       })}</tbody>
      </table>:<p>سرنخی با این جست‌وجو پیدا نشد.</p>}
@@ -119,5 +128,11 @@ export function ExhibitionLeadReport({event,events,account,onEvent,onBack}:{
     </section>
    </div>
   </>}
- </section>;
+ </section>
+ {operation&&<div ref={operationBack}>{operation.visitId
+  ?<ExhibitionVisits key={operation.visitId} managed={event} account={account} visitId={operation.visitId}
+    onChanged={refreshReport} onExit={()=>setOperation(undefined)}/>
+  :<ExhibitionVisits managed={event} account={account} beginVisit editorOnly onExit={()=>setOperation(undefined)}
+    onSaved={()=>{setOperation(undefined);resetPage();refreshReport()}}/>}</div>}
+ </>;
 }

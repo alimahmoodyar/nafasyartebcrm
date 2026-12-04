@@ -14,7 +14,7 @@ type Member={id:string;name:string};
 async function request<T>(query='',body?:unknown,managed=false,account=''){
  const url=(managed?'/api/events':'/api/sales/exhibitions')+query;
  const headers={'Content-Type':'application/json',...(account?{'x-assistant-account':account}:{})};
- const init:RequestInit=body?{method:'POST',headers,body:JSON.stringify(body)}:{cache:'no-store'};
+ const init:RequestInit=body?{method:'POST',headers,body:JSON.stringify(body)}:{headers,cache:'no-store'};
  const attempts=managed&&body?2:1;
  for(let attempt=1;;attempt++){
   const timeout=managed&&body?AbortSignal.timeout(10000):undefined;
@@ -35,8 +35,9 @@ async function request<T>(query='',body?:unknown,managed=false,account=''){
  }
 }
 type KnownContact=Pick<VisitData,'phone'|'person'|'company'|'city'>;
-export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,editorOnly=false,initialVisit,onSaved,account=''}:{
+export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,editorOnly=false,initialVisit,onSaved,account='',visitId,onChanged}:{
  contacts?:KnownContact[];managed?:{id:string;name:string};onExit?:()=>void;beginVisit?:boolean;editorOnly?:boolean;initialVisit?:Visit;onSaved?:(draft:boolean)=>void;account?:string;
+ visitId?:string;onChanged?:()=>void;
 }){
  const [open,show]=useState(!!managed),[events,setEvents]=useState<string[]>([]),[event,setEvent]=useState(managed?.id||'');
  const [visits,setVisits]=useState<Visit[]>([]),[members,setMembers]=useState<Member[]>([]),[me,setMe]=useState('');
@@ -48,9 +49,10 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
  const phoneInput=useRef<HTMLInputElement>(null);
  const backRef=useWorkspaceBack(()=>{if(!busy)setId('')},!!managed&&!!id&&!editorOnly,110);
  useEffect(()=>{if(!open||editorOnly)return;let active=true;setBusy(true);setError('');
- request<{supervise?:boolean;members:Member[];me:string;visits:Visit[];events:string[]}>(event?'?event='+encodeURIComponent(event):'',undefined,!!managed).then(r=>{if(!active)return;setSupervise(!!r.supervise);setMembers(r.members);setMe(r.me);if(event)setVisits(r.visits);else setEvents(r.events)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setBusy(false)});
+ const query=event?'?'+new URLSearchParams({event,...(visitId?{visit:visitId}:{})}):'';
+ request<{supervise?:boolean;members:Member[];me:string;visits:Visit[];events:string[]}>(query,undefined,!!managed,account).then(r=>{if(!active)return;setSupervise(!!r.supervise);setMembers(r.members);setMe(r.me);if(event)setVisits(r.visits);else setEvents(r.events)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setBusy(false)});
  return ()=>{active=false};
- },[open,event,reload]);
+ },[open,event,reload,editorOnly,managed,visitId,account]);
  function openEvent(value:string){setVisits([]);setEvent(value.trim());setNotice('');setId('')}
  function edit(v?:Visit){setForm(v?{...v.data,phoneCountry:exhibitionVisitPhoneCountry(v.data.phone,v.data.phoneCountry)||'IR'}:{...blank});setRevision(v?.revision||0);setId(v?.id||'visit-'+crypto.randomUUID());setPresented(!!v?.data.presented);setStep(0);setNotice('');setError('')}
  useEffect(()=>{if(beginVisit)edit(initialVisit);},[beginVisit,initialVisit]);
@@ -66,6 +68,7 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
   try{
    const result=await request<{draft:boolean}>('',{id,revision,event,fields:form,draft,...(managed?{mode:'visit',presented}:{})},!!managed,account);
    if(onSaved){onSaved(result.draft);return;}
+   onChanged?.();
    setId('');setNotice(result.draft?'بازدید ناقص ذخیره شد. از همین فهرست می‌توانید تکمیلش کنید.':'بازدید ذخیره شد.');refresh(n=>n+1);
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
@@ -95,12 +98,12 @@ export function ExhibitionVisits({contacts=[],managed,onExit,beginVisit=false,ed
   </fieldset>
  </section>;
  if(!open)return <button type="button" className="btn" onClick={()=>show(true)}>بازدیدهای قبلی نمایشگاه</button>;
- return <section ref={backRef} className="flow-card" aria-label="غرفهٔ نمایشگاه"><h3>{managed?.name||event||'غرفهٔ نمایشگاه'}</h3>
+ return <section ref={backRef} className="flow-card" aria-label={visitId?'پروندهٔ بازدید':'غرفهٔ نمایشگاه'}><h3>{visitId?'پروندهٔ بازدید':managed?.name||event||'غرفهٔ نمایشگاه'}</h3>
  {notice&&<p role="status">{notice}</p>}{error&&!id&&<p role="alert">{error} {!id&&<button type="button" className="btn" onClick={()=>refresh(n=>n+1)}>تلاش دوباره</button>}</p>}
  {!event?<><div className="tools"><button type="button" className="btn" onClick={()=>show(false)}>بستن</button></div>{events.map(n=><button type="button" className="btn" key={n} onClick={()=>openEvent(n)}>{n}</button>)}</>
- :!id?<><div className="tools"><button type="button" className="btn primary" disabled={busy} onClick={()=>edit()}>ثبت بازدیدکننده</button><button type="button" className="btn" onClick={()=>managed?onExit?.():openEvent('')}>نمایشگاه‌ها</button></div>{busy?<p>در حال دریافت…</p>:!visits.length&&!error?<p>هنوز بازدیدی ثبت نشده است.</p>:null}
- {managed&&supervise&&visits.length>0&&<><label className="field">ثبت‌کنندهٔ بازدید<select value={creatorFilter} onChange={e=>setCreatorFilter(e.target.value)}><option value="">همهٔ اعضا</option>{Array.from(new Map(visits.map(v=>[v.data.creator,v.data.creatorName]))).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label><p>{filtered.length.toLocaleString('fa-IR')} بازدید · {filtered.filter(v=>v.progress).length.toLocaleString('fa-IR')} ارجاع · {filtered.filter(v=>v.progress?.invoice).length.toLocaleString('fa-IR')} فروش فاکتورشده</p></>}
- {filtered.map(v=><article className="flow-card" key={v.id}><strong>{v.data.person||v.data.company||'بازدید بدون نام'}</strong><p>{v.data.phoneCountry&&<>{exhibitionCountryName(v.data.phoneCountry)} · </>}{v.data.creatorName&&<>ثبت‌کنندهٔ اولیه: {v.data.creatorName} · </>}{v.data.draft?'نیاز به تکمیل':'ثبت‌شده'} · {formatDateTime(v.updated)}</p>{v.data.action&&<p>{[v.data.action,members.find(m=>m.id===v.data.assignee)?.name,v.data.due&&formatDate(v.data.due)].filter(Boolean).join(' · ')}</p>}<button type="button" className="btn" onClick={()=>edit(v)}>باز کردن بازدید</button>{managed&&v.progress?.last&&<p>آخرین پیگیری: {v.progress.last}</p>}{managed&&v.progress&&<p>کارشناس: {v.progress.owner} · {v.progress.stage} · {v.progress.order?'سفارش '+v.progress.order+' · '+({submitted:'ثبت‌شده',approved:'تأییدشده',cancelled:'لغوشده',rejected:'ردشده',sales_approved:'تأیید فروش'}[v.progress.state]||v.progress.state):v.progress.next+' · '+formatDate(v.progress.due)}</p>}{managed&&supervise&&!!v.progress?.history?.length&&<details><summary>سابقهٔ ارجاع و پیگیری</summary>{v.progress.history.map((h,i)=><p key={i}>{formatDateTime(h.at)} · {h.name} · {h.notes}</p>)}</details>}{managed&&supervise&&!v.progress?.order&&<Referral eventId={event} visit={v} done={msg=>{setNotice(msg);refresh(n=>n+1)}}/>}</article>)}</>
+ :!id?<><div className="tools">{!visitId&&<button type="button" className="btn primary" disabled={busy} onClick={()=>edit()}>ثبت بازدیدکننده</button>}<button type="button" className="btn" onClick={()=>managed?onExit?.():openEvent('')}>{visitId?'بازگشت به گزارش':'نمایشگاه‌ها'}</button></div>{busy?<p>در حال دریافت…</p>:!visits.length&&!error?<p>هنوز بازدیدی ثبت نشده است.</p>:null}
+ {!visitId&&managed&&supervise&&visits.length>0&&<><label className="field">ثبت‌کنندهٔ بازدید<select value={creatorFilter} onChange={e=>setCreatorFilter(e.target.value)}><option value="">همهٔ اعضا</option>{Array.from(new Map(visits.map(v=>[v.data.creator,v.data.creatorName]))).map(([key,name])=><option key={key} value={key}>{name}</option>)}</select></label><p>{filtered.length.toLocaleString('fa-IR')} بازدید · {filtered.filter(v=>v.progress).length.toLocaleString('fa-IR')} ارجاع · {filtered.filter(v=>v.progress?.invoice).length.toLocaleString('fa-IR')} فروش فاکتورشده</p></>}
+ {filtered.map(v=><article className="flow-card" key={v.id}><strong>{v.data.person||v.data.company||'بازدید بدون نام'}</strong><p>{v.data.phoneCountry&&<>{exhibitionCountryName(v.data.phoneCountry)} · </>}{v.data.creatorName&&<>ثبت‌کنندهٔ اولیه: {v.data.creatorName} · </>}{v.data.draft?'نیاز به تکمیل':'ثبت‌شده'} · {formatDateTime(v.updated)}</p>{v.data.action&&<p>{[v.data.action,members.find(m=>m.id===v.data.assignee)?.name,v.data.due&&formatDate(v.data.due)].filter(Boolean).join(' · ')}</p>}<button type="button" className="btn" onClick={()=>edit(v)}>باز کردن بازدید</button>{managed&&v.progress?.last&&<p>آخرین پیگیری: {v.progress.last}</p>}{managed&&v.progress&&<p>کارشناس: {v.progress.owner} · {v.progress.stage} · {v.progress.order?'سفارش '+v.progress.order+' · '+({submitted:'ثبت‌شده',approved:'تأییدشده',cancelled:'لغوشده',rejected:'ردشده',sales_approved:'تأیید فروش'}[v.progress.state]||v.progress.state):v.progress.next+' · '+formatDate(v.progress.due)}</p>}{managed&&supervise&&!!v.progress?.history?.length&&<details><summary>سابقهٔ ارجاع و پیگیری</summary>{v.progress.history.map((h,i)=><p key={i}>{formatDateTime(h.at)} · {h.name} · {h.notes}</p>)}</details>}{managed&&supervise&&!v.progress?.order&&<Referral eventId={event} visit={v} done={msg=>{setNotice(msg);refresh(n=>n+1);onChanged?.()}}/>}</article>)}</>
  :<fieldset data-daily-work-visit={id} disabled={busy} style={{border:0,padding:0,minWidth:0}}><legend>{['۱ از ۳ · مشخصات فرد','۲ از ۳ · مجموعه و فعالیت','۳ از ۳ · گفت‌وگو و پیگیری'][step]}</legend><div className="formgrid">
  {step===0&&<>{phoneField}{managed&&<label className="exhibition-checkbox"><input type="checkbox" checked={presented} onChange={e=>setPresented(e.target.checked)}/> پرزنت انجام شد</label>}{previous&&<button type="button" className="btn" onClick={()=>setForm(f=>({...f,person:f.person||previous.person,city:f.city||previous.city,company:f.company||previous.company,position:f.position||('position' in previous?String(previous.position):''),specialty:f.specialty||('specialty' in previous?String(previous.specialty):'')}))}>استفاده از مشخصات {previous.person}</button>}{field('person','نام و نام خانوادگی')}{field('city','شهر')}</>}
  {step===1&&<>{field('company','نام مجموعه یا محل فعالیت')}{field('position','سمت')}{field('specialty','حوزهٔ کاری')}{field('roles','نقش در خرید')}</>}
