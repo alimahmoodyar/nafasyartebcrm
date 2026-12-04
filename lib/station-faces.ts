@@ -1,6 +1,6 @@
 import {AccessError} from './authorization';
 import {dayAt} from './duties';
-import {authenticatedStation,stationHr} from './personnel-stations';
+import {authenticatedStation,requireFaceEnrollment,stationHr} from './personnel-stations';
 import {storage} from './storage';
 
 const activeEmployee=`type='hr_employee' AND json_extract(data,'$.state')='active'
@@ -22,7 +22,8 @@ export async function stationFaces(req:Request){
 }
 
 export async function saveStationFace(req:Request,b:any){
- const actor=await stationHr(),{row:station}=await authenticatedStation(req);
+ const actor=await stationHr(),{row:station,station:settings}=await authenticatedStation(req,b);
+ requireFaceEnrollment(settings);
  const member=b.memberId,vectors=b.vectors,revision=b.revision;
  if(b.consent!==true||typeof member!=='string'||!member||member.length>220||!Number.isSafeInteger(revision)||revision<0||
   !Array.isArray(vectors)||vectors.length!==3||vectors.some(v=>!Array.isArray(v)||v.length!==128||v.some(x=>!Number.isFinite(x)||Math.abs(x)>2)||v.every(x=>x===0)))

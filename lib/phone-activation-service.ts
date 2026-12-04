@@ -14,6 +14,9 @@ import {storage} from '@/lib/storage';
 import {trainingContext} from '@/lib/training-context';
 import {agreedWarrantyMonths} from '@/lib/warranty-basis';
 import {firstWarrantyCodeIssuedAt,WARRANTY_CODE_ISSUED} from '@/lib/warranty';
+import {panelConfig} from '@/lib/sms-panel';
+import {sendWarrantyCodeSms,sendWarrantyWelcomeSms} from '@/lib/warranty-sms';
+import type {PhoneActivationSms} from '@/lib/phone-activation-contract';
 
 const failure=(message:string,status=400):never=>{throw new AccessError(message,status);};
 const json=(data:unknown)=>Response.json(data,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
@@ -178,8 +181,9 @@ export async function POST(request:Request){
   const {user,db,member}=await actor(request);
   let body:Record<string,unknown>;
   try{body=JSON.parse(new TextDecoder().decode(await boundedBody(request,6000)));}catch{failure('درخواست معتبر نیست.');}
-  if(!body!||Array.isArray(body!)||typeof body!=='object'||Object.keys(body!).some(key=>!['id','serial','snapshot','purpose','deviceCode','customer','productId','reference','confirmed','warrantyStartDay'].includes(key)))failure('درخواست معتبر نیست.');
-  const {id,purpose,confirmed,snapshot,deviceCode,productId,customer,reference,warrantyStartDay}=body!;
+  if(!body!||Array.isArray(body!)||typeof body!=='object'||Object.keys(body!).some(key=>!['id','serial','snapshot','purpose','deviceCode','customer','productId','reference','confirmed','warrantyStartDay','sendSms'].includes(key)))failure('درخواست معتبر نیست.');
+  const {id,purpose,confirmed,snapshot,deviceCode,productId,customer,reference,warrantyStartDay,sendSms}=body!;
+  if(sendSms!==undefined&&typeof sendSms!=='boolean')failure('انتخاب ارسال پیامک معتبر نیست.');
   if(!isPhoneActivationPurpose(purpose)||confirmed!==true||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))failure('انتخاب نوع عملیات و تأیید لازم است.');
   const serial=deviceSerial(body!.serial);
   let code:string;
@@ -189,13 +193,13 @@ export async function POST(request:Request){
   if(!legacyCorrection&&suppliedDay)failure('تاریخ انتخابی فقط برای اصلاح سامانه قدیم ثبت می‌شود.');
   const chosenDay=suppliedDay?parseCalendarDay(warrantyStartDay):'';
   if(suppliedDay&&(!chosenDay||chosenDay<='1900-01-01'||chosenDay>dayAt()))failure('تاریخ معتبر شروع گارانتی را انتخاب کنید. تاریخ نباید در آینده باشد.');
-  const requestData=[serial,purpose,deviceCode,productId,customer,reference];
+  const requestData=[serial,purpose,deviceCode,productId,customer,reference,...(sendSms===true?['send-warranty-sms']:[])];
   const requestKey=await digest(JSON.stringify(suppliedDay?[...requestData,chosenDay]:requestData));
   const previous=await db.prepare("SELECT actor,payload FROM inventory_operations WHERE id=? AND kind='phone_activation'").bind(id).first<{actor:string;payload:string}>();
-  const reply=(payload:{requestKey:string;actorName:string;at:string;activatedDay:string;first:boolean;corrected?:boolean})=>{
+  const reply=(payload:{requestKey:string;actorName:string;at:string;activatedDay:string;first:boolean;corrected?:boolean;sms?:PhoneActivationSms})=>{
    if(payload.requestKey!==requestKey)failure('شناسهٔ درخواست قبلاً استفاده شده است.',409);
    const {actorName,at,activatedDay,first}=payload;
-   return json({accountId:user.userId,activationCode:code!,actorName,at,activatedDay,first,corrected:payload.corrected});
+   return json({accountId:user.userId,activationCode:code!,actorName,at,activatedDay,first,corrected:payload.corrected,sms:payload.sms});
   };
   if(previous){
    if(previous.actor!==user.userId)failure('این درخواست به حساب دیگری تعلق دارد.',409);
@@ -211,11 +215,14 @@ export async function POST(request:Request){
   if(corrected&&!suppliedDay)failure('تاریخ شروع گارانتی را انتخاب کنید.');
   if(!corrected&&known.state==='review')failure('سابقهٔ این سریال نیاز به بررسی دارد. صدور کد برای این شناسنامه متوقف است.',409);
   const first=purpose==='activate'&&known.state==='new';
+  if(sendSms===true&&!first)failure('ارسال پیامک فقط هنگام فعال‌سازی اولیه در دسترس است.');
   const saveActivation=first||corrected;
   if(!saveActivation&&(customer!==undefined||productId!==undefined))failure('اطلاعات مشتری و محصول فقط برای ثبت فعال‌سازی ذخیره می‌شوند.');
   if(purpose==='board'&&!known.devicesKnown)failure('دستگاهی با این سریال در شناسنامه یا سوابق خدمات پیدا نشد.',404);
   const at=new Date().toISOString(),activatedDay=corrected?chosenDay:first?dayAt(new Date(at)):known.activatedDay;
-  const details={requestKey,actorName:user.name,at,activatedDay,first,...(corrected?{corrected}: {})};
+  const sms:PhoneActivationSms|undefined=sendSms===true?{code:'pending',welcome:'pending'}:undefined;
+  const details={requestKey,actorName:user.name,at,activatedDay,first,...(corrected?{corrected}: {}),sms};
+  let smsMobile='';
   const legacyAgencyId=known.legacy?.agencyId||'';
   const distribution=found.dist?JSON.parse(found.dist.payload):null;
   const salesAgencies=distribution?.dealerCode?(await db.prepare("SELECT id FROM flow_entities WHERE type='sales_agent' AND json_extract(data,'$.code')=? AND json_extract(data,'$.kind') IN ('representative','reseller') ORDER BY id LIMIT 2")
@@ -245,6 +252,7 @@ export async function POST(request:Request){
   }
   if(saveActivation){
    const person=customerInput(customer,corrected?found.correctionCustomer:known.customer);
+   if(sms)smsMobile=person.mobile;
    let selection:PhoneActivationProduct|null=null,months=known.months;
    if(months===null){
     const selectedId=found.productId||text(productId,200);
@@ -269,6 +277,19 @@ export async function POST(request:Request){
    const retry=await db.prepare("SELECT actor,payload FROM inventory_operations WHERE id=? AND kind='phone_activation'").bind(id).first<{actor:string;payload:string}>();
    if(retry?.actor===user.userId)return reply(JSON.parse(retry.payload));
    throw error;
+  }
+  if(sms){
+   try{
+    const config=await panelConfig();
+    await sendWarrantyCodeSms(smsMobile,code!,config);
+    sms.code='sent';
+    try{await sendWarrantyWelcomeSms(smsMobile,activatedDay,false,config);sms.welcome='sent';}
+    catch{sms.welcome='unconfirmed';}
+   }catch{sms.code='unconfirmed';sms.welcome='skipped';}
+   // The activation is already committed. A repeated request can read the
+   // outcome, but only the winning commit is allowed to contact the provider.
+   try{await db.prepare("UPDATE inventory_operations SET payload=? WHERE id=? AND kind='phone_activation' AND actor=?")
+    .bind(JSON.stringify(details),id,user.userId).run();}catch{}
   }
   return reply(details);
  }catch(error){return accessResponse(error)||jsonError('ثبت کد انجام نشد. شناسنامه را دوباره بررسی کنید.',409);}

@@ -9,7 +9,7 @@ import {ConversationAttachments} from './conversation-attachments';
 import './direct-message-reply.css';
 
 type Contact={id:string;name:string;active:boolean;positions?:string[];avatarUrl?:string|null};
-type Thread={contentVersion?:string;id:string;title:string;kind:string;recipientType:string;sender:string;senderName:string;recipientId:string;recipientName:string;isSender:boolean;state:string;updated:string;revision:number;peerReadRevision?:number;unread:boolean;lastMessage?:string;link?:unknown};
+type Thread={contentVersion?:string;id:string;title:string;kind:string;recipientType:string;sender:string;senderName:string;recipientId:string;recipientName:string;isSender:boolean;state:string;updated:string;revision:number;peerReadRevision?:number;unread:boolean;unreadCount?:number;lastMessage?:string;link?:unknown};
 type Message={messageRevision?:number;editedAt?:string;id:string;author:string;authorName?:string;created:string;body:string;mode:string;sentRevision?:number;replyTo?:InboxReplyQuote};
 type SendPayload={id:string;body:string;expectedMailbox:string;replyToMessageId?:string} & (
  {mode:'reply';threadId:string;revision:number}|{mode:'create';recipientId:string;recipientType:'person';kind:'message';priority:'normal';title:string});
@@ -38,13 +38,13 @@ function ReplyExcerpt({quote}:{quote:InboxReplyQuote}){
   <span dir="auto">{quote.excerpt}</span>
  </blockquote>;
 }
-function ContactIdentity({contact,onPhoto}:{contact:Contact;onPhoto:(contact:Contact)=>void}){
+function ContactIdentity({contact,onPhoto,unread=0}:{contact:Contact;onPhoto:(contact:Contact)=>void;unread?:number}){
  const [failed,setFailed]=useState(false);
  useEffect(()=>setFailed(false),[contact.avatarUrl]);
  const title=contact.positions?.join('، ');
  return <span className="direct-chat-identity">
   {contact.avatarUrl&&!failed?<button type="button" className="chat-avatar-trigger" aria-label={'نمایش عکس پروفایل '+contact.name} onClick={()=>onPhoto(contact)}><img src={contact.avatarUrl} alt="" loading="lazy" onError={()=>setFailed(true)}/></button>:<span className="direct-chat-avatar" aria-hidden="true">{Array.from(contact.name.trim())[0]||'؟'}</span>}
-  <span><strong>{contact.name}</strong>{title&&<small>{title}</small>}</span>
+  <span><strong><span dir="auto">{contact.name}</span>{unread>0&&<span className="direct-chat-unread" aria-hidden="true">{unread.toLocaleString('fa-IR')}</span>}</strong>{title&&<small>{title}</small>}</span>
  </span>;
 }
 export function DirectMessages({workspace='',visible=true,onVisiblePeer}:{workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void}={}){
@@ -436,8 +436,14 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   <div className={'inbox-layout direct-chat'+(contact?' has-thread':'')}>
    <aside className="inbox-list"><h3>گفت‌وگوها</h3><label className="field">جست‌وجوی نام یا نقش<input placeholder="جست‌وجوی همکار…" type="search" value={query} onChange={event=>{setQuery(event.target.value);setContactLimit(24);if(event.target.value.trim())setFullDirectory(true)}}/></label>
     {ordered.slice(0,contactLimit).map(c=>{
-     const items=grouped.get(c.id)||[],unread=items.filter(t=>t.unread).length;
-     return <div key={c.id} className={'inbox-thread '+(c.id===contactId?'selected ':'')+(unread?'unread':'')}><button data-pair-open="direct-messages:397ee31dba32" data-pair-item={JSON.stringify([c.id])} type="button" className="chat-thread-hit" aria-label={c.name} aria-pressed={c.id===contactId} onClick={()=>select(c.id)}></button><ContactIdentity contact={c} onPhoto={showProfilePhoto}/>{items[0]?.lastMessage&&<span className="direct-chat-preview">{items[0].lastMessage}</span>}{items[0]&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}{unread>0&&<small><span className="direct-chat-unread">{unread.toLocaleString('fa-IR')}</span> گفت‌وگوی خوانده‌نشده</small>}</div>;
+     const items=grouped.get(c.id)||[];
+     const unread=items.reduce((count,t)=>count+(t.unread?(t.unreadCount??1):0),0);
+     return <div key={c.id} className={'inbox-thread '+(c.id===contactId?'selected ':'')+(unread?'unread':'')}>
+      <button data-pair-open="direct-messages:397ee31dba32" data-pair-item={JSON.stringify([c.id])} type="button" className="chat-thread-hit" aria-label={unread?c.name+'، '+unread.toLocaleString('fa-IR')+' پیام خوانده‌نشده':c.name} aria-pressed={c.id===contactId} onClick={()=>select(c.id)}></button>
+      <ContactIdentity contact={c} onPhoto={showProfilePhoto} unread={unread}/>
+      {items[0]?.lastMessage&&<span className="direct-chat-preview">{items[0].lastMessage}</span>}
+      {items[0]&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}
+     </div>;
     })}
     {(ordered.length>contactLimit||moreContacts)&&<button type="button" className="btn" onClick={()=>{setFullDirectory(true);setContactLimit(n=>n+24)}}>مخاطب‌های بیشتر</button>}
     {!ordered.length&&<p>{box?'مخاطبی پیدا نشد.':'در حال دریافت مخاطب‌ها…'}</p>}

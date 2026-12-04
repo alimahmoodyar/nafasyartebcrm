@@ -215,7 +215,7 @@ export async function directInboxList(me:string,channel:'direct'|'history',avail
   const t=inboxDecode(row),d=t.data,isRecipient=d.recipientId===me;
   const state=t.ownState?JSON.parse(t.ownState):{readRevision:0,snoozeUntil:''};
   const thread=await inboxView({...t,me,isSender:d.sender===me,isRecipient,responsible:d.recipientId,canWork:isRecipient},state);
-  return {...thread,peerReadRevision:Number(t.peerReadRevision)};
+  return {...thread,unreadCount:thread.unread?Number(t.directUnread):0,peerReadRevision:Number(t.peerReadRevision)};
  }));
  return {available:threads.length>0,threads,limited:rows.length>300};
 }

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#12654f">
-<title>ایستگاه تردد | نفس‌یار طب</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css?v=154"><link rel="icon" href="/brand/hamnafas-192.png"></head>
+<title>ایستگاه تردد | نفس‌یار طب</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="style.css?v=156"><link rel="icon" href="/brand/hamnafas-192.png"></head>
 <body>
 <header><div class="topbar">
   <div class="brand"><img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب"><b>هم‌نفس</b></div>
@@ -20,9 +20,10 @@
         <small>ساعت تهران</small><div id="clock" class="clock" dir="ltr"></div>
         <div class="punch"><button id="in" class="primary" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h6v16h-6M3 12h12m-5-5 5 5-5 5"/></svg> ثبت ورود</button><button id="out" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H5v16h6m-1-8h11m-5-5 5 5-5 5"/></svg> ثبت خروج</button></div>
         <button id="listen" disabled>فعال کردن «منو ببین»</button>
-        <details><summary>شنیدن هنگام مینیمایز</summary>
+        <details><summary>شنیدن هنگام مینیمایز و مدیریت Sleep</summary>
           <p>در مرورگری که ایستگاه را با آن نصب کرده‌اید، <a href="/downloads/hamnafas-station-window.zip" download>افزونهٔ پنجرهٔ ایستگاه</a> را بگیرید و از ZIP خارج کنید. در صفحهٔ افزونه‌های Chrome یا Edge، Developer mode را فعال کنید و با Load unpacked پوشهٔ استخراج‌شده را انتخاب کنید.</p>
-          <p>پنجرهٔ نصب‌شدهٔ ایستگاه را دوباره باز کنید، «منو ببین» را فعال کنید و پنجره را مینیمایز کنید. سیستم باید بیدار و قفل آن باز باشد. با بستن برنامه یا زدن «توقف شنیدن»، میکروفن خاموش می‌شود.</p>
+          <p>پنجرهٔ نصب‌شدهٔ ایستگاه را باز کنید، «منو ببین» را فعال کنید و پنجره را مینیمایز کنید. افزونه هنگام شنیدن از Sleep خودکار جلوگیری می‌کند و نمایشگر می‌تواند خاموش شود. بعد از بیدار کردن و باز کردن قفل دستگاه، شنیدن خودکار بازیابی می‌شود.</p>
+          <p>اگر افزونه از قبل نصب است، فایل جدید را در پوشهٔ افزونه جایگزین کنید و در صفحهٔ افزونه‌های مرورگر Reload را بزنید. سپس ایستگاه را دوباره باز کنید.</p>
         </details>
       </section>
       <div id="message" class="msg" role="status">در حال آماده‌سازی ایستگاه…</div>
@@ -45,6 +46,7 @@
 <button id="install" hidden>نصب برنامه روی این سیستم</button>
 <p id="install-status" class="state" role="status"></p>
 <p id="install-help" class="state" hidden>در Chrome از منوی سه‌نقطه به «Cast, save and share» و «Install page as app» بروید. در Edge از منوی سه‌نقطه، «More tools» و «Apps» و سپس «Install this site as an app» را انتخاب کنید.</p>
+<p><a href="/downloads/hamnafas-station-device.zip" download>بستهٔ نصب ویندوز برای ایستگاه دارای قفل سخت‌افزاری</a></p>
 <p id="offline" class="state" role="status"></p><button id="offline-retry" type="button" hidden>تلاش دوباره برای دریافت فایل‌های آفلاین</button>
 </dialog>
-<script defer src="face-api.min.js"></script><script defer src="storage.js?v=154"></script><script defer src="pad/ort.wasm.min.js"></script><script defer src="liveness.js?v=154"></script><script defer src="mini-liveness.js?v=154"></script><script defer src="camera.js?v=154"></script><script type="module" src="acknowledge.js?v=154"></script><script defer src="station.js?v=154"></script></body></html>
+<script defer src="face-api.min.js"></script><script defer src="storage.js?v=156"></script><script defer src="pad/ort.wasm.min.js"></script><script defer src="liveness.js?v=156"></script><script defer src="mini-liveness.js?v=156"></script><script defer src="camera.js?v=156"></script><script type="module" src="acknowledge.js?v=156"></script><script defer src="device.js?v=156"></script><script defer src="station.js?v=156"></script></body></html>

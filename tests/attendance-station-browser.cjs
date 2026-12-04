@@ -5,6 +5,10 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const profile=fs.mkdtempSync(path.join(os.tmpdir(),'hn-face-qa-'));
 const root=path.resolve(process.argv[2]),sent=new Map();let deny=false,failSync=true,links=0;let base,audioVersion=1;const audioRequests=[];
 const setupOnly=process.argv[3]==='--setup-only',offlineAssets=process.argv[3]==='--offline-assets',firstKey='11111111-1111-4111-8111-111111111111',secondKey='22222222-2222-4222-8222-222222222222';
+let activeTestKey=firstKey;
+let faceEnrollment=true,upgradeShell=false;
+const stationFeatures=process.argv[3]==='--station-features',deviceOffline=process.argv[3]==='--device-offline';
+let testDeviceJwk;
 const firstStationId='station:'+firstKey;
 let setupFailure=setupOnly,linksAttempted=0,oldRevoked=false;
 let missingCore=offlineAssets,missingSpeech=offlineAssets,speechRequests=0;
@@ -57,20 +61,29 @@ const server=require('node:http').createServer(async(req,res)=>{
   if(route.endsWith('/link')){
    if(req.method==='GET'){
     if(oldRevoked){res.statusCode=401;return res.end(JSON.stringify({error:'connection revoked'}));}
-    return res.end(JSON.stringify({station:{id:'station:'+firstKey}}));
+    return res.end(JSON.stringify({station:{id:'station:'+activeTestKey,name:'ایستگاه یک',location:'کارخانه',mode:'both',faceModel:'standard',faceEnrollment}}));
    }
    linksAttempted++;
    if(setupFailure){setupFailure=false;res.statusCode=503;return res.end(JSON.stringify({error:'ارتباط موقتاً برقرار نشد.'}));}
-   const stationId='station:'+body.ticket.split('.')[0];links++;
-   return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both',faceModel:'standard'}}));
+   activeTestKey=body.ticket.split('.')[0];const stationId='station:'+activeTestKey;links++;
+   return res.end(JSON.stringify({token:'station-test',station:{id:stationId,name:'ایستگاه یک',location:'کارخانه',mode:'both',faceModel:'standard',faceEnrollment}}));
   }
   if(route.endsWith('/roster')){if(deny){res.statusCode=403;return res.end('{}')}if(req.method==='POST')return res.end(JSON.stringify({enrolled:body.memberId==='Alice'}));return res.end(JSON.stringify(url.searchParams.has('after')?{people:[{id:'Alice',name:'Sample A',faceRevision:sharedFaces.get('Alice')?.revision}],next:null}:{people:[{id:'Bob',name:'Sample B'}],next:'n'}))}
   if(body.memberId==='Slow')await pause(4500);
   if(failSync){res.statusCode=503;return res.end('{}')}
+  if(deviceOffline){
+   const crypto=require('node:crypto');
+   const signed=JSON.stringify(['hamnafas-tpm-punch-v1','station:'+activeTestKey,body.id,body.memberId,body.at,body.direction]);
+   if(!body.proof||!crypto.verify('sha256',Buffer.from(signed),crypto.createPublicKey({key:testDeviceJwk,format:'jwk'}),Buffer.from(body.proof,'base64'))){
+    res.statusCode=403;return res.end(JSON.stringify({error:'Fixture rejected unsigned event'}));
+   }
+  }
   if(req.headers.authorization!=='Bearer station-test')throw Error('bearer');sent.set(body.id,body);return res.end(JSON.stringify({saved:true,id:body.id,...(body.direction==='auto'?{direction:'out'}:{})}));
  }
  const f=path.join(root,decodeURIComponent(route),route==='/attendance-station/'?'index.html':'');if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end('missing')}
- res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(res);
+ res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');
+ if(upgradeShell&&(route.endsWith('/version.json')||route.endsWith('/sw.js')||route.endsWith('/station.js')||route==='/attendance-station/'))return res.end(fs.readFileSync(f,'utf8').replaceAll('156','157'));
+ fs.createReadStream(f).pipe(res);
 });
 const windowWake=process.argv[3]==='--window-wake';
 const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless','--mute-audio',...(windowWake?['--enable-unsafe-extension-debugging']:[]),'--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--disable-gpu','--remote-debugging-port=0','--remote-debugging-pipe','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
@@ -81,10 +94,10 @@ function pipeCommands(process){
   const frames=(rest+chunk).split('\0');rest=frames.pop();
   for(const frame of frames){const message=JSON.parse(frame);pending.get(message.id)?.(message);pending.delete(message.id)}
  });
- return (method,params)=>new Promise((resolve,reject)=>{
+ return (method,params,sessionId)=>new Promise((resolve,reject)=>{
   const id=++next,timer=setTimeout(()=>{pending.delete(id);reject(Error('Timeout: '+method))},15000);
   pending.set(id,message=>{clearTimeout(timer);resolve(message)});
-  process.stdio[3].write(JSON.stringify({id,method,params})+'\0');
+  process.stdio[3].write(JSON.stringify({id,method,params,sessionId})+'\0');
  });
 }
 let ws;
@@ -110,11 +123,66 @@ let ws;
   await wait("document.readyState==='complete'&&typeof installTicket!=='undefined'");
  };
  await open(firstKey);
+ if(deviceOffline){
+  await wait("ready&&shellVerified");
+  testDeviceJwk=await ev(`(async()=>{
+   window.signingKey=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',hash:'SHA-256',modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},true,['sign','verify']);
+   installation.station.deviceBound=true;installation.deviceFingerprint='original-fixture';
+   await saveConnection(installation,installation);
+   people=async()=>[{id:'Alice',name:'Alice'},{id:'Bob',name:'Bob'}];
+   window.person='Alice';camera=async()=>{};recognizePunch=async()=>person;
+   deviceProof=async parts=>{
+    if(!window.signingKey)throw Error('کلید دستگاه در دسترس نیست.');
+    const bytes=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signingKey.privateKey,new TextEncoder().encode(JSON.stringify(parts)));
+    return {fingerprint:'original-fixture',signature:btoa(String.fromCharCode(...new Uint8Array(bytes)))};
+   };
+   return crypto.subtle.exportKey('jwk',signingKey.publicKey);
+  })()`);
+  await cmd('Network.enable',{});
+  await cmd('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await wait('!navigator.onLine');
+  await ev("punch('auto')");
+  check(await ev("pending().then(events=>events.length===1&&events[0].proof&&events[0].memberId==='Alice')"),'the device creates and stores a signed punch while offline');
+  await ev("window.signingKey=null;window.person='Bob';punch('auto')");
+  check(await ev("queueCount().then(n=>n===1&&el('message').textContent.includes('کلید دستگاه'))"),'same local profile cannot record a fresh offline punch after the signing key is removed');
+  failSync=false;
+  await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+  await wait("queueCount().then(n=>navigator.onLine&&n===0)");
+  check(sent.size===1&&[...sent.values()][0].memberId==='Alice','reconnecting uploads the signed original once without the native host');
+  return;
+ }
+ if(stationFeatures){
+  await wait("ready&&shellVerified");
+  check(await ev("!el('enroll-tab').hidden"),'an enabled station displays face registration');
+  faceEnrollment=false;await ev('refreshStationSettings()');
+  check(await ev("el('enroll-tab').hidden"),'station hides face registration when administration withdraws access');
+  await ev(`people=async()=>[{id:'Alice',name:'A'},{id:'Bob',name:'B'}];
+   window.capturedPeople=[];
+   recognizePunch=async (_ticket,_people,session)=>{
+    for(const id of ['Alice','Bob'])if(!await session.stillRecent(id))return id;
+    await pause(Math.max(0,session.until-performance.now()));return null;
+   };
+   savePunch=async (ticket,_people,id,dir)=>{
+    assertCurrent(ticket);capturedPeople.push({id,dir,cameraOpen:!!stream});
+    await record(installation.station.id,id,dir);
+   };
+   punch('in',4200)`);
+  check(await ev("capturedPeople.length===2&&capturedPeople[0].id==='Alice'&&capturedPeople[0].dir==='in'&&capturedPeople[1].id==='Bob'&&capturedPeople[1].dir==='auto'&&capturedPeople.every(p=>p.cameraOpen)&&!stream"),'one camera window captures two colleagues, skips repeats and closes at the end');
+  check(await ev("(async()=>{try{await record(installation.station.id,'Alice','out');return false}catch{return true}})()"),'local cache blocks the opposite direction inside the cooldown');
+  const exact=await ev("(async()=>{const at=new Date((await lastRecordedAt('Alice'))+300000).toISOString();return !!await record(installation.station.id,'Alice','out',{at,id:crypto.randomUUID()})})()");
+  check(exact,'local cache accepts a fresh event five minutes after the last punch');
+  upgradeShell=true;
+  await open();
+  await wait("typeof stationBuild!=='undefined'&&stationBuild===157&&ready&&shellVerified");
+  check(await ev("navigator.serviceWorker.controller.scriptURL.endsWith('v=157')"),'opening the station applies the new verified app shell without relinking');
+  check(links===1,'updating the station preserves its installation');
+  return;
+ }
  if(windowWake){
   // Use only an isolated local station and a fresh browser profile.
   const callBrowser=pipeCommands(chrome);
-  async function browser(method,params){
-   const response=await callBrowser(method,params);
+  async function browser(method,params,sessionId){
+   const response=await callBrowser(method,params,sessionId);
    if(response.error)throw Error(method+': '+response.error.message);
    return response.result;
   }
@@ -148,32 +216,79 @@ let ws;
   const {windowId}=await browser('Browser.getWindowForTarget',{targetId:target.id});
   const minimize=()=>browser('Browser.setWindowBounds',{windowId,bounds:{windowState:'minimized'}});
   const state=async()=>(await browser('Browser.getWindowBounds',{windowId})).bounds.windowState;
-  // Use Chromium's virtual camera/microphone and the real offline recognizer.
-  // Inject only the recognized phrase callback, without writing a staff attendance event.
-  await ev(`window.framesHeard=0;
-   const create=AudioContext.prototype.createScriptProcessor;
-   AudioContext.prototype.createScriptProcessor=function(...args){
-    const node=create.apply(this,args);node.addEventListener('audioprocess',()=>framesHeard++);return node
+  // Keep the real microphone pipeline and offline decoder. Inject confident
+  // final results at the worker boundary, without writing attendance events.
+  await ev(`window.audioChunks=0;window.recognizers=0;
+   const getMedia=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+   navigator.mediaDevices.getUserMedia=async constraints=>{
+    const stream=await getMedia(constraints);
+    if(constraints.audio)window.wakeTrack=stream.getAudioTracks()[0];
+    return stream;
    };
+   const post=Worker.prototype.postMessage;
+   Worker.prototype.postMessage=function(message,...args){
+    if(message.action==='create'&&message.recognizerId){
+     window.speechWorker=this;window.recognizerId=message.recognizerId;recognizers++;
+    }
+    if(message.action==='audioChunk'&&message.recognizerId===window.recognizerId)audioChunks++;
+    return post.call(this,message,...args);
+   };
+   window.sendPhrase=()=>speechWorker.dispatchEvent(new MessageEvent('message',{data:{
+    event:'result',recognizerId,result:{text:'منو ببین',result:[{word:'منو',conf:1},{word:'ببین',conf:1}]}
+   }}));
    window.captures=[];
    punch=direction=>perform(async ticket=>{
+    const before=audioChunks;
     await camera(ticket);
-    captures.push({direction,visible:!document.hidden,width:video.videoWidth});
+    await pause(900);
+    captures.push({direction,visible:!document.hidden,width:video.videoWidth,audioContinued:audioChunks>before});
    });
    el('listen').click()`);
-  await wait("!!stopWake&&!busy&&framesHeard>0");
+  await wait("!!stopWake&&!busy&&audioChunks>0");
+  check(await ev("el('message').textContent.includes('Sleep خودکار تا توقف شنیدن')"),'station requests system wakefulness from the helper');
+  const {targetInfos}=await browser('Target.getTargets',{});
+  const helperWorker=targetInfos.find(info=>info.type==='service_worker'&&info.url===`chrome-extension://${extension.id}/window.js`);
+  check(!!helperWorker,'helper service worker is active');
+  const {sessionId}=await browser('Target.attachToTarget',{targetId:helperWorker.targetId,flatten:true});
+  async function listeningTabs(){
+   const {result}=await browser('Runtime.evaluate',{
+    expression:"chrome.storage.session.get('station-listening').then(data=>Object.keys(data['station-listening']||{}).length)",
+    awaitPromise:true,returnByValue:true
+   },sessionId);
+   return result.value;
+  }
+  check(await listeningTabs()===1,'power request belongs to exactly one listening station');
   await minimize();await wait('document.hidden');
-  const firstFrame=await ev('framesHeard');
-  await wait('framesHeard>'+firstFrame);
+  const firstFrame=await ev('audioChunks');
+  await wait('audioChunks>'+firstFrame);
   check(await ev('!!stopWake'),'minimizing preserves microphone input to the wake recognizer');
-  await ev('onWake()');
+  await pause(9000);
+  check(await ev('!!stopWake&&recognizers===1&&audioChunks>'+firstFrame),'idle listening stays active in a minimized window');
+  await ev('sendPhrase()');
+  await wait('document.hidden&&captures.length===1');
   check(await state()==='minimized','wake restores, captures and minimizes the same installed window');
-  check(await ev("captures.length===1&&captures[0].visible&&captures[0].width>0&&!stream&&captures[0].direction==='auto'"),'one visible capture with automatic direction');
+  check(await ev("captures[0].visible&&captures[0].width>0&&!stream&&captures[0].direction==='auto'"),'one visible capture with automatic direction');
+  check(await ev('captures[0].audioContinued'),'the decoder keeps receiving audio during capture');
+  await pause(2500);await ev('sendPhrase()');
+  await wait('document.hidden&&captures.length===2');
+  check(await state()==='minimized'&&await ev('recognizers===1'),'the next command restores and captures again without resetting the listener');
+  await ev('const realNow=Date.now.bind(Date);Date.now=()=>realNow()+12000');
+  await wait("document.hidden&&recognizers===2&&!!stopWake");
+  await ev('sendPhrase()');
+  await wait('document.hidden&&captures.length===3');
+  check(await state()==='minimized','listening recovers automatically after a simulated sleep gap while minimized');
+  await ev('wakeTrack.stop()');
+  await wait('document.hidden&&recognizers===3&&!!stopWake');
+  check(await ev("wakeTrack.readyState==='live'"),'listening reconnects when the microphone track ends');
   await browser('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});
-  await wait('!document.hidden');await ev('onWake()');
-  check(await state()!=='minimized'&&await ev('captures.length===2'),'already visible station stays open');
-  await ev('turnOffWake()');await minimize();await ev('onWake()');
-  check(await ev('captures.length===2')&&await state()==='minimized','stop listening disables background capture');
+  await wait('!document.hidden');await ev('sendPhrase()');
+  await wait('captures.length===4');
+  check(await state()!=='minimized','already visible station stays open');
+  await wait('!busy');await ev("el('listen').click()");
+  await wait("!busy&&el('message').textContent.includes('متوقف شد')");
+  await minimize();await ev('sendPhrase()');
+  check(await ev('captures.length===4&&!wakeSession')&&await state()==='minimized','stop listening disables background capture');
+  check(await listeningTabs()===0,'stopping the last listening station releases the power request');
   return;
  }
  if(offlineAssets){
@@ -198,7 +313,7 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r154').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await ev("caches.open('attendance-station-shell-r156').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -401,7 +516,7 @@ let ws;
  await ev("window.offlinePlays=0;const originalPlay=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...args){if(this.buffer)offlinePlays++;return originalPlay.apply(this,args)};stationVoice.prepare();stationVoice.announce('station:11111111-1111-4111-8111-111111111111','in')");
  check(await ev('offlinePlays')===1,'cached recorded sound plays offline after cold relaunch');
  check(await ev("loadStationPad('minifasnet-v2').then(s=>s.inputNames[0]==='face_bgr')"),'MiniFASNetV2 initializes from cache after reopening offline');
- check(await ev("caches.open('attendance-station-shell-r154').then(cache=>cache.match('./pad/anti-spoof-mn3.onnx')).then(value=>!value)"),'the new offline shell does not download the retired model');
+ check(await ev("caches.open('attendance-station-shell-r156').then(cache=>cache.match('./pad/anti-spoof-mn3.onnx')).then(value=>!value)"),'the new offline shell does not download the retired model');
  check(await ev("!navigator.onLine"),'cold offline reopening of the installed shell and recognition models');
  await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
  audioVersion=0;await ev("stationVoice.refresh(installation)");await ev("stationVoice.refresh(installation)");check(await ev("read('station','sound:station:11111111-1111-4111-8111-111111111111:in')")==null,'deleted recording removed locally on reconnect');

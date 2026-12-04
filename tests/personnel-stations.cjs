@@ -9,10 +9,17 @@ const mock={
  './authorization':{AccessError,requireAccess:async()=>({userId:user})},
  './storage':{storage:()=>db},'./firmware-storage':{},'./firmware':{sha256:async bytes=>crypto.createHash('sha256').update(new Uint8Array(bytes)).digest('hex')},
  './personnel':{hrActor:async()=>({has:role=>user==='hr'&&role==='hr'})},
+ './permissions':{storedAccessPermissions:JSON.parse},
  './duties':{dayAt:(d=new Date())=>new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'}).format(d),addDay:(day,n)=>new Date(Date.parse(day+'T12:00Z')+n*86400000).toISOString().slice(0,10)}
 };
-const file=path.join(root,'lib/personnel-stations.ts'),domain={};
-new Function('exports','require',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(domain,n=>mock[n]||require(n));
+const env={};
+function loadModule(file,overrides={}){
+ const result={};
+ new Function('exports','require',ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(result,n=>overrides[n]||mock[n]||require(n));
+ return result;
+}
+const deviceApi=loadModule('lib/station-device.ts',{'cloudflare:workers':{env}});
+const domain=loadModule('lib/personnel-stations.ts',{'./station-device':deviceApi,'./exhibition-contract':loadModule('lib/exhibition-contract.ts')});
 const req=q=>new Request('https://test.invalid/stations?'+q),seed=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),'2020','2020');
 const stationFor=async mode=>{
  const issued=await domain.createTicket({name:'station '+mode,location:'factory',mode}),linked=await domain.linkStation(issued);
@@ -51,6 +58,9 @@ const stationFor=async mode=>{
  console.log('PASS resume expired pending station, rotate existing connection after confirmation, preserve identity and original date, expose safe status and enforce revocation');
  seed('employee-a','hr_employee',{memberId:'person-a',name:'Employee',state:'active',start:'2020-01-01'});
  seed('employee-b','hr_employee',{memberId:'person-b',name:'Former',state:'disabled',start:'2020-01-01'});
+ await assert.rejects(domain.employeeRoster(req('stationId='+a.station.id)),e=>e.status===403);
+ user='employee';await assert.rejects(domain.setStationFaceEnrollment({id:a.station.id,enabled:true}),e=>e.status===403);user='hr';
+ for(const station of [a,b])await domain.setStationFaceEnrollment({id:station.station.id,enabled:true});
  const roster=await domain.employeeRoster(req('stationId='+a.station.id));assert.deepEqual(roster.people,[{id:'person-a',name:'Employee'}]);
  user='employee';await assert.rejects(domain.employeeRoster(req('stationId='+a.station.id)),e=>e.status===403);user='hr';
  const stations=await domain.listStations(req(''));assert.equal(stations.stations.length,3);assert(!JSON.stringify(stations).includes('Hash'));
@@ -116,10 +126,14 @@ const stationFor=async mode=>{
  }
  assert.equal(sql.prepare("SELECT COUNT(*) c FROM flow_entities WHERE type='hr_punch'").get().c,2);
  const both=await stationFor('both');
+ await domain.setStationFaceEnrollment({id:both.station.id,enabled:true});
  await domain.enrollMember({stationId:both.station.id,memberId:'person-a'});
  sql.prepare("UPDATE flow_entities SET created='2020-01-01T00:00:00.000Z' WHERE type='attendance_station_member'").run();
  const firstAuto=event('2024-05-20','05:00','auto');
  assert.equal((await send(both,firstAuto)).direction,'in');
+ await assert.rejects(send(both,event('2024-05-20','05:04','auto')),e=>e.status===409);
+ assert.equal((await send(both,event('2024-05-20','05:05','auto'))).direction,'out');
+ assert.equal((await send(both,event('2024-05-20','05:10','auto'))).direction,'in');
  assert.equal((await send(both,event('2024-05-20','12:00','auto'))).direction,'out');
  assert.equal((await send(both,firstAuto)).direction,'in');
  const early=event('2024-05-21','08:00','auto');
@@ -150,12 +164,56 @@ const stationFor=async mode=>{
  assert.equal((await faces.saveStationFace(faceReq(both),{...capture,revision:1,vectors:replacementVectors})).revision,2);
  await assert.rejects(faces.saveStationFace(faceReq(both),capture),e=>e.status===409);
  assert.deepEqual((await faces.stationFaces(faceReq(fixed,'member=person-a'))).vectors,replacementVectors);
+ await domain.setStationFaceEnrollment({id:both.station.id,enabled:false});
+ await assert.rejects(faces.saveStationFace(faceReq(both),{...capture,revision:2}),e=>e.status===403);
+ assert.equal((await faces.stationFaces(faceReq(both))).people[0].revision,2);
  await assert.rejects(faces.stationFaces(faceReq(a)),e=>e.status===401);
  sql.prepare("UPDATE attendance_faces SET created='2020-01-01' WHERE member_id='person-a'").run();
  assert((await send(fixed,event('2024-05-25','05:00','in'))).saved,'second station accepts a punch with shared enrollment alone');
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','disabled') WHERE id='employee-a'").run();
  assert.equal((await faces.stationFaces(faceReq(fixed))).people.length,0);
  console.log('PASS shared face, cross-station punch, active employees, replacement, revision conflict, HR authorization and duplicate rejection');
+ const {X509CertificateGenerator,BasicConstraintsExtension,KeyUsagesExtension,KeyUsageFlags,CertificatePolicyExtension}=require('@peculiar/x509');
+ const rsa={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256',modulusLength:2048,publicExponent:new Uint8Array([1,0,1])};
+ const makeKey=()=>globalThis.crypto.subtle.generateKey(rsa,true,['sign','verify']);
+ const [caKey,originalKey,copiedKey]=await Promise.all([makeKey(),makeKey(),makeKey()]);
+ const dates={notBefore:new Date(Date.now()-60000),notAfter:new Date(Date.now()+86400000)};
+ const ca=await X509CertificateGenerator.createSelfSigned({name:'CN=Attendance test CA',serialNumber:'01',keys:caKey,signingAlgorithm:rsa,...dates,extensions:[new BasicConstraintsExtension(true),new KeyUsagesExtension(KeyUsageFlags.keyCertSign)]},globalThis.crypto);
+ const issue=(policy,serialNumber,keys=originalKey)=>X509CertificateGenerator.create({subject:'CN=Attendance fixture',issuer:ca.subject,serialNumber,publicKey:keys.publicKey,signingKey:caKey.privateKey,signingAlgorithm:rsa,...dates,extensions:[new KeyUsagesExtension(KeyUsageFlags.digitalSignature),new CertificatePolicyExtension([policy])]},globalThis.crypto);
+ const [cert,weak,otherCert]=await Promise.all([issue('1.3.6.1.4.1.311.21.30','02'),issue('1.3.6.1.4.1.311.21.32','03'),issue('1.3.6.1.4.1.311.21.31','04',copiedKey)]);
+ const fingerprint=certificate=>crypto.createHash('sha256').update(Buffer.from(certificate.rawData)).digest('hex');
+ const sign=(key,parts)=>globalThis.crypto.subtle.sign(rsa,key.privateKey,Buffer.from(JSON.stringify(parts))).then(bytes=>Buffer.from(bytes).toString('base64'));
+ const proofFor=async(issued,certificate,key)=>({ticket:issued.ticket,certificate:Buffer.from(certificate.rawData).toString('base64'),proof:await sign(key,['hamnafas-tpm-link-v1',issued.ticket])});
+ const args={name:'TPM pilot',mode:'both',location:'factory',deviceFingerprint:fingerprint(cert)};
+ await assert.rejects(domain.createTicket(args),e=>e.status===503,'pilot fails closed before the issuer is configured');
+ env.ATTENDANCE_TPM_ISSUER_CERT=Buffer.from(ca.rawData).toString('base64');
+ const weakTicket=await domain.createTicket({...args,deviceFingerprint:fingerprint(weak)});
+ await assert.rejects(domain.linkStation(await proofFor(weakTicket,weak,originalKey)),e=>e.status===401);
+ const ticket=await domain.createTicket(args);
+ await assert.rejects(domain.linkStation(ticket),e=>e.status===401,'ticket alone cannot enroll a pilot station');
+ await assert.rejects(domain.linkStation(await proofFor(ticket,otherCert,copiedKey)),e=>e.status===401,'certificate must match the approved fingerprint');
+ const pilot=await domain.linkStation(await proofFor(ticket,cert,originalKey));
+ assert.equal(pilot.station.deviceBound,true);
+ await assert.rejects(authenticate(pilot),e=>e.status===401,'a copied bearer token cannot open a protected station');
+ const stationUrl='https://test.invalid/api/personnel/stations/link',requestTime=String(Date.now());
+ const signature=await sign(originalKey,['hamnafas-tpm-api-v1',pilot.station.id,'GET','/api/personnel/stations/link',requestTime,'']);
+ assert.equal((await domain.stationConnection(new Request(stationUrl,{headers:{Authorization:'Bearer '+pilot.token,'X-Hamnafas-Station-Time':requestTime,'X-Hamnafas-Station-Proof':signature}}))).station.deviceBound,true);
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','active') WHERE id='employee-a'").run();
+ const offline={id:crypto.randomUUID(),memberId:'person-a',at:new Date().toISOString(),direction:'auto'};
+ const parts=['hamnafas-tpm-punch-v1',pilot.station.id,offline.id,offline.memberId,offline.at,offline.direction];
+ const savedOffline={...offline,proof:await sign(originalKey,parts)};
+ await assert.rejects(send(pilot,offline),e=>e.status===403);
+ await assert.rejects(send(pilot,{...offline,proof:await sign(copiedKey,parts)}),e=>e.status===403);
+ await assert.rejects(send(pilot,{...savedOffline,id:crypto.randomUUID()}),e=>e.status===403,'old proof cannot authorize a new event');
+ assert.equal((await send(pilot,savedOffline)).saved,true);
+ assert.equal((await send(pilot,savedOffline)).repeated,true);
+ await domain.revokeStation({id:pilot.station.id});
+ await assert.rejects(send(pilot,savedOffline),e=>e.status===401);
+ const renewal=await domain.renewStationTicket({id:pilot.station.id,confirmed:true,deviceFingerprint:fingerprint(otherCert)});
+ const newPilot=await domain.linkStation(await proofFor(renewal,otherCert,copiedKey));
+ assert.equal(newPilot.station.id,pilot.station.id);
+ await assert.rejects(send(pilot,savedOffline),e=>e.status===401);
+ console.log('PASS attested-station protocol with synthetic certificates: initial binding, preserved offline signature, duplicate replay, copied credentials and rotation');
  console.log('PASS HR removal of active, pending and revoked stations, repeat removal and retention of punches');
  console.log('PASS station access, one-use/expired tickets, scoped roster, credential secrecy, cross-station out-of-order offline events, identity, retry/duplicate protection, payroll lock and revocation');
 })().catch(e=>{console.error(e);process.exitCode=1});

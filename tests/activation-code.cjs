@@ -487,6 +487,41 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(publicCodeRow.activatedAt,undefined,'The older public code must not inherit the later staff warranty date');
  assert.equal(combined.find(row=>row.kind==='first').channel,'staff');
 
+ await changeMode('public');
+ const paritySerial='STAFF-SMS-PARITY-PUBLIC',parityStart=sentSms.length;
+ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)")
+  .run('device:'+paritySerial,JSON.stringify({code:paritySerial,product:'phone-oxygen',warrantyMonths:24}),now);
+ assert.equal((await publicRequest({mode:'request',details:{...details,serial:paritySerial,mobile:'09351000000'}})).status,200);
+ const publicMessages=sentSms.slice(parityStart);
+ assert.equal(publicMessages.length,2);
+ sql.prepare("UPDATE app_members SET status='active' WHERE id=?").run(actors[0].userId);
+ for(const [index,staff] of actors.entries()){
+  const lookedUp=(await readPhone(staff,'STAFF-SMS-'+index)).data;
+  const optedIn=draft(lookedUp,'activate',{productId:'phone-oxygen',customer,sendSms:true});
+  const sentBefore=sentSms.length;
+  const issued=await writePhone(staff,optedIn);
+  assert.equal(issued.status,200,JSON.stringify(issued));
+  assert.deepEqual(issued.data.sms,{code:'sent',welcome:'sent'});
+  assert.deepEqual(sentSms.slice(sentBefore),publicMessages.map(message=>({...message,Mobiles:['09121234567']})));
+  assert.deepEqual((await writePhone(staff,optedIn)).data.sms,issued.data.sms);
+  assert.equal(sentSms.length,sentBefore+2,'retry cannot send customer SMS again');
+  assert.equal((await writePhone(staff,{...optedIn,sendSms:false})).status,409);
+ }
+ const optedOut=(await readPhone(actors[1],'STAFF-SMS-OFF')).data;
+ const beforeOff=sentSms.length;
+ assert.equal((await writePhone(actors[1],draft(optedOut,'activate',{productId:'phone-oxygen',customer,sendSms:false}))).data.sms,undefined);
+ assert.equal(sentSms.length,beforeOff);
+ const reissue=(await readPhone(actors[1],optedOut.device.serial)).data;
+ assert.equal((await writePhone(actors[1],draft(reissue,'activate',{sendSms:true}))).status,400);
+ const rejected=(await readPhone(actors[1],'STAFF-SMS-PROVIDER-FAILURE')).data;
+ smsAccepted=false;
+ const rejectedSms=await writePhone(actors[1],draft(rejected,'activate',{productId:'phone-oxygen',customer,sendSms:true}));
+ smsAccepted=true;
+ assert.equal(rejectedSms.status,200);
+ assert.deepEqual(rejectedSms.data.sms,{code:'unconfirmed',welcome:'skipped'});
+ assert.ok(sql.prepare('SELECT 1 FROM service_activations WHERE serial=?').get(rejected.device.serial));
+ console.log('PASS staff warranty SMS: both specialist profiles use the public messages, opt-out suppresses SMS, duplicate request sends once and provider failure preserves activation.');
+
  console.log('PASS public warranty: gate, origin, known device, pilot number, single submission, warranty before SMS, no code in response, retry, two SMS and replay.');
 
  console.log('PASS activation: 10,000 VB-compatible vectors; normalization, leading zeros, roles, account/origin, fresh permissions, rollback, reset freeze/backup contract, retry audit, isolated history and MCP scopes.');

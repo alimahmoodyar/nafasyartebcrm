@@ -69,6 +69,7 @@ export type PhoneActivationHistoryRow={
  channel?:'site'|'staff';
  legacy?:LegacyActivation;
 };
+export type PhoneActivationSms={code:'pending'|'sent'|'unconfirmed';welcome:'pending'|'sent'|'unconfirmed'|'skipped'};
 export type PhoneActivationResult = {
  activationCode:string;
  activatedDay:string;
@@ -76,6 +77,7 @@ export type PhoneActivationResult = {
  corrected?:boolean;
  actorName:string;
  at:string;
+ sms?:PhoneActivationSms;
 };
 export const phoneCustomerFields = [
  ['name','نام و نام خانوادگی مشتری'],

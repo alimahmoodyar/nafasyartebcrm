@@ -6,6 +6,7 @@ import {applyPersonnel,hrActor} from './personnel';
 import {dayAt,addDay} from './duties';
 import {eventIdPattern} from './exhibition-contract';
 import {storedAccessPermissions} from './permissions';
+import {attestStationDevice,configuredDeviceIssuer,parseDeviceFingerprint,verifyDevicePunch,verifyDeviceRequest,type DeviceBinding} from './station-device';
 
 const kind='attendance_station';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -13,8 +14,8 @@ const headers={'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
 type Row={id:string;revision:number;data:string};
 type EventAssignment={eventId:string;from:string;until?:string};
-type Station={name:string;location:string;mode:'in'|'out'|'both';state:'pending'|'active'|'revoked';ticketHash?:string;tokenHash?:string;expiresAt?:string;createdBy:string;linkedAt?:string;revokedAt?:string;revokedBy?:string;eventAssignments?:EventAssignment[]};
-const safe=(id:string,s:Station&{removedAt?:string})=>({id,name:s.name,location:s.location,mode:s.mode,state:s.state,linkedAt:s.linkedAt||null,eventId:s.eventAssignments?.findLast(item=>!item.until)?.eventId||'',...(s.removedAt?{removed:true}:{})});
+type Station={name:string;location:string;mode:'in'|'out'|'both';state:'pending'|'active'|'revoked';ticketHash?:string;tokenHash?:string;expiresAt?:string;createdBy:string;linkedAt?:string;revokedAt?:string;revokedBy?:string;removedAt?:string;eventAssignments?:EventAssignment[];device?:DeviceBinding;pendingDeviceFingerprint?:string;faceEnrollment?:boolean};
+const safe=(id:string,s:Station)=>({id,name:s.name,location:s.location,mode:s.mode,state:s.state,linkedAt:s.linkedAt||null,faceEnrollment:s.faceEnrollment===true,eventId:s.eventAssignments?.findLast(item=>!item.until)?.eventId||'',...(s.removedAt?{removed:true}:{}),...(s.device?{deviceBound:true}:{}),...(s.pendingDeviceFingerprint?{deviceSetup:true}:{})});
 const digest=(value:string)=>sha256(new TextEncoder().encode(value));
 function randomSecret(){return Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')}
 function input(value:unknown,max:number){
@@ -54,6 +55,26 @@ export async function listStations(request:Request){
  const rows=stations.results;
  return {stations:rows.slice(0,100).map(r=>safe(r.id,JSON.parse(r.data))),events:events.results,next:rows.length>100?rows[99].id:null};
 }
+export function requireFaceEnrollment(station:Station){
+ if(station.state!=='active'||station.faceEnrollment!==true)
+  return fail('ثبت و ویرایش چهره برای این ایستگاه در پنل اداری فعال نشده است.',403);
+}
+export async function setStationFaceEnrollment(body:any){
+ const actor=await stationHr(),id=input(body.id,100),enabled=body.enabled;
+ if(typeof enabled!=='boolean')return fail('وضعیت ثبت چهره معتبر نیست.');
+ const row=await stationRow(id);
+ if(!row)return fail('ایستگاه پیدا نشد.',404);
+ const data:Station=JSON.parse(row.data);
+ if(data.state==='revoked'||data.removedAt)return fail('اتصال این ایستگاه قطع شده است.',409);
+ if((data.faceEnrollment===true)===enabled)return {station:safe(id,data)};
+ const now=new Date().toISOString();
+ const [changed]=await storage().batch([
+  storage().prepare("UPDATE flow_entities SET data=json_set(data,'$.faceEnrollment',json(?)),revision=revision+1,updated=? WHERE id=? AND type=? AND revision=?").bind(JSON.stringify(enabled),now,id,kind,row.revision),
+  storage().prepare("INSERT INTO access_audit(id,actor,target,action,after,at) SELECT ?,?,?,'personnel_station_face_access',?,? WHERE changes()=1").bind(crypto.randomUUID(),actor,id,JSON.stringify({enabled}),now),
+ ]);
+ if(!changed.meta.changes)return fail('وضعیت ایستگاه تغییر کرده است. فهرست را تازه کنید.',409);
+ return {station:safe(id,{...data,faceEnrollment:enabled})};
+}
 export async function assignStationEvent(body:any){
  const who=await stationHr(),id=input(body.id,100),row=await stationRow(id);
  if(!row)return fail('ایستگاه پیدا نشد.',404);
@@ -82,9 +103,11 @@ export async function createTicket(body:any){
  if(!['in','out','both'].includes(body.mode))fail('نوع ایستگاه معتبر نیست.');
  const key=body.id===undefined?crypto.randomUUID():input(body.id,36);if(!uuid.test(key))fail('شناسه نصب معتبر نیست.');
  const id='station:'+key,secret=randomSecret(),now=new Date().toISOString(),expiresAt=new Date(Date.now()+600000).toISOString();
- const data:Station={name,location,mode:body.mode,state:'pending',expiresAt,ticketHash:await digest(secret),createdBy:actor};
+ const fingerprint=body.deviceFingerprint===undefined?undefined:parseDeviceFingerprint(body.deviceFingerprint);
+ if(fingerprint)configuredDeviceIssuer();
+ const data:Station={name,location,mode:body.mode,state:'pending',expiresAt,ticketHash:await digest(secret),createdBy:actor,pendingDeviceFingerprint:fingerprint};
  const result=await storage().prepare(`INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)
- ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated WHERE flow_entities.type=excluded.type AND json_extract(flow_entities.data,'$.state')='pending' AND json_extract(flow_entities.data,'$.createdBy')=json_extract(excluded.data,'$.createdBy')`).bind(id,kind,JSON.stringify(data),now,now).run();
+ ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated WHERE flow_entities.type=excluded.type AND json_extract(flow_entities.data,'$.state')='pending' AND json_extract(flow_entities.data,'$.device') IS NULL AND json_extract(flow_entities.data,'$.pendingDeviceFingerprint') IS json_extract(excluded.data,'$.pendingDeviceFingerprint') AND json_extract(flow_entities.data,'$.createdBy')=json_extract(excluded.data,'$.createdBy')`).bind(id,kind,JSON.stringify(data),now,now).run();
  if(!result.meta.changes)fail('این ایستگاه قبلاً متصل شده است.',409);
  return {ticket:key+'.'+secret,station:safe(id,data),expiresAt};
 }
@@ -93,11 +116,16 @@ export async function renewStationTicket(body:any){
  const id=input(body.id,100),row=await stationRow(id);
  if(!row)return fail('ایستگاه پیدا نشد.',404);
  const data:Station=JSON.parse(row.data);
- if(data.state==='revoked')return fail('اتصال این ایستگاه قطع شده است.',409);
+ const chosen=body.deviceFingerprint===undefined?undefined:parseDeviceFingerprint(body.deviceFingerprint);
+ if(data.removedAt||data.state==='revoked'&&(!data.device||!chosen||body.confirmed!==true))return fail('اتصال این ایستگاه قطع شده است.',409);
  if(data.state==='active'&&body.confirmed!==true)return fail('اتصال مجدد ایستگاه را تأیید کنید.',400);
  const secret=randomSecret(),now=new Date().toISOString(),expiresAt=new Date(Date.now()+600000).toISOString();
- const result=await storage().prepare(`UPDATE flow_entities SET data=json_set(data,'$.ticketHash',?,'$.expiresAt',?),revision=revision+1,updated=?
- WHERE id=? AND type=? AND revision=?`).bind(await digest(secret),expiresAt,now,id,kind,row.revision).run();
+ const fingerprint=chosen||data.pendingDeviceFingerprint||data.device?.fingerprint;
+ if(fingerprint)configuredDeviceIssuer();
+ if(data.state==='revoked')data.state='pending';
+ Object.assign(data,{pendingDeviceFingerprint:fingerprint,ticketHash:await digest(secret),expiresAt});
+ const result=await storage().prepare(`UPDATE flow_entities SET data=?,revision=revision+1,updated=?
+ WHERE id=? AND type=? AND revision=?`).bind(JSON.stringify(data),now,id,kind,row.revision).run();
  if(!result.meta.changes)return fail('وضعیت ایستگاه تغییر کرده است. فهرست را تازه کنید.',409);
  return {ticket:id.slice('station:'.length)+'.'+secret,station:safe(id,data),expiresAt};
 }
@@ -110,11 +138,14 @@ export async function linkStation(body:any){
  const {id,key,secret}=credential(body.ticket),row=await stationRow(id);
  const data:Station|null=row?JSON.parse(row.data):null,now=new Date().toISOString();
  if(!data||!row||data.state==='revoked'||!data.expiresAt||data.expiresAt<=now||data.ticketHash!==await digest(secret))return fail('اجازهٔ نصب منقضی یا قبلاً استفاده شده است. از فهرست ایستگاه‌ها دوباره ادامه دهید.',401);
+ const fingerprint=data.pendingDeviceFingerprint||data.device?.fingerprint;
+ if(fingerprint)data.device=await attestStationDevice(body.ticket,fingerprint,body.certificate,body.proof);
  const token=randomSecret();delete data.ticketHash;delete data.expiresAt;
+ delete data.pendingDeviceFingerprint;delete data.revokedAt;delete data.revokedBy;
  Object.assign(data,{state:'active',linkedAt:data.linkedAt||now,tokenHash:await digest(token)});
  const changed=await storage().prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=?').bind(JSON.stringify(data),now,id,kind,row.revision).run();
  if(!changed.meta.changes)fail('اجازهٔ نصب قبلاً مصرف شده است.',409);
- return {station:safe(id,data),token:key+'.'+token};
+ return {station:safe(id,data),token:key+'.'+token,...(data.device?{deviceFingerprint:data.device.fingerprint}:{})};
 }
 export async function revokeStation(body:any){
  const actor=await stationHr(),id=input(body.id,100),now=new Date().toISOString();
@@ -132,6 +163,7 @@ export async function employeeRoster(request:Request){
  await stationHr();
  const id=input(new URL(request.url).searchParams.get('stationId'),100),row=await stationRow(id);
  if(!row||JSON.parse(row.data).state!=='active')fail('ایستگاه فعال پیدا نشد.',404);
+ requireFaceEnrollment(JSON.parse(row!.data));
  const today=dayAt();
  const rows=(await storage().prepare(`SELECT id,json_extract(data,'$.memberId') memberId,json_extract(data,'$.name') name, (SELECT revision FROM attendance_faces WHERE member_id=json_extract(data,'$.memberId')) faceRevision FROM flow_entities WHERE type='hr_employee'
  AND json_extract(data,'$.state')='active' AND json_extract(data,'$.start')<=? AND coalesce(nullif(json_extract(data,'$.end'),''),?)>=?
@@ -144,7 +176,7 @@ export async function enrollMember(body:any){
  const actor=await stationHr(),stationId=input(body.stationId,100),memberId=input(body.memberId,220),id=await enrollmentId(stationId,memberId),now=new Date().toISOString(),today=dayAt();
  const db=storage(),data={stationId,memberId,enrolledAt:now,enrolledBy:actor};
  const result=await db.prepare(`INSERT INTO flow_entities(id,type,data,revision,created,updated)
- SELECT ?,'attendance_station_member',?,1,?,? WHERE EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND json_extract(data,'$.state')='active')
+ SELECT ?,'attendance_station_member',?,1,?,? WHERE EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND json_extract(data,'$.state')='active' AND json_extract(data,'$.faceEnrollment')=1)
  AND EXISTS(SELECT 1 FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.state')='active'
  AND json_extract(data,'$.start')<=? AND coalesce(nullif(json_extract(data,'$.end'),''),?)>=?)
  ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,revision=flow_entities.revision+1 WHERE flow_entities.type='attendance_station_member'`).bind(id,JSON.stringify(data),now,now,stationId,kind,memberId,today,today,today).run();
@@ -152,6 +184,9 @@ export async function enrollMember(body:any){
  return {enrolled:true};
 }
 const punchForMember="type='hr_punch' AND json_extract(data,'$.memberId')=?";
+const nearbyPunch=`SELECT 1 FROM flow_entities WHERE ${punchForMember} AND (json_extract(data,'$.at') BETWEEN ? AND ? OR json_extract(data,'$.originalAt') BETWEEN ? AND ?)
+ UNION ALL SELECT 1 FROM inventory_operations WHERE kind IN ('personnel_field_start','personnel_field_end')
+ AND json_extract(payload,'$.stationEvent.memberId')=? AND json_extract(payload,'$.stationEvent.capturedAt') BETWEEN ? AND ?`;
 const closedPeriod=`SELECT 1 FROM flow_entities p WHERE p.type='hr_period' AND json_extract(p.data,'$.state')!='draft'
  AND json_extract(p.data,'$.start')<=? AND json_extract(p.data,'$.end')>=?
  AND EXISTS(SELECT 1 FROM json_each(p.data,'$.memberIds') WHERE value=?)
@@ -181,13 +216,17 @@ async function workday(memberId:string,at:string,direction:string){
  const overnight=rule.endTime<rule.startTime&&(rule.working===true||!d.dayRules&&d.weekdays?.includes(weekday));
  return overnight&&instant<=Date.parse(calendarDay+'T'+rule.endTime+':00+03:30')?previous:calendarDay;
 }
-export async function authenticatedStation(request:Request){
+export async function authenticatedStation(request:Request,body?:unknown,punch?:{event:StationEvent;proof:unknown}){
  const auth=request.headers.get('Authorization');
  if(!auth?.startsWith('Bearer '))return fail('اتصال معتبر ایستگاه لازم است.',401);
  const cred=credential(auth.slice(7)),row=await stationRow(cred.id);
  if(!row)return fail('ایستگاه پیدا نشد.',401);
  const station:Station=JSON.parse(row.data);
  if(station.state!=='active'||station.tokenHash!==await digest(cred.secret))return fail('اتصال این ایستگاه فعال نیست.',401);
+ if(station.device){
+  if(punch)await verifyDevicePunch(station.device,row.id,punch.event,punch.proof);
+  else await verifyDeviceRequest(station.device,row.id,request,body);
+ }
  return {row,station};
 }
 export async function stationConnection(request:Request){
@@ -203,7 +242,7 @@ async function exhibitionStationReplay(db:D1Database,stationId:string,event:Stat
  return {saved:true,id:event.id,repeated:true,...(event.direction==='auto'?{direction:prior.kind==='personnel_field_start'?'in':'out'}:{})};
 }
 
-async function syncExhibitionStation(db:D1Database,row:Row,station:Station,event:StationEvent,eventId:string,eligibleFace:string,faceArgs:string[]){
+async function syncExhibitionStation(db:D1Database,row:Row,station:Station,event:StationEvent,eventId:string,eligibleFace:string,faceArgs:string[],nearbyArgs:string[]){
  const day=dayAt();
  if(dayAt(new Date(event.at))!==day)return fail('تردد ایستگاه نمایشگاه باید در همان روز به سرور برسد.',409);
  const [booth,work,member]=await Promise.all([
@@ -222,8 +261,8 @@ async function syncExhibitionStation(db:D1Database,row:Row,station:Station,event
  const guard=db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN
    EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND revision=?)
    AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='booth_event' AND revision=?)
-   AND EXISTS(${eligibleFace}) THEN guard ELSE 0 END WHERE id=?`)
-  .bind(row.id,kind,row.revision,eventId,booth.revision,...faceArgs,event.id);
+   AND EXISTS(${eligibleFace}) AND NOT EXISTS(${nearbyPunch} AND id<>?) THEN guard ELSE 0 END WHERE id=?`)
+  .bind(row.id,kind,row.revision,eventId,booth.revision,...faceArgs,...nearbyArgs,event.id,event.id);
  const body={id:event.id,confirmed:true,mode:direction==='in'?'field_start':'field_end',revision:work?.revision||0,
   ...(work?{recordId:work.id}:{eventId,eventRevision:booth.revision})};
  try{
@@ -240,8 +279,8 @@ async function syncExhibitionStation(db:D1Database,row:Row,station:Station,event
  return {saved:true,id:event.id,repeated:false,followupPending,...(event.direction==='auto'?{direction}:{})};
 }
 export async function syncPunch(request:Request,b:any){
- const {row,station}=await authenticatedStation(request),db=storage();
  const event=parseEvent(b),{id,at,memberId}=event;
+ const {row,station}=await authenticatedStation(request,undefined,{event,proof:b.proof}),db=storage();
  const automatic=event.direction==='auto';
  if(station.mode!=='both'&&station.mode!==event.direction)fail('جهت تردد برای این ایستگاه مجاز نیست.',403);
  if(!station.linkedAt||at<station.linkedAt)fail('زمان تردد پیش از اتصال ایستگاه است.',409);
@@ -260,8 +299,12 @@ export async function syncPunch(request:Request,b:any){
  const faceArgs=[membershipId,at,memberId,at];
  const membership=await db.prepare(eligibleFace).bind(...faceArgs).first();
  if(!membership)fail('ثبت چهرهٔ این فرد در زمان تردد برای این ایستگاه تأیید نشده است.',403);
+ const cooldown=5*60000-1;
+ const before=new Date(Date.parse(at)-cooldown).toISOString(),after=new Date(Date.parse(at)+cooldown).toISOString();
+ const nearbyArgs=[memberId,before,after,before,after,memberId,before,after];
+ if(await db.prepare(nearbyPunch+' LIMIT 1').bind(...nearbyArgs).first())fail('تردد دیگری برای این فرد در فاصله کمتر از پنج دقیقه ثبت شده است.',409);
  const assignment=station.eventAssignments?.findLast(item=>at>=item.from&&(!item.until||at<item.until));
- if(assignment)return syncExhibitionStation(db,row,station,event,assignment.eventId,eligibleFace,faceArgs);
+ if(assignment)return syncExhibitionStation(db,row,station,event,assignment.eventId,eligibleFace,faceArgs,nearbyArgs);
  // Match against the last punch before the original instant, including manual
  // registrations and other stations. Late uploads keep their original timestamp.
  const previousPunch=`SELECT id FROM flow_entities WHERE ${punchForMember} AND json_extract(data,'$.at')<? ORDER BY json_extract(data,'$.at') DESC,id DESC LIMIT 1`;
@@ -271,9 +314,6 @@ export async function syncPunch(request:Request,b:any){
  const direction=automatic?(prior?.direction==='in'&&prior.day===day?'out':'in'):event.direction;
  const employee=await db.prepare(`SELECT id,revision FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=? AND json_extract(data,'$.state')='active' AND json_extract(data,'$.start')<=? AND coalesce(nullif(json_extract(data,'$.end'),''),?)>=? LIMIT 2`).bind(memberId,day,day,day).all<{id:string;revision:number}>();
  if(employee.results.length!==1)fail('پروندهٔ فعال و یکتای پرسنلی برای این روز پیدا نشد.',409);
- const before=new Date(Date.parse(at)-59999).toISOString(),after=new Date(Date.parse(at)+59999).toISOString();
- const nearby=`SELECT 1 FROM flow_entities WHERE ${punchForMember} AND (json_extract(data,'$.at') BETWEEN ? AND ? OR json_extract(data,'$.originalAt') BETWEEN ? AND ?)`;
- if(await db.prepare(nearby+' LIMIT 1').bind(memberId,before,after,before,after).first())fail('تردد دیگری در فاصله کمتر از یک دقیقه ثبت شده است.',409);
  const lockArgs=[day,day,memberId,memberId];
  if(await db.prepare(closedPeriod+' LIMIT 1').bind(...lockArgs).first())fail('کارکرد این دوره بسته شده است؛ واحد اداری باید تردد را بررسی کند.',409);
  const now=new Date().toISOString(),actor=row.id,signature=JSON.stringify(event);
@@ -284,7 +324,7 @@ export async function syncPunch(request:Request,b:any){
   db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND revision=?)
    AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='hr_employee' AND revision=?)
    AND EXISTS(${eligibleFace})
-   AND NOT EXISTS(${closedPeriod}) AND NOT EXISTS(${nearby}) ${automatic?"AND coalesce(("+previousPunch+"),'')=?":''} THEN 1 ELSE 0 END WHERE id=?`).bind(row.id,kind,row.revision,employee.results[0].id,employee.results[0].revision,...faceArgs,...lockArgs,memberId,before,after,before,after,...(automatic?[memberId,at,last?.id||'']:[]),id),
+   AND NOT EXISTS(${closedPeriod}) AND NOT EXISTS(${nearbyPunch}) ${automatic?"AND coalesce(("+previousPunch+"),'')=?":''} THEN 1 ELSE 0 END WHERE id=?`).bind(row.id,kind,row.revision,employee.results[0].id,employee.results[0].revision,...faceArgs,...lockArgs,...nearbyArgs,...(automatic?[memberId,at,last?.id||'']:[]),id),
   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'hr_punch',?,1,?,?)").bind(id,JSON.stringify(data),now,now),
   db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(id,actor,id,'personnel_station_punch',JSON.stringify({memberId,day,at,direction}),now)
  ])}catch(e){

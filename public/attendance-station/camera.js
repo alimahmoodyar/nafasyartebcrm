@@ -120,8 +120,8 @@
     if(!ranked.length||ranked[0].d>.48||(ranked[1]&&ranked[1].d-ranked[0].d<.07))throw new FaceFrameError('چهره با نمونه‌های این ایستگاه تطبیق مطمئن ندارد. مستقیم به دوربین نگاه کنید.');
     return ranked[0].id;
   }
-  async function recognizePunch(ticket,registered){
-    let deadline=performance.now()+15000,candidate=null,lastFrame,checking=false,preferEnhanced=false;
+  async function recognizePunch(ticket,registered,session){
+    let deadline=session?.until??performance.now()+15000,candidate=null,lastFrame,checking=false,preferEnhanced=false;
     const recent=[];
     let guide='به دوربین نگاه کنید.';
     say(guide);
@@ -135,11 +135,14 @@
           const image=frame(),face=await faceObservation(image,preferEnhanced);
           preferEnhanced=face.enhanced;
           const id=identify(face.descriptor,registered);
+          if(session&&await session.stillRecent(id)){
+            throw new FaceFrameError('تردد این فرد در پنج دقیقهٔ اخیر ثبت شده است. نفر بعدی مقابل دوربین بایستد.');
+          }
           assertCurrent(ticket);
           say('در حال بررسی زنده‌بودن چهره؛ به دوربین نگاه کنید.');
           const result=await assessMiniFasNet(image,face.detection.box);
           assertCurrent(ticket);
-          if(!checking){checking=true;deadline=performance.now()+25000;}
+          if(!checking){checking=true;if(!session)deadline=performance.now()+25000;}
           if(id!==candidate)recent.length=0;
           candidate=id;
           recent.push(result);
@@ -156,5 +159,6 @@
       await pause(160);
     }
     assertCurrent(ticket);
+    if(session)return null;
     fail('ترددی ثبت نشد. '+(candidate?'چهره شناسایی شد اما زنده‌بودن آن تأیید نشد. روبه‌روی نور بایستید و دوباره تلاش کنید.':guide));
   }

@@ -2,7 +2,7 @@ import {rate} from './sms-rate';
 import {env} from 'cloudflare:workers';
 import {generateActivationCode,normalizeActivationInput} from './activation-code';
 import {panelConfig,validLine,warrantyAccess,type PanelConfig} from './sms-panel';
-import {sendNafasyarSms} from './asset-sms';
+import {sendWarrantyCodeSms,sendWarrantyWelcomeSms} from './warranty-sms';
 import {AccessError} from './authorization';
 import {normalizeSerial} from './distribution';
 import {dayAt} from './duties';
@@ -17,7 +17,6 @@ const settings=()=>env as typeof env & {PUBLIC_WARRANTY_ACTIVATION?:string;PUBLI
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status);};
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');
 const contactSupport=()=>fail('این دستگاه برای فعال‌سازی اینترنتی آماده نیست. با پشتیبانی نفس‌یار تماس بگیرید.',409);
-const localizedDate=new Intl.DateTimeFormat('fa-IR-u-ca-persian',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tehran'});
 
 function ready(config:PanelConfig){
  const {mode,pilotMobile}=warrantyAccess(config);
@@ -103,14 +102,14 @@ async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:strin
  };
  if(issuance.codeStatus!=='sent'){
   try{
-   await sendNafasyarSms(mobile,`نفس‌یار طب\nکد فعال‌سازی: ${code}\nکد را روی دستگاه وارد کنید.`,config,undefined,'warranty_activation');
+   await sendWarrantyCodeSms(mobile,code,config);
    issuance.codeStatus='sent';
   }catch{issuance.codeStatus='unconfirmed';}
   await update();
  }
  if(issuance.codeStatus==='sent'&&issuance.welcomeStatus!=='sent'){
   try{
-   await sendNafasyarSms(mobile,issuance.legacyCodeOnly?'نفس‌یار طب\nدرخواست فعال‌سازی دستگاه شما در هم‌نفس ثبت شد.':'به خانوادهٔ نفس‌یار خوش آمدید!\nشروع گارانتی دستگاه: '+localizedDate.format(new Date(issuance.activatedDay+'T12:00:00Z')),config,undefined,'warranty_welcome');
+   await sendWarrantyWelcomeSms(mobile,issuance.activatedDay,!!issuance.legacyCodeOnly,config);
    issuance.welcomeStatus='sent';
   }catch{issuance.welcomeStatus='unconfirmed';}
  }

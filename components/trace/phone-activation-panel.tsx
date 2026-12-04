@@ -55,6 +55,7 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
  const [lookupError,setLookupError]=useState(''),[catalogError,setCatalogError]=useState('');
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[stale,setStale]=useState(false);
  const [result,setResult]=useState<PhoneActivationResult|null>(null),[copied,setCopied]=useState(false);
+ const [sendSms,setSendSms]=useState(false);
  const [lookupRevision,setLookupRevision]=useState(0);
  const pending=useRef<{key:string;id:string}|null>(null),lock=useRef(false);
  const activeLookup=useRef<AbortController|null>(null);
@@ -117,7 +118,7 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
  function resetLookup(){
   activeLookup.current?.abort();
   setFound(null);setLookupError('');setStale(false);
-  setCustomer({});setWarrantyStartDay('');setQuery('');setProductId('');setProducts(null);setCatalogError('');
+  setCustomer({});setSendSms(false);setWarrantyStartDay('');setQuery('');setProductId('');setProducts(null);setCatalogError('');
   resetResult();
  }
 
@@ -132,7 +133,7 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
   if(!lookup||!canSubmit||!!codeError||result||lock.current)return;
   lock.current=true;setBusy(true);resetResult();
   try{
-   const draft={serial:lookup.device.serial,purpose,deviceCode:code,snapshot:lookup.snapshot,...(showActivationForm?{customer,productId}:{}),...(canCorrect?{warrantyStartDay}:{})};
+   const draft={serial:lookup.device.serial,purpose,deviceCode:code,snapshot:lookup.snapshot,...(showActivationForm?{customer,productId}:{}),...(canCorrect?{warrantyStartDay}:{}),...(first&&sendSms?{sendSms:true}:{})};
    const key=JSON.stringify(draft);
    if(pending.current?.key!==key)pending.current={key,id:activationRequestId()};
    const issued=await request<PhoneActivationResult>(accountId,'',{method:'POST',body:JSON.stringify({...draft,confirmed:true,id:pending.current.id})});
@@ -229,6 +230,10 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
        </label>;
       })}
      </div>
+     {first&&<label className="phone-activation-sms">
+      <input type="checkbox" checked={sendSms} onChange={event=>setSendSms(event.target.checked)}/>
+      ارسال پیامک کد فعال‌سازی و خوش‌آمدگویی به مشتری
+     </label>}
      {months!==undefined&&<p>{months?'مدت گارانتی '+months.toLocaleString('fa-IR')+' ماه':'بدون گارانتی'}</p>}
      {correction?<SolarDate label="تاریخ شروع گارانتی" value={warrantyStartDay} onChange={setWarrantyStartDay}/>
       :lookup&&<p>شروع گارانتی پس از صدور {formatDate(lookup.today)}</p>}
@@ -250,6 +255,9 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
     <h3>کد پنج‌رقمی</h3>
     <p>ثبت‌کننده {result.actorName} · {formatDateTime(result.at)}</p>
     {(result.first||result.corrected||reissue)&&<p>شروع گارانتی {formatDate(result.activatedDay)}</p>}
+    {result.sms&&<p>{result.sms.code==='pending'?'فعال‌سازی ثبت شد. نتیجهٔ ارسال پیامک هنوز مشخص نیست.':
+      result.sms.code!=='sent'?'فعال‌سازی ثبت شد. پنل پیامک ارسال کد را تأیید نکرد.':
+      result.sms.welcome==='sent'?'پنل، ارسال پیامک کد و خوش‌آمدگویی را تأیید کرد.':'پنل، ارسال کد را تأیید کرد. وضعیت پیامک خوش‌آمدگویی نامشخص است.'}</p>}
    </div>
    <strong dir="ltr">{result.activationCode}</strong>
    <button type="button" className="btn" onClick={async()=>{

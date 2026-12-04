@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "name": "پنجرهٔ ایستگاه هم‌نفس",
-  "version": "1.0.1",
+  "version": "1.2.0",
   "permissions": [
-    "storage"
+    "storage",
+    "power",
+    "nativeMessaging"
   ],
   "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEM39iBYrIfPScPnhhcH8BbiwY8fPqw2utU764liCgE+S8FozhuX64pOsQ7cdlQZ9nmTKk6vZ5yxIPe4Yzm4XDeA==",
   "externally_connectable": {

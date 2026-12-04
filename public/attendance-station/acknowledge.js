@@ -12,7 +12,8 @@ async function refreshDirection(installation,direction){
  const key=soundKey(installation.station.id,direction),old=await read('station',key);
  const headers={Authorization:'Bearer '+installation.token};
  if(old?.etag)headers['If-None-Match']=old.etag;
- const response=await fetch('/api/personnel/stations/audio/sound?kind='+direction,{headers,credentials:'same-origin',mode:'same-origin',cache:'no-store'});
+ const url='/api/personnel/stations/audio/sound?kind='+direction;
+ const response=await fetch(url,{headers:await stationDeviceHeaders(installation,url,{headers}),credentials:'same-origin',mode:'same-origin',cache:'no-store'});
  if(response.status===304)return;
  if(response.status===204){
   if(old)await transaction(['station'],'readwrite',tx=>tx.objectStore('station').delete(key));
@@ -27,7 +28,8 @@ async function refreshList(installation,direction){
  const key=soundKey(installation.station.id,direction)+':list';
  const options={headers:{Authorization:'Bearer '+installation.token},credentials:'same-origin',cache:'no-store'};
  const url='/api/personnel/stations/audio/sound?kind='+direction;
- const response=await fetch(url+'&list=1',options);
+ const fetchSound=async path=>fetch(path,{...options,headers:await stationDeviceHeaders(installation,path,options)});
+ const response=await fetchSound(url+'&list=1');
  if(!response.ok)throw Error('دریافت فهرست صداها انجام نشد.');
  const list=await response.json(),old=await read('station',key)||[];
  if(list.length===old.length&&list.every((item,i)=>item.id===old[i].id&&item.hash===old[i].hash))return;
@@ -35,7 +37,7 @@ async function refreshList(installation,direction){
  for(const item of list){
   const cached=old.find(clip=>clip.id===item.id&&clip.hash===item.hash);
   if(cached){clips.push(cached);continue}
-  const download=await fetch(url+'&id='+encodeURIComponent(item.id),options);
+  const download=await fetchSound(url+'&id='+encodeURIComponent(item.id));
   if(download.status!==200||download.headers.get('etag')!=='"'+item.hash+'"')throw Error('دریافت فایل صدا انجام نشد.');
   clips.push({id:item.id,hash:item.hash,blob:await download.blob()});
  }

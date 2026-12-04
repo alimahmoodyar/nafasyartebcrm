@@ -4,13 +4,14 @@ import {useEffect,useRef,useState} from 'react';
 import {StationSounds} from './station-sounds';
 
 type Mode='in'|'out'|'both';
-type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode;removed?:boolean;eventId?:string};
+type Station={id:string;name:string;location:string;state:'active'|'pending'|'revoked';mode:Mode;removed?:boolean;eventId?:string;deviceBound?:boolean;deviceSetup?:boolean;faceEnrollment?:boolean};
 type StationEvent={id:string;name:string};
 type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
-const stationPage='/attendance-station/index.html?v=154';
-const stationWorker='/attendance-station/sw.js?v=154';
+const stationBuild=156;
+const stationPage='/attendance-station/index.html?v='+stationBuild;
+const stationWorker='/attendance-station/sw.js?v='+stationBuild;
 const storageError='این مرورگر به فضای ذخیرهٔ ایستگاه دسترسی ندارد. تنظیمات مرورگر را بررسی کنید.';
 
 async function request<T>(url:string,method='GET',payload?:unknown):Promise<T>{
@@ -149,10 +150,12 @@ export function AttendanceStations({back}:{back:()=>void}){
    window.location.assign(stationPage);
   });
  }
- function install(station?:Station){
+ function install(station?:Station,deviceFingerprint?:string){
   return run(async()=>{
    const {connected,state}=await checkBrowser();
    if(connected?.removing)throw Error('ابتدا حذف ایستگاه قبلی را کامل کنید.');
+   if(connected?.id===station?.id&&connected?.pending&&deviceFingerprint)
+    throw Error('پیش از تغییر قفل سخت‌افزاری، ترددهای این ایستگاه را همگام‌سازی کنید.');
    if(connected&&connected.id!==station?.id){
     if(state!=='revoked')throw Error('این مرورگر به «'+connected.name+'» متصل است. برای ایستگاه دیگر از یک نمایهٔ مرورگر دیگر استفاده کنید.');
     if(connected.pending)throw Error('ترددهای ارسال‌نشدهٔ «'+connected.name+'» باید پیش از نصب ایستگاه دیگر با واحد اداری بررسی شوند.');
@@ -165,27 +168,31 @@ export function AttendanceStations({back}:{back:()=>void}){
    }
    setPreparing('بررسی صفحه و فایل راه‌اندازی ایستگاه');
    if(!navigator.serviceWorker)throw Error('سرویس آفلاین در این مرورگر در دسترس نیست. هم‌نفس را با HTTPS در Chrome یا Edge باز کنید.');
-   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r154'],['station.js','const stationBuild=154;']]){
-    const path='/attendance-station/'+file+'?v=154';
+   for(const [file,marker] of [['index.html','id="setup-files"'],['sw.js','attendance-station-shell-r'+stationBuild],['station.js','const stationBuild='+stationBuild+';']]){
+    const path='/attendance-station/'+file+'?v='+stationBuild;
     try{
      const response=await fetch(path,{cache:'no-store',signal:AbortSignal.timeout(20000)});
      if(!response.ok)throw Error('HTTP '+response.status);
      if(file==='sw.js'&&(response.redirected||!/(java|ecma)script/i.test(response.headers.get('Content-Type')||'')))throw Error('سرور باید فایل جاوااسکریپت را مستقیم برگرداند.');
-     if(!(await response.text()).includes(marker))throw Error('فایل نسخهٔ ۱۵۴ دریافت نشد. مسئول فنی فایل‌های نصب و حافظهٔ موقت سرور را بررسی کند.');
+     if(!(await response.text()).includes(marker))throw Error('فایل نسخهٔ '+stationBuild.toLocaleString('fa-IR')+' دریافت نشد. مسئول فنی فایل‌های نصب و حافظهٔ موقت سرور را بررسی کند.');
     }catch(e){throw Error('بررسی فایل نصب ناموفق بود · '+path+' · '+(e as Error).message)}
    }
    setPreparing('به‌روزرسانی نسخهٔ قبلی ایستگاه');await updateStationShell(setPreparing);
    setPreparing('دریافت مجوز اتصال از واحد اداری');
-   let payload:{ticket:string};
+   let payload:{ticket:string;station:Station};
    if(station){
-    payload=await request(endpoint,'PATCH',{id:station.id,confirmed:station.state==='active'});
+    payload=await request(endpoint,'PATCH',{id:station.id,confirmed:station.state!=='pending',...(deviceFingerprint?{deviceFingerprint}:{})});
    }else{
     const id=draft.current||=crypto.randomUUID();
-    payload=await request(endpoint,'POST',{id,name:name.trim(),location:location.trim(),mode});
+    payload=await request(endpoint,'POST',{id,name:name.trim(),location:location.trim(),mode,...(deviceFingerprint?{deviceFingerprint}:{})});
     draft.current='';
    }
-   window.location.assign(stationPage+'#ticket='+encodeURIComponent(payload.ticket));
+   window.location.assign(stationPage+'#'+new URLSearchParams({ticket:payload.ticket,...(payload.station.deviceSetup?{device:'1'}:{})}));
   });
+ }
+ function installWithDevice(station?:Station){
+  const fingerprint=window.prompt('اثر انگشت SHA-256 گواهی TPM دستگاه را از خروجی برنامهٔ نصب وارد کنید.');
+  if(fingerprint?.trim())void install(station,fingerprint.trim());
  }
  function revoke(station:Station){
   const question=station.state==='pending'?'نصب نیمه‌تمام ایستگاه «'+station.name+'» لغو شود؟':'اتصال ایستگاه «'+station.name+'» قطع شود؟ پیش از قطع، ترددهای ذخیره‌شده را ارسال کنید.';
@@ -226,6 +233,7 @@ export function AttendanceStations({back}:{back:()=>void}){
    <label className="field">محل نصب<input required maxLength={100} value={location} onChange={e=>setLocation(e.target.value)}/></label>
    <label className="field">نوع تردد<select value={mode} onChange={e=>setMode(e.target.value as Mode)}>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
    <button className="btn primary" disabled={busy||!canInstall||!name.trim()||!location.trim()}>نصب و اتصال روی این سیستم</button>
+   <button type="button" className="btn" disabled={busy||!canInstall||!name.trim()||!location.trim()} onClick={()=>installWithDevice()}>نصب با قفل سخت‌افزاری</button>
    <p className="subtle">پس از اتصال، گزینهٔ «نصب برنامه روی این سیستم» در صفحهٔ ایستگاه در دسترس است.</p>
   </form>
   {preparing&&<p role="status">{preparing}…</p>}
@@ -234,7 +242,14 @@ export function AttendanceStations({back}:{back:()=>void}){
   <h3>ایستگاه‌های شرکت</h3>
   {stations.map(station=><article className="flow-card" key={station.id}>
    <strong>{station.name}</strong>
+   {station.state!=='revoked'&&<label style={{display:'inline-flex',gap:6,marginInlineStart:12,alignItems:'center'}}>
+    <input type="checkbox" checked={station.faceEnrollment===true} disabled={busy} onChange={e=>{
+     const enabled=e.target.checked;
+     void run(async()=>{await request(endpoint,'PATCH',{action:'face_enrollment',id:station.id,enabled});await list()});
+    }}/> ثبت و ویرایش چهره
+   </label>}
    <p>{station.location} · {labels[station.mode]} · {station.state==='active'?'متصل':station.state==='pending'?'در انتظار اتصال':'قطع‌شده'}</p>
+   {(station.deviceBound||station.deviceSetup)&&<p>{station.deviceSetup?'در انتظار تأیید سخت‌افزار':'دارای قفل سخت‌افزاری'}</p>}
    {station.eventId&&<p>نمایشگاه · {events.find(event=>event.id===station.eventId)?.name||'رویداد قبلی'}</p>}
    {station.state==='active'&&eventStation===station.id&&<form className="tools" onSubmit={e=>{e.preventDefault();void run(async()=>{
     await request(endpoint,'PATCH',{action:'event_assignment',id:station.id,eventId});
@@ -252,6 +267,7 @@ export function AttendanceStations({back}:{back:()=>void}){
     {station.state==='active'&&eventStation!==station.id&&(events.length>0||!!station.eventId)&&<button type="button" className="btn" disabled={busy} onClick={()=>{setEventStation(station.id);setEventId(station.eventId||'')}}>اختصاص به نمایشگاه</button>}
     <button className="btn" disabled={busy} onClick={()=>void remove(station)}>حذف ایستگاه</button>
     {station.state==='active'&&local?.id===station.id&&<button type="button" className="btn" disabled={busy} onClick={()=>void openStation()}>باز کردن ایستگاه</button>}
+    {(!station.removed&&(station.state!=='revoked'||station.deviceBound))&&<button type="button" className="btn" disabled={busy||!(canInstall||local?.id===station.id)} onClick={()=>installWithDevice(station)}>{station.deviceBound?'جایگزینی دستگاه ایستگاه':'اتصال با قفل سخت‌افزاری'}</button>}
     {station.state!=='revoked'&&<>
      <button className="btn primary" disabled={busy||!(canInstall||local?.id===station.id)} onClick={()=>void install(station)}>{station.state==='pending'?'ادامهٔ نصب روی این سیستم':'اتصال مجدد روی این سیستم'}</button>
      <button className="btn" disabled={busy} onClick={()=>void revoke(station)}>{station.state==='pending'?'لغو نصب':'قطع اتصال'}</button>

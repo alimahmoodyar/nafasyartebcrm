@@ -63,19 +63,31 @@ function withStation(tx,id,abort,action){
  const connection=tx.objectStore('station').get('connection');
  connection.onsuccess=()=>{
   if(connection.result?.station?.id!==id)return abort('ایستگاه این مرورگر تغییر کرده است. صفحه را دوباره باز کنید.');
-  action();
+  action(connection.result);
  };
 }
-function record(stationId,memberId,direction){
+const stationCooldown=5*60*1000;
+function lastRecordedAt(memberId){
+ return transaction(['events'],'readonly',(tx,set)=>{
+  const range=IDBKeyRange.bound([memberId,''],[memberId,'\uffff']);
+  const request=tx.objectStore('events').index('member').openCursor(range,'prev');
+  request.onsuccess=()=>set(request.result?Date.parse(request.result.value.at):-Infinity);
+ });
+}
+function record(stationId,memberId,direction,prepared){
  return transaction(['station','events'],'readwrite',(tx,set,abort)=>{
-  const events=tx.objectStore('events'),at=new Date().toISOString(),range=IDBKeyRange.bound([memberId,''],[memberId,'\uffff']);
+  const events=tx.objectStore('events'),at=prepared?.at||new Date().toISOString(),range=IDBKeyRange.bound([memberId,''],[memberId,'\uffff']);
   const previous=events.index('member').openCursor(range,'prev');
   previous.onsuccess=()=>{
    const last=previous.result?.value;
-   if(last&&Date.parse(at)-Date.parse(last.at)<60000)return abort('تردد نزدیک به هم قبلاً روی این ایستگاه ثبت شده است.');
+   if(last&&Date.parse(at)-Date.parse(last.at)<stationCooldown)return abort('تردد این فرد در پنج دقیقهٔ اخیر روی این ایستگاه ثبت شده است.');
    const automatic=direction==='auto';
-   const event={id:crypto.randomUUID(),at,memberId,direction,...(automatic?{automatic:true}:{}),state:'pending'};
-   withStation(tx,stationId,abort,()=>{events.add(event);set(event)});
+   const event={id:prepared?.id||crypto.randomUUID(),at,memberId,direction,...(prepared?.proof?{proof:prepared.proof}:{}),...(automatic?{automatic:true}:{}),state:'pending'};
+   withStation(tx,stationId,abort,current=>{
+    if(current.station.deviceBound&&(!event.proof||current.deviceFingerprint!==prepared?.deviceFingerprint))
+     return abort('امضای سخت‌افزاری برای اتصال فعلی ایستگاه لازم است.');
+    events.add(event);set(event);
+   });
   };
  });
 }
@@ -110,7 +122,7 @@ async function flushQueue(send){
     const {id,memberId,at,direction}=event;
     if(held.has(memberId))continue;
     try{
-     const result=await send({id,memberId,at,direction:event.automatic?'auto':direction});
+     const result=await send({id,memberId,at,direction:event.automatic?'auto':direction,...(event.proof?{proof:event.proof}:{})});
      if(result.saved!==true||result.id!==id){throw new Error('ثبت تردد در سرور تأیید نشد.')};
      if(event.automatic&&!['in','out'].includes(result.direction))throw new Error('سرور نوع تردد خودکار را تأیید نکرد.');
      await acknowledge(id,result.direction);

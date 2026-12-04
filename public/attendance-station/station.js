@@ -1,6 +1,29 @@
 'use strict';
-const stationBuild=154;
+const stationBuild=156;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
+async function checkStationUpdate(){
+ if(installTicket||!navigator.onLine||!navigator.serviceWorker)return;
+ try{
+  const response=await fetch('./version.json',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+  if(!response.ok)return;
+  const {build}=await response.json();
+  if(!Number.isSafeInteger(build)||build<=stationBuild)return;
+  const expected=new URL('./sw.js?v='+build,location.href).href;
+  await navigator.serviceWorker.register(expected,{updateViaCache:'none'});
+  await new Promise(resolve=>{
+   const check=()=>{
+    if(navigator.serviceWorker.controller?.scriptURL===expected)finish(true);
+   };
+   const timer=setTimeout(()=>finish(false),120000);
+   function finish(ready){
+    clearTimeout(timer);navigator.serviceWorker.removeEventListener('controllerchange',check);resolve(ready);
+   }
+   navigator.serviceWorker.addEventListener('controllerchange',check);check();
+  }).then(active=>{
+   if(active&&!busy&&!wakeSession&&view==='station')location.replace('./index.html?v='+build);
+  });
+ }catch{}
+}
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
 el('tech').addEventListener('close',()=>el('show-tech').focus());
@@ -9,12 +32,14 @@ const dateLabel=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',weekday:
 const poses=['روبه‌رو','کمی به راست','کمی به چپ'],video=el('live');
 const time=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const stationCameraWindow=120000;
 let installation,ready=false,view='station',stream=null,job=0,busy=false,samples=[],roster=[],syncing=false,stopWake,installPrompt;
 const say=(message,error=false)=>{el('message').textContent=message;el('message').classList.toggle('error',error)};
 function draw(){
  const enrolling=view==='enroll',mode=installation?.station.mode;
  el('station').hidden=enrolling;el('enroll').hidden=!enrolling;el('title').textContent=enrolling?'ثبت چهره پرسنل':'ایستگاه تردد';
  for(const key of ['enroll','station']){el(key+'-tab').classList.toggle('on',key===view);el(key+'-tab').setAttribute('aria-pressed',String(key===view));el(key+'-tab').disabled=!ready}
+ el('enroll-tab').hidden=installation?.station.faceEnrollment!==true;
  el('in').hidden=mode==='out';el('out').hidden=mode==='in';
  for(const key of ['in','out','listen'])el(key).disabled=!ready||busy;
  el('capture').disabled=!ready||busy||!el('consent').checked||!el('name').value;
@@ -31,20 +56,29 @@ async function perform(action){
  try{await action(ticket)}catch(e){if(ticket===job)say(({NotAllowedError:'اجازه استفاده از دوربین یا میکروفن را در مرورگر بدهید.',NotFoundError:'دوربین یا میکروفن در دسترس نیست.'})[e.name]||e.message,true)}
  finally{if(ticket===job){busy=false;if(view==='station')stopCamera();draw()}}
 }
-async function api(path,options={}){
- const response=await fetch('/api/personnel/stations/'+path,{cache:'no-store',...options});
+async function api(path,options={},connection=installation){
+ const url='/api/personnel/stations/'+path;
+ const response=await fetch(url,{cache:'no-store',...options,headers:await stationDeviceHeaders(connection,url,options)});
  const result=await response.json().catch(()=>null);
  if(!response.ok||!result||result.error){const error=new Error(result?.error||'پاسخ معتبر از هم‌نفس دریافت نشد.');error.status=response.status;throw error;}
  return result;
 }
-const installTicket=new URLSearchParams(location.hash.slice(1)).get('ticket');
+const installParams=new URLSearchParams(location.hash.slice(1)),installTicket=installParams.get('ticket');
 if(installTicket)history.replaceState(null,'',location.pathname);
 async function link(ticket){
  const current=await read('station','connection');
  if(!ticket){
   if(!current)fail('از پروفایل اداری، ایستگاه را انتخاب و نصب را ادامه دهید.');
+  if(current.station.deviceBound){
+   if(!current.deviceFingerprint)fail('اتصال ایستگاه را از پروفایل اداری به‌روز کنید.');
+   await stationDeviceProof(current);
+  }
   if(navigator.onLine){
-   try{await api('link',{credentials:'same-origin',mode:'same-origin',headers:{Authorization:'Bearer '+current.token}})}
+   try{const result=await api('link',{credentials:'same-origin',mode:'same-origin',headers:{Authorization:'Bearer '+current.token}},current);
+    if(result.station){
+     const updated={...current,station:result.station};
+     await saveConnection(current,updated);return updated;
+    }}
    catch(e){if(e.status===401)fail('اتصال این مرورگر معتبر نیست. از فهرست ایستگاه‌های اداری، اتصال مجدد را بزنید.')}
   }
   return current;
@@ -55,7 +89,8 @@ async function link(ticket){
   if(!response.ok||result?.station?.state!=='revoked')fail('این مرورگر به «'+current.station.name+'» متصل است. برای ایستگاه دیگر از نمایهٔ دیگری استفاده کنید.');
   if(await queueCount())fail('ترددهای ارسال‌نشدهٔ ایستگاه قبلی باید با واحد اداری بررسی شوند.');
  }
- const result=await api('link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket})});
+ const device=installParams.get('device')==='1'?await deviceProof(['hamnafas-tpm-link-v1',ticket]):null;
+ const result=await api('link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket,...(device?{certificate:device.certificate,proof:device.signature}:{})})});
  if(!result.station?.id||!result.token)fail('اتصال کامل نشد.');
  await saveConnection(current,result);
  return result;
@@ -83,6 +118,7 @@ function filterRoster(){
 el('face-search').oninput=filterRoster;
 async function enrollment(){
  await perform(async ticket=>{
+  if(installation.station.faceEnrollment!==true)fail('ثبت و ویرایش چهره برای این ایستگاه غیرفعال است.');
   const [staff,local]=await Promise.all([loadRoster(),people()]);assertCurrent(ticket);
   const localIds=new Set(local.map(p=>p.id));roster=staff.map(p=>({...p,hasFace:!!p.faceRevision||localIds.has(p.id)}));
   el('name').value='';el('face-search').value='';filterRoster();
@@ -134,14 +170,16 @@ async function sendPending(){
   if(e.status===401){ready=false;cancel();void turnOffWake();draw();say('اعتبار اتصال تغییر کرده است. صفحه را دوباره باز کنید یا از فهرست اداری اتصال مجدد را بزنید.',true);el('return-admin').hidden=false;}
  }
 }
-async function punch(direction){
- await perform(async ticket=>{
-  let registered=await people();
-  if(!registered.length&&navigator.onLine){await refreshFaces();registered=await people()}assertCurrent(ticket);if(!registered.length)fail('ابتدا اداری چهرهٔ فرد را روی این ایستگاه ثبت کند.');
-  say('در حال آماده‌سازی تصویر وب‌کم…');await camera(ticket);
-  const id=await recognizePunch(ticket,registered);
-  assertCurrent(ticket);stopCamera();
-  const event=await record(installation.station.id,id,direction),name=registered.find(p=>p.id===id).name;
+async function savePunch(ticket,registered,id,direction){
+  assertCurrent(ticket);
+  const event={id:crypto.randomUUID(),at:new Date().toISOString(),memberId:id,direction};
+  if(installation.station.deviceBound){
+   event.deviceFingerprint=installation.deviceFingerprint;
+   event.proof=await stationDeviceProof(installation,['hamnafas-tpm-punch-v1',installation.station.id,event.id,id,event.at,direction]);
+  }
+  assertCurrent(ticket);
+  await record(installation.station.id,id,direction,event);
+  const name=registered.find(p=>p.id===id).name;
   if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(registration=>registration.sync?.register('attendance-send')).catch(()=>{});
   const sending=syncQueue();
   const clock=time.format(new Date(event.at));
@@ -153,14 +191,40 @@ async function punch(direction){
   if(sound==='pending')say(name+'، تردد ساعت '+clock+' روی ایستگاه ثبت شد و در صف ارسال است.');
   else say(name+'، '+(sound==='in'?'ورود':'خروج')+' شما ساعت '+clock+' ثبت شد.');
   try{await window.stationVoice?.announce(installation.station.id,sound,id)}catch{}
+}
+async function punch(direction,windowMs=0){
+ await perform(async ticket=>{
+  let registered=await people();
+  if(!registered.length&&navigator.onLine){await refreshFaces();registered=await people()}assertCurrent(ticket);if(!registered.length)fail('ابتدا اداری چهرهٔ فرد را روی این ایستگاه ثبت کند.');
+  say('در حال آماده‌سازی تصویر وب‌کم…');await camera(ticket);
+  if(!windowMs){
+   const id=await recognizePunch(ticket,registered);stopCamera();
+   await savePunch(ticket,registered,id,direction);return;
+  }
+  const until=performance.now()+windowMs;
+  const timer=setTimeout(()=>{if(ticket===job)stopCamera()},windowMs);
+  const checked=new Map();
+  const stillRecent=async id=>{
+   if(!checked.has(id))checked.set(id,await lastRecordedAt(id));
+   return Date.now()-checked.get(id)<stationCooldown;
+  };
+  try{
+   while(ticket===job&&performance.now()<until){
+    const id=await recognizePunch(ticket,registered,{until,stillRecent});
+    if(!id||performance.now()>=until)break;
+    await savePunch(ticket,registered,id,direction);
+    checked.set(id,await lastRecordedAt(id));
+    direction=installation.station.mode==='both'?'auto':installation.station.mode;
+    await pause(1700);
+   }
+  }finally{clearTimeout(timer)}
  });
 }
-const windowHelperId='kloniieifgpiopchnggjglmcdkbggkde';
 async function windowCommand(action,cycle){
  if(!window.chrome?.runtime?.sendMessage)return false;
- try{return await chrome.runtime.sendMessage(windowHelperId,{action,cycle})===true}catch{return false}
+ try{return await chrome.runtime.sendMessage(stationWindowHelperId,{action,cycle})===true}catch{return false}
 }
-let preparingWake=false;
+let wakeSession,preparingWake=false;
 async function onWake(){
  if(!stopWake||!ready||busy||view!=='station')return;
  const requestedBy=stopWake,cycle=crypto.randomUUID();
@@ -173,25 +237,67 @@ async function onWake(){
    while(document.hidden&&performance.now()<until&&stopWake===requestedBy)await pause(100);
   }
   if(document.hidden||stopWake!==requestedBy||!ready||busy||view!=='station')return;
-  await punch(installation.station.mode==='both'?'auto':installation.station.mode);
+  await punch(installation.station.mode==='both'?'auto':installation.station.mode,stationCameraWindow);
  }finally{
   if(restored)await windowCommand('finish',cycle);
  }
 }
-async function turnOffWake(){const stop=stopWake;stopWake=null;if(stop)await stop();el('listen').textContent='فعال کردن «منو ببین»'}
+async function turnOffWake(){
+ const session=wakeSession,stop=stopWake;
+ wakeSession=null;stopWake=null;
+ el('listen').textContent='فعال کردن «منو ببین»';
+ if(session){
+  clearTimeout(session.retry);
+  session.controller.abort();
+  await Promise.all([stop?.(),windowCommand('release-awake')]);
+ }
+}
+async function startWakeListener(session){
+ const stop=await session.start(onWake,()=>retryWake(session),session.controller.signal);
+ if(wakeSession!==session){await stop();return false}
+ stopWake=stop;
+ el('listen').textContent='توقف شنیدن';
+ return true;
+}
+function retryWake(session){
+ if(wakeSession!==session)return;
+ stopWake=null;
+ el('listen').textContent='توقف بازیابی شنیدن';
+ say('شنیدن موقتاً قطع شد. در حال اتصال دوبارهٔ میکروفن…');
+ session.retry=setTimeout(async()=>{
+  try{
+   if(await startWakeListener(session))say('شنیدن دوباره فعال شد. بگویید «منو ببین».');
+  }catch(error){
+   if(wakeSession!==session)return;
+   if(error.name==='NotAllowedError'){
+    await turnOffWake();say('اجازهٔ میکروفن را در مرورگر بررسی کنید و دوباره شنیدن را فعال کنید.',true);
+   }else retryWake(session);
+  }
+ },3000);
+}
 el('listen').onclick=()=>perform(async ticket=>{
- if(stopWake){await turnOffWake();return}
+ if(wakeSession){await turnOffWake();say('شنیدن «منو ببین» متوقف شد.');return}
  window.stationVoice?.prepare();say('در حال آماده‌سازی شنیدن…');
+ const session={controller:new AbortController()};
+ wakeSession=session;
  preparingWake=true;try{
  await prepareSpeech();assertCurrent(ticket);
- const {startWake}=await import('./speech/wake.js');
- const stop=await startWake(onWake,error=>{void turnOffWake();say(error.message||'شنیدن متوقف شد.',true)});
- if(ticket!==job){await stop();return}stopWake=stop;el('listen').textContent='توقف شنیدن';
- const helper=await windowCommand('available');
- if(ticket===job&&stopWake===stop)say(helper?'می‌توانید پنجره را مینیمایز کنید و بگویید «منو ببین».':'بگویید «منو ببین». برای بالا آمدن خودکار، راهنمای «شنیدن هنگام مینیمایز» را ببینید.');
+ const {startWake}=await import('./speech/wake.js?v='+stationBuild);
+ session.start=startWake;
+ assertCurrent(ticket);
+ if(!await startWakeListener(session))return;
+ assertCurrent(ticket);
+ const keepAwake=await windowCommand('keep-awake'),helper=keepAwake||await windowCommand('available');
+ if(ticket===job&&wakeSession===session&&stopWake)say(keepAwake
+  ?'شنیدن فعال است. می‌توانید پنجره را مینیمایز کنید. Sleep خودکار تا توقف شنیدن غیرفعال است.'
+  :helper?'می‌توانید پنجره را مینیمایز کنید. برای جلوگیری از Sleep خودکار، افزونهٔ ایستگاه را به‌روز کنید.'
+  :'بگویید «منو ببین». برای مینیمایز و جلوگیری از Sleep خودکار، افزونهٔ پنجرهٔ ایستگاه را نصب کنید.');
+ }catch(error){
+  if(wakeSession===session)await turnOffWake();
+  throw error;
  }finally{preparingWake=false}
 });
-for(const dir of ['in','out'])el(dir).onclick=()=>{window.stationVoice?.prepare();void punch(dir)};
+for(const dir of ['in','out'])el(dir).onclick=()=>{window.stationVoice?.prepare();void punch(dir,stationCameraWindow)};
 el('redo').onclick=()=>{samples.pop();el('previews').lastElementChild?.remove();draw()};
 el('station-tab').onclick=()=>{cancel();discard();view='station';draw();say('نوع تردد را انتخاب کنید.')};
 el('enroll-tab').onclick=enrollment;el('camera-stop').onclick=()=>{cancel();say('دوربین خاموش شد.')};
@@ -222,7 +328,23 @@ function refreshFaces(){
  if(!faceRefresh&&installation&&navigator.onLine)faceRefresh=syncFaces().then(()=>{el('face-sync').textContent='الگوهای چهره به‌روزند.'}).catch(e=>{el('face-sync').textContent='دریافت الگوهای چهره کامل نشد. '+e.message}).finally(()=>{faceRefresh=null});
  return faceRefresh;
 }
-function refreshStation(){void refreshFaces();void syncQueue();if(installation&&navigator.onLine)void window.stationVoice?.refresh(installation)}
+async function refreshStationSettings(){
+ const current=installation;
+ if(!current||!navigator.onLine)return;
+ try{
+  const result=await api('link',{headers:{Authorization:'Bearer '+current.token}},current);
+  if(installation!==current||!result.station||result.station.faceEnrollment===current.station.faceEnrollment)return;
+  const updated={...current,station:result.station};
+  await saveConnection(current,updated);
+  if(installation!==current)return;
+  installation=updated;
+  if(view==='enroll'&&!updated.station.faceEnrollment){
+   cancel();discard();view='station';say('دسترسی ثبت و ویرایش چهرهٔ این ایستگاه غیرفعال شد.');
+  }
+  draw();
+ }catch{}
+}
+function refreshStation(){void refreshFaces();void syncQueue();if(installation&&navigator.onLine){void refreshStationSettings();void window.stationVoice?.refresh(installation)}}
 el('sync').onclick=refreshStation;window.addEventListener('online',refreshStation);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&!preparingWake){cancel();discard();if(view==='enroll'){view='station';draw()}}});
 window.addEventListener('pagehide',()=>{cancel();window.stationVoice?.stop();void turnOffWake()});
@@ -340,7 +462,7 @@ async function start(){
     el('install').hidden=false;
     el('install-status').textContent='ایستگاه به این مرورگر وصل است. برای باز کردن آن در پنجرهٔ مستقل، نصب برنامه را انتخاب کنید.';
    }
-   void offlineReady();
+   void offlineReady().finally(()=>void checkStationUpdate());
   }
   await Promise.all([faceapi.nets.tinyFaceDetector,faceapi.nets.faceLandmark68TinyNet,faceapi.nets.faceRecognitionNet].map(net=>net.loadFromUri('./models')));
   ready=true;draw();say('آماده ثبت تردد.');refreshStation();setInterval(refreshStation,30000);
@@ -352,5 +474,6 @@ async function start(){
  }
 }
 el('retry').onclick=()=>void start();
+window.addEventListener('online',()=>void checkStationUpdate());
 el('return-admin').onclick=()=>{if(history.length>1)history.back();else location.assign('/')};
 void start();

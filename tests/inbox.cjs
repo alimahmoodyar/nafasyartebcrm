@@ -186,6 +186,7 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
   assert.equal(inbox.status,200,JSON.stringify(inbox.data));
   assert.equal(inbox.data.me,'bob');
   assert.equal(inbox.data.threads.find(t=>t.id===sharedId).unread,true);
+  assert.equal(inbox.data.threads.find(t=>t.id===sharedId).unreadCount,1);
   assert.ok(inbox.data.threads.every(t=>t.kind==='message'&&t.recipientType==='person'));
  }
  assert.equal((await get(c,sharedId,'&channel=direct')).status,404);
@@ -215,6 +216,8 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.deepEqual((await archive(c,'bob')).files,[]);
 
  assert.equal(attached.status,201,await attached.clone().text());
+ const withReplyAndAttachment=(await get(a,'','&channel=direct')).data.threads.find(t=>t.id===sharedId);
+ assert.equal(withReplyAndAttachment.unreadCount,2);
  const attachmentId=(await attached.json()).file.id;
  assert.equal((await run(bobWithRoles,()=>files.GET(request('/api/inbox/files?channel=direct&workspace=custodian&thread='+sharedId+'&id='+attachmentId)))).status,200);
  const inlineFile=(actor,id)=>run(actor,()=>files.GET(request('/api/inbox/files?channel=direct&thread='+sharedId+'&id='+id+'&view=image')));
