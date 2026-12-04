@@ -1,5 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'..'),out=path.resolve(process.env.CARTABLE_QA_DIR||path.join(root,'../cartable-runtime-preview'));fs.mkdirSync(out,{recursive:true});
+const {build:stationBuild}=JSON.parse(fs.readFileSync(path.join(root,'public/attendance-station/version.json'),'utf8'));
 const qrDecoderDir=path.dirname(require.resolve('@zxing/library/package.json',{paths:[require.resolve('@zxing/browser')]}));
 const pdfObjects=[
  '<< /Type /Catalog /Pages 2 0 R >>',
@@ -191,8 +192,8 @@ app.render(<EventDirectory/>);
 await wait(()=>button('ثبت بازدید جدید'));
 check(!!document.querySelector('.exhibition-new-visit'),'Single eligible booth opens its personal home');
 button('ثبت بازدید جدید').click();
-await wait(()=>Array.from(document.querySelectorAll('legend')).some(legend=>legend.textContent?.includes('مشخصات فرد')));
-check(!!document.querySelector('[aria-label="غرفهٔ نمایشگاه"]'),'Personal booth home opens the lead intake form');
+await wait(()=>document.querySelector('.exhibition-editor .exhibition-phone-country'));
+check(!!document.querySelector('.exhibition-booth [aria-label="ثبت بازدید"]'),'Personal booth home opens the lead intake form');
 check(document.documentElement.scrollWidth<=innerWidth+1,'Booth intake must fit on mobile');
 const countryButton=document.querySelector<HTMLButtonElement>('.exhibition-phone-country')!;
 const phoneInput=document.querySelector<HTMLInputElement>('.exhibition-phone-number input')!;
@@ -209,6 +210,7 @@ check(document.querySelectorAll('.exhibition-phone-options button').length===1,'
 iraq.click();
 await wait(()=>countryButton.textContent?.includes('+964')&&document.activeElement===phoneInput);
 setVisitInput(phoneInput,'07701234567');
+document.querySelector<HTMLDetailsElement>('.exhibition-editor details')!.open=true;
 const presentedLabel=Array.from(document.querySelectorAll('label')).find(label=>label.textContent?.includes('پرزنت انجام شد'))!;
 presentedLabel.querySelector<HTMLInputElement>('input')!.click();
 (button('ذخیرهٔ بازدید')||button('ذخیرهٔ ناقص')).click();
@@ -519,8 +521,8 @@ let removedStation=false,blockRemoval=true,staleKiosk=true;
 window.fetch=async(input,options={})=>{
  const url=new URL(String(input),location.origin);
  if(url.pathname==='/attendance-station/index.html')return new Response('<main id="setup-files"></main>');
- if(url.pathname==='/attendance-station/sw.js')return new Response('attendance-station-shell-r147',{headers:{'Content-Type':'text/javascript'}});
- if(url.pathname==='/attendance-station/station.js')return new Response(staleKiosk?'old station':'const stationBuild=147;');
+ if(url.pathname==='/attendance-station/sw.js')return new Response('attendance-station-shell-r${stationBuild}',{headers:{'Content-Type':'text/javascript'}});
+ if(url.pathname==='/attendance-station/station.js')return new Response(staleKiosk?'old station':'const stationBuild=${stationBuild};');
  if(url.pathname==='/api/personnel/stations/audio')return Response.json({in:null,out:null});
  if(url.pathname!=='/api/personnel/stations')return priorFetch(input,options);
  if(options.method==='PATCH'||options.method==='POST'){
@@ -555,7 +557,7 @@ await new Promise<void>((resolve,reject)=>{
  open.onsuccess=()=>{open.result.close();resolve()};
 });
 app.render(<AttendanceStations key="connected-station" back={()=>{}}/>);
-await wait(()=>document.querySelector('a[href^="/attendance-station/index.html"]')?.textContent?.includes('باز کردن'));
+await wait(()=>button('باز کردن ایستگاه این مرورگر'));
 const stationForm=await wait(()=>document.querySelector<HTMLFormElement>('form'));
 for(const field of stationForm.querySelectorAll('input'))setEventInput(field,'آزمایشی');
 check(button('نصب و اتصال روی این سیستم').disabled&&button('ادامهٔ نصب روی این سیستم').disabled,'Connected browser blocks a second station before making a request');
