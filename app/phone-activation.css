@@ -146,7 +146,6 @@
 .activation-report {
   --activation-site: #3559a8;
   --activation-staff: #167853;
-  --activation-legacy: #9a5c13;
   display: grid;
   gap: 16px;
   min-width: 0;

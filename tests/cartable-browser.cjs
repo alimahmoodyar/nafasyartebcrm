@@ -33,6 +33,10 @@ const nativeFetch=window.fetch.bind(window),roles=[['custodian','اموال‌د
 import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-catalogs.tsx';import '${root.replaceAll('\\','/')}/app/exhibition/[event]/[card]/exhibition-public.css';
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
 const boothEvent={id:'event-test',revision:1,name:'نمایشگاه نمونه',brief:'غرفه تست',place:'تهران',managerName:'مسئول',team:['me'],start:'2026-11-29',end:'2026-11-30'};
+const secondBooth={...boothEvent,id:'event-test-second',name:'نمایشگاه دوم'};
+let boothSupervisor=false,checkingLeadReport=false;
+const reportLead={id:'lead-one',creator:'a',person:'نیلوفر صادقی',company:'مرکز سپید',topic:'اکسیژن‌ساز',status:'follow',
+ referred:true,invoiced:false,stage:'نیازسنجی',owner:'کارشناس فروش',next:'ارسال پیش‌فاکتور',due:'',last:'نیاز مشتری ثبت شد',order:'',created:'2026-12-04T09:00:00Z'};
 const eventPeople=[{id:'event-owner',name:'سارا کریمی',unit:'فروش'},{id:'booth-worker',name:'علی رستمی',unit:'بازاریابی'}];
 let eventSaved:any,visitSaved:any,projectReport:any;
 const work={id:'work-1',unitId:'unit-1',unitTitle:'تجهیز اول',description:'مونتاژ همین قطعه',memberId:'me',memberName:'کارگر آزمون',day:'2026-11-30',state:'open',target:null,reports:[]};
@@ -67,8 +71,12 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   }
   eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name,cardToken:'11111111-1234-4234-8234-123456789abc',eventCardToken:command.publicSettings.enabled?'12345678-1234-4234-8234-123456789abc':undefined,publicSettings:{...command.publicSettings,catalogs:[]}};
   data={id:eventSaved.id};
- }else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
- else data={manager:eventManager,events:eventSaved?[eventSaved]:boothShortcut?[boothEvent]:[],workAccount:'local:me'};
+ }else if(url.searchParams.get('leadReport')==='1')data={staff:[{id:'a',name:'سارا احمدی'},{id:'b',name:'علی رضایی'}],leads:
+  url.searchParams.get('event')===secondBooth.id?[]:[reportLead,{...reportLead,id:'lead-two',person:'آرش تهرانی',company:'بیمارستان آفتاب',status:'draft',referred:false}]};
+ else if(url.searchParams.has('reportDay'))data={day:'2026-12-04',summary:{visits:1,drafts:0,presented:0},count:1,page:1,pages:1,
+  visits:[{id:'today-visit',created:'2026-12-04T09:00:00Z',data:{person:'بازدید ثبت‌شده امروز'}}]};
+ else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
+ else data={manager:eventManager,events:checkingLeadReport?[boothEvent,secondBooth]:eventSaved?[eventSaved]:boothShortcut?[{...boothEvent,canManageBooth:boothSupervisor}]:[],workAccount:'local:me'};
 }else if(url.pathname==='/api/tasks/files')data={files:[]};else if(url.pathname==='/api/tasks/guide')data={accountId:'fixture',at:new Date().toISOString(),steps:['مدارک را بررسی کنید.'],checks:[],humanChecks:[],submitChecks:[],completion:'ثبت در فرم مربوط',evidence:'مدرک',nextQuestion:''};else if(url.pathname==='/api/inbox')data=url.searchParams.get('view')==='directory'?{me:'me',people:[{id:'co-worker',name:'حسن رهنما',positions:['اموال‌دار','مسئول فنی'],avatarUrl:'/brand/nafasyar-icon.svg'},{id:'someone-else',name:'کاربر دیگر',positions:[]}],positions:[]}:{me:'me',threads:[],summary:{unread:0,overdue:0,review:0}};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 const app=createRoot(document.getElementById('root')!),render=(key:string)=>app.render(<TasksPanel key={key} demo={false} onNavigate={(...args)=>{
  navigation.push(args);
@@ -216,6 +224,36 @@ presentedLabel.querySelector<HTMLInputElement>('input')!.click();
 (button('ذخیرهٔ بازدید')||button('ذخیرهٔ ناقص')).click();
 await wait(()=>visitSaved);
 check(visitSaved.fields.phoneCountry==='IQ'&&visitSaved.fields.phone==='07701234567'&&visitSaved.presented,'Booth form submits the selected country and local mobile');
+await wait(()=>button('گزارش روزانهٔ من'));
+check(!button('گزارش سرنخ‌های نمایشگاه'),'A booth member has only their personal report');
+button('گزارش روزانهٔ من').click();
+await wait(()=>document.querySelector('.exhibition-personal-report')?.textContent?.includes('بازدید ثبت‌شده امروز'));
+check(calls.some(call=>call.url.includes('reportDay=today')),'Today comes from the server even after the event end date');
+boothSupervisor=true;
+app.render(<EventDirectory key="booth-supervisor-report"/>);
+(await wait(()=>button('گزارش سرنخ‌های نمایشگاه'))).click();
+await wait(()=>document.querySelector('.exhibition-lead-table'));
+const teamReport=document.querySelector<HTMLElement>('.exhibition-lead-report')!;
+check(!Array.from(teamReport.querySelectorAll('label')).some(label=>label.textContent?.startsWith('رویداد')),'A booth supervisor sees only their event');
+const reportSearches=teamReport.querySelectorAll<HTMLInputElement>('input[type=search]');
+setVisitInput(reportSearches[1],'احمدي');
+await wait(()=>teamReport.querySelector('.exhibition-lead-roster-list')?.textContent?.includes('۲'));
+teamReport.querySelector<HTMLButtonElement>('.exhibition-lead-roster-list button')!.click();
+setVisitInput(reportSearches[0],'سپيد');
+await wait(()=>teamReport.querySelectorAll('tbody tr').length===1&&teamReport.textContent?.includes('نیلوفر صادقی'));
+const salesStatus=teamReport.querySelector('select')!;
+salesStatus.value='follow';salesStatus.dispatchEvent(new Event('change',{bubbles:true}));
+(await wait(()=>button('مشاهده'))).click();
+await wait(()=>teamReport.querySelector('.exhibition-lead-details')?.textContent?.includes('ارسال پیش‌فاکتور'));
+check(document.documentElement.scrollWidth<=innerWidth+1,'Team lead report fits the booth screen');
+checkingLeadReport=true;eventManager=true;history.replaceState(null,'','/events');
+app.render(<EventDirectory key="sales-lead-report" entry="visits"/>);
+(await wait(()=>button('گزارش سرنخ‌های نمایشگاه'))).click();
+const reportEvent=await wait(()=>document.querySelector<HTMLSelectElement>('.exhibition-lead-report select'));
+reportEvent.value=secondBooth.id;reportEvent.dispatchEvent(new Event('change',{bubbles:true}));
+await wait(()=>document.querySelector('.exhibition-lead-report')?.textContent?.includes('سرنخی با این جست‌وجو پیدا نشد.'));
+check(calls.some(call=>call.url.includes('event='+secondBooth.id+'&leadReport=1')),'Sales manager can switch report events');
+checkingLeadReport=false;
 eventManager=true;history.replaceState(null,'','/events');
 app.render(<EventDirectory key="event-manager"/>);
 await wait(()=>button('تعریف رویداد جدید'));

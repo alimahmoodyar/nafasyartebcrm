@@ -1,0 +1,123 @@
+'use client';
+
+import {Fragment,useEffect,useId,useState} from 'react';
+import {Search} from 'lucide-react';
+import {buyerSearchText} from '@/lib/buyer-search';
+import type {BoothLeadReport,BoothLeadStatus} from '@/lib/exhibition-report';
+import {formatDate,formatDateTime} from '@/lib/persian-date';
+import {eventApi} from './event-controls';
+
+const statuses:Record<BoothLeadStatus,string>={
+ draft:'نیاز به تکمیل',saved:'ثبت‌شده',assigned:'ارجاع‌شده',follow:'در حال پیگیری',
+ ordered:'تبدیل به سفارش',invoiced:'فاکتورشده',closed:'مختومه',
+};
+const numbers=new Intl.NumberFormat('fa-IR');
+const pageSize=20;
+const includes=(haystack:string,query:string)=>buyerSearchText(query).split(' ').every(word=>haystack.includes(word));
+
+export function ExhibitionLeadReport({event,events,account,onEvent,onBack}:{
+ event:{id:string;name:string};events?:{id:string;name:string}[];account:string;
+ onEvent?:(id:string)=>void;onBack:()=>void;
+}){
+ const heading=useId();
+ const [data,setData]=useState<BoothLeadReport>(),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
+ const [person,setPerson]=useState(''),[staffSearch,setStaffSearch]=useState(''),[status,setStatus]=useState('');
+ const [staffId,setStaffId]=useState<string|null>(null),[expanded,setExpanded]=useState<string>(),[page,setPage]=useState(1);
+ useEffect(()=>{
+  const controller=new AbortController();
+  eventApi<BoothLeadReport>('?' + new URLSearchParams({event:event.id,leadReport:'1'}),undefined,controller.signal,account)
+   .then(value=>{if(!controller.signal.aborted)setData(value)})
+   .catch(e=>{if(!controller.signal.aborted)setError(e.message)});
+  return ()=>controller.abort();
+ },[event.id,account,refresh]);
+ const roster=data?.staff||[];
+ const names=new Map(roster.map(member=>[member.id,member.name]));
+ const visibleStaff=roster.filter(member=>includes(buyerSearchText(member.name),staffSearch));
+ const staffMatches=new Set(visibleStaff.map(member=>member.id));
+ const personMatches=(data?.leads||[]).filter(row=>(!status||row.status===status)&&includes(buyerSearchText(row.person+' '+row.company),person));
+ const counts=new Map<string,number>();
+ for(const row of personMatches)counts.set(row.creator,(counts.get(row.creator)||0)+1);
+ const leads=personMatches.filter(row=>staffMatches.has(row.creator)&&(staffId===null||staffId===row.creator));
+ const pages=Math.max(1,Math.ceil(leads.length/pageSize));
+ const stats=[
+  ['کل سرنخ‌ها',leads.length],
+  ['نیاز به تکمیل',leads.filter(row=>row.status==='draft').length],
+  ['دارای ارجاع فروش',leads.filter(row=>row.referred).length],
+  ['فروش فاکتورشده',leads.filter(row=>row.invoiced).length],
+ ] as const;
+ function resetPage(){setPage(1);setExpanded(undefined)}
+ return <section className="exhibition-lead-report" aria-labelledby={heading}>
+  <header className="exhibition-booth-hero exhibition-lead-report-header">
+   <div><p>{event.name}</p><h2 id={heading}>گزارش سرنخ‌های نمایشگاه</h2></div>
+   <button type="button" className="btn" onClick={onBack}>بازگشت به رویداد</button>
+  </header>
+  {error&&<p role="alert" className="notice error">{error} <button className="btn" type="button" onClick={()=>{setError('');setRefresh(n=>n+1)}}>تلاش دوباره</button></p>}
+  {!data&&!error&&<p role="status">در حال دریافت سرنخ‌ها…</p>}
+  <div className="formgrid exhibition-lead-report-filters" role="search" aria-label="فیلتر گزارش سرنخ‌ها">
+   {onEvent&&events&&events.length>1&&<label className="field">رویداد
+    <select value={event.id} onChange={e=>onEvent(e.target.value)}>{events.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}</select>
+   </label>}
+   <label className="field">شخص یا شرکت
+    <span className="exhibition-lead-search"><Search size={16} aria-hidden="true"/>
+     <input type="search" maxLength={100} placeholder="نام بازدیدکننده یا شرکت" value={person} onChange={e=>{setPerson(e.target.value);resetPage()}}/>
+    </span>
+   </label>
+   <label className="field">غرفه‌دار
+    <span className="exhibition-lead-search"><Search size={16} aria-hidden="true"/>
+     <input type="search" maxLength={100} placeholder="نام ثبت‌کننده" value={staffSearch} onChange={e=>{setStaffSearch(e.target.value);setStaffId(null);resetPage()}}/>
+    </span>
+   </label>
+   <label className="field">وضعیت سرنخ
+    <select value={status} onChange={e=>{setStatus(e.target.value);resetPage()}}>
+     <option value="">همهٔ وضعیت‌ها</option>{Object.entries(statuses).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+    </select>
+   </label>
+  </div>
+  {data&&<>
+   <dl className="exhibition-report-counts exhibition-lead-report-counts" aria-label="تعدادهای گزارش">
+    {stats.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{numbers.format(value)}</dd></div>)}
+   </dl>
+   <div className="exhibition-lead-report-body">
+    <aside className="flow-card exhibition-lead-roster" aria-label="ثبت هر غرفه‌دار">
+     <div className="exhibition-title"><h3>ثبت هر غرفه‌دار</h3>
+      <button className="btn" type="button" onClick={()=>{setStaffId(null);setStaffSearch('');resetPage()}}>همه</button>
+     </div>
+     <div className="exhibition-lead-roster-list">
+      {visibleStaff.map(member=><button key={member.id} className="btn" aria-pressed={staffId===member.id} type="button"
+       onClick={()=>{setStaffId(member.id);resetPage()}}><span>{member.name}</span><strong>{numbers.format(counts.get(member.id)||0)}</strong></button>)}
+      {!visibleStaff.length&&<p className="subtle">غرفه‌داری پیدا نشد.</p>}
+     </div>
+    </aside>
+    <section className="flow-card exhibition-lead-results" aria-label="سرنخ‌ها">
+     <div className="exhibition-title"><h3>سرنخ‌ها</h3><span className="subtle" role="status">{numbers.format(leads.length)} سرنخ</span></div>
+     {leads.length>0?<table className="exhibition-lead-table">
+      <thead><tr><th scope="col">بازدیدکننده و موضوع</th><th scope="col">ثبت‌کننده</th><th scope="col">وضعیت</th><th scope="col">جزئیات</th></tr></thead>
+      <tbody>{leads.slice((page-1)*pageSize,page*pageSize).map(row=>{
+       const name=row.person||row.company||'بازدید بدون نام',open=expanded===row.id;
+       return <Fragment key={row.id}>
+        <tr>
+         <td><strong>{name}</strong><small>{[row.person&&row.company,row.topic].filter(Boolean).join(' · ')}</small></td>
+         <td>{names.get(row.creator)}</td><td><span className="badge exhibition-lead-status" data-status={row.status}>{statuses[row.status]}</span></td>
+         <td><button className="btn" type="button" aria-expanded={open} aria-label={(open?'بستن جزئیات ':'مشاهدهٔ جزئیات ')+name}
+          onClick={()=>setExpanded(open?undefined:row.id)}>{open?'بستن':'مشاهده'}</button></td>
+        </tr>
+        {open&&<tr><td colSpan={4}><dl className="exhibition-lead-details">
+         {[
+          ['زمان ثبت',formatDateTime(row.created)],['موضوع',row.topic],
+          ['کارشناس پیگیری',row.owner],['مرحلهٔ فروش',row.stage],['سفارش',row.order],
+          ['قدم بعدی',[row.next,row.due&&formatDate(row.due)].filter(Boolean).join(' · ')],['آخرین یادداشت',row.last],
+         ].map(([label,value])=>value&&<div key={label}><dt className="subtle">{label}</dt><dd>{value}</dd></div>)}
+        </dl></td></tr>}
+       </Fragment>;
+      })}</tbody>
+     </table>:<p>سرنخی با این جست‌وجو پیدا نشد.</p>}
+     {pages>1&&<div className="tools">
+      <button className="btn" type="button" disabled={page<=1} onClick={()=>{setPage(page-1);setExpanded(undefined)}}>صفحهٔ قبل</button>
+      <span>{numbers.format(page)} از {numbers.format(pages)}</span>
+      <button className="btn" type="button" disabled={page>=pages} onClick={()=>{setPage(page+1);setExpanded(undefined)}}>صفحهٔ بعد</button>
+     </div>}
+    </section>
+   </div>
+  </>}
+ </section>;
+}

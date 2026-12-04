@@ -4,13 +4,58 @@ import {isIsoDay,latinDigits} from './persian-date';
 import type {BoothAttendance,PlannedBoothAttendance} from './exhibition-contract';
 import {boothAttendanceScheduled} from './exhibition-attendance';
 import {hospitalPoint} from './hospital-location';
+import {leadStages} from './sales-leads';
 
 const pageSize=25;
-const daySQL="coalesce(json_extract(data,'$.day'),date(created,'+03:30'))";
+const daySQL="coalesce(strftime('%Y-%m-%d',json_extract(data,'$.day')),date(created,'+03:30'))";
 type ReportRow={id:string;revision:number;created:string;updated:string;data:string};
 
+export type BoothLeadStatus='draft'|'saved'|'assigned'|'follow'|'ordered'|'invoiced'|'closed';
+export type BoothLeadReport={
+ staff:{id:string;name:string}[];
+ leads:{id:string;creator:string;person:string;company:string;topic:string;created:string;
+  status:BoothLeadStatus;referred:boolean;invoiced:boolean;stage:string;owner:string;next:string;due:string;last:string;order:string}[];
+};
+type LeadReportRow={
+ id:string;creator:string|null;creatorName:string|null;person:string|null;company:string|null;
+ topic:string|null;note:string|null;created:string;draft:number|null;leadId:string|null;
+ stage:string|null;owner:string|null;next:string|null;due:string|null;last:string|null;
+ orderState:string|null;orderCode:string|null;invoice:string|null;
+};
+
+export async function boothLeadReport(db:D1Database,event:string,team:string[],managerName?:string):Promise<BoothLeadReport>{
+ const [members,visits]=await Promise.all([
+  db.prepare('SELECT id,name FROM app_members WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(team)).all<BoothLeadReport['staff'][number]>(),
+  db.prepare(`SELECT v.id,v.created,json_extract(v.data,'$.creator') AS creator,json_extract(v.data,'$.creatorName') AS creatorName,
+   json_extract(v.data,'$.person') AS person,json_extract(v.data,'$.company') AS company,
+   json_extract(v.data,'$.subject') AS topic,json_extract(v.data,'$.note') AS note,json_extract(v.data,'$.draft') AS draft,
+   l.id AS leadId,json_extract(l.data,'$.stage') AS stage,m.name AS owner,
+   coalesce(nullif(json_extract(l.data,'$.nextAction'),''),json_extract(v.data,'$.action')) AS next,
+   coalesce(nullif(json_extract(l.data,'$.nextDue'),''),json_extract(v.data,'$.due')) AS due,
+   json_extract(l.data,'$.lastContact.summary') AS last,json_extract(o.data,'$.state') AS orderState,
+   json_extract(o.data,'$.code') AS orderCode,json_extract(o.data,'$.invoiceId') AS invoice
+   FROM flow_entities v LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=json_extract(v.data,'$.leadId')
+   LEFT JOIN flow_entities o ON o.type='sales_order' AND o.id=json_extract(l.data,'$.orderId')
+   LEFT JOIN app_members m ON m.id=json_extract(l.data,'$.ownerId')
+   WHERE v.type='booth_visit' AND json_extract(v.data,'$.event')=? ORDER BY v.created DESC,v.id`).bind(event).all<LeadReportRow>()
+ ]);
+ const memberNames=new Map(members.results.map(member=>[member.id,member.name]));
+ const staff=new Map(team.map((id,index)=>[id,memberNames.get(id)||(index===0?managerName:'')||'']));
+ const leads=visits.results.map((row):BoothLeadReport['leads'][number]=>{
+  const creator=row.creator||'';
+  if(!staff.get(creator))staff.set(creator,row.creatorName||'ثبت‌کننده نامشخص');
+  const status:BoothLeadStatus=row.invoice?'invoiced':row.stage==='lost'||row.orderState==='cancelled'||row.orderState==='rejected'?'closed':
+   row.stage==='converted'?'ordered':row.leadId?(row.stage&&row.stage!=='new'?'follow':'assigned'):row.draft?'draft':'saved';
+  return {id:row.id,creator,person:row.person||'',company:row.company||'',topic:row.topic||'',created:row.created,status,
+   referred:!!row.leadId,invoiced:!!row.invoice,stage:leadStages[row.stage||'']||'',owner:row.owner||'',
+   next:row.next||'',due:row.due||'',last:row.last||row.note||'',order:row.orderCode||''};
+ });
+ return {staff:Array.from(staff,([id,name])=>({id,name:name||'عضو تیم'})),leads};
+}
+
 export async function ownBoothReport(db:D1Database,event:string,member:string,query:URLSearchParams){
- const day=query.get('reportDay')||dayAt(),status=query.get('status')||'',presented=query.get('presented')||'';
+ const requestedDay=query.get('reportDay'),day=!requestedDay||requestedDay==='today'?dayAt():requestedDay;
+ const status=query.get('status')||'',presented=query.get('presented')||'';
  const page=Number(query.get('page')||'1'),term=latinDigits((query.get('q')||'').trim()).replace(/ي/g,'ی').replace(/ك/g,'ک').slice(0,100);
  if(!isIsoDay(day)||!Number.isSafeInteger(page)||page<1||page>1000||!['','draft','complete'].includes(status)||!['','yes','no'].includes(presented))throw new AccessError('فیلتر گزارش معتبر نیست.',400);
  const scope=`type='booth_visit' AND json_extract(data,'$.event')=? AND json_extract(data,'$.creator')=? AND ${daySQL}=?`;

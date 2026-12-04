@@ -13,7 +13,7 @@ import {recordDailyVisit} from './daily-work';
 import {coordinatePair,googleMapLocationLink,googleMapLinkPoint} from './hospital-location';
 import {eventIdPattern} from './exhibition-contract';
 import {boothCards,exhibitionSettings} from './exhibition-public';
-import {ownBoothHome,ownBoothReport} from './exhibition-report';
+import {boothLeadReport,ownBoothHome,ownBoothReport} from './exhibition-report';
 import {parseBoothAttendance} from './exhibition-attendance';
 import {issueBoothAttendanceQr} from './exhibition-attendance-qr';
 
@@ -120,6 +120,10 @@ export async function deskRead(a:Actor,q:URLSearchParams){
  }
  if(!key){const rows=await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='booth_event' AND (?=1 OR json_extract(data,'$.manager')=? OR EXISTS(SELECT 1 FROM json_each(data,'$.team') WHERE value=?)) ORDER BY created DESC").bind(Number(a.manager),a.id,a.id).all<any>();return {manager:a.manager,events:rows.results.map(r=>eventView(a,r.id,r.revision,JSON.parse(r.data)))}}
  const e=await open(a,key),supervise=a.manager||e.data.manager===a.id;
+ if(q.get('leadReport')==='1'){
+  if(!supervise)fail('گزارش سرنخ‌های تیم برای مسئول غرفه و مدیر فروش در دسترس است.',403);
+  return boothLeadReport(db,e.id,[e.data.manager,...e.data.team],e.data.managerName);
+ }
  if(q.has('reportDay'))return ownBoothReport(db,e.id,a.id,q);
  if(q.get('home')==='1')return ownBoothHome(db,e,a.id);
  if(q.get('attendance')==='1'){

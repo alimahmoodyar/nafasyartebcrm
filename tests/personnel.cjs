@@ -396,6 +396,38 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const referred=await eventsPost(eventLead,{id:afghanVisit.id,event:eventId,revision:1,mode:'refer',ownerId:planFields.manager,segment:'hospital',nextAction:'Call',nextDue:next});
  assert.equal(referred.status,200,JSON.stringify(referred));
  assert.equal(row(referred.data.id).data.phone,'+93700123456');
+ const supervisedId='event-'+crypto.randomUUID(),yesterday=duties.addDay(today,-1);
+ seed(supervisedId,'booth_event',{name:'گزارش غرفه',start:yesterday,end:yesterday,team:[secondAttendant.userId.slice(6),excluded.userId.slice(6)],manager:attendant.userId.slice(6)});
+ const reportVisit=await eventsPost(secondAttendant,{...visitSave,event:supervisedId,id:'visit-'+crypto.randomUUID(),draft:false,fields:{
+  person:'بازدید امروز',company:'کلینیک آزمون',position:'مدیر',specialty:'خرید',phone:'09121234567',subject:'موضوع امروز'
+ }});
+ assert.equal(reportVisit.status,200,JSON.stringify(reportVisit));
+ const oldVisit='visit-'+crypto.randomUUID();
+ seed(oldVisit,'booth_visit',{event:supervisedId,day:yesterday,creator:secondAttendant.userId.slice(6),person:'بازدید دیروز',draft:true});
+ const historical='visit-'+crypto.randomUUID(),orderId='report-order',leadId='report-sales-lead';
+ seed(orderId,'sales_order',{code:'SO-REPORT',state:'approved',invoiceId:'invoice-report'});
+ seed(leadId,'sales_lead',{stage:'converted',ownerId:eventLead.userId.slice(6),orderId,lastContact:{summary:'پیگیری فروش'}});
+ seed(historical,'booth_visit',{event:supervisedId,day:yesterday,creator:'former-booth-user',creatorName:'عضو سابق',person:'بازدید فاکتورشده',leadId});
+ const getReport=async(user,params='leadReport=1',event=supervisedId)=>{
+  const res=await ctx.run(user,()=>events.GET(req('/api/events?event='+event+'&'+params)));
+  return {status:res.status,data:await res.json()};
+ };
+ const boothReport=await getReport(attendant);
+ assert.equal(boothReport.status,200,JSON.stringify(boothReport));
+ assert.deepEqual(await getReport(eventLead),boothReport,'Sales manager and the assigned supervisor see the same event rows');
+ assert.equal((await getReport(secondAttendant)).status,403);
+ assert.equal((await getReport(bob)).status,403);
+ assert.equal((await getReport(attendant,'leadReport=1',legacyId)).status,403);
+ assert.ok(boothReport.data.staff.some(member=>member.id===excluded.userId.slice(6)),'The roster includes a coworker with zero visits');
+ assert.ok(boothReport.data.staff.some(member=>member.name==='عضو سابق'),'Historical registrations retain their creator');
+ assert.deepEqual(boothReport.data.leads.map(lead=>lead.status).sort(),['draft','invoiced','saved']);
+ assert.equal(boothReport.data.leads.find(lead=>lead.id===historical).order,'SO-REPORT');
+ assert.ok(!JSON.stringify(boothReport.data).includes('09121234567'),'Team report does not expose contact phones');
+ const todayReport=await getReport(secondAttendant,'reportDay=today');
+ const yesterdayReport=await getReport(secondAttendant,'reportDay='+yesterday);
+ assert.equal(todayReport.data.day,today);
+ assert.deepEqual(todayReport.data.visits.map(visit=>visit.id),[reportVisit.data.id]);
+ assert.deepEqual(yesterdayReport.data.visits.map(visit=>visit.id),[oldVisit]);
  const planView=(await eventsRead(eventLead,'attendance=1')).data;
  assert.equal(planView.event.canManageBooth,true);
  const memberVisitView=(await eventsRead(attendant,'')).data;

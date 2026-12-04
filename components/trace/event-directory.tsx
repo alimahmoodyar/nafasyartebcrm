@@ -4,6 +4,7 @@ import {useEffect,useRef,useState} from 'react';
 import {DailyWorkNotice,useDailyWorkTracker} from './daily-work-tracker';
 import {eventApi,PeoplePicker,type Person} from './event-controls';
 import {ExhibitionVisits} from './exhibition-visits';
+import {ExhibitionLeadReport} from './exhibition-lead-report';
 import {BoothHome,type BoothEvent} from './exhibition-booth-home';
 import {ExhibitionSettingsFields,exhibitionSettingsDraft,uploadExhibitionSettings} from './exhibition-settings-fields';
 import {ExhibitionPrint} from './exhibition-print';
@@ -62,13 +63,15 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const boothPeople=[...manager,...team.filter(person=>person.id!==manager[0]?.id)];
  const [settings,setSettings]=useState(exhibitionSettingsDraft);
  const [preview,setPreview]=useState<Preview>();
+ const [reportEvent,setReportEvent]=useState<Event>();
  const requestId=useRef(''),saving=useRef(false);
  const backRef=useWorkspaceBack(()=>{
   if(busy)return;
   if(preview)setPreview(undefined);
+  else if(reportEvent)setReportEvent(undefined);
   else if(edit)begin('');
   else select(undefined);
- },!!entry&&!!(active||edit||preview),80);
+ },!!entry&&!!(active||edit||preview||reportEvent),80);
  useDailyWorkTracker(entry?'':list?.workAccount||'');
  const mapLink=active&&hospitalCenterMapLink(active.mapLink,active.mapPoint);
  const publicPath=active?.eventCardToken?exhibitionCardPath(active.id,active.eventCardToken):'';
@@ -167,12 +170,20 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
  const showVisits=entry!=='materials',showMaterials=entry!=='visits';
  const title=attendanceOnly?'حضور و غیاب نمایشگاه':managerOnly?'مسئول غرفه':edit==='create'?'تعریف رویداد جدید':edit==='attendance'?'برنامهٔ حضور تیم غرفه':active?.name||(entry?entryTitles[entry]:list?.manager?'رویدادهای فروش':'رویدادهای من');
  const Container=entry?'section':'main';
+ if(reportEvent)return <Container ref={backRef} dir="rtl" className="exhibition-workspace">
+  <ExhibitionLeadReport key={reportEvent.id} event={reportEvent} events={list?.manager?list.events:undefined}
+   account={list?.workAccount||''} onEvent={id=>setReportEvent(list?.events.find(event=>event.id===id))}
+   onBack={()=>setReportEvent(undefined)}/>
+ </Container>;
  return <Container ref={backRef} dir="rtl" className={entry?'exhibition-workspace':'shell exhibition-workspace'}>
   {!entry&&<header className="exhibition-header">
    <div className="exhibition-brand"><img src="/brand/nafasyar-icon.svg" width="33" height="37" alt=""/><strong>نفس‌یار طب</strong></div>
    <a href="/" className="btn">خانهٔ هم‌نفس</a>
   </header>}
-  <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&(!entry||entry==='directory')&&!active&&!edit&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}</div>
+  <div className="exhibition-title"><h1>{title}</h1>{list?.manager&&!active&&!edit&&<div className="tools">
+   {showVisits&&list.events.length>0&&<button className="btn" type="button" onClick={()=>setReportEvent(list.events[0])}>گزارش سرنخ‌های نمایشگاه</button>}
+   {(!entry||entry==='directory')&&<button className="btn primary" type="button" onClick={()=>begin('create')}>تعریف رویداد جدید</button>}
+  </div>}</div>
   {error&&!edit&&<p className="notice error" role="alert">{error} <button type="button" className="link" onClick={()=>{setError('');void load()}}>تازه‌سازی</button></p>}
   {edit?<form noValidate={edit==='attendance'} data-work-operation={requestId.current} className="exhibition-editor" onSubmit={e=>{e.preventDefault();void save(e.currentTarget,((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value==='publish-card')}}>
    <fieldset disabled={busy}>
@@ -212,6 +223,7 @@ export function EventDirectory({entry}:{entry?:SalesEventEntry}){
     <div className="tools">
      <button className="btn" type="button" onClick={()=>select(undefined)}>فهرست رویدادها</button>
      {showVisits&&<a className="btn" href={'/events?booth=1&event='+encodeURIComponent(active.id)}>خانهٔ غرفه‌دار</a>}
+     {showVisits&&(list?.manager||active.canManageBooth)&&<button className="btn" type="button" onClick={()=>setReportEvent(active)}>گزارش سرنخ‌های نمایشگاه</button>}
      {mapLink&&<a className="btn" href={mapLink} target="_blank" rel="noopener noreferrer">باز کردن محل در گوگل‌مپ</a>}
      {list?.manager&&(!entry||entry==='directory')&&<button className="btn" type="button" onClick={()=>begin('location')}>ویرایش پین محل</button>}
      {list?.manager&&showVisits&&<button className="btn" type="button" disabled={busy} onClick={()=>void editAttendance()}>ویرایش تیم و برنامهٔ حضور</button>}

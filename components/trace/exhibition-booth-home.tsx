@@ -5,6 +5,7 @@ import {ClipboardPlus,FileBarChart,MapPin,QrCode} from 'lucide-react';
 import {DailyWorkNotice} from './daily-work-tracker';
 import {eventApi} from './event-controls';
 import {ExhibitionVisits,type Visit} from './exhibition-visits';
+import {ExhibitionLeadReport} from './exhibition-lead-report';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {BoothAttendanceQr} from './booth-attendance-qr';
 import {currentPosition} from './personnel-field-work';
@@ -17,7 +18,7 @@ export type BoothEvent={id:string;revision:number;name:string;brief:string;place
 type Attendance=BoothAttendance|PlannedBoothAttendance;
 type BoothData={attendance?:Attendance;canShowAttendanceQr?:boolean;drafts:Visit[]};
 type ReportData={day:string;summary:{visits:number;drafts:number;presented:number};count:number;page:number;pages:number;visits:Visit[]};
-type Screen='home'|'report'|'visit'|'qr'|'team-visits';
+type Screen='home'|'report'|'visit'|'qr'|'team-visits'|'lead-report';
 const nf=new Intl.NumberFormat('fa-IR');
 const matchText={inside:'داخل محدوده',outside:'خارج از محدوده',uncertain:'دقت برای تطبیق کافی نیست',qr:'ثبت با کد مسئول رویداد',station:'ثبت با ایستگاه نمایشگاه'};
 const workState={field_planned:'آمادهٔ ثبت شروع',field_running:'شروع ثبت شده',manager:'در انتظار تأیید مدیر',approved:'تأیید شده',cancelled:'لغو شده',rejected:'رد شده'} as Record<string,string>;
@@ -59,23 +60,24 @@ export function BoothHome({event,account,onExit,attendanceOnly=false}:{event:Boo
   setScreen(returnTo);setMessage(draft?'بازدید ناقص ذخیره شد.':'بازدید ثبت شد.');
   setRefresh(n=>n+1);
  }
- return <main className="shell exhibition-workspace exhibition-booth" dir="rtl">
+ return <main className={'shell exhibition-workspace'+(screen==='lead-report'?'':' exhibition-booth')} dir="rtl">
   <header className="exhibition-header">
    <div className="exhibition-brand"><img src="/brand/nafasyar-icon.svg" width="33" height="37" alt=""/><strong>نفس‌یار طب</strong></div>
    <button type="button" className="btn" onClick={onExit}>رویدادهای من</button>
   </header>
-  <section className="exhibition-booth-hero">
+  {screen!=='lead-report'&&<section className="exhibition-booth-hero">
    <h1>{event.name}</h1>
    {event.canManageBooth&&!attendanceOnly&&<p>مسئول غرفه</p>}
    <p>{event.place} · {formatDate(event.start)} تا {formatDate(event.end)}</p>
    {link&&<a href={link} target="_blank" rel="noopener noreferrer"><MapPin size={16} aria-hidden="true"/> مسیر نمایشگاه</a>}
-  </section>
+  </section>}
   {message&&<p className="notice" role="status">{message}</p>}
   {screen==='home'&&<>
    {data?.canShowAttendanceQr&&<BoothAttendanceQr eventId={event.id} account={account}/>}
    {!attendanceOnly&&<>
     <button type="button" className="btn primary exhibition-new-visit" onClick={()=>openVisit()}><ClipboardPlus size={20} aria-hidden="true"/> ثبت بازدید جدید</button>
     {event.canManageBooth&&<button type="button" className="btn exhibition-home-tool" onClick={()=>setScreen('team-visits')}>بازدیدها و سرنخ‌های غرفه</button>}
+    {event.canManageBooth&&<button type="button" className="btn exhibition-home-tool" onClick={()=>{setScreen('lead-report');setMessage('')}}><FileBarChart size={18} aria-hidden="true"/> گزارش سرنخ‌های نمایشگاه</button>}
     <button type="button" className="btn exhibition-home-tool" onClick={()=>{setScreen('report');setMessage('')}}><FileBarChart size={18} aria-hidden="true"/> گزارش روزانهٔ من</button>
     {publicPath&&<button type="button" className="btn exhibition-home-tool" onClick={()=>setScreen('qr')}><QrCode size={18} aria-hidden="true"/> کارت ویزیت و کاتالوگ‌ها</button>}
    </>}
@@ -91,6 +93,7 @@ export function BoothHome({event,account,onExit,attendanceOnly=false}:{event:Boo
   {screen==='visit'&&<ExhibitionVisits managed={event} beginVisit editorOnly initialVisit={visit} account={account}
    onSaved={saved} onExit={()=>setScreen(returnTo)}/>}
   {screen==='team-visits'&&event.canManageBooth&&<ExhibitionVisits managed={event} account={account} onExit={()=>setScreen('home')}/>}
+  {screen==='lead-report'&&event.canManageBooth&&<ExhibitionLeadReport key={event.id} event={event} account={account} onBack={()=>setScreen('home')}/>}
   {screen==='qr'&&<BoothQR path={publicPath} onBack={()=>setScreen('home')}/>}
   <DailyWorkNotice/>
  </main>;
@@ -107,15 +110,14 @@ function VisitRow({row,onOpen}:{row:Visit;onOpen:()=>void}){
 }
 
 function PersonalReport({event,account,refresh,onOpen,onBack}:{event:BoothEvent;account:string;refresh:number;onOpen:(row:Visit)=>void;onBack:()=>void}){
- const [day,setDay]=useState(()=>localDay()>event.end?event.end:localDay()<event.start?event.start:localDay());
+ const [day,setDay]=useState('');
  const [search,setSearch]=useState(''),[status,setStatus]=useState(''),[presented,setPresented]=useState(''),[page,setPage]=useState(1);
  const [result,setResult]=useState<ReportData>(),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  useEffect(()=>{
-  if(!day)return;
   const stop=new AbortController();
   setLoading(true);setError('');
   const timer=setTimeout(()=>{
-   const query=new URLSearchParams({event:event.id,reportDay:day,q:search,status,presented,page:String(page)});
+   const query=new URLSearchParams({event:event.id,reportDay:day||'today',q:search,status,presented,page:String(page)});
    eventApi<ReportData>('?'+query,undefined,stop.signal,account).then(value=>{if(!stop.signal.aborted)setResult(value);})
     .catch(e=>{if(!stop.signal.aborted)setError(e.message);}).finally(()=>{if(!stop.signal.aborted)setLoading(false);});
   },search?200:0);
@@ -123,7 +125,8 @@ function PersonalReport({event,account,refresh,onOpen,onBack}:{event:BoothEvent;
  },[day,search,status,presented,page,refresh,event.id,account]);
  return <section className="flow-card exhibition-personal-report">
   <div className="exhibition-title"><h2>گزارش روزانهٔ من</h2><button type="button" className="btn" onClick={onBack}>بازگشت به رویداد</button></div>
-  <SolarDate label="روز گزارش" value={day} onChange={value=>{setDay(value);setPage(1)}}/>
+  <SolarDate label="روز گزارش" value={day||result?.day||localDay()} onChange={value=>{setDay(value);setPage(1)}}/>
+  {day&&<button className="btn" type="button" onClick={()=>{setDay('');setPage(1)}}>نمایش ثبت‌های امروز</button>}
   <label className="field">جست‌وجوی بازدیدکننده<input type="search" value={search} maxLength={100} placeholder="نام، مجموعه، سمت یا موبایل" onChange={e=>{setSearch(e.target.value);setPage(1)}}/></label>
   <details><summary>فیلترهای بیشتر</summary>
    <div className="formgrid">
@@ -133,7 +136,7 @@ function PersonalReport({event,account,refresh,onOpen,onBack}:{event:BoothEvent;
   </details>
   {error&&<p role="alert" className="notice error">{error}</p>}
   {loading&&<p role="status">در حال دریافت بازدیدها…</p>}
-  {result&&result.day===day&&!error&&!loading&&<>
+  {result&&(!day||result.day===day)&&!error&&!loading&&<>
    <dl className="exhibition-report-counts" aria-label="آمار کل این روز">
     <div><dt>بازدید ثبت‌شده</dt><dd>{nf.format(result.summary.visits)}</dd></div>
     <div><dt>نفر پرزنت‌شده</dt><dd>{nf.format(result.summary.presented)}</dd></div>

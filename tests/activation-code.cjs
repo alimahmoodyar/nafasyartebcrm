@@ -423,8 +423,8 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(report.accountId,actors[1].userId);
  assert.equal(report.daily.length,30);
  assert.equal(report.monthly.length,6);
- assert.equal(report.daily.at(-1).site,2,'two devices with established warranty terms');
- assert.equal(report.daily.at(-1).siteLegacyCodes,1,'one legacy public issuance appears separately from warranties');
+ assert.equal(report.daily.at(-1).site,3,'the site channel includes both registered warranties and the legacy public form');
+ assert.equal(Object.hasOwn(report.daily.at(-1),'siteLegacyCodes'),false);
  assert.ok(report.daily.at(-1).staff>0);
  assert.equal(report.monthly.at(-1).partial,true);
  assert.ok(!JSON.stringify(report).includes(details.serial));
@@ -438,13 +438,22 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
   ['REPORT-IMPORT','2026-03-21','legacy-import'],
   ['REPORT-FUTURE','2026-03-24','phone-activation'],
  ])fakeActivation.run(serial,day,source,now,'test');
+ const legacyReportEntry=sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)");
+ for(const [serial,day] of [
+  ['REPORT-FARVARDIN','2026-03-20'],
+  ['REPORT-LEGACY-SITE','2026-03-21'],
+  ['REPORT-LEGACY-SITE','2026-03-22'],
+  ['REPORT-IMPORT','2026-03-21'],
+  ['WARRANTY-TEST-REPORT-LEGACY','2026-03-21'],
+ ])legacyReportEntry.run(crypto.randomUUID(),JSON.stringify({purpose:'activate',actorId:'public-warranty',legacyCodeOnly:true,serial,day}),now,now);
  const fixed=await load('lib/warranty-activation-report.ts').warrantyActivationReport(db,'2026-03-23');
  const dayTotals=Object.fromEntries(fixed.daily.map(row=>[row.day,[row.site,row.staff]]));
  assert.deepEqual(Array.from(dayTotals['2026-03-20']),[0,1]);
- assert.deepEqual(Array.from(dayTotals['2026-03-21']),[1,0]);
+ assert.deepEqual(Array.from(dayTotals['2026-03-21']),[2,0]);
+ assert.deepEqual(Array.from(dayTotals['2026-03-22']),[0,0]);
  assert.deepEqual(Array.from(dayTotals['2026-03-23']),[0,0]);
  assert.equal(fixed.monthly.at(-2).total,1);
- assert.equal(fixed.monthly.at(-1).total,1);
+ assert.equal(fixed.monthly.at(-1).total,2);
  assert.equal(fixed.monthly.at(-1).start,'2026-03-21');
  console.log('PASS activation report: same permissions as issuance, no personal data, distinct paths, Persian New Year, and test/correction/import exclusion.');
 

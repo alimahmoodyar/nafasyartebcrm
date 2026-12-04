@@ -35,6 +35,36 @@
 .exhibition-report-counts div{background:var(--muted);border-radius:9px;padding:7px;text-align:center}
 .exhibition-report-counts dd{margin:0;font-size:1.3rem;font-weight:750}
 .exhibition-visit-row p{margin:.25rem 0}
+.exhibition-lead-report{display:grid;gap:12px;min-width:0}
+.exhibition-lead-report-header{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
+.exhibition-lead-report-header h2,.exhibition-lead-report-body h3{margin:0}
+.exhibition-lead-report-header .btn{color:var(--foreground);background:var(--card)}
+.exhibition-lead-report-filters.formgrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
+.exhibition-lead-search{position:relative;display:block}
+.exhibition-lead-search svg{position:absolute;inset-inline-start:10px;inset-block-start:50%;transform:translateY(-50%);color:var(--muted-foreground);pointer-events:none}
+.exhibition-lead-search input{width:100%;padding-inline-start:32px}
+.exhibition-lead-report-counts{grid-template-columns:repeat(4,minmax(0,1fr));margin:0}
+.exhibition-lead-report-body{display:grid;grid-template-columns:minmax(145px,1fr) minmax(0,3.3fr);gap:10px;align-items:start}
+.exhibition-lead-roster,.exhibition-lead-results{min-width:0}
+.exhibition-lead-roster-list{display:grid;gap:5px;margin-block-start:8px}
+.exhibition-lead-roster-list button{justify-content:space-between;text-align:start;min-width:0;overflow-wrap:anywhere}
+.exhibition-lead-roster-list button[aria-pressed="true"]{background:var(--accent);color:var(--accent-foreground);border-color:var(--ring)}
+.exhibition-lead-table{width:100%;border-collapse:collapse;margin-block:8px}
+.exhibition-lead-table th,.exhibition-lead-table td{padding:7px 5px;text-align:start;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.exhibition-lead-table th,.exhibition-lead-table small{color:var(--muted-foreground)}
+.exhibition-lead-table small{display:block}
+.exhibition-lead-table .btn{padding-inline:7px}
+.exhibition-lead-status{white-space:normal}
+.exhibition-lead-status[data-status="invoiced"]{background:light-dark(#e6f3ee,#203a38);color:light-dark(#17654f,#8ee3bf)}
+.exhibition-lead-status[data-status="draft"]{background:light-dark(#fff2dc,#493522);color:light-dark(#855214,#ffc577)}
+.exhibition-lead-status[data-status="closed"]{background:light-dark(#fbecef,#48303d);color:light-dark(#963e47,#ffc0c6)}
+.exhibition-lead-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:8px;background:var(--muted);border-radius:8px}
+.exhibition-lead-details dd{margin:0;white-space:pre-wrap}
+@media(max-width:600px){
+ .exhibition-lead-report-body{grid-template-columns:minmax(0,1fr)}
+ .exhibition-lead-roster-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr))}
+ .exhibition-lead-report-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .exhibition-card-view{display:grid;gap:10px}
 .exhibition-qr{display:block;margin:auto;width:min(100%,290px);height:auto;background:#fff}
 .exhibition-print-tools{border-top:1px solid var(--border);margin-top:12px;padding-top:10px}
