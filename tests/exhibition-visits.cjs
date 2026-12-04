@@ -21,8 +21,17 @@ const db={prepare(sql){const statement=sqlite.prepare(sql);return {bind(...args)
   return results;
  }catch(error){sqlite.exec('ROLLBACK');throw error;}
 }};
-const api={};
-vm.runInNewContext(ts.transpile(fs.readFileSync(path.join(repo,'lib/exhibition-visits.ts'),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}),{exports:api,crypto,require:id=>id==='./authorization'?{AccessError:Error}:{validDay:s=>/^\d{4}-\d{2}-\d{2}$/.test(s)}});
+function load(name){
+ const exports={};
+ const source=ts.transpile(fs.readFileSync(path.join(repo,'lib',name+'.ts'),'utf8'),{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022});
+ vm.runInNewContext(source,{exports,crypto,require:id=>{
+  if(id==='./authorization')return {AccessError:Error};
+  if(id==='./duties')return {validDay:s=>/^\d{4}-\d{2}-\d{2}$/.test(s)};
+  return id.startsWith('./')?load(id.slice(2)):require(id);
+ }});
+ return exports;
+}
+const api=load('exhibition-visits');
 async function test(){
  const actor={id:'seller',manager:false},other={id:'other',manager:false};
  const visit={id:'visit-'+crypto.randomUUID(),event:'غرفه الف',draft:true,revision:0,fields:{phone:'۰۹۱'}};
@@ -40,6 +49,11 @@ async function test(){
  assert.deepEqual(audit.map(row=>[row.actor,JSON.parse(row.result)]),[['seller',{draft:true}],['seller',{draft:false}]],'Only committed visit writes contribute form outcomes');
  const saved=(await api.readVisits(db,other,visit.event)).visits;
  assert.equal(saved.length,1);assert.equal(saved[0].id,draft.id);assert.equal(saved[0].data.draft,false);assert.equal(saved[0].data.due,edit.fields.due);
+ const iraqi={...visit,id:'visit-'+crypto.randomUUID(),fields:{phone:'۰۷۷۰۱۲۳۴۵۶۷',phoneCountry:'IQ'}};
+ await api.saveVisit(db,actor,iraqi,[]);
+ const imported=(await api.readVisits(db,actor,visit.event)).visits.find(row=>row.id===iraqi.id);
+ assert.equal(imported.data.phone,'+9647701234567');
+ assert.equal(imported.data.phoneCountry,'IQ');
  console.log('Exhibition draft, scoped list, completion, assignment and stale-write checks passed.');
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

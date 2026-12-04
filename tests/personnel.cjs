@@ -238,6 +238,7 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal(retiredModelRequest.status,409);
  assert.deepEqual(sql.prepare('SELECT revision,data FROM flow_entities WHERE id=?').get(station.station.id),beforeFaceModel);
  console.log('PASS a cached model toggle is rejected without changing the station connection');
+ await ctx.run(hr,()=>stations.setStationFaceEnrollment({id:station.station.id,enabled:true}));
  await ctx.run(hr,()=>stations.enrollMember({stationId:station.station.id,memberId:'station-colleague'}));
  const event={id:crypto.randomUUID(),memberId:'station-colleague',at:new Date().toISOString(),direction:'in'};
  const syncRoute=load('app/api/personnel/stations/sync/route.ts'),monthRoute=load('app/api/personnel/attendance-month/route.ts');
@@ -365,6 +366,28 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  const afghanVisit={...visitSave,id:'visit-'+crypto.randomUUID(),presented:true,fields:{person:'Test visitor',city:'Kabul',phone:'۰۷۰۰۱۲۳۴۵۶',subject:'Catalog'}};
  assert.equal((await eventsPost(attendant,afghanVisit)).status,200);
  assert.equal(row(afghanVisit.id).data.phone,'+93700123456');
+ assert.equal(row(afghanVisit.id).data.phoneCountry,'AF');
+ for(const [country,phone,canonical,savedCountry] of [
+  ['IR','۰۹۱۲۱۲۳۴۵۶۷','09121234567','IR'],
+  ['AF','۰۷۰۰۱۲۳۴۵۶','+93700123456','AF'],
+  ['IQ','07701234567','+9647701234567','IQ'],
+  ['AE','0501234567','+971501234567','AE'],
+  ['TR','05321234567','+905321234567','TR'],
+  ['GB','07700900123','+447700900123','GB'],
+  ['IR','+9647701234567','+9647701234567','IQ'],
+ ]){
+  const request={...afghanVisit,id:'visit-'+crypto.randomUUID(),fields:{...afghanVisit.fields,phone,phoneCountry:country}};
+  const accepted=await eventsPost(attendant,request);
+  assert.equal(accepted.status,200,JSON.stringify(accepted));
+  assert.equal(row(request.id).data.phone,canonical);
+  assert.equal(row(request.id).data.phoneCountry,savedCountry);
+  assert.deepEqual(await eventsPost(attendant,request),accepted);
+  assert.equal(row(request.id).revision,1);
+ }
+ for(const [phone,phoneCountry] of [['07701','IQ'],['07701234567','ZZ']]){
+  const invalid={...afghanVisit,id:'visit-'+crypto.randomUUID(),fields:{...afghanVisit.fields,phone,phoneCountry}};
+  assert.equal((await eventsPost(attendant,invalid)).status,400);
+ }
  const referred=await eventsPost(eventLead,{id:afghanVisit.id,event:eventId,revision:1,mode:'refer',ownerId:planFields.manager,segment:'hospital',nextAction:'Call',nextDue:next});
  assert.equal(referred.status,200,JSON.stringify(referred));
  assert.equal(row(referred.data.id).data.phone,'+93700123456');
@@ -424,6 +447,7 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  console.log('PASS booth attendance: default dates, exceptions, event scope, QR entitlement, first timestamps, distinct entry/exit codes and approval');
 
  const eventStation=await stations.linkStation(await ctx.run(hr,()=>stations.createTicket({name:'Exhibition station',location:'Exhibition',mode:'both'})));
+ await ctx.run(hr,()=>stations.setStationFaceEnrollment({id:eventStation.station.id,enabled:true}));
  await ctx.run(hr,()=>stations.enrollMember({stationId:eventStation.station.id,memberId:'planned-booth-excluded'}));
  const stationRoute=load('app/api/personnel/stations/route.ts');
  const assignment={action:'event_assignment',id:eventStation.station.id,eventId};

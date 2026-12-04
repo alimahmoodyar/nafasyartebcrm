@@ -1,8 +1,18 @@
 import {AccessError} from './authorization';
 import {validDay} from './duties';
+import {exhibitionCountry,exhibitionVisitPhone,exhibitionVisitPhoneCountry} from './exhibition-phone';
 
-export const visitFields=['person','phone','city','company','position','specialty','roles','subject','note','action','assignee','due'] as const;
+export const visitFields=['person','phone','phoneCountry','city','company','position','specialty','roles','subject','note','action','assignee','due'] as const;
 export type VisitData=Record<typeof visitFields[number],string>;
+export function normalizeVisitPhoneFields(fields:Pick<VisitData,'phone'|'phoneCountry'>){
+ if(fields.phoneCountry&&!exhibitionCountry(fields.phoneCountry))throw new AccessError('کشور شمارهٔ همراه را انتخاب کنید.',400);
+ const phone=exhibitionVisitPhone(fields.phone,fields.phoneCountry);
+ if(phone){
+  fields.phone=phone;
+  fields.phoneCountry=exhibitionVisitPhoneCountry(phone,fields.phoneCountry)||'';
+ }
+ return phone;
+}
 type Actor={id:string;manager:boolean};
 const visible="(?=1 OR json_extract(data,'$.creator')=? OR json_extract(data,'$.assignee')=?)";
 const kind="type='exhibition_visit'";
@@ -32,6 +42,7 @@ export async function saveVisit(db:D1Database,actor:Actor,b:any,eligible:string[
   if(typeof v!=='string'||v.length>(k==='note'?2000:200))throw new AccessError('مقدار فیلد معتبر نیست.',400);
   fields[k]=v.trim();
  }
+ normalizeVisitPhoneFields(fields);
  if(fields.due&&!validDay(fields.due))throw new AccessError('تاریخ پیگیری معتبر نیست.',400);
  if(fields.assignee&&fields.assignee!==actor.id&&!eligible.includes(fields.assignee))throw new AccessError('مسئول پیگیری فعال انتخاب کنید.',400);
  const draft=b.draft!==false||!fields.person||!fields.company||!fields.position||!fields.specialty||!!fields.action&&(!fields.phone||!fields.assignee||!fields.due);

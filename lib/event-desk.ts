@@ -7,10 +7,11 @@ import {memberId,validDay,dayAt,addDay} from './duties';
 import {trainingContext} from './training-context';
 import {applyLead,leadEligible,leadOpen,leadPhone,leadStages} from './sales-leads';
 import {syncLeadTasks} from './sales-lead-tasks';
-import {commitVisit,visitFields} from './exhibition-visits';
+import {commitVisit,normalizeVisitPhoneFields,visitFields,type VisitData} from './exhibition-visits';
+import {exhibitionVisitPhone} from './exhibition-phone';
 import {recordDailyVisit} from './daily-work';
 import {coordinatePair,googleMapLocationLink,googleMapLinkPoint} from './hospital-location';
-import {eventIdPattern,exhibitionMobile} from './exhibition-contract';
+import {eventIdPattern} from './exhibition-contract';
 import {boothCards,exhibitionSettings} from './exhibition-public';
 import {ownBoothHome,ownBoothReport} from './exhibition-report';
 import {parseBoothAttendance} from './exhibition-attendance';
@@ -192,7 +193,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(v.event!==e.id||visit.revision!==b.revision)fail('پرونده تغییر کرده است. تازه‌سازی کنید.',409);
   const id=crypto.randomUUID(),ownerId=text(b.ownerId,200),notes='ارجاع بازدید '+e.data.name+' · ثبت‌کننده '+v.creatorName;
   if(!v.phone)fail('ابتدا شمارهٔ تماس را در بازدید تکمیل کنید.');
-  const phone=leadPhone(exhibitionMobile(v.phone)||v.phone);
+  const phone=leadPhone(exhibitionVisitPhone(v.phone,v.phoneCountry)||(!v.phoneCountry?v.phone:''));
   const existing=!v.leadId?await db.prepare("SELECT id FROM flow_entities WHERE type='sales_lead' AND json_extract(data,'$.phone')=? AND json_extract(data,'$.stage') NOT IN ('lost','converted') LIMIT 1").bind(phone).first<{id:string}>():null;
   const prior=v.leadId||existing?.id,leadId=prior||id,old=prior?await record('sales_lead',prior):null;
   if(existing&&(!b.linkExisting||old.data.ownerId!==ownerId))fail('یک سرنخ باز با همین شماره وجود دارد. برای اتصال، مسئول فعلی آن را انتخاب و اتصال به سرنخ موجود را تأیید کنید.',409);
@@ -208,14 +209,15 @@ export async function deskWrite(u:Session,a:Actor,b:any){
  if(!/^visit-[a-f0-9-]{36}$/.test(b.id)||!Number.isSafeInteger(b.revision)||b.revision<0)fail('شناسه بازدید معتبر نیست.');
  const old=b.revision?await record('booth_visit',b.id):null;
  if(old&&(old.data.event!==e.id||(!supervise&&old.data.creator!==a.id)))fail('دسترسی ویرایش ندارید.',403);
- const fields=Object.fromEntries(visitFields.map(k=>[k,text(b.fields?.[k]||'',k==='note'?2000:200)]));
+ const fields=Object.fromEntries(visitFields.map(k=>[k,text(b.fields?.[k]||'',k==='note'?2000:200)])) as VisitData;
  if(b.presented!==undefined&&typeof b.presented!=='boolean')fail('وضعیت پرزنت معتبر نیست.');
  const presented=b.presented??old?.data.presented??false;
- const mobile=exhibitionMobile(fields.phone);
- if(presented&&!mobile)fail('برای ثبت پرزنت، شمارهٔ همراه را کامل وارد کنید. برای شمارهٔ خارجی کد کشور لازم است.');
- if(mobile)fields.phone=mobile;
+ const mobile=normalizeVisitPhoneFields(fields);
+ if(presented&&!mobile)fail('برای ثبت پرزنت، کشور و شمارهٔ همراه را بررسی کنید.');
  // Bind recovery after a lost response to this actor, revision and exact submitted visit.
- const saveFingerprint=await digest(JSON.stringify([u.userId,a.id,e.id,b.id,b.revision,b.draft!==false,presented,fields]));
+ const {phoneCountry,...legacyFields}=fields;
+ const fingerprintFields=b.fields?.phoneCountry===undefined?legacyFields:{...legacyFields,phoneCountry};
+ const saveFingerprint=await digest(JSON.stringify([u.userId,a.id,e.id,b.id,b.revision,b.draft!==false,presented,fingerprintFields]));
  const data={...old?.data,...fields,saveFingerprint,event:e.id,day:old?.data.day||(old?undefined:dayAt()),presented,creator:old?.data.creator||a.id,creatorName:old?.data.creatorName||a.name,assignee:old?.data.assignee||'',draft:b.draft!==false||!fields.person||!fields.company||!fields.position||!fields.specialty};
  const now=new Date().toISOString();
  const write=old?db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type='booth_visit' AND revision=?")

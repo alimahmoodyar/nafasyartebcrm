@@ -1,0 +1,25 @@
+.exhibition-phone-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.exhibition-phone-number { flex: 1 1 115px; min-inline-size: 0; }
+.exhibition-phone-country.btn { gap: 6px; min-block-size: 44px; }
+.exhibition-phone-picker { max-inline-size: calc(100vw - 24px); padding: 10px; }
+.exhibition-phone-search { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.exhibition-phone-search input { min-inline-size: 0; flex: 1; }
+.exhibition-phone-options { max-block-size: min(260px, 45vh); overflow: auto; margin-block-start: 8px; }
+.exhibition-phone-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  text-align: start;
+}
+.exhibition-phone-options button:is(:hover,[aria-pressed="true"]) { background: var(--accent); color: var(--accent-foreground); }

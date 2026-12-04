@@ -33,7 +33,7 @@ import {ExhibitionCatalogs} from '${root.replaceAll('\\','/')}/app/exhibition/[e
 const leave:any={id:'leave-1',type:'hr_request',revision:4,reviewers:['me'],data:{kind:'leave',state:'manager',memberId:'worker',createdBy:'local:worker',leaveType:'annual',hourly:true,start:'2026-11-30',end:'2026-11-30',startTime:'09:30',endTime:'11:00',minutes:90,description:'همراهی یکی از اعضای خانواده'}};
 const boothEvent={id:'event-test',revision:1,name:'نمایشگاه نمونه',brief:'غرفه تست',place:'تهران',managerName:'مسئول',team:['me'],start:'2026-11-29',end:'2026-11-30'};
 const eventPeople=[{id:'event-owner',name:'سارا کریمی',unit:'فروش'},{id:'booth-worker',name:'علی رستمی',unit:'بازاریابی'}];
-let eventSaved:any,projectReport:any;
+let eventSaved:any,visitSaved:any,projectReport:any;
 const work={id:'work-1',unitId:'unit-1',unitTitle:'تجهیز اول',description:'مونتاژ همین قطعه',memberId:'me',memberName:'کارگر آزمون',day:'2026-11-30',state:'open',target:null,reports:[]};
 const fieldRecord:any={id:'field-1',type:'hr_request',revision:1,reviewers:['me'],data:{kind:'field_work',state:'field_planned',memberId:'me',start:'2026-11-30',description:'حضور در غرفه',fieldPlaces:{start:'نمایشگاه نمونه',end:'نمایشگاه نمونه'}}};
 const leaveTask={id:'duty-leave',assignee:'me',supervisor:'boss',state:'open',revision:1,due:'2026-12-02',data:{title:'بررسی مرخصی',sourceSection:'personnel',sourceId:'leave-1',recordId:'leave-1',personnelWorkflow:true,personnelLeaveReview:true}};
@@ -59,6 +59,10 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(search)data={people:eventPeople.filter(person=>person.name.includes(search))};
  else if(options.method==='POST'){
   const command=JSON.parse(options.body);
+  if(command.mode==='visit'){
+   visitSaved=command;
+   return Response.json({id:command.id,draft:true});
+  }
   eventSaved={...boothEvent,...command,id:command.event,managerName:eventPeople[0].name,cardToken:'11111111-1234-4234-8234-123456789abc',eventCardToken:command.publicSettings.enabled?'12345678-1234-4234-8234-123456789abc':undefined,publicSettings:{...command.publicSettings,catalogs:[]}};
   data={id:eventSaved.id};
  }else if(url.searchParams.has('event'))data={supervise:eventManager,members:[],me:'me',visits:[],drafts:[],workAccount:'local:me'};
@@ -189,6 +193,26 @@ button('ثبت بازدید جدید').click();
 await wait(()=>Array.from(document.querySelectorAll('legend')).some(legend=>legend.textContent?.includes('مشخصات فرد')));
 check(!!document.querySelector('[aria-label="غرفهٔ نمایشگاه"]'),'Personal booth home opens the lead intake form');
 check(document.documentElement.scrollWidth<=innerWidth+1,'Booth intake must fit on mobile');
+const countryButton=document.querySelector<HTMLButtonElement>('.exhibition-phone-country')!;
+const phoneInput=document.querySelector<HTMLInputElement>('.exhibition-phone-number input')!;
+const setVisitInput=(field:HTMLInputElement,value:string)=>{
+ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(field,value);
+ field.dispatchEvent(new Event('input',{bubbles:true}));
+};
+check(countryButton.textContent?.includes('ایران')&&countryButton.textContent.includes('+98'),'Iran is the default dialing country');
+countryButton.click();
+const countrySearch=await wait(()=>document.querySelector<HTMLInputElement>('.exhibition-phone-search input'));
+setVisitInput(countrySearch,'عراق');
+const iraq=await wait(()=>document.querySelector<HTMLButtonElement>('.exhibition-phone-options button')?.textContent?.includes('+964')&&document.querySelector<HTMLButtonElement>('.exhibition-phone-options button'));
+check(document.querySelectorAll('.exhibition-phone-options button').length===1,'Country search filters the dialing list');
+iraq.click();
+await wait(()=>countryButton.textContent?.includes('+964')&&document.activeElement===phoneInput);
+setVisitInput(phoneInput,'07701234567');
+const presentedLabel=Array.from(document.querySelectorAll('label')).find(label=>label.textContent?.includes('پرزنت انجام شد'))!;
+presentedLabel.querySelector<HTMLInputElement>('input')!.click();
+(button('ذخیرهٔ بازدید')||button('ذخیرهٔ ناقص')).click();
+await wait(()=>visitSaved);
+check(visitSaved.fields.phoneCountry==='IQ'&&visitSaved.fields.phone==='07701234567'&&visitSaved.presented,'Booth form submits the selected country and local mobile');
 eventManager=true;history.replaceState(null,'','/events');
 app.render(<EventDirectory key="event-manager"/>);
 await wait(()=>button('تعریف رویداد جدید'));
