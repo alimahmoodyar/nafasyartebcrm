@@ -148,6 +148,18 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.ok(matches[0].positions.includes('اموال‌دار'));
  assert.ok(matches[0].positions.includes('مسئول فنی تحقیق و توسعه'));
  assert.ok(directDirectory.people.every(person=>!person.id.startsWith('@role:')));
+ user('home-sales-member');
+ user('legacy-home-sales-member',{roleAssignment:{roles:['home_sales']}});
+ user('home-sales-position-member');
+ user('foreign-member',{roleAssignment:{roles:['foreign']}});
+ seed('member-role-assignment:home-sales-member','member_role_assignment',{bindings:[{profileId:'home-sales'}]});
+ seed('member-role-assignment:foreign-member','member_role_assignment',{bindings:[{profileId:'foreign'}]});
+ seed('position:home-sales-legacy-test','position',{active:true,name:'کارشناس فروش خانگی',members:['home-sales-member','home-sales-position-member']});
+ const updatedTitles=(await get(a,'','&view=directory&channel=direct')).data.people;
+ for(const id of ['home-sales-member','legacy-home-sales-member','home-sales-position-member']){
+  assert.deepEqual(updatedTitles.find(p=>p.id===id).positions,['مسئول فروش محصولات خانگی']);
+ }
+ assert.deepEqual(updatedTitles.find(p=>p.id==='foreign-member').positions,['کارشناس بازرگانی خارجی']);
  const avatar=await run(a,()=>api.GET(request(matches[0].avatarUrl)));
  assert.equal(avatar.status,200);
  assert.deepEqual(Buffer.from(await avatar.arrayBuffer()),Buffer.from('/9j/2Q==','base64'));

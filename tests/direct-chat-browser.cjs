@@ -58,20 +58,40 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(!savedOperations.has(b.id)){savedOperations.add(b.id);const original=messages.find(m=>m.id===b.replyToMessageId);if(original)(window as any).replyMessageId=original.id;messages.push({id:'inbox-msg:'+b.id,author:'alice',created:now,body:b.body,mode:'reply',sentRevision:++thread.revision,...(original?{replyTo:{messageId:original.id,authorName:'مریم احمدی',excerpt:original.body}}:{})});}
  if(loseAcknowledgement){loseAcknowledgement=false;throw Error('پاسخ سرور دریافت نشد');}
  }if(b.mode==='read'){thread.unread=false;(window as any).lastSeen=b.revision;}data={threadId:thread.id};}
- else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['کارشناس فروش']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
+ else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['مسئول فروش محصولات خانگی']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
  else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:messages.map(m=>({messageRevision:1,...m})),nextOffset:null,peerReadRevision,files:uploadedPhotos};}
  else data={me:'alice',threads:[{...thread,peerReadRevision},...(newThread?[{...newThread,peerReadRevision:0}]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 let mediaCalls=0;Object.defineProperty(navigator,'mediaDevices',{value:{async getUserMedia(options:any){if(options.audio!==true||options.video!==false)throw Error('wrong media request');mediaCalls++;const context=new AudioContext(),oscillator=context.createOscillator(),target=context.createMediaStreamDestination();oscillator.frequency.value=440;oscillator.connect(target);oscillator.start();target.stream.getAudioTracks()[0].addEventListener('ended',()=>{oscillator.stop();void context.close()},{once:true});return target.stream;}}});
 createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sleep=(ms=20)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<150;i++){const v=test();if(v)return v;await sleep(30);}throw Error('UI wait timed out')},check=(ok:any,msg:string)=>{if(!ok)throw Error(msg)},contact=()=>Array.from(document.querySelectorAll('button[data-pair-item]')).find((b:any)=>b.getAttribute('data-pair-item')==='["bob"]') as HTMLButtonElement,click=(q:string)=>{const b=document.querySelector(q) as HTMLButtonElement;if(!b)throw Error('Missing '+q);b.click();};
 (async()=>{await sleep(250);await wait(contact);const countInName=()=>contact().parentElement!.querySelector('strong .direct-chat-unread');check(countInName()?.textContent==='۳'&&contact().getAttribute('aria-label')?.includes('۳ پیام')&&!contact().parentElement!.textContent?.includes('خوانده‌نشده'),'unread message count appears only as a badge next to the contact name');check(mediaCalls===0,'microphone started without click');contact().click();await wait(()=>document.querySelector('textarea'));const alert=await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('502'));check(alert&&!document.querySelector('.inbox-messages')?.textContent?.includes('هنوز پیامی'),'failed history must not be reported empty');failHistory=false;click('[role=alert] button');await wait(()=>!document.querySelector('[role=alert]')&&document.querySelector('[data-pair-row]'));await wait(()=>!countInName());const textarea=document.querySelector('textarea') as HTMLTextAreaElement,send=document.querySelector('[aria-label="ارسال پیام"]') as HTMLElement,list=document.querySelector('.direct-chat>.inbox-list') as HTMLElement,conversation=document.querySelector('.inbox-conversation') as HTMLElement;const layout={width:innerWidth,height:innerHeight,list:list.getBoundingClientRect().toJSON(),conversation:conversation.getBoundingClientRect().toJSON(),send:send.getBoundingClientRect().toJSON(),textarea:textarea.getBoundingClientRect().toJSON()};check(layout.send.left>=layout.textarea.right-1,'send icon is not right of text field');if(innerWidth>760)check(layout.list.left>=layout.conversation.right-1,'contacts must be RIGHT of conversation');else{check(getComputedStyle(list).display==='none','mobile contacts must hide after selection');check(Math.abs(layout.conversation.width-innerWidth)<2&&layout.conversation.top<3,'mobile conversation must fill screen');}
- const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;setter.call(textarea,'پیام آزمایشی رابط');textarea.dispatchEvent(new Event('input',{bubbles:true}));await sleep(50);click('[aria-label="ارسال پیام"]');await wait(()=>document.querySelector('.inbox-messages')?.textContent?.includes('پیام آزمایشی رابط'));check(calls.some(c=>c.method==='POST'),'text send not posted');
+ await wait(()=>document.querySelector('.inbox-conversation header .direct-chat-identity small')?.textContent==='مسئول فروش محصولات خانگی');
+ check(contact().parentElement!.querySelector('.direct-chat-identity small')?.textContent==='مسئول فروش محصولات خانگی','Assigned title appears below the contact name');
+ const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;
+ function typeMessage(value:string){
+  setter.call(textarea,value);textarea.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+ function pressEnter(shiftKey=false){
+  return textarea.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',shiftKey,bubbles:true,cancelable:true}));
+ }
+ textarea.focus();
+ typeMessage('پیام آزمایشی رابط');
+ await wait(()=>!(send as HTMLButtonElement).disabled);
+ check(pressEnter(true),'Shift+Enter remains available for a new line');
+ check(!pressEnter(),'Enter submits and prevents a new line');
+ await wait(()=>document.querySelector('.inbox-messages')?.textContent?.includes('پیام آزمایشی رابط'));
+ check(document.activeElement===textarea&&!textarea.disabled&&!textarea.readOnly,'Enter keeps the composer focused and editable while the send is pending');
+ typeMessage('پیام بعدی بدون کلیک');
+ const attemptsBeforeAck=attempts.length;
+ pressEnter();
+ check(attempts.length===attemptsBeforeAck,'Sending another message still waits for acknowledgement');
  const receipt=()=>[...document.querySelectorAll('.inbox-message')].find(el=>el.querySelector('p')?.textContent==='پیام آزمایشی رابط')?.querySelector<HTMLElement>('.direct-message-receipt');
  const tick=receipt();
  check(tick?.dataset.state==='sending'&&tick.querySelector('svg.lucide-check')&&!messages.some(m=>m.body==='پیام آزمایشی رابط'),'one gray tick before server acknowledgement');
  const gray=getComputedStyle(tick!).color;
  holdDetail=true;
  releaseSend!();await wait(()=>receipt()?.dataset.state==='sent'&&releaseDetail);
+ check(document.activeElement===textarea&&textarea.value==='پیام بعدی بدون کلیک','Acknowledgement preserves focus and the next draft');
  check(receipt()?.querySelector('svg.lucide-check-check')&&getComputedStyle(receipt()!).color===gray,'two gray ticks after acknowledgement even before history loads');
  releaseDetail!();await wait(()=>document.querySelector('[data-pair-row] p')&&[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
  check([...document.querySelectorAll('.inbox-message p')].filter(p=>p.textContent==='پیام آزمایشی رابط').length===1,'confirmed echo must be deduplicated');

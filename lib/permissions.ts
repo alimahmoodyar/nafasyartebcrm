@@ -1,5 +1,6 @@
 import {roleWorkflowPrograms,programsForRoles} from './workflow-programs';
 import {qmsRoles} from './qms-contract';
+import {homeSalesTitle} from './home-sales-title';
 import type {Kind} from "./model";
 
 export const modules: Kind[] = ["product", "batch", "device", "event", "service", "action", "distribution", "firmware"];
@@ -110,7 +111,7 @@ export const jobRoles:JobRole[]=[
  job('engineering','تحقیق و توسعه','انبار و تولید','مشخصات و BOM، مسیر تأمین، بررسی فنی پیشنهاد و تغییر طراحی',presets['تحقیق‌وتوسعه و مهندسی طراحی']),
  job('qc','کنترل کیفیت','کیفیت','کنترل ورودی و نهایی، صلاحیت منبع و ثبت عدم انطباق',{...presets['کنترل کیفیت'],qmsRoles:['qc']}),
  job('domestic','کارشناس خرید داخلی','خرید','استعلام داخلی، پرونده تأمین‌کننده و پیگیری سفارش و مدارک',{supplyRoles:['domestic'],flowRoles:['procurement'],read:['batch']}),
- job('foreign','مسئول فروش محصولات خانگی','خرید','منبع‌یابی، نمونه، اسناد واردات، پیگیری ارز، بار و ترخیص',{supplyRoles:['foreign'],flowRoles:['procurement'],read:['batch']}),
+ job('foreign','کارشناس بازرگانی خارجی','خرید','منبع‌یابی، نمونه، اسناد واردات، پیگیری ارز، بار و ترخیص',{supplyRoles:['foreign'],flowRoles:['procurement'],read:['batch']}),
  job('commerce','مدیر بازرگانی','خرید','مدیریت مسئول‌ها و پیگیری خرید داخلی و خارجی',presets['مدیر بازرگانی']),
  job('purchase_finance','کارشناس خرید مالی','مالی','بودجه و صدور خرید، بررسی بدهی، مجوز پرداخت و تأیید بهای خرید',{finance:'write',supplyRoles:['finance']}),
  job('finance','کارشناس مالی','مالی','مشاهده و ثبت بررسی‌های مالی و هزینه‌ها',{...presets['مالی'],financialRead:[...manualFinancialDomains],financialWrite:[...manualFinancialDomains]}),
@@ -137,7 +138,7 @@ jobRoles.push(
  job('warehouse_finance','کارشناس انبار مالی','مالی','مشاهده موجودی و هزینه‌ها؛ بدون جابه‌جایی کالا',{finance:'read',financialRead:['costing','accounting'],read:['batch']}),
  job('warehouse_supervisor','مسئول انبار','انبار و تولید','دریافت، جانمایی و تحویل در انبارهای تعیین‌شده',{...presets['انبار'],supplyRoles:['inventory']},'warehouses'),
  job('production_store_assistant','کمک‌انباردار تولید','انبار و تولید','عملیات انبار خط تولید در محدوده انتخاب‌شده',presets['انبار'],'warehouses'),
- job('home_sales','کارشناس فروش خانگی','فروش','ثبت پیش‌فاکتور و فروش و پیگیری خریداران تخصیص‌یافته؛ تولید روتین به درخواست تولید فروش نیاز ندارد',{...presets['کارشناس فروش'],read:[]}),
+ job('home_sales',homeSalesTitle,'فروش','ثبت پیش‌فاکتور و فروش و پیگیری خریداران تخصیص‌یافته؛ تولید روتین به درخواست تولید فروش نیاز ندارد',{...presets['کارشناس فروش'],read:[]}),
  job('hospital_sales','کارشناس فروش بیمارستانی','فروش','ثبت سرنخ، پیش‌فاکتور و فرم سفارش ساخت مطابق مشخصات مشتری و قرارداد',{...presets['کارشناس فروش'],read:[],supplyRoles:['sales']}),
  job('sales_manager_assistant','دستیار مدیر فروش','فروش','پیگیری فروش؛ بدون اختیار تأیید مدیر فروش',{...presets['کارشناس فروش'],read:[],supplyRoles:['sales']}),
  job('domestic_commerce_lead','مسئول بازرگانی داخلی','خرید','مدیریت و پیگیری خرید داخلی',{supplyRoles:['commerce_manager','domestic']}),

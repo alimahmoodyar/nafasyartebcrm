@@ -6,6 +6,7 @@ import {memberId,taskAccess} from './duties';
 import type {Session} from './permissions';
 import {roleProfiles} from './role-profiles';
 import type {ProfileWork} from './role-profiles';
+import {homeSalesTitle,legacyHomeSalesTitle} from './home-sales-title';
 import {AsyncLocalStorage} from 'node:async_hooks';
 export const inboxAssistantExecution=new AsyncLocalStorage<boolean>();
 export const inboxDecode=(r:any)=>r?({...r,data:JSON.parse(r.data)}):null;
@@ -80,10 +81,19 @@ export async function accountInboxDirectory(u:InboxSession,firstPage=false){
  const [me,people,positionRows,assignedRows]=await Promise.all([
   inboxIdentity(u),readInboxPeople(u,undefined,firstPage),
   db.prepare("SELECT * FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1 ORDER BY created,id").all(),
-  u.inboxChannel==='direct'?db.prepare("SELECT m.id AS memberId,json_extract(b.value,'$.profileId') AS profileId FROM app_members m JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment' JOIN json_each(a.data,'$.bindings') b WHERE m.status='active'").all():{results:[]}
+  u.inboxChannel==='direct'?db.prepare(`SELECT m.id AS memberId,json_extract(b.value,'$.profileId') AS profileId
+   FROM app_members m JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment'
+   JOIN json_each(a.data,'$.bindings') b WHERE m.status='active'
+   UNION
+   SELECT id AS memberId,'home-sales' AS profileId FROM app_members
+   WHERE status='active' AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(permissions) THEN permissions ELSE '{}' END,'$.roleAssignment.roles')
+    WHERE value='home_sales')`).all():{results:[]}
  ]);
  const allowedPeople=new Set(people.map(person=>person.id));
- const positions=positionRows.results.map(inboxDecode).filter((r:any)=>!u.permissions.serviceAgentId||r.data.members.some((id:string)=>allowedPeople.has(id))).map((r:any)=>({id:r.id,name:r.data.name,unit:r.data.unit,members:r.data.members.filter((id:string)=>allowedPeople.has(id))}));
+ const positions=positionRows.results.map(inboxDecode).filter((r:any)=>!u.permissions.serviceAgentId||r.data.members.some((id:string)=>allowedPeople.has(id))).map((r:any)=>({
+  id:r.id,name:r.data.name===legacyHomeSalesTitle?homeSalesTitle:r.data.name,
+  unit:r.data.unit,members:r.data.members.filter((id:string)=>allowedPeople.has(id))
+ }));
  const titles=new Map<string,string[]>();
  for(const position of positions)for(const id of position.members){
   const names=titles.get(id)||[];
