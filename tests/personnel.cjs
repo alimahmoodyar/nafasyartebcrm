@@ -2,9 +2,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
+let clockOffset=0;
+class TestDate extends Date {
+ constructor(...args){super(...(args.length?args:[TestDate.now()]));}
+ static now(){return Date.now()+clockOffset;}
+}
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},structuredClone,Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},structuredClone,Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date:TestDate,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 
 const printApi=load('app/api/personnel/print/route.ts');
 const ctx=load('lib/mcp/context.ts').mcpActor,api=load('app/api/personnel/route.ts'),files=load('app/api/personnel/files/route.ts'),domain=load('lib/personnel.ts'),catalog=load('lib/mcp/tools.ts'),tasks=load('app/api/tasks/route.ts'),duties=load('lib/duties.ts');
@@ -468,7 +473,10 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal((await expoStationPunch({...exhibitionEntry,id:crypto.randomUUID(),at:new Date().toISOString()})).status,409,'Immediate duplicate auto check-in must not check out');
  const sameMemberQr=(await issue('field_start')).data.code;
  assert.equal((await post(excluded,{mode:'field_start',eventId,eventRevision:accepted.eventRevision,qr:sameMemberQr})).status,409);
- const exhibitionExit={...exhibitionEntry,id:crypto.randomUUID(),at:new Date().toISOString(),direction:'out'};
+ const earlyExit={...exhibitionEntry,id:crypto.randomUUID(),at:new TestDate().toISOString(),direction:'out'};
+ assert.equal((await expoStationPunch(earlyExit)).status,409,'The cooldown also applies to an explicit exit');
+ clockOffset+=5*60000;
+ const exhibitionExit={...earlyExit,at:new TestDate().toISOString()};
  const ended=await expoStationPunch(exhibitionExit);
  assert.equal(ended.status,200,await ended.clone().text());
  assert.equal((await (await expoStationPunch(exhibitionExit)).json()).repeated,true);
@@ -477,9 +485,10 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  assert.equal((await eventsRead(excluded,'home=1')).data.attendance.state,'manager');
  assert.equal(row(exhibitionExit.id),null,'No regular punch is added for the same booth exit');
  await ctx.run(hr,()=>stations.enrollMember({stationId:eventStation.station.id,memberId:'planned-booth-mixed'}));
- const mixedEntry=await ok(mixedMember,{...startArgs,eventRevision:edit.data.revision,qr:sameMemberQr});
+ const mixedEntry=await ok(mixedMember,{...startArgs,eventRevision:edit.data.revision,qr:(await issue('field_start')).data.code});
  const firstTime=row(mixedEntry).data.fieldStart.at;
- const mixedExit=await expoStationPunch({id:crypto.randomUUID(),memberId:'planned-booth-mixed',at:new Date().toISOString(),direction:'out'});
+ clockOffset+=5*60000;
+ const mixedExit=await expoStationPunch({id:crypto.randomUUID(),memberId:'planned-booth-mixed',at:new TestDate().toISOString(),direction:'out'});
  assert.equal(mixedExit.status,200,await mixedExit.clone().text());
  assert.equal(row(mixedEntry).data.inAt,firstTime,'Switching from QR entry to station exit keeps the first timestamp');
  assert.equal(row(mixedEntry).data.fieldStart.match,'qr');
