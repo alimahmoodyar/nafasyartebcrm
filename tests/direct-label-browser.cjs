@@ -47,6 +47,12 @@ function load(file) {
     html=await load(path.join(root,'lib/asset-print.ts')).assetPrintHtml({id,name:'چاپگر لیبل',code:'AM-001245',registrationNumber:3},query,[],false,false);
     assert.ok(html.includes('class="label approved-asset"'));
   }
+  const device=process.argv.includes('--device');
+  if(device){
+    const {serviceDeviceQr}=load(path.join(root,'lib/service-device-contract.ts'));
+    code=serviceDeviceQr('LEGACY-01');
+    html=await load(path.join(root,'lib/device-label-print.ts')).deviceLabelHtml('اکسیژن‌ساز خانگی','LEGACY-01',code,true);
+  }
   let finish;
   const done=new Promise(resolve=>finish=resolve);
   const probe=`<script>
@@ -55,6 +61,21 @@ function load(file) {
   window.addEventListener('load',async()=>{
     if(${asset}){
       document.querySelector('#label-options button[name="print"][value="1"]').click();
+    }else if(${device}){
+      const viewer=document.getElementById('batch-pdf-viewer');
+      new MutationObserver(()=>{
+        if(viewer.hidden)return;
+        const download=viewer.querySelector('[data-download]');
+        if(download.download!=='device-label.pdf'||!download.href.startsWith('blob:')){
+          void originalFetch('/status',{method:'POST',body:'Device label did not open the shared PDF viewer'});
+          return;
+        }
+        viewer.querySelector('[data-print]').click();
+      }).observe(viewer,{attributes:true,attributeFilter:['hidden']});
+      const status=document.getElementById('batch-pdf-status');
+      new MutationObserver(()=>{
+        if(status.textContent.startsWith('ساخت PDF لیبل انجام نشد'))void originalFetch('/status',{method:'POST',body:status.textContent});
+      }).observe(status,{childList:true});
     }else{
       await document.querySelector('[data-connect]').onclick();
       const send=document.querySelector('[data-send]');
@@ -80,26 +101,26 @@ function load(file) {
   let job;
   let submissions=0;
   const server=createServer(async(req,res)=>{
-    const url=req.url;
-    if(url==='/'){res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-src 'self'"});res.end(html.replace('</body>',probe+'</body>'));return;}
+    const url=new URL(req.url,'http://127.0.0.1').pathname;
+    if(url==='/'){res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'"});res.end(html.replace('</body>',probe+'</body>'));return;}
     if(url==='/mock/printers'){res.end(JSON.stringify({printers:['Test G500'],version:'1.0.0'}));return;}
     if(url==='/mock/jobs'||url==='/status'){
       let body='';for await(const part of req)body+=part;
       if(url.endsWith('jobs')){submissions++;job=JSON.parse(body);res.end('{"queued":true}');}
       else{res.end();finish(body);}return;
     }
-    const file=['/label-printer/direct.js','/label-printer/html2canvas.min.js','/fonts/Vazirmatn.woff2','/brand/nafasyar-logo.png'].includes(url)&&path.join(root,'public',url);
-    if(file&&fs.existsSync(file)){res.writeHead(200,{'Content-Type':file.endsWith('.js')?'text/javascript':file.endsWith('.png')?'image/png':'font/woff2'});res.end(fs.readFileSync(file));}else res.writeHead(404).end();
+    const file=['/label-printer/direct.js','/label-printer/html2canvas.min.js','/label-pdf/batch-viewer.mjs','/label-pdf/pdfjs-6.5.438/pdf.min.mjs','/label-pdf/pdfjs-6.5.438/pdf.worker.min.mjs','/fonts/Vazirmatn.woff2','/brand/nafasyar-logo.png'].includes(url)&&path.join(root,'public',url);
+    if(file&&fs.existsSync(file)){res.writeHead(200,{'Content-Type':/m?js$/.test(file)?'text/javascript':file.endsWith('.png')?'image/png':'font/woff2'});res.end(fs.readFileSync(file));}else res.writeHead(404).end();
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const chrome=process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe';
-  const child=spawn(chrome,['--headless=new','--disable-gpu','--user-data-dir='+fs.mkdtempSync(path.join(os.tmpdir(),'direct-label-')),'http://127.0.0.1:'+server.address().port],{stdio:'ignore',windowsHide:true});
+  const child=spawn(chrome,['--headless=new','--disable-gpu','--user-data-dir='+fs.mkdtempSync(path.join(os.tmpdir(),'direct-label-')),'http://127.0.0.1:'+server.address().port+(device?'/?print=1':'')],{stdio:'ignore',windowsHide:true});
   const timer=setTimeout(()=>finish('browser timeout'),40000);
   try{
     const status=await done;
     assert.ok(job,status);
     assert.equal(submissions,1);
-    assert.deepEqual([job.width,job.height,job.pages.length],multi?[736,240,2]:receipt?[480,320,1]:opening?[480,600,2]:[360,240,2]);
+    assert.deepEqual([job.width,job.height,job.pages.length],device?[360,240,1]:multi?[736,240,2]:receipt?[480,320,1]:opening?[480,600,2]:[360,240,2]);
     if(changedCopies&&!multi)assert.equal(job.pages[0],job.pages[1]);
     if(multi){
       const stride=Math.ceil(job.width/8);
@@ -110,7 +131,7 @@ function load(file) {
     const bytes=Buffer.from(job.pages[0],'hex'),gray=new Uint8ClampedArray(job.width*job.height);
     for(let i=0;i<gray.length;i++)gray[i]=(bytes[i>>3]&(128>>(i%8)))?0:255;
     const bitmap=new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(gray,job.width,job.height)));
-    for(const format of (receipt||asset||opening?[zx.BarcodeFormat.QR_CODE]:[zx.BarcodeFormat.QR_CODE,zx.BarcodeFormat.CODE_128])){
+    for(const format of (device||receipt||asset||opening?[zx.BarcodeFormat.QR_CODE]:[zx.BarcodeFormat.QR_CODE,zx.BarcodeFormat.CODE_128])){
       const hints=new Map([[zx.DecodeHintType.POSSIBLE_FORMATS,[format]],[zx.DecodeHintType.TRY_HARDER,true]]);
       if(multi){
         for(const offset of [0,376]){
@@ -121,6 +142,6 @@ function load(file) {
         }
       }else assert.equal(new zx.MultiFormatReader().decode(bitmap,hints).getText(),code);
     }
-    console.log(multi?'PASS two-column 92 mm roll, both codes readable in each column, partial final row':asset?'PASS approved asset layout at 45x30 mm with decodable asset QR':receipt?'PASS single receipt label QR at 60x40 mm':opening?'PASS two opening batch labels at 60x75 mm, with a readable QR':'PASS direct print actual batch page: selected printer, two 45x30 mm labels, QR and Code128 decoded.');
+    console.log(device?'PASS 45x30 mm device label through shared PDF viewer and label print queue with decodable device QR':multi?'PASS two-column 92 mm roll, both codes readable in each column, partial final row':asset?'PASS approved asset layout at 45x30 mm with decodable asset QR':receipt?'PASS single receipt label QR at 60x40 mm':opening?'PASS two opening batch labels at 60x75 mm, with a readable QR':'PASS direct print actual batch page: selected printer, two 45x30 mm labels, QR and Code128 decoded.');
   }finally{clearTimeout(timer);child.kill();server.close();server.closeAllConnections();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
