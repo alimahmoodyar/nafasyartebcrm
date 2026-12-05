@@ -192,6 +192,39 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  assert.ok((await catalog.executeTool('transport_apply',mr,base,{user:staff,scope:'read_write',tokenId:null})).saved);assert.ok((await catalog.executeTool('transport_apply',mr,base,{user:staff,scope:'read_write',tokenId:null})).repeated);
  assert.equal(entity(move2.id).data.receipt.submission.actor,'local:staff');assert.equal(entity(move2.id).data.receipt.submission.agentId,a);assert.equal(entity('device2').data.state,'delivered');assert.equal(sql.prepare("SELECT quantity FROM inventory_balances WHERE item_id='device2' AND warehouse='in_transit'").get().quantity,0);
  assert.equal((await get(staff)).pipeline.find(p=>p.orderId===order.id).stage,'delivered');assert.ok(!sql.prepare("SELECT id FROM duty_runs WHERE template_id=? AND state='open'").get('sales:delivery:'+order.id));
+
+ // Start a direct home sale from the assigned staff account into the shared approval flow.
+ const homeRetail=actor('home-retail',['staff']),homePeer=actor('home-peer',['staff']);
+ member(homeRetail);member(homePeer);
+ for(const id of ['home-retail','home-peer'])seed('member-role-assignment:'+id,'member_role_assignment',{bindings:[{profileId:'home-sales'}]});
+ const buyerData={agentId:'',name:'Direct shopper fixture',mobile:'۰۹۱۲۰۰۰۰۰۳۴',province:'تهران',city:'تهران',address:'Delivery address'};
+ await op('consumer_create',buyerData,staff,403);
+ await op('consumer_create',buyerData,rep,403);
+ const logins=sql.prepare('SELECT COUNT(*) n FROM password_accounts').get().n;
+ const consumer=await op('consumer_create',buyerData,homeRetail);
+ const customer=entity(consumer.id).data;
+ assert.equal(customer.ownerId,'home-retail');assert.equal(customer.kind,'end_customer');assert.equal(customer.mobile,'09120000034');
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM password_accounts').get().n,logins);
+ assert.equal((await post(sales,'/api/sales',consumer.body,homeRetail)).id,consumer.id);
+ await op('consumer_create',{...buyerData,mobile:'+989120000034'},homePeer,409);
+ const peer=await get(homePeer);
+ assert.ok(!JSON.stringify(peer).includes(buyerData.name));
+ assert.equal((await get(homeRetail)).roles.createConsumer,true);
+ const product='consumer-product-fixture';
+ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'product',?,?)").run(product,JSON.stringify({name:'Routine product',code:'RH1',status:'فعال',productionMode:'routine'}),now);
+ seed('direct-retail-price','sales_price',{agentId:'',productId:product,unitPrice:'5400000',active:true});
+ const choice={agentId:consumer.id,items:[{productId:product,quantity:1}],salesChannel:'home_consumer'};
+ await post(quoteApi,'/api/sales/quote',choice,homePeer,404);
+ await post(quoteApi,'/api/sales/quote',{...choice,agentId:a},staff,400);
+ await post(quoteApi,'/api/sales/quote',{...choice,items:[{productId:'product',quantity:1}]},homeRetail,400);
+ const offer=await post(quoteApi,'/api/sales/quote',choice,homeRetail);
+ assert.equal(offer.amount,'5400000');assert.equal(offer.salesChannel,'home_consumer');
+ const retailOrder=await op('order',{...choice,quoteHash:offer.quoteHash,requestSource:{channel:'in_person',day:today}},homeRetail);
+ assert.equal(entity(retailOrder.id).data.state,'submitted');
+ assert.equal(entity(retailOrder.id).data.recipient.name,buyerData.name);
+ assert.ok(!(await get(homePeer)).orders.some(row=>row.id===retailOrder.id));
+ console.log('PASS home retail: scoped consumer creation, no login, normalized duplicate, valid home catalog, quote and pending review.');
+
  const staffReturn=await op('return_request',{invoiceId:invoice,deviceIds:['device2'],resolution:'replacement',requestSource:source},staff);assert.equal(entity(staffReturn.id).data.submission.onBehalf,true);assert.equal(entity(staffReturn.id).data.submission.actor,'local:staff');
  const workflow=load('lib/sales-return-contract.ts');
  const split=workflow.refundAllocation([{id:'invoice-partial',installments:[{id:'1',due:today,remaining:'200'}]}],BigInt(300));
