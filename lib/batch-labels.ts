@@ -1,11 +1,10 @@
 import {documentPrintButton} from './direct-document';
 import {directLabelPanel} from './direct-label';
-import {batchLabelPdfScript} from './batch-label-pdf';
-import {readRoll,readLabelSize,labelContentCss,rollCss,rollInputs,rollPitch,rollRows,templatePicker,selectRollScript,type RollLayout,type LabelTemplate} from './label-roll';
+import {batchLabelPdfScript,batchLabelPdfViewer,batchLabelPdfViewerCss} from './batch-label-pdf';
+import {productLabelSize,readRoll,readLabelSize,labelContentCss,rollCss,rollInputs,rollPitch,rollRows,templatePicker,selectRollScript,type RollLayout,type LabelTemplate} from './label-roll';
 import {AccessError} from './authorization';
 export type BatchLabelOptions={layout:'thermal'|'a4'|'roll';roll?:RollLayout;symbol:'both'|'barcode'|'qr';copies:number;requestedCopies?:number;hideLocation?:boolean;width:number;height:number};
 export function batchLabelSize(symbol:BatchLabelOptions['symbol'],code='',defaultLocation=''){return symbol==='qr'?{width:60,height:75}:symbol==='barcode'?{width:70,height:defaultLocation.length>120?50:40}:{width:100,height:80};}
-const productLabelSize={width:45,height:30};
 export function batchLabelOptions(q:URLSearchParams,code='',defaultLocation=''):BatchLabelOptions{
  const choice=(key:string,values:string[],fallback:string)=>{const v=q.get(key)??fallback;if(!values.includes(v))throw new AccessError('قالب چاپ یا نوع کد معتبر نیست.',400);return v;};
  const number=(key:string,fallback:number,min:number,max:number)=>{const raw=q.get(key)??String(fallback);if(!/^\d+$/.test(raw)||Number(raw)<min||Number(raw)>max)throw new AccessError('تعداد یا اندازه لیبل خارج از محدوده است.',400);return Number(raw);};
@@ -50,34 +49,9 @@ export async function batchLabelHtml(batch:{id:string;data:Record<string,string>
  .compact-product .name{grid-column:1;grid-row:2;height:100%;font-size:10pt}
 
  .compact-product .batch{grid-column:1/3;grid-row:3;font-family:Vazirmatn,Tahoma,sans-serif;font-size:10pt;line-height:1.2}
- [hidden]{display:none!important}.batch-pdf-open>header,.batch-pdf-open>.sheet{display:none}
- .batch-pdf-viewer{max-width:960px;margin:16px auto;padding:16px;background:#fff;border-radius:12px;color:#111}
- .batch-pdf-toolbar,.batch-pdf-pages{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
- .batch-pdf-toolbar h1{margin-inline-end:auto}.batch-pdf-toolbar a{color:#174c83;padding:7px}
- .batch-pdf-viewer canvas{display:block;margin:16px auto;max-width:100%;height:auto;border:1px solid #cbd5e1}
- #batch-pdf-print-pages{display:none}
- @media print{
-  .batch-pdf-printing #batch-pdf-viewer{display:none}
-  .batch-pdf-printing #batch-pdf-print-pages{display:block}
-  .batch-pdf-printing #batch-pdf-print-pages img{display:block;break-inside:avoid;break-after:page}
-  .batch-pdf-printing #batch-pdf-print-pages img:last-child{break-after:auto}
- }
+ ${batchLabelPdfViewerCss}
  </style><style id="batch-pdf-page-style"></style></head><body><header><h1>چاپ لیبل بچ</h1><p>${name} · <bdi>${human}</bdi></p><p id="label-size-hint" class="recommendation" role="status" aria-live="polite">رول پیشنهادی: عرض ${recommended.width} × ارتفاع ${recommended.height} میلی‌متر؛ اندازهٔ چاپ را می‌توانید مطابق لیبل خودتان تغییر دهید.</p><form id="label-options" method="get"><input type="hidden" name="id" value="${id}"><label>محتوای لیبل${select('symbol',[['barcode','بارکد و نام کالا'],['qr','QR و نام کالا'],['both','بارکد، QR و نام کالا']],o.symbol)}</label>${o.symbol==='barcode'?'':`<label>محتوای QR${select('qrContent',[['scan','شماره بچ برای اسکنر'],['details','اطلاعات کالا و لینک']],qrContent)}</label>`}<label>محل نگهداری${select('location',[['show','نمایش روی لیبل'],['hide','حذف از لیبل کوچک']],o.hideLocation?'hide':'show')}</label><label>کاغذ${select('layout',[['thermal','لیبل تکی'],['roll','رول چندستونه'],['a4','برگه A4']],o.layout)}</label><label>عرض، میلی‌متر<input name="width" type="number" step="0.01" min="0.01" value="${o.width}" required></label><label>ارتفاع، میلی‌متر<input name="height" type="number" step="0.01" min="0.01" value="${o.height}" required></label><label>تعداد لیبل<input name="copies" type="number" min="1" max="100" value="${o.requestedCopies??o.copies}" required></label>${presets?templatePicker(presets.templates,presets.manageUrl,presets.admin,presets.selected,presets.canSave!==false):''}<fieldset id="roll-settings" ${roll?'':'hidden disabled'}><legend>اندازه‌های رول، میلی‌متر</legend><div style="display:flex;gap:10px;flex-wrap:wrap">${rollInputs(geometry,['width','height'])}</div><small>چاپ از چپ شروع می‌شود. فضای باقی‌مانده تا لبهٔ راست خالی می‌ماند. ارتفاع صفحهٔ چاپ برابر ارتفاع لیبل به‌علاوهٔ فاصلهٔ ردیف است.</small></fieldset><button id="label-preview" type="submit">پیش‌نمایش</button><button type="submit" name="print" value="test" id="test-roll" ${roll?'':'hidden'}>چاپ یک ردیف آزمایشی</button><button class="print" id="batch-pdf-submit" type="submit" name="print" value="1">باز کردن PDF برای چاپ</button></form><p id="roll-feedback" role="status"></p><p id="batch-pdf-status" role="status" aria-live="polite"></p><p><small>PDF فقط شامل لیبل‌هاست. در نمایشگر PDF با اندازهٔ واقعی (۱۰۰٪) چاپ کنید. بارکد فقط شمارهٔ بچ است؛ QR می‌تواند فقط شمارهٔ بچ یا اطلاعات کالا و لینکِ نیازمند ورود را داشته باشد. متن QR برای هر اسکن‌کننده قابل خواندن است و موجودی فعلی یا تأیید کیفیت نیست. محل درج‌شده، پیش‌فرض شناسنامه هنگام چاپ است؛ محل واقعی و آدرس به‌روز در صفحه QR دیده می‌شود. چاپ مجدد بچ یا موجودی تازه ایجاد نمی‌کند. لیبل شناسهٔ محموله است و تأیید کیفیت محسوب نمی‌شود.</small></p>${(o.layout!=='a4')?directLabelPanel(roll?.rollWidth??o.width,o.height,".sheet .label"):documentPrintButton()}</header><main class="sheet">${rows}</main>
- <section id="batch-pdf-viewer" class="batch-pdf-viewer" aria-labelledby="batch-pdf-title" hidden>
-  <div class="batch-pdf-toolbar">
-   <h1 id="batch-pdf-title" tabindex="-1">PDF لیبل بچ</h1>
-   <button type="button" data-print>چاپ PDF</button>
-   <a data-download>دریافت PDF</a>
-   <button type="button" data-close>بازگشت به تنظیمات لیبل</button>
-  </div>
-  <p role="status" aria-live="polite"></p>
-  <canvas role="img" aria-label="صفحهٔ PDF لیبل بچ"></canvas>
-  <nav class="batch-pdf-pages" aria-label="صفحه‌های PDF" data-page-controls>
-   <button type="button" data-previous>صفحهٔ قبل</button>
-   <span data-page-number aria-live="polite"></span>
-   <button type="button" data-next>صفحهٔ بعد</button>
-  </nav>
- </section><div id="batch-pdf-print-pages" aria-hidden="true"></div><script>
+ ${batchLabelPdfViewer()}<script>
 const form=document.getElementById('label-options'),sizes=${JSON.stringify(sizes)};
 const layout=form.elements.namedItem('layout');
 function updateRoll(){

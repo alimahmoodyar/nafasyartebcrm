@@ -1,5 +1,7 @@
 import {AccessError} from './authorization';
 
+export const productLabelSize={width:45,height:30};
+
 export const rollFields=[
  ['width','عرض لیبل',0.01,Infinity,60],
  ['height','ارتفاع لیبل',0.01,Infinity,30],

@@ -1,11 +1,45 @@
 import {labelPdfScript} from './label-print-pdf';
 import type {BatchLabelOptions} from './batch-labels';
+import {printEsc} from './label-roll';
 
 type BatchPdfConfig = Pick<BatchLabelOptions, 'layout'|'width'|'height'|'roll'> & {
  columns: number;
  pitch: number;
  scale: number;
+ filename?: string;
 };
+
+export const batchLabelPdfViewerCss=`
+ [hidden]{display:none!important}.batch-pdf-open>header,.batch-pdf-open>.sheet{display:none}
+ .batch-pdf-viewer{max-width:960px;margin:16px auto;padding:16px;background:#fff;border-radius:12px;color:#111}
+ .batch-pdf-toolbar,.batch-pdf-pages{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+ .batch-pdf-toolbar h1{margin-inline-end:auto}.batch-pdf-toolbar a{color:#174c83;padding:7px}
+ .batch-pdf-viewer canvas{display:block;margin:16px auto;max-width:100%;height:auto;border:1px solid #cbd5e1}
+ #batch-pdf-print-pages{display:none}
+ @media print{
+  .batch-pdf-printing #batch-pdf-viewer{display:none}
+  .batch-pdf-printing #batch-pdf-print-pages{display:block}
+  .batch-pdf-printing #batch-pdf-print-pages img{display:block;break-inside:avoid;break-after:page}
+  .batch-pdf-printing #batch-pdf-print-pages img:last-child{break-after:auto}
+ }`;
+
+export function batchLabelPdfViewer(title='PDF لیبل بچ'){
+ return `<section id="batch-pdf-viewer" class="batch-pdf-viewer" aria-labelledby="batch-pdf-title" hidden>
+  <div class="batch-pdf-toolbar">
+   <h1 id="batch-pdf-title" tabindex="-1">${printEsc(title)}</h1>
+   <button type="button" data-print>چاپ PDF</button>
+   <a data-download>دریافت PDF</a>
+   <button type="button" data-close>بازگشت به تنظیمات لیبل</button>
+  </div>
+  <p role="status" aria-live="polite"></p>
+  <canvas role="img" aria-label="صفحهٔ ${printEsc(title)}"></canvas>
+  <nav class="batch-pdf-pages" aria-label="صفحه‌های PDF" data-page-controls>
+   <button type="button" data-previous>صفحهٔ قبل</button>
+   <span data-page-number aria-live="polite"></span>
+   <button type="button" data-next>صفحهٔ بعد</button>
+  </nav>
+ </section><div id="batch-pdf-print-pages" aria-hidden="true"></div>`;
+}
 
 export function batchLabelPdfScript(config:BatchPdfConfig, printRequested:boolean){
  return 'const batchPdf='+JSON.stringify(config)+';'+labelPdfScript+String.raw`
@@ -192,7 +226,7 @@ async function showBatchLabelPdf(test){
  try{
   const pdf=await buildBatchLabelPdf();
   const {openBatchPdf}=await import('/label-pdf/batch-viewer.mjs');
-  await openBatchPdf(pdf,'batch-labels.pdf',batchPdf.layout==='a4'?300:thermalDpi,test);
+  await openBatchPdf(pdf,batchPdf.filename||'batch-labels.pdf',batchPdf.layout==='a4'?300:thermalDpi,test);
   batchPdfStatus('');
  }catch(error){
   batchPdfStatus('ساخت PDF لیبل انجام نشد. '+error.message);
