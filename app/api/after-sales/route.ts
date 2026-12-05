@@ -283,7 +283,7 @@ async function post(request:Request){try{
    if(!part.used&&part.quantity!==undefined&&part.quantity!=='0')fail('مقدار قطعهٔ مصرف‌نشده باید صفر باشد.');
    return {lineId:line.id,partCode:line.partCode,name:line.name,estimatedQuantity:line.quantity,quantity:part.used?qty(part.quantity):0};
   });
-  const extras=[];
+  const extras:{partCode:string;name:string;quantity:number}[]=[];
   for(const part of extraInput){
    const code=req(part?.partCode,12);
    if(d.lines.some((line:any)=>line.partCode===code)||extras.some(line=>line.partCode===code))fail('قطعهٔ تکراری است. تعداد واقعی را در همان ردیف ثبت کنید.');
@@ -298,7 +298,7 @@ async function post(request:Request){try{
   repairNotes=repairNotes||(completed.length?completed.map(work=>work.name).join('، '):'');
   if(!repairNotes&&!reviewRequired)fail('شرح کار انجام‌شده را ثبت کنید.');
   const report={parts,extras,completed,notes:repairNotes,estimateVersion:d.estimateVersion,at:now,by:u.userId};
-  if(reviewRequired){d.repairReview={...report,pending:true};d.state='received';}
+  if(reviewRequired){archiveOfficePartsRequest(d);d.repairReview={...report,pending:true};d.state='received';}
   else d.repairResult=report;
  }
  if(!reviewRequired){

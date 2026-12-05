@@ -12,8 +12,8 @@ function PassportStock({materialId,unit}:{materialId:string;unit:string}){
   const query=new URLSearchParams({materialId});
   void fetch('/api/warehouse/stock?'+query,{cache:'no-store',signal:controller.signal}).then(async response=>{
    if(!response.ok)return;
-   const data=await response.json();
-   if(!controller.signal.aborted)setStock({warehouses:data.warehouses,breakdown:warehouseStockBreakdown(data.entries.filter((entry:any)=>entry.unit===unit))});
+   const data=await response.json() as {warehouses:any[];entries:{unit:string}[]};
+   if(!controller.signal.aborted)setStock({warehouses:data.warehouses,breakdown:warehouseStockBreakdown(data.entries.filter(entry=>entry.unit===unit))});
   }).catch(()=>{});
   return ()=>controller.abort();
  },[materialId,unit]);
