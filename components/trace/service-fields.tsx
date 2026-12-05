@@ -9,7 +9,7 @@ import {localDay} from '@/lib/persian-date';
 import {consumerLaborDraft,consumerDraftLine,consumerRowTotal} from '@/lib/service-consumer-form';
 import type {ServiceField} from '@/lib/after-sales-contract';
 export const seedServiceFields=(fields:ServiceField[]):any=>Object.fromEntries(fields.map(f=>[f.key,f.type==='rows'?[]:f.type==='boolean'?false:f.type==='date'?localDay():f.type==='money'?(f.optional?'':'0'):f.options?.[0]?.[0]||'']));
-type Pricing={strict?:boolean;tariffs:any[];day:string;domain:string;officeDiagnosis?:boolean;hideAmounts?:boolean;materials?:{code:string;serviceConsumable?:boolean}[]};
+type Pricing={strict?:boolean;tariffs:any[];day:string;domain:string;officeDiagnosis?:boolean;hideAmounts?:boolean;materials?:{code:string;serviceConsumable?:boolean;serviceWithoutLabor?:boolean}[]};
 export function ServiceFields({fields,value,onChange,options,pricing,disabled=false}:{fields:ServiceField[];value:any;onChange:(v:any)=>void;options:(s:string)=>string[][];pricing?:Pricing;disabled?:boolean}){
  return <>{fields.map(f=>{const v=value[f.key],set=(x:any)=>onChange({...value,[f.key]:x});
   if(f.type==='rows'){
@@ -21,12 +21,13 @@ export function ServiceFields({fields,value,onChange,options,pricing,disabled=fa
    };
    return <fieldset className="wide as-rows" key={f.key}><legend>{f.label}</legend>{(v||[]).map((rawRow:any,i:number)=>{
     const row=prepare(rawRow,rawRow);
-    const consumable=f.key==='lines'&&pricing?.officeDiagnosis&&pricing.materials?.some(m=>m.code===row.partCode&&m.serviceConsumable);
+    const material=f.key==='lines'&&pricing?.officeDiagnosis?pricing.materials?.find(m=>m.code===row.partCode):undefined;
+    const consumable=material?.serviceConsumable;
     const fields=consumable?f.fields!.filter(field=>!['coverage','cause','coverageReason'].includes(field.key)):f.fields!;
     const total=f.key==='lines'&&!pricing?.hideAmounts?consumerRowTotal(row):null;
     return <div className="as-row" key={i}>
      <strong>ردیف {Number(i+1).toLocaleString('fa-IR')}</strong>
-     {consumable&&<p className="notice">قطعهٔ مصرفی · قطعه و اجرت خارج از گارانتی</p>}
+     {(consumable||material?.serviceWithoutLabor)&&<p className="notice">{material?.serviceWithoutLabor?consumable?'قطعهٔ مصرفی خارج از گارانتی · بدون اجرت مستقل':'بدون اجرت مستقل':'قطعهٔ مصرفی · قطعه و اجرت خارج از گارانتی'}</p>}
      <div className="formgrid"><ServiceFields fields={fields} value={row} options={options} pricing={pricing} disabled={disabled}
       onChange={x=>set(v.map((a:any,n:number)=>n===i?prepare(x,row):a))}/></div>
      {total!==null&&<p aria-live="polite">هزینه این قطعه برای مشتری: {BigInt(total).toLocaleString('fa-IR')} ریال</p>}

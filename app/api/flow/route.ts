@@ -226,6 +226,11 @@ async function previewPOST(request:Request){try{
   if(previous.serviceConsumable!==b.serviceConsumable&&!u.isAdmin&&!u.permissions.flowRoles?.includes('inventory'))fail('تنظیم قطعهٔ مصرفی خدمات با انبار یا مدیر سامانه است.',403);
   previous.serviceConsumable=b.serviceConsumable;
  }
+ if(Object.hasOwn(b,'serviceWithoutLabor')){
+  if(typeof b.serviceWithoutLabor!=='boolean')fail('وضعیت اجرت خدمات معتبر نیست.');
+  if(previous.serviceWithoutLabor!==b.serviceWithoutLabor&&!u.isAdmin&&!u.permissions.flowRoles?.includes('inventory'))fail('تنظیم اجرت قطعه با انبار یا مدیر سامانه است.',403);
+  previous.serviceWithoutLabor=b.serviceWithoutLabor;
+ }
  if(Object.hasOwn(b,'accountingCode')){
   const value=materialAccountingCode(b.accountingCode);
   if(value!==String(previous.accountingCode||'')){

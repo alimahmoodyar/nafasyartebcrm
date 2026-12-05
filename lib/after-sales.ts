@@ -74,11 +74,11 @@ export async function ledger(agent:string){const db=storage(),rows=(await db.pre
 export async function serviceSteps(c:any){const d=c.data,steps:any[]=[],stageDay=(d.stageSince||c.created).slice(0,10);const add=(key:string,r:string,title:string,due=addDay(dayAt(),1))=>steps.push({key,role:r,title,due});const domain=d.domain;
  if(['contact','followup','referred'].includes(d.state))add('contact','support','پیگیری راهنمایی یا مراجعه',d.nextDue||addDay(c.created.slice(0,10),1));
  if(d.state==='declined')add('return',d.agentId?'agent':'intake','تحویل بدون تعمیر به مشتری',addDay(stageDay,1));
- if(d.state==='received')add('diagnose',d.agentId?'agent':'technician','عیب‌یابی دستگاه',d.nextDue||addDay(stageDay,1));
+ if(d.state==='received')add('diagnose',d.agentId?'agent':'technician',d.repairReview?.pending?'بازبینی برآورد از روی مصرف واقعی':'عیب‌یابی دستگاه',d.nextDue||addDay(stageDay,1));
  if(d.state==='diagnosed'){if(!d.authorization)add('authorize','coordinator','بررسی مستندات و پوشش گارانتی',d.nextDue||addDay(stageDay,1));if(d.customerTotal!=='0'&&d.consent?.approved!==true)add('consent',d.agentId?'agent':'support','دریافت پاسخ مشتری به هزینه',d.nextDue||addDay(stageDay,1));}
  if(d.state==='approved')add('repair',d.agentId?'agent':'technician',officeRepairCase(d)&&d.consent?.approved?'تأیید شروع تعمیر دستگاه':'تأمین قطعه و انجام تعمیر',d.nextDue||addDay(stageDay,2));
  if(d.state==='diagnosed'&&officeRepairCase(d)&&d.consent?.approved)add('customer-approved','technician','تأیید مشتری · در انتظار بررسی گارانتی',d.nextDue||addDay(stageDay,1));
- if(officeRepairCase(d)&&['diagnosed','approved'].includes(d.state)&&d.estimateVersion&&d.customerTotal==='0'&&!d.consent)
+ if(officeRepairCase(d)&&['diagnosed','approved'].includes(d.state)&&d.estimateVersion&&d.customerTotal==='0'&&(!d.consent||d.repairReview&&d.consent.approved===false))
   add('consent','support','اعلام برآورد تحت پوشش به مشتری',d.nextDue||addDay(stageDay,1));
  if(d.state==='repaired')add('test',d.agentId?'agent':'technician','ثبت آزمون پس از تعمیر',addDay(stageDay,1));
  if(d.state==='tested')add('deliver',d.agentId?'agent':'intake','تحویل دستگاه',addDay(stageDay,1));

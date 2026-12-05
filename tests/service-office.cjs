@@ -13,6 +13,7 @@ function seed(id,type,data){sql.prepare('INSERT INTO flow_entities(id,type,data,
 const request=(path,b)=>new Request(base+path,{method:b?'POST':'GET',headers:{origin:base,...(b?{'Content-Type':'application/json'}:{})},...(b?{body:JSON.stringify(b)}:{})});
 async function post(u,mode,b={},status=200){const body={id:crypto.randomUUID(),confirmed:true,domain:'home',mode,...(b.caseId?{revision:record(b.caseId).revision}:{}),...b},r=await context.run(u,()=>api.POST(request('/api/after-sales',body))),d=await r.json();assert.equal(r.status,status,mode+': '+JSON.stringify(d));return {...d,body}}
 async function get(u,q='',status=200){const r=await context.run(u,()=>office.GET(request('/api/after-sales/office'+q))),d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d}
+const exactResult=id=>({parts:record(id).data.lines.map(line=>({lineId:line.id,used:true,quantity:String(line.quantity/1000)})),extras:[]});
 const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',phone:'09123456789',day:today,complaint:'Stopped',deliverer:'Private deliverer',delivererPhone:'09123456789',accessories:'Power cable',appearance:'Scratched cover'};
 (async()=>{
  bwip=await import('@bwip-js/generic');const profile=load('lib/profile-review.ts'),admin={...manager,isAdmin:true};const tp=profile.profileSession(admin,'home-service-technician',[]),sp=profile.profileSession(admin,'home-service-customer-support',[]);assert.deepEqual(Array.from(tp.permissions.serviceRoles),['technician']);assert.ok(sp.permissions.serviceRoles.includes('intake'));assert.ok(sp.permissions.serviceRoles.includes('support'));assert.equal(tp.isAdmin,false);assert.equal(tp.userId,admin.userId);
@@ -40,7 +41,7 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  seed('price','as_tariff',{domain:'home',kind:'part',partCode:'01',name:'Part',priceRial:'100',consumerPriceRial:'200',costRial:'50',active:true,validFrom:today});await post(tech,'diagnose',{...diagnosis,performerId:'tech2',performerReason:'Someone else'},403);await post(tech,'diagnose',diagnosis);assert.equal(record(id).data.customerTotal,'200');assert.equal(record(id).data.workLog[0].performerId,'tech1');await post(manager,'worklog',{caseId:id,notes:'Assistance',performerId:'tech2'},400);await post(manager,'worklog',{caseId:id,notes:'Assistance',performerId:'tech2',performerReason:'Entered coworker report'});assert.equal(record(id).data.workLog.at(-1).recordedBy,'local:manager');assert.equal(record(id).data.workLog.at(-1).performerId,'tech2');
  beforeBatch=()=>sql.prepare("UPDATE app_members SET revision=revision+1 WHERE id='tech2'").run();await post(manager,'worklog',{caseId:id,notes:'Racing assignment',performerId:'tech2',performerReason:'Entered coworker report'},409);assert.equal(record(id).data.workLog.length,2,'Membership race rolls back append');
  await post(coordinator,'authorize',{caseId:id,approved:true,notes:'Coverage checked'});await post(support,'consent',{caseId:id,approved:true,person:'Customer',method:'phone',notes:'Accepted estimate'});const firstVersion=record(id).data.estimateVersion;await post(tech,'diagnose',diagnosis);assert.equal(record(id).data.estimateVersion,firstVersion+1);assert.equal(record(id).data.consent,null);assert.equal(record(id).data.estimates[0].total,'200');await post(coordinator,'authorize',{caseId:id,approved:true,notes:'Checked new estimate'});await post(support,'consent',{caseId:id,approved:true,person:'Customer',method:'phone',notes:'Accepted new estimate'});
- sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('B','batch',?,?)").run(JSON.stringify({code:'B',partCode:'01',part:'Part',unit:'unit',status:'تأیید'}),now);sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES('B@raw','B','raw',2000)").run();const stocked=await post(inventory,'office_stock',{batchId:'B',quantity:'2',costRial:'50'});const line=record(id).data.lines[0];await post(tech,'reserve',{caseId:id,allocations:[{lineId:line.id,lotId:stocked.id,quantity:'1'}]});const repair=await post(tech2,'repair',{caseId:id,notes:'Replaced part'});const replay=await context.run(tech2,()=>api.POST(request('/api/after-sales',repair.body)));assert.equal(replay.status,200);assert.equal(sql.prepare('SELECT quantity FROM service_lots WHERE id=?').get(stocked.id).quantity,1000);assert.equal(record(id).data.repairedBy,'tech2');await post(tech,'test',{caseId:id,notes:'Passed',tests:[{name:'Pressure',value:'5',min:'0',max:'10',unit:'bar',passed:true}]});await post(support,'deliver',{caseId:id,day:today,person:'Customer',reference:'DEL-1'},400);await post(support,'deliver',{caseId:id,day:today,person:'Customer',reference:'DEL-1',physicallyDelivered:true,accessoriesConfirmed:true});assert.ok((await get(tech)).rows.some(r=>r.id===id),'Delivered case awaiting customer confirmation stays open');assert.ok(!(await get(tech,'?view=history')).rows.some(r=>r.id===id),'Unconfirmed delivery is not final history');await post(support,'confirm',{caseId:id,result:'confirmed',person:'Customer',paidRial:'200',rating:'5',notes:'Received and works'});assert.equal(record(id).data.state,'closed');assert.ok(record(id).data.deliveredAt.endsWith('Z'));const deliveryEvent=record(id).data.history.find(h=>h.mode==='deliver');assert.equal(deliveryEvent.toState,'delivered');assert.equal(deliveryEvent.fromState,'tested');
+ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('B','batch',?,?)").run(JSON.stringify({code:'B',partCode:'01',part:'Part',unit:'unit',status:'تأیید'}),now);sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES('B@raw','B','raw',2000)").run();const stocked=await post(inventory,'office_stock',{batchId:'B',quantity:'2',costRial:'50'});const line=record(id).data.lines[0];await post(tech,'reserve',{caseId:id,allocations:[{lineId:line.id,lotId:stocked.id,quantity:'1'}]});const repair=await post(tech2,'repair',{caseId:id,notes:'Replaced part',repairResult:exactResult(id)});const replay=await context.run(tech2,()=>api.POST(request('/api/after-sales',repair.body)));assert.equal(replay.status,200);assert.equal(sql.prepare('SELECT quantity FROM service_lots WHERE id=?').get(stocked.id).quantity,1000);assert.equal(record(id).data.repairedBy,'tech2');await post(tech,'test',{caseId:id,notes:'Passed',tests:[{name:'Pressure',value:'5',min:'0',max:'10',unit:'bar',passed:true}]});await post(support,'deliver',{caseId:id,day:today,person:'Customer',reference:'DEL-1'},400);await post(support,'deliver',{caseId:id,day:today,person:'Customer',reference:'DEL-1',physicallyDelivered:true,accessoriesConfirmed:true});assert.ok((await get(tech)).rows.some(r=>r.id===id),'Delivered case awaiting customer confirmation stays open');assert.ok(!(await get(tech,'?view=history')).rows.some(r=>r.id===id),'Unconfirmed delivery is not final history');await post(support,'confirm',{caseId:id,result:'confirmed',person:'Customer',paidRial:'200',rating:'5',notes:'Received and works'});assert.equal(record(id).data.state,'closed');assert.ok(record(id).data.deliveredAt.endsWith('Z'));const deliveryEvent=record(id).data.history.find(h=>h.mode==='deliver');assert.equal(deliveryEvent.toState,'delivered');assert.equal(deliveryEvent.fromState,'tested');
  const next=await post(support,'office_intake',intake);assert.notEqual(next.id,id);const history=await get(tech,'?code='+encodeURIComponent(qr));assert.equal(history.activeCaseId,next.id);assert.equal(history.total,2);const sameQr=await context.run(support,()=>print.GET(request('/api/after-sales/print?case='+next.id+'&kind=device_label&format=json')));assert.equal((await sameQr.json()).qrText,qr);const report=load('lib/service-report.ts').serviceReport([record(id)],today,today);assert.equal(report.people.find(p=>p.key==='tech2').repaired,1);assert.equal(report.people.find(p=>p.key==='tech1').repaired,0);assert.equal(report.people.find(p=>p.key==='tech2').partQuantity,1);
  for(let i=0;i<22;i++)seed('page-'+i,'as_case',{domain:'home',agentId:'',serial:'PAGE-'+i,model:'M',customer:'Paginated',state:'received',contactDay:today});const p1=await get(tech,'?q=Paginated'),p2=await get(tech,'?q=Paginated&page=2');assert.equal(p1.rows.length,20);assert.equal(p2.rows.length,2);assert.ok(!p1.rows.some(a=>p2.rows.some(b=>a.id===b.id)));
  const work=await context.run(admin,()=>load('lib/profile-work.ts').profileWork(tp));assert.ok(work.work.some(w=>w.target==='service-office:case:'+next.id),'Technician role cartable links the exact office case');
@@ -116,7 +117,7 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  assert.equal(balance('raw'),1000);assert.equal(balance('service:home:office'),2000);
  const repairLine=record(fresh).data.lines[0];
  await post(tech,'reserve',{caseId:fresh,allocations:[stocked.id,delivery.id,finalDelivery.id].map(lotId=>({lineId:repairLine.id,lotId,quantity:'1'}))});
- await post(tech,'repair',{caseId:fresh,notes:'Installed all parts'});
+ await post(tech,'repair',{caseId:fresh,notes:'Installed all parts',repairResult:exactResult(fresh)});
  assert.equal(balance('raw'),1000);assert.equal(balance('service:home:office'),0);
  await post(support,'office_repair_invoice',{caseId:fresh},409);
  assert.equal((await doc('invoice')).status,409,'The original print link enforces the repair invoice workflow');
@@ -242,6 +243,63 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  console.log('PASS office intake passport, idempotent legacy history, selected material photos, automatic consumable and linked labor charge, and role-scoped estimate.');
 
  const legacy=load('lib/service-report.ts').serviceReport([{data:{contactDay:today,lines:[],repairedByName:'Legacy technician',repairedAt:now,tests:[{pass:false}]}}],today,today);assert.equal(legacy.people[0].failedTest,1,'Pre-worklog repair reports preserve failed-test counts');
- const tools=load('lib/mcp/tools.ts');assert.ok(tools.tools.some(t=>t.name==='get_office_service_devices'));sql.prepare("UPDATE reset_control SET phase='maintenance' WHERE id=1").run();await post(support,'office_intake',{...intake,serial:'FROZEN'},423);
+ const tools=load('lib/mcp/tools.ts');assert.ok(tools.tools.some(t=>t.name==='get_office_service_devices'));
+ seed('material:03','material',{code:'03',name:'Clamp without labor',unit:'unit',serviceWithoutLabor:true});
+ seed('price-03','as_tariff',{domain:'home',kind:'part',partCode:'03',consumerPriceRial:'180',active:true,validFrom:today});
+ const cfInventory='result-filter',clampInventory='result-clamp';
+ for(const [batchId,partCode] of [[cfInventory,'CF'],[clampInventory,'03']]){
+  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").run(batchId,JSON.stringify({code:batchId,partCode,unit:'unit',status:'تأیید'}),now);
+  sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'service:home:office',2000)").run(batchId+'@service:home:office',batchId);
+  sql.prepare("INSERT INTO service_lots(id,owner,domain,batch_id,quantity,unit_rial,created) VALUES(?,'office','home',?,2000,'40',?)").run(batchId,batchId,now);
+ }
+ const resultCase=(await post(support,'office_intake',{...intake,serial:'REPAIR-RESULT'})).id;
+ const signEstimate=async()=>{
+  await post(coordinator,'authorize',{caseId:resultCase,approved:true,notes:'Scope confirmed'});
+  await post(support,'consent',{caseId:resultCase,approved:true,person:'Customer',method:'phone',notes:'Accepted'});
+ };
+ await post(tech,'diagnose',{...cfDiagnosis,caseId:resultCase,lines:[{...cfDiagnosis.lines[0],quantity:'1'}]});
+ await signEstimate();
+ const filterLine=record(resultCase).data.lines[0];
+ await post(tech,'reserve',{caseId:resultCase,allocations:[{lineId:filterLine.id,lotId:cfInventory,quantity:'1'}]});
+ await post(tech,'repair',{caseId:resultCase,notes:'Missing decision'},400);
+ const actualReport={parts:[{lineId:filterLine.id,used:false,quantity:'0'}],extras:[{partCode:'03',quantity:'1'}]};
+ await post(support,'repair',{caseId:resultCase,repairResult:actualReport,notes:'Not a technician'},403);
+ const review=await post(tech,'repair',{caseId:resultCase,repairResult:actualReport,notes:'Filter was retained; clamp was replaced'});
+ assert.equal(review.reviewRequired,true);
+ const repeatedReview=await context.run(tech,()=>api.POST(request('/api/after-sales',review.body)));
+ assert.equal((await repeatedReview.json()).reviewRequired,true);
+ assert.equal(record(resultCase).data.state,'received');
+ assert.equal(record(resultCase).data.repairReview.pending,true);
+ assert.equal(record(resultCase).data.workLog.at(-1).mode,'repair_review');
+ const lotQuantity=lot=>sql.prepare('SELECT quantity FROM service_lots WHERE id=?').get(lot).quantity;
+ assert.equal(lotQuantity(cfInventory),2000);
+ assert.equal(lotQuantity(clampInventory),2000);
+ await post(support,'office_repair_invoice',{caseId:resultCase,confirmed:true},409);
+ const correction={caseId:resultCase,notes:'Corrected actual parts',deriveLabor:true,lines:[{partCode:'03',quantity:'1',coverage:'paid',fault:'Loose clamp',cause:'part',coverageReason:'Outside warranty'}]};
+ await post(tech,'diagnose',{...correction,lines:[{...correction.lines[0],quantity:'2'}]},409);
+ await post(tech,'diagnose',correction);
+ const revised=record(resultCase).data;
+ assert.equal(revised.estimateVersion,2);
+ assert.equal(revised.customerTotal,'180');
+ assert.equal(revised.consent,null);
+ assert.equal(revised.authorization,null);
+ assert.equal(revised.repairReview.pending,false);
+ assert.equal(revised.lines[0].withoutLabor,true);
+ assert.equal(revised.laborLines.length,0);
+ await post(tech,'repair',{caseId:resultCase,notes:'Too early',repairResult:exactResult(resultCase)},400);
+ await post(support,'consent',{caseId:resultCase,approved:false,person:'Customer',method:'phone',notes:'Rejected the amended estimate'});
+ assert.equal(record(resultCase).data.state,'diagnosed','A reported repair is not eligible for return as untouched');
+ await signEstimate();
+ await post(tech,'reserve',{caseId:resultCase,allocations:[{lineId:revised.lines[0].id,lotId:clampInventory,quantity:'1'}]});
+ await post(tech,'repair',{caseId:resultCase,notes:'Clamp replaced and hose tested',repairResult:exactResult(resultCase)});
+ assert.equal(lotQuantity(cfInventory),2000);
+ assert.equal(lotQuantity(clampInventory),1000);
+ assert.equal(record(resultCase).data.repairs[0].partCode,'03');
+ await post(tech,'test',{caseId:resultCase,notes:'Passed',tests:[{name:'Flow',value:'5',passed:true}]});
+ await post(support,'office_repair_invoice',{caseId:resultCase,confirmed:true});
+ const noLaborInvoice=await context.run(support,()=>print.GET(request('/api/after-sales/print?case='+resultCase+'&kind=repair_invoice')));
+ assert.match(await noLaborInvoice.text(),/بدون اجرت/);
+ console.log('PASS real repair result: explicit consumption, no stock change during review, fresh authorization and consent, exact stock movement, and no-labor invoice.');
+ sql.prepare("UPDATE reset_control SET phase='maintenance' WHERE id=1").run();await post(support,'office_intake',{...intake,serial:'FROZEN'},423);
  console.log('PASS office service: independent support/technician roles, atomic physical intake, durable QR across visits, private read-only label/lookup, server tariff calculation/no manual fallback, versioned consent, actual performer vs recorder, membership CAS rollback, exactly-once part consumption, tested physical delivery, device history/performance, bounded pages, MCP and maintenance freeze.');
 })().catch(e=>{console.error(e);process.exitCode=1});

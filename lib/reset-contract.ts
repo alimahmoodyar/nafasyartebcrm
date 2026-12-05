@@ -86,6 +86,8 @@
 // CEO payment approval, decision and basis are embedded in treasury_request; existing flow_entities backup, both reset scopes and 0016 freeze cover them.
 // Staff account base profiles are operational hr_employee flow_entities (no new table): both reset scopes back up/delete them; existing flow_entities freeze rolls back atomic account/profile creation during maintenance. Preserved accounts can explicitly recreate missing bases without invented employment data.
 // Service part Excel imports use catalog material/as_tariff and inventory_operations.
+// Office repair review and confirmed consumption are case snapshots in as_case.
+// The existing flow_entities and inventory transaction freeze, backups and reset scopes cover them.
 // consumerPriceRial and estimate tariff snapshots are existing JSON fields.
 // Operations reset preserves the definitions/prices; full reset backs up/deletes them.
 // Migration 0016 flow/inventory freeze guards the whole import; no new tables or blobs.

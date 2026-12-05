@@ -6,8 +6,8 @@ export function officeRepairCase(data:any) {
 
 export function officeRepairProgress(data:any){
  switch(data.state){
-  case 'received':return 'عیب‌یابی و برآورد هزینه';
-  case 'diagnosed':return data.consent?.approved?'تأیید مشتری · در انتظار بررسی گارانتی':'منتظر تأیید تعمیر توسط مشتری';
+  case 'received':return data.repairReview?.pending?'بازبینی برآورد بر اساس مصرف واقعی':'عیب‌یابی و برآورد هزینه';
+  case 'diagnosed':return data.repairReview&&data.consent?.approved===false?'برآورد اصلاحی تأیید نشد · در انتظار پیگیری':data.consent?.approved?'تأیید مشتری · در انتظار بررسی گارانتی':'منتظر تأیید تعمیر توسط مشتری';
   case 'approved':return data.consent?.approved?'تأیید شروع تعمیر دستگاه':'تأمین قطعه و انجام تعمیر';
   case 'repaired':return 'ثبت آزمون پس از تعمیر';
   case 'tested':return 'منتظر تحویل دستگاه به مشتری';
@@ -25,7 +25,7 @@ function billGroups(data:any,actual:boolean) {
  const parts=(data.lines||[]).map((line:any)=>{
   const quantity=actual?(data.repairs||[]).filter((part:any)=>part.lineId===line.id).reduce((sum:number,part:any)=>sum+part.quantity,0):line.quantity;
   const coverage=line.coverage==='paid'?'بر عهده مشتری':line.coverage==='part_warranty'?'گارانتی قطعه':'گارانتی دستگاه';
-  return {name:line.name||line.partCode,quantity:quantity/1000,unit:line.unit||'عدد',amountRial:repairLineTotal(line.customerUnitRial,quantity),coverage};
+  return {name:line.name||line.partCode,quantity:quantity/1000,unit:line.unit||'عدد',amountRial:repairLineTotal(line.customerUnitRial,quantity),coverage,...(line.withoutLabor?{withoutLabor:true}:{})};
  }).filter((line:any)=>line.quantity>0);
  const labor=(data.laborLines||[]).map((line:any)=>({name:line.name,quantity:1,unit:'خدمت',amountRial:line.customerRial,coverage:line.covered?'بر عهده شرکت':'بر عهده مشتری'}));
  return {parts,labor};

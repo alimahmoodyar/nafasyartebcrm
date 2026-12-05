@@ -223,6 +223,16 @@ html,button,input,textarea,select,option,svg text{font-family:"Vazirmatn",sans-s
 .as-estimate-totals dd{margin:0;font-variant-numeric:tabular-nums}
 .as-followup-contacts{display:flex;gap:8px;flex-wrap:wrap}
 .as-followup-contacts .btn{gap:8px}
+.office-repair-ready,.office-repair-result{min-width:0}
+.office-repair-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px}
+.office-repair-layout>.flow-card,.office-repair-result>.flow-card{margin:0 0 10px}
+.office-repair-part-name,.office-repair-decisions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.office-repair-row{display:grid;gap:6px;border-bottom:1px solid var(--border,#d6deec);padding:9px 0}
+.office-repair-work{list-style:none;padding:0;margin:0}
+.office-repair-work li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0}
+.office-repair-work li span{flex:1}
+.office-repair-work li input{width:18px;height:18px;accent-color:var(--primary)}
+@media(max-width:640px){.office-repair-decisions button{flex:1 1 auto;min-height:44px}}
 @media(max-width:640px){
  .as-technician-dialog{width:calc(100% - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:14px}
  .as-technician-dialog .formgrid{grid-template-columns:minmax(0,1fr)}
