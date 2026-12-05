@@ -47,7 +47,8 @@ function ContactIdentity({contact,onPhoto,unread=0}:{contact:Contact;onPhoto:(co
   <span><strong><span dir="auto">{contact.name}</span>{unread>0&&<span className="direct-chat-unread" aria-hidden="true">{unread.toLocaleString('fa-IR')}</span>}</strong>{title&&<small>{title}</small>}</span>
  </span>;
 }
-export function DirectMessages({workspace='',visible=true,onVisiblePeer}:{workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void}={}){
+type OnRead=(threadId:string,revision:number)=>void;
+export function DirectMessages({workspace='',visible=true,onVisiblePeer,onRead}:{workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead}={}){
  const [history,setHistory]=useState(false),[available,setAvailable]=useState(false);
  useEffect(()=>{
   const abort=new AbortController();
@@ -58,7 +59,7 @@ export function DirectMessages({workspace='',visible=true,onVisiblePeer}:{worksp
   return()=>abort.abort();
  },[workspace]);
  return <>{available&&<div className="tools"><button type="button" className="btn" onClick={()=>setHistory(value=>!value)}>{history?'بازگشت به پیام‌های مستقیم':'سوابق پیام‌های صندوق نقش'}</button></div>}
- <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history} panelVisible={visible} onVisiblePeer={onVisiblePeer}/></>;
+ <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history} panelVisible={visible} onVisiblePeer={onVisiblePeer} onRead={history?undefined:onRead}/></>;
 }
 type ChatPhoto={src:string;title:string};
 function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
@@ -69,7 +70,7 @@ function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
   <img src={photo.src} alt={photo.title}/>
  </dialog>;
 }
-function DirectInbox({workspace,history,panelVisible,onVisiblePeer}:{workspace:string;history:boolean;panelVisible:boolean;onVisiblePeer?:(peer:string)=>void}){
+function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead}:{workspace:string;history:boolean;panelVisible:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead}){
  const [photo,setPhoto]=useState<ChatPhoto|null>(null);
  function showProfilePhoto(contact:Contact){
   if(contact.avatarUrl)setPhoto({src:contact.avatarUrl,title:'عکس پروفایل '+contact.name});
@@ -197,7 +198,10 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
      const result=await request<{cursor:number}>('/api/inbox/live?'+params,{signal});
      if(signal.aborted)return;
      if(!Number.isSafeInteger(result.cursor)||result.cursor<0)throw Error('Invalid chat cursor');
-     if(result.cursor!==cursor)await refresh();
+     if(result.cursor!==cursor){
+      if(cursor>=0)window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+      await refresh();
+     }
      cursor=result.cursor;
     }catch{
      if(!signal.aborted)retry=setTimeout(start,1500);
@@ -278,13 +282,17 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
     pendingReads.current.add(key);
     observer.unobserve(element);
     void post({id:crypto.randomUUID(),mode:'read',threadId:d.thread.id,revision:d.thread.revision,expectedMailbox:d.me})
-     .then(()=>{window.dispatchEvent(new Event('nafasyar-tasks-changed'));return refresh();})
+     .then(()=>{
+      onRead?.(d.thread.id,d.thread.revision);
+      window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+      return refresh();
+     })
      .catch(()=>{}).finally(()=>pendingReads.current.delete(key));
    }
   },{root});
   root.querySelectorAll<HTMLElement>('[data-read-thread]').forEach(element=>observer.observe(element));
   return()=>observer.disconnect();
- },[details,contactId,box,messageQuery,archiveOpen,panelVisible]);
+ },[details,contactId,box,messageQuery,archiveOpen,panelVisible,onRead]);
  function select(id:string){
   if(contactRef.current===id)return;
   setEdit(null);setDeleting(null);
@@ -294,6 +302,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
   setMessageQuery('');setShowSearch(false);setVoiceActive(false);setContactId(id);setBody('');setReplyTo(null);setDetails([]);setLimit(2);setError('');
  }
  const timeline=details.filter(d=>d.me===box?.me&&visibleById.has(d.thread.id)).flatMap(d=>d.messages.map(m=>({m,d}))).sort((a,b)=>a.m.created.localeCompare(b.m.created)||a.m.id.localeCompare(b.m.id));
+ const latestIncoming=new Map(details.map(d=>[d.thread.id,d.messages.findLast(m=>m.author!==d.me&&m.mode!=='deleted')?.id]));
  const shownTimeline=messageQuery.trim()?timeline.filter(({m,d})=>searchKey(m.body+' '+(d.files.find(f=>m.id==='inbox-upload:'+f.id)?.filename||'')).includes(searchKey(messageQuery))):timeline;
  const localRows=outgoing.filter(row=>row.payload.expectedMailbox===box?.me&&row.recipient===contactId&&
   !timeline.some(({m})=>m.id==='inbox-msg:'+row.payload.id)&&searchKey(row.payload.body).includes(searchKey(messageQuery)));
@@ -486,7 +495,7 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
        const canReply=!history&&contact.active&&inboxQuotableThread(d.thread)&&inboxQuotableMessage(m.mode);
        return <div data-pair-row={JSON.stringify(m.id)} key={m.id} className={'direct-chat-row'+(own?' own':'')}>
         {(!i||formatDate(shownTimeline[i-1].m.created)!==day)&&<time className="direct-chat-day">{day}</time>}
-        <article data-read-thread={!own&&m.id===d.messages.at(-1)?.id?d.thread.id:undefined} className={'inbox-message'+(own?' own':'')}>
+        <article data-read-thread={m.id===latestIncoming.get(d.thread.id)?d.thread.id:undefined} className={'inbox-message'+(own?' own':'')}>
          {deleting===m.id&&!read&&<form onSubmit={event=>{event.preventDefault();void act(async()=>{
           await post({mode:'delete_message',id:crypto.randomUUID(),threadId:d.thread.id,messageId:m.id,messageRevision:m.messageRevision,expectedMailbox:d.me});setDeleting(null);
          })}}>

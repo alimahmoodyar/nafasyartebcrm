@@ -4,12 +4,18 @@ import {Minus} from 'lucide-react';
 import {directInboxUrl} from '@/lib/cartable-url';
 import {DirectMessages} from './direct-messages';
 
+type UnreadThread={id:string;peer:string;revision:number;unread:number};
+
 export function MessengerLauncher({workspace,accountId}:{workspace:string;accountId:string}){
  const [panelState,setPanelState]=useState<'idle'|'open'|'minimized'>('idle');
  const open=panelState==='open';
  const visiblePeer=useRef('');
  const rememberPeer=useCallback((peer:string)=>{visiblePeer.current=peer},[]);
- const [unread,setUnread]=useState(0);
+ const [unreadThreads,setUnreadThreads]=useState<UnreadThread[]>([]);
+ const unread=unreadThreads.reduce((count,thread)=>count+thread.unread,0);
+ const markThreadRead=useCallback((threadId:string,revision:number)=>{
+  setUnreadThreads(threads=>threads.filter(t=>t.id!==threadId||t.revision>revision));
+ },[]);
  useEffect(()=>{
   let previous:Map<string,number>|null=null;
   let audio:HTMLAudioElement|undefined;
@@ -21,11 +27,12 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
    try{
     const response=await fetch(directInboxUrl('/api/inbox?view=unread-count'),{cache:'no-store',signal:request.signal});
     if(!response.ok)return;
-    const value=await response.json() as {accountId:string;count:number;threads?:{id:string;peer:string;revision:number}[]};
+    const value=await response.json() as {accountId:string;threads:UnreadThread[]};
     if(request.signal.aborted)return;
-    if(value.accountId!==accountId){previous=null;setUnread(0);return;}
-    setUnread(Number.isSafeInteger(value.count)?value.count:0);
-    const threads=value.threads||[];
+    if(value.accountId!==accountId){previous=null;setUnreadThreads([]);return;}
+    const threads=value.threads;
+    if(!Array.isArray(threads))return;
+    setUnreadThreads(threads);
     const heard=previous;
     previous=new Map(threads.map(t=>[t.id,t.revision]));
     if(heard&&threads.some(t=>t.revision>(heard.get(t.id)??0)&&(document.hidden||t.peer!==visiblePeer.current))&&performance.now()-lastSound>=5000){
@@ -59,7 +66,7 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
    if(event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom)event.currentTarget.close();
   }} onClose={()=>{if(!dialog.current?.open){setPanelState('minimized');trigger.current?.focus({preventScroll:true});}}}>
    <header><button type="button" autoFocus className="btn workspace-messenger-close" aria-label="کوچک‌سازی پیام‌رسان" title="کوچک‌سازی پیام‌رسان" onClick={()=>dialog.current?.close()}><Minus size={40} strokeWidth={2.2} aria-hidden="true"/></button></header>
-   <div className="workspace-messenger-content"><DirectMessages workspace={workspace} visible={open} onVisiblePeer={rememberPeer}/></div>
+   <div className="workspace-messenger-content"><DirectMessages workspace={workspace} visible={open} onVisiblePeer={rememberPeer} onRead={markThreadRead}/></div>
   </dialog>}
  </>;
 }

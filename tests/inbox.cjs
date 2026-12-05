@@ -181,6 +181,20 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal((await modify(a,'delete_message',2)).status,200);
  assert.equal(entity('inbox-msg:'+trialId).data.mode,'deleted');
  assert.equal(await unread(b),initialBob);
+ // A legacy thread may have revisions with no corresponding visible message.
+ // Neither the deleted row nor those revisions may leave an unread badge.
+ sql.prepare('UPDATE flow_entities SET revision=3 WHERE id=?').run(trialId);
+ assert.equal(await unread(b),initialBob);
+ let deletedThread=(await get(b,'','&channel=direct')).data.threads.find(t=>t.id===trialId);
+ assert.equal(deletedThread.unread,false);
+ assert.equal(deletedThread.unreadCount,0);
+ assert.equal((await get(b,trialId,'&channel=direct')).data.thread.unread,false);
+ assert.equal((await directPost(a,'personal',{mode:'reply',threadId:trialId,revision:3,body:'Only this message remains unread'})).status,200);
+ assert.equal(await unread(b),initialBob+1);
+ deletedThread=(await get(b,'','&channel=direct')).data.threads.find(t=>t.id===trialId);
+ assert.equal(deletedThread.unreadCount,1);
+ assert.equal((await directPost(b,'personal',{mode:'read',threadId:trialId,revision:4})).status,200);
+ assert.equal(await unread(b),initialBob);
  const raced=(await (await directPost(a,'personal',sharedMessage)).json()).threadId;
  const orderedBatch=db.batch;
  db.batch=statements=>{

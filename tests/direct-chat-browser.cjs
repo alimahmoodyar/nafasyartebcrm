@@ -11,6 +11,7 @@ let releaseSend:undefined|(()=>void),holdFirst=true,loseAcknowledgement=false;
 let newThread:any=null,newMessages:any[]=[];
 const uploadedPhotos:any[]=[];
 let badgeThreads=[{id:'fixture-thread',peer:'bob',revision:3,unread:3}],chimes=0;
+let holdBadge=false,releaseBadge:undefined|(()=>void);
 const mediaPlay=HTMLMediaElement.prototype.play;
 HTMLMediaElement.prototype.play=function(){
  const playing=mediaPlay.call(this);
@@ -20,7 +21,10 @@ HTMLMediaElement.prototype.play=function(){
 
 const savedOperations=new Set<string>(),attempts:string[]=[];
 window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),location.origin);if(!url.pathname.startsWith('/api/inbox'))return nativeFetch(input,options);calls.push({url:url.href,method:options.method||'GET'});let data:any;
- if(url.searchParams.get("view")==="unread-count")return Response.json({accountId:"alice",count:badgeThreads[0].unread,threads:badgeThreads});
+ if(url.searchParams.get("view")==="unread-count"){
+  if(holdBadge){holdBadge=false;await new Promise<void>(resolve=>{releaseBadge=resolve});}
+  return Response.json({accountId:"alice",count:badgeThreads.reduce((sum,t)=>sum+t.unread,0),threads:badgeThreads});
+ }
  if(url.pathname==='/api/inbox/files'&&url.searchParams.has('peer')){
   const base={thread:thread.id,authorName:'مریم احمدی',created:now};
   return Response.json({files:[{...base,id:'doc',filename:'stock.csv',byteSize:12},{...base,id:'img',filename:'booth.png',byteSize:68}],next:null});
@@ -57,7 +61,11 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(holdFirst){holdFirst=false;await new Promise<void>(resolve=>{releaseSend=resolve})}
  if(!savedOperations.has(b.id)){savedOperations.add(b.id);const original=messages.find(m=>m.id===b.replyToMessageId);if(original)(window as any).replyMessageId=original.id;messages.push({id:'inbox-msg:'+b.id,author:'alice',created:now,body:b.body,mode:'reply',sentRevision:++thread.revision,...(original?{replyTo:{messageId:original.id,authorName:'مریم احمدی',excerpt:original.body}}:{})});}
  if(loseAcknowledgement){loseAcknowledgement=false;throw Error('پاسخ سرور دریافت نشد');}
- }if(b.mode==='read'){thread.unread=false;(window as any).lastSeen=b.revision;}data={threadId:thread.id};}
+ }if(b.mode==='read'){
+  thread.unread=false;
+  badgeThreads=badgeThreads.filter(t=>t.id!==b.threadId||t.revision>b.revision);
+  (window as any).lastSeen=b.revision;
+ }data={threadId:thread.id};}
  else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['مسئول فروش محصولات خانگی']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
  else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:messages.map(m=>({messageRevision:1,...m})),nextOffset:null,peerReadRevision,files:uploadedPhotos};}
@@ -166,10 +174,14 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  const priorRequests=requestsForBob();contact().click();
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
  check(requestsForBob()===priorRequests,'returning to unchanged conversation reuses message history');
+ thread.unread=true;thread.unreadCount=3;thread.revision+=4;
+ messages.push({id:'launcher-unread',author:'bob',created:new Date().toISOString(),body:'پیام خوانده‌نشده',mode:'reply',sentRevision:thread.revision-1});
+ messages.push({id:'launcher-deleted',author:'bob',created:new Date().toISOString(),body:'پیام حذف شد',mode:'deleted',sentRevision:thread.revision});
+ badgeThreads=[{id:thread.id,peer:'bob',revision:thread.revision,unread:3},{id:'another-thread',peer:'charlie',revision:2,unread:2}];
  const work=document.createElement('section');document.body.append(work);
  createRoot(work).render(<><input aria-label="نمونه کار" defaultValue="یادداشت ناتمام"/><MessengerLauncher workspace="" accountId="alice"/></>);
  const launch=await wait(()=>work.querySelector('.workspace-messenger') as HTMLButtonElement);
- await wait(()=>launch.querySelector('.messenger-count')?.textContent==='۳');
+ await wait(()=>launch.querySelector('.messenger-count')?.textContent==='۵');
 async function updateBadge(peer:string,revision:number,count:number){
  badgeThreads=[{id:peer==='bob'?'fixture-thread':'another-thread',peer,revision,unread:count}];
  window.dispatchEvent(new Event('nafasyar-tasks-changed'));
@@ -187,9 +199,17 @@ async function updateBadge(peer:string,revision:number,count:number){
   check(dialog.open,'closing photo also closed messenger');
  }
  await checkPhoto(rowPhoto);
+ holdBadge=true;
  pick.click();
  await wait(()=>dialog.querySelector('.inbox-conversation textarea'));
- await updateBadge('bob',4,4);
+ await wait(()=>releaseBadge);
+ await wait(()=>launch.querySelector('.messenger-count')?.textContent==='۲');
+ check((window as any).lastSeen===thread.revision,'read receipt uses the visible incoming message even when the last one was deleted');
+ releaseBadge!();
+ badgeThreads=[];
+ notifyPeer();
+ await wait(()=>!launch.querySelector('.messenger-count'));
+ await updateBadge('bob',thread.revision+1,4);
  check(chimes===0,'open conversation stays silent');
  await checkPhoto(dialog.querySelector<HTMLButtonElement>('header .chat-avatar-trigger')!);
  const archiveToggle=dialog.querySelector('[aria-label="پیوست‌های گفت‌وگو"]') as HTMLButtonElement;
@@ -249,7 +269,7 @@ async function updateBadge(peer:string,revision:number,count:number){
  check(dialog.querySelector('[aria-label="متن پیام"]')===draftInput&&draftInput.value==='پیش‌نویس محفوظ','restore selected chat and unsent draft');
  check(countDirectory()===loads&&countDetails()===detailsBeforeRestore,'restoring unchanged chat must reuse contacts and history');
  dialog.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:-1,clientY:-1}));await wait(()=>!dialog.open&&launch.getAttribute('aria-expanded')==='false');check((work.querySelector('input') as HTMLInputElement).value==='یادداشت ناتمام'&&document.activeElement===launch,'return to existing work and restore focus');
- await updateBadge('bob',5,5);await wait(()=>chimes===1);
+ await updateBadge('bob',thread.revision+1,5);await wait(()=>chimes===1);
  await updateBadge('charlie',6,6);await sleep(120);
  check(chimes===1,'burst after minimization plays a single notification');
  await sleep(100);const result={passed:true,layout,mediaCalls,voiceBytes:(window as any).voiceBytes,postCount:calls.filter(c=>c.method==='POST').length,pageWidth:document.documentElement.scrollWidth};check(result.pageWidth<=innerWidth+1,'horizontal overflow');document.getElementById('result')!.textContent=JSON.stringify(result);await nativeFetch('/done',{method:'POST'});})().catch(async e=>{document.getElementById('result')!.textContent=JSON.stringify({error:e.stack||e.message});await nativeFetch('/done',{method:'POST'});});

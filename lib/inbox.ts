@@ -178,12 +178,17 @@ export async function inboxAccess(id:string,u:InboxSession){const row=inboxDecod
 export async function inboxLink(u:Session,link:any){if(!link?.id||!link?.section)return null;const db=storage();if(link.reminderKind){const {reminderSources}=await import('./reminder-sources'),{reminderNavigation}=await import('./reminder-contract');if(!Object.hasOwn(reminderNavigation,link.reminderKind)||!(await reminderSources(u,link.reminderKind,link.id)).some(r=>r.id===link.id))throw new AccessError('دسترسی پرونده مرتبط ندارید.',404);return {section:reminderNavigation[link.reminderKind],id:link.id,reminderKind:link.reminderKind};}if(link.section==='tasks'&&link.id.startsWith('receipt-note:'))await (await import('./receipt-observations')).receiptObservationAccess(u,link.id.slice('receipt-note:'.length));else if(link.section==='tasks')await taskAccess(link.id,u);else if(link.section==='assets'){await (await import('./assets')).assetAccess(u,link.id);}else if(link.section==='transport'){await (await import('./transport')).transportAccess(u,link.id);}else if(link.section==='after-sales'){await (await import('./after-sales')).caseAccess(link.id,u);}else if(link.section==='sourcing'){if(!u.isAdmin&&!u.permissions.supplyRoles?.length)throw new AccessError('دسترسی ندارید.',403);if(!await db.prepare("SELECT id FROM flow_entities WHERE id=? AND type='sourcing_plan'").bind(link.id).first())throw new AccessError('برنامه یافت نشد.',404);}else{const r:any=await db.prepare('SELECT kind FROM records WHERE id=?').bind(link.id).first();if(!r||r.kind!==link.section||!can(u,r.kind,'read'))throw new AccessError('دسترسی پرونده ندارید.',404);}return {section:link.section,id:link.id};}
 export const inboxClosed=(state:string)=>['completed','closed','cancelled'].includes(state);
 export async function inboxState(thread:string,me:string){const row:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='inbox_state'").bind('inbox-state:'+thread+':'+me).first();return row?JSON.parse(row.data):{readRevision:0,snoozeUntil:''};}
+function incomingUnreadSql(thread:string,revision:string,readRevision:string){
+ return `SELECT COUNT(*) FROM flow_entities m
+  WHERE m.type='inbox_message' AND json_extract(m.data,'$.thread')=${thread}
+  AND m.data->>'$.author'<>? AND m.data->>'$.mode'!='deleted'
+  AND COALESCE(m.data->>'$.sentRevision',${revision})>${readRevision}`;
+}
 export async function inboxView(t:any,savedState?:any){const state=savedState||await inboxState(t.id,t.me),d=t.data,needsReview=t.isSender&&d.state==='submitted',needsWork=d.kind==='request'&&t.isRecipient&&(!t.responsible||t.canWork)&&!inboxClosed(d.state)&&d.state!=='submitted';
- let unread=state.readRevision<t.revision;
- if(unread&&d.contentVersion){
-  const remaining=t.directUnread??(await storage().prepare(`SELECT COUNT(*) n FROM flow_entities
-   WHERE type='inbox_message' AND json_extract(data,'$.thread')=? AND data->>'$.mode'!='deleted'
-   AND COALESCE(data->>'$.sentRevision',?)>?`).bind(t.id,t.revision,state.readRevision||0).first<{n:number}>())?.n;
+ const seen=state.readRevision||0;
+ let unread=seen<t.revision;
+ if(unread&&d.kind==='message'&&d.recipientType==='person'){
+  const remaining=t.directUnread??(await storage().prepare(`SELECT (${incomingUnreadSql('?','?','?')}) AS n`).bind(t.id,t.me,t.revision,seen).first<{n:number}>())?.n;
   unread=Number(remaining)>0;
  }
  return {id:t.id,revision:t.revision,created:t.created,updated:t.updated,...d,isSender:t.isSender,isRecipient:t.isRecipient,canWork:t.canWork,responsible:t.responsible,unread,snoozeUntil:state.snoozeUntil,needsReview,overdue:!!d.due&&Date.parse(d.due)<Date.now()&&!inboxClosed(d.state),needsAttention:(!state.snoozeUntil||Date.parse(state.snoozeUntil)<=Date.now())&&(unread||needsReview||needsWork)};}
@@ -195,17 +200,17 @@ function directThreadFilter(channel:'direct'|'history'){
   AND (json_extract(t.data,'$.sender')=? OR json_extract(t.data,'$.recipientId')=?)
   AND ${channel==='history'?'':'NOT '}${roleAddress}`;
 }
-// Every new direct message advances the thread revision. Sending or reading
-// records the last seen revision for that mailbox in the same transaction.
-const directUnreadCount=`MAX(0,t.revision-COALESCE(own.data->>'$.readRevision',0)-
- CASE WHEN t.data->>'$.contentVersion' IS NULL THEN 0 ELSE (SELECT count(*) FROM flow_entities m
- WHERE m.type='inbox_message' AND json_extract(m.data,'$.thread')=t.id AND m.data->>'$.mode'='deleted'
- AND m.data->>'$.sentRevision'>COALESCE(own.data->>'$.readRevision',0)) END)`;
+const directSeen="COALESCE(own.data->>'$.readRevision',0)";
+// Count stored incoming messages. For older messages without a sent revision,
+// cap the count at the number of revisions after the last read.
+const directUnreadCount=`CASE WHEN t.revision>${directSeen}
+ THEN MIN(t.revision-${directSeen},(${incomingUnreadSql('t.id','t.revision',directSeen)}))
+ ELSE 0 END`;
 export async function unreadDirectMessages(me:string){
  const sql=`SELECT t.id,t.revision,CASE WHEN t.data->>'$.sender'=? THEN t.data->>'$.recipientId' ELSE t.data->>'$.sender' END AS peer,
   ${directUnreadCount} AS unread FROM flow_entities t
   LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'`;
- const rows=await storage().prepare(sql+directThreadFilter('direct')+" AND t.revision>COALESCE(own.data->>'$.readRevision',0)").bind(me,me,me,me).all<{id:string;revision:number;peer:string;unread:number}>();
+ const rows=await storage().prepare(sql+directThreadFilter('direct')+" AND t.revision>"+directSeen).bind(me,me,me,me,me).all<{id:string;revision:number;peer:string;unread:number}>();
  const threads=rows.results.filter(t=>t.unread>0);
  return {count:threads.reduce((sum,t)=>sum+t.unread,0),threads};
 }
@@ -220,7 +225,7 @@ export async function directInboxList(me:string,channel:'direct'|'history',avail
   LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'
   LEFT JOIN flow_entities peer ON peer.id='inbox-state:'||t.id||':'||
    CASE WHEN json_extract(t.data,'$.sender')=? THEN json_extract(t.data,'$.recipientId') ELSE json_extract(t.data,'$.sender') END AND peer.type='inbox_state'`;
- const rows=(await db.prepare(query+where+' ORDER BY t.updated DESC,t.id LIMIT 301').bind(me,me,me,me).all()).results;
+ const rows=(await db.prepare(query+where+' ORDER BY t.updated DESC,t.id LIMIT 301').bind(me,me,me,me,me).all()).results;
  const threads=await Promise.all(rows.slice(0,300).map(async row=>{
   const t=inboxDecode(row),d=t.data,isRecipient=d.recipientId===me;
   const state=t.ownState?JSON.parse(t.ownState):{readRevision:0,snoozeUntil:''};
@@ -235,9 +240,29 @@ export async function inboxList(u:InboxSession,requestsOnly=false){
  const roleAddress="(json_extract(t.data,'$.sender') LIKE '@role:%' OR json_extract(t.data,'$.recipientId') LIKE '@role:%')";
  const channel=u.inboxChannel==='history'?direct+' AND '+roleAddress:u.inboxChannel==='direct'?direct+' AND NOT '+roleAddress:'';
  const openRequests=requestsOnly?" AND json_extract(t.data,'$.kind')='request' AND json_extract(t.data,'$.state') NOT IN ('completed','closed','cancelled')":'';
- const rows=(await storage().prepare("SELECT t.* FROM flow_entities t WHERE t.type='inbox_thread' AND (json_extract(t.data,'$.sender')=? OR (json_extract(t.data,'$.recipientType')='person' AND json_extract(t.data,'$.recipientId')=?) OR (json_extract(t.data,'$.recipientType')='position' AND EXISTS(SELECT 1 FROM flow_entities p,json_each(p.data,'$.members') m WHERE p.type='position' AND p.id=json_extract(t.data,'$.recipientId') AND json_extract(p.data,'$.active')=1 AND m.value=?)))" + channel + openRequests + " ORDER BY t.updated DESC,t.id LIMIT 301").bind(me,me,me).all()).results;
+ const db=storage();
+ const query=`SELECT t.*,own.data AS ownState,
+  CASE WHEN json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person' THEN ${directUnreadCount} END AS directUnread
+  FROM flow_entities t
+  LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'
+  WHERE t.type='inbox_thread' AND (json_extract(t.data,'$.sender')=?
+  OR (json_extract(t.data,'$.recipientType')='person' AND json_extract(t.data,'$.recipientId')=?)
+  OR (json_extract(t.data,'$.recipientType')='position' AND EXISTS(SELECT 1 FROM flow_entities p,json_each(p.data,'$.members') m
+  WHERE p.type='position' AND p.id=json_extract(t.data,'$.recipientId') AND json_extract(p.data,'$.active')=1 AND m.value=?)))`;
+ const rows=(await db.prepare(query+channel+openRequests+' ORDER BY t.updated DESC,t.id LIMIT 301').bind(me,me,me,me,me).all()).results;
  if(!rows.length)return {threads:[],limited:false};
- const positions=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1").all()).results as any[],active=(await storage().prepare("SELECT id FROM app_members WHERE status='active'").all()).results as any[],states=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='inbox_state' AND substr(id,-length(?))=?").bind(':'+me,':'+me).all()).results as any[],stateMap=new Map(states.map(r=>[r.id,JSON.parse(r.data)]));const threads=[];for(const row of rows.slice(0,300) as any[]){const t=inboxDecode(row),d=t.data,p=positions.find(p=>p.id===d.recipientId),recipients=d.recipientType==='person'?[d.recipientId]:(p?JSON.parse(p.data).members.filter((id:string)=>active.some(a=>a.id===id)):[]),responsible=d.recipientType==='person'?d.recipientId:recipients.includes(d.assignee)?d.assignee:'';threads.push(await inboxView({...t,me,isSender:d.sender===me,isRecipient:recipients.includes(me),responsible,canWork:recipients.includes(me)&&responsible===me},stateMap.get('inbox-state:'+t.id+':'+me)||{readRevision:0,snoozeUntil:''}));}return {threads,limited:rows.length>300};}
+ const positions=(await db.prepare("SELECT id,data FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1").all()).results as any[];
+ const active=(await db.prepare("SELECT id FROM app_members WHERE status='active'").all()).results as any[];
+ const threads=[];
+ for(const row of rows.slice(0,300)){
+  const t=inboxDecode(row),d=t.data,p=positions.find(p=>p.id===d.recipientId);
+  const recipients=d.recipientType==='person'?[d.recipientId]:(p?JSON.parse(p.data).members.filter((id:string)=>active.some(a=>a.id===id)):[]);
+  const responsible=d.recipientType==='person'?d.recipientId:recipients.includes(d.assignee)?d.assignee:'';
+  const state=t.ownState?JSON.parse(t.ownState):{readRevision:0,snoozeUntil:''};
+  threads.push(await inboxView({...t,me,isSender:d.sender===me,isRecipient:recipients.includes(me),responsible,canWork:recipients.includes(me)&&responsible===me},state));
+ }
+ return {threads,limited:rows.length>300};
+}
 
 export async function inboxActionableWork(u:InboxSession){
  const {threads,limited}=await inboxList(u,true);
