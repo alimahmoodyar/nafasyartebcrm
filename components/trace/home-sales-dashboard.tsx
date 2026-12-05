@@ -7,7 +7,7 @@ import './employee-self-service.css';
 import './home-service-agency.css';
 const groups=[
  {label:'نمایندگان فروش خانگی',icon:Store,targets:['sales-view:profiles']},
- {label:'فروش و سفارش‌ها',icon:ShoppingCart,targets:['sales-view:new_order','sales-view:orders','sales-returns']},
+ {label:'فروش و سفارش‌ها',icon:ShoppingCart,targets:['sales-view:consumer_order','sales-view:new_order','sales-view:orders','sales-returns']},
  {label:'سرنخ و فرصت فروش',icon:UsersRound,targets:['sales-view:leads']},
  {label:'گزارش و ابزار فروش',icon:ChartNoAxesCombined,targets:['sales-view:home','sales-view:targets','sales-view:resources']},
  {label:'مأموریت‌های کاری',icon:BriefcaseBusiness,targets:['missions:']}

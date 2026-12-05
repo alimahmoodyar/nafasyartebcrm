@@ -43,7 +43,7 @@ export const roleProfiles:RoleProfile[]=[
  {id:'foreign-commerce-lead',title:'مسئول بازرگانی خارجی',group:'نقش‌های مرتبط',operational:false,pendingWorkflow:true,workflowRoles:[],links:[],gaps:[]},
  {id:'sales',title:'فروش',group:'نقش‌های مرتبط',operational:true,workflowRoles:['sales'],links:[link('مأموریت‌های کاری','personnel','missions:'),link('سفارش فروش و درخواست ارسال','sales'),link('ظرفیت‌سنجی گازهای بیمارستانی','oxygen-capacity')],gaps:[]},
  {id:'home-sales',title:homeSalesTitle,group:'فروش',operational:true,workflowRoles:['sales'],buyerScope:'optional',links:[link('مأموریت‌های کاری','personnel','missions:'),
-  salesLink('ثبت فروش و پیش‌فاکتور','new_order'),salesLink('پیگیری سفارش‌ها','orders'),
+  salesLink('فروش به مصرف‌کننده','consumer_order'),salesLink('ثبت فروش و پیش‌فاکتور','new_order'),salesLink('پیگیری سفارش‌ها','orders'),
   salesLink('خریداران و نمایندگان','profiles'),salesLink('سرنخ و فرصت فروش','leads'),
   link('مرجوعی دستگاه','sales-returns'),salesLink('گزارش و پیگیری فروش','home'),
   salesLink('تارگت و تخفیف','targets'),salesLink('فایل‌های فروش و آموزش','resources')

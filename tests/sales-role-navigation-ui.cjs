@@ -31,6 +31,26 @@ async function mount(d){slots=[];effects=[];requests=[];reply={ok:true,json:asyn
  referral.props.onChange('explicit-referrer');assert.equal(nodes(tree()).find(n=>n.type===leaves.SalesReferralFields).props.value,'explicit-referrer');select.props.onChange({target:{value:'other'}});assert.equal(nodes(tree()).find(n=>n.type===leaves.SalesReferralFields).props.value,undefined,'Changing buyers clears another buyer referral');
  assert.ok(nodes(form).some(n=>n.type==='button'&&text(n).includes('پیش')),'Actual quote/confirmation form');
  await mount(data({staff:true,manager:false,finance:false,agent:false,leads:true},[assigned,other]));nav().props.onChange('finance');assert.deepEqual(Array.from(nav('finance').props.items,([key])=>key),['new_payment','account']);assert.equal(nav('finance').props.onChange('bank'),false,'Staff cannot launch finance-only bank tools');nav('finance').props.onChange('new_payment');assert.equal(nav().props.value,'finance');dialog=nodes(tree()).find(n=>n.type===leaves.Dialog);assert.equal(dialog.props.open,true);const buyer=nodes(dialog).find(n=>n.type===leaves.BuyerSelect);assert.deepEqual(buyer.props.choices.map(c=>c.id),['owned']);const receipt=nodes(dialog).find(n=>n.type===leaves.ReceiptAttachment);assert.ok(receipt,'Bank payment uses live camera attachment');assert.equal(receipt.props.allowPdf,true,'Existing PDF attachment support remains');receipt.props.onEditingChange(true);let paymentDialog=nodes(tree()).find(n=>n.type===leaves.Dialog);assert.equal(nodes(paymentDialog).find(n=>n.type==='button'&&text(n)==='تأیید و ثبت').props.disabled,true);const receiptRequests=requests.length;await nodes(paymentDialog).find(n=>n.type==='form').props.onSubmit({preventDefault(){}});assert.equal(requests.length,receiptRequests,'Sales payment waits for photo confirmation');receipt.props.onEditingChange(false);assert.ok(!nodes(dialog).some(n=>n.type==='input'&&n.props.capture),'Camera action is no longer a capture-hint file picker');
+
+ const directBuyer={id:'consumer',canOperate:true,data:{name:'Direct shopper',kind:'end_customer',phone:'09120000034',city:'تهران',active:true}};
+ const directFixture=data({staff:true,homeSales:true,createConsumer:true},[assigned,directBuyer,{...other,data:{...other.data,kind:'end_customer',active:true}}]);
+ directFixture.products=[{id:'home-product',name:'Household oxygen device',productionMode:'routine',status:'فعال'},{id:'hospital-product',name:'Hospital device',productionMode:'project',status:'فعال'}];
+ await mount(directFixture);
+ nav().props.onChange('consumer_order');
+ const directPage=()=>nodes(tree()).find(n=>n.type==='section'&&n.props['aria-label']==='فروش به مصرف‌کننده');
+ const picker=nodes(directPage()).find(n=>n.type===leaves.BuyerSelect);
+ assert.deepEqual(Array.from(picker.props.choices,c=>c.id),['consumer']);
+ picker.props.onChange('consumer');
+ nodes(directPage()).find(n=>n.type==='button'&&text(n)==='ادامه به پیش‌فاکتور').props.onClick();
+ assert.ok(text(tree()).includes('Household oxygen device'));assert.ok(!text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('Hospital device'));
+ assert.ok(!text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('Assigned buyer'));
+ await mount({...directFixture,agents:[]});
+ nav().props.onChange('consumer_order');
+ nodes(directPage()).find(n=>n.type==='button'&&text(n)==='ثبت مصرف‌کننده جدید').props.onClick();
+ assert.ok(text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('شماره همراه مشتری'));
+ assert.ok(!text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('کد ملی'));
+ assert.ok(requests.every(r=>r.method==='GET'),'Consumer launcher does not write on navigation');
+
  await mount(data({staff:false,manager:false,finance:false,agent:false,leads:false},[other]));for(const key of ['new_order','new_payment','leads','terms','bank','setup','assignments','prices','opening'])assert.ok(!nav().props.items.some(([id])=>id===key),'Viewer hides '+key);assert.ok(nav().props.items.some(([id])=>id==='reports'));
  await mount(data({staff:true,manager:false,finance:false,agent:false,leads:true},[other]));assert.ok(text(nodes(tree()).find(n=>n.type===leaves.ProgramWorkspace).props.status).includes('تخصیص'));assert.equal(nav().props.onChange('new_order'),false);dialog=nodes(tree()).find(n=>n.type===leaves.Dialog);assert.equal(dialog.props.open,false,'Unassigned buyer does not open a misleading empty order form');
  assert.ok(text(nodes(tree()).find(n=>n.type===leaves.ProgramWorkspace).props.status).includes('فروش ← تنظیمات فروش ← تخصیص خریدار به کارشناس'));
