@@ -1,6 +1,7 @@
 import {storage} from './storage';
 import {assetIdentity,afail} from './asset-workflow';
 import {assetInternal} from './assets';
+import {assetListPhotos} from './asset-list-photos';
 import {custodianProfileWork} from './asset-profile-work';
 import type {Session} from './permissions';
 const normalize=(s:string)=>s.normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u0640\u200c\u200d\s]/g,'').toLocaleLowerCase();
@@ -42,8 +43,10 @@ export async function assetPersonView(u:Session,q:URLSearchParams){
  const count:any=await db.prepare('SELECT COUNT(*) n FROM flow_entities WHERE '+currentWhere).bind(person.id).first();
  if(view==='history'){
   const rows=(await db.prepare(historySql).bind(person.id,person.id,offset).all()).results as any[];
-  return {accountId:u.userId,person:publicPerson(person),currentTotal:Number(count?.n||0),view,history:rows.slice(0,30).map(m=>({id:m.id,assetId:m.assetId,assetName:m.assetName,assetCode:m.assetCode,at:m.at||'',direction:m.toKind==='employee'&&m.toId===person.id?'received':'released',fromName:m.fromName||'شرکت',toName:m.toName||'شرکت',location:m.toKind==='employee'&&m.toId===person.id?m.toLocation:m.fromLocation,source:m.source})),hasMore:rows.length>30,offset};
+  const page=rows.slice(0,30),photos=await assetListPhotos(page.map(m=>m.assetId));
+  return {accountId:u.userId,person:publicPerson(person),currentTotal:Number(count?.n||0),view,history:page.map(m=>({id:m.id,assetId:m.assetId,photoUrl:photos.get(m.assetId),assetName:m.assetName,assetCode:m.assetCode,at:m.at||'',direction:m.toKind==='employee'&&m.toId===person.id?'received':'released',fromName:m.fromName||'شرکت',toName:m.toName||'شرکت',location:m.toKind==='employee'&&m.toId===person.id?m.toLocation:m.fromLocation,source:m.source})),hasMore:rows.length>30,offset};
  }
  const rows=(await db.prepare('SELECT id,data,revision FROM flow_entities WHERE '+currentWhere+' ORDER BY updated DESC,id DESC LIMIT 31 OFFSET ?').bind(person.id,offset).all()).results as any[];
- return {accountId:u.userId,person:publicPerson(person),currentTotal:Number(count?.n||0),view,records:rows.slice(0,30).map(r=>{const d=JSON.parse(r.data);return {id:r.id,revision:r.revision,data:{name:d.name,code:d.code,category:d.category,condition:d.condition,location:d.location,holderKind:d.holderKind,holderId:d.holderId,holderName:d.holderName,handedAt:d.handedAt||'',handedDay:d.handedDay||'',pending:d.pending?{state:d.pending.state}:null,useState:d.useState}};}),hasMore:rows.length>30,offset};
+ const page=rows.slice(0,30),photos=await assetListPhotos(page.map(r=>r.id));
+ return {accountId:u.userId,person:publicPerson(person),currentTotal:Number(count?.n||0),view,records:page.map(r=>{const d=JSON.parse(r.data);return {id:r.id,revision:r.revision,photoUrl:photos.get(r.id),data:{name:d.name,code:d.code,category:d.category,condition:d.condition,location:d.location,holderKind:d.holderKind,holderId:d.holderId,holderName:d.holderName,handedAt:d.handedAt||'',handedDay:d.handedDay||'',pending:d.pending?{state:d.pending.state}:null,useState:d.useState}};}),hasMore:rows.length>30,offset};
 }

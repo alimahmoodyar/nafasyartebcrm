@@ -12,12 +12,12 @@ function load(file){file=path.resolve(root,file);if(cache[file])return cache[fil
 
 
 const {CustodianHome,custodyTime}=load('components/trace/custodian-home.tsx');
-const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[],text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
-let opened=[],navigated=[],registered=0;const props={data:{accountId:'custodian',records:[{id:'all-asset',data:{name:'All asset',code:'AM1',holderName:'Company',location:'Warehouse',condition:'good'}}],hasMore:false},offset:0,checkedIds:[],onToggle(){},onRegister(){registered++},onOpen:id=>opened.push(id),onWork(){},onSearch(){},onPage(){},onNavigate:section=>navigated.push(section)};
+const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[],text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children??(x.type===leaf('AssetListName')?x.props.name:'')):x==null?'':String(x);
+let opened=[],navigated=[],registered=0;const props={data:{accountId:'custodian',records:[{id:'all-asset',photoUrl:'/api/assets/photos?id=cover',data:{name:'All asset',code:'AM1',holderName:'Company',location:'Warehouse',condition:'good'}}],hasMore:false},offset:0,checkedIds:[],onToggle(){},onRegister(){registered++},onOpen:id=>opened.push(id),onWork(){},onSearch(){},onPage(){},onNavigate:section=>navigated.push(section)};
 function tree(){cursor=0;return CustodianHome(props)}function flush(){const f=effects;effects=[];for(const fn of f)fn()}const idle=()=>new Promise(r=>setImmediate(r));
 function button(t,name){const b=nodes(t).find(n=>n.type==='button'&&text(n).includes(name));assert.ok(b,'Button '+name);return b}
 (async()=>{
- reply={ok:true,json:async()=>({accountId:'custodian',work:[],workHasMore:false})};let t=tree();assert.match(text(t),/در حال دریافت کارها/);flush();await idle();t=tree();assert.match(text(t),/All asset/);button(t,'ثبت مال جدید').props.onClick();assert.equal(registered,1);button(t,'کارتابل').props.onClick();assert.deepEqual(navigated,['tasks']);
+ reply={ok:true,json:async()=>({accountId:'custodian',work:[],workHasMore:false})};let t=tree();assert.match(text(t),/در حال دریافت کارها/);flush();await idle();t=tree();assert.match(text(t),/All asset/);assert.equal(nodes(t).find(n=>n.type===leaf('AssetListName')).props.photoUrl,'/api/assets/photos?id=cover');button(t,'ثبت مال جدید').props.onClick();assert.equal(registered,1);button(t,'کارتابل').props.onClick();assert.deepEqual(navigated,['tasks']);
  nodes(t).find(n=>n.props['aria-label']==='نام شخص').props.onChange({target:{value:'علی'}});t=tree();reply={ok:true,json:async()=>({people:[{id:'alice',name:'علی رضایی',unit:'Sales',active:true,currentTotal:1}],hasMore:false})};const search=nodes(t).find(n=>n.type==='form'&&text(n).includes('جست‌وجوی شخص'));await search.props.onSubmit({preventDefault(){}});await idle();t=tree();assert.match(text(t),/علی رضایی/);
  assert.equal(new URL(calls.at(-1).url,'https://test.local').searchParams.get('holdersOnly'),'true');
  assert.match(text(button(t,'علی رضایی')),/۱ مال/);

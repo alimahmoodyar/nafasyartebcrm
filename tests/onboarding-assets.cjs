@@ -141,6 +141,7 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
  assert.equal((await returnedReport({...newCustodian,permissions:preview.after})).length,0);
  assert.equal((await reportRow()).reason,'Check second photo');
  assert.equal((await reportRow()).state,'returned');
+ assert.deepEqual((await reportRow()).assetItems.map(item=>item.photoUrl),record.data.items.map(item=>'/api/assets/declarations/files?id='+encodeURIComponent(item.photoFileIds[0])));
  const datedCopy=sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) SELECT ?,type,json_set(data,'$.memberName',?),revision,created,updated FROM flow_entities WHERE id=?");
  sql.exec('SAVEPOINT report_pages');
  try{

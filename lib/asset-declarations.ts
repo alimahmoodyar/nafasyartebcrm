@@ -3,6 +3,7 @@ import {assetActor,assetMembers,assetRows,assetFail,commitAssets,assetInternal} 
 import {assetConditions} from './assets-contract';
 import {assetCategory,nextAssetCode} from './asset-categories';
 import {assetImageMime,assetRegistrationId} from './asset-registration';
+import {assetListPhotos} from './asset-list-photos';
 import {storage} from './storage';
 import {sha256} from './firmware';
 import {firmwareBucket,boundedBody} from './firmware-storage';
@@ -84,17 +85,32 @@ export async function readAssetDeclarations(u:Session,q:URLSearchParams){
    GROUP BY d.id ORDER BY returnedAt DESC,d.id LIMIT 31 OFFSET ?`).bind(u.userId,status,status,term,term,term,(page-1)*30).all<{id:string;data:string;returnedAt:string;returnCount:number}>();
   const records=result.results.slice(0,30).map(row=>{
    const d=JSON.parse(row.data),latest=d.history.filter((event:{mode:string;actor:string})=>event.mode==='return'&&event.actor===u.userId).at(-1);
-   return {id:row.id,person:d.memberName,items:(d.items||[]).map((item:{name:string})=>item.name).filter(Boolean),
+   const assetItems=(d.items||[]).filter((item:any)=>item.name).map((item:any)=>{
+    const photoId=item.photoFileIds?.find(uuid);
+    return {name:item.name,photoUrl:photoId?'/api/assets/declarations/files?id='+encodeURIComponent(photoId):undefined};
+   });
+   return {id:row.id,person:d.memberName,items:assetItems.map((item:{name:string})=>item.name),assetItems,
     noAssets:!!d.noAssets,state:d.state,returnedAt:row.returnedAt,reason:latest.notes,returnCount:row.returnCount};
   });
   return {accountId:u.userId,records,hasMore:result.results.length>30};
  }
  const {a,rows,members}=await context(u),review=q.get('review')==='true';if(review&&!a.custodian)assetFail('بررسی اعلام‌ها فقط برای اموالدار است.',403);
- if(q.has('assetSearch')){if(!a.custodian)assetFail('جست‌وجوی دفتر اموال فقط برای اموالدار است.',403);const term=text(q.get('assetSearch'),100).toLocaleLowerCase();return {accountId:u.userId,assets:term?rows.filter(r=>r.type==='asset_item'&&r.data.lifecycle!=='disposed'&&(r.data.code+' '+r.data.name+' '+(r.data.serial||'')).toLocaleLowerCase().includes(term)).slice(0,30).map(r=>({id:r.id,revision:r.revision,name:r.data.name,code:r.data.code,holderName:r.data.holderName,holderKind:r.data.holderKind,holderId:r.data.holderId})):[]};}
+ if(q.has('assetSearch')){
+  if(!a.custodian)assetFail('جست‌وجوی دفتر اموال فقط برای اموالدار است.',403);
+  const term=text(q.get('assetSearch'),100).toLocaleLowerCase();
+  const matches=term?rows.filter(r=>r.type==='asset_item'&&r.data.lifecycle!=='disposed'&&(r.data.code+' '+r.data.name+' '+(r.data.serial||'')).toLocaleLowerCase().includes(term)).slice(0,30):[];
+  const photos=await assetListPhotos(matches.map(r=>r.id));
+  return {accountId:u.userId,assets:matches.map(r=>({...assetOption(r),photoUrl:photos.get(r.id)}))};
+ }
  const reviewStates=q.get('queue')==='true'?['submitted']:['submitted','returned','approved'];
  const records=q.get('id')?[access(rows,q.get('id')!,a)]:rows.filter(r=>r.type==='asset_declaration'&&r.data.state!=='withdrawn'&&(review?reviewStates.includes(r.data.state):owner(r,a))).sort((x,y)=>y.updated.localeCompare(x.updated)).slice(0,100);
  const index=review?codeIndex(rows):undefined;
- return {accountId:u.userId,me:a.id,custodian:a.custodian,review,records:records.map(r=>publicRecord(r,rows,index)),conditions:assetConditions,personName:members.find(m=>m.id===a.id)?.name||u.name};
+ const visible=records.map(r=>publicRecord(r,rows,index));
+ const photos=await assetListPhotos(visible.flatMap(record=>(record.codeMatches||[]).flatMap((match:{asset?:{id:string}})=>match.asset?[match.asset.id]:[])));
+ for(const record of visible)for(const match of record.codeMatches||[]){
+  if(match.asset)Object.assign(match.asset,{photoUrl:photos.get(match.asset.id)});
+ }
+ return {accountId:u.userId,me:a.id,custodian:a.custodian,review,records:visible,conditions:assetConditions,personName:members.find(m=>m.id===a.id)?.name||u.name};
 }
 export async function applyAssetDeclaration(u:Session,b:any){
  if(!b||!uuid(b.id)||b.confirmed!==true||!['save','submit','approve','return','withdraw'].includes(b.mode)||!Number.isSafeInteger(b.revision)||b.revision<0)assetFail('شناسه، نسخه و تأیید عملیات لازم است.');

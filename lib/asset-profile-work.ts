@@ -1,6 +1,7 @@
 import {storage} from './storage';
 import {assetIdentity,afail} from './asset-workflow';
 import {assetCustodianSteps} from './asset-workflow-tasks';
+import {assetListPhotos} from './asset-list-photos';
 import {dayAt} from './duties';
 import type {Session} from './permissions';
 import type {ProfileWork} from './role-profiles';
@@ -38,5 +39,6 @@ export async function custodianProfileWork(user:Session){
  }
  const clearances=(await db.prepare("SELECT id,data FROM flow_entities WHERE type='asset_clearance' AND json_extract(data,'$.state')='open' ORDER BY id LIMIT 101").all()).results as any[];
  for(const r of clearances){const d=JSON.parse(r.data);work.push({id:'assets:'+r.id+':clearance',title:'تسویه اموال ترک کار · '+d.memberName,section:'assets',target:'asset-legacy:'+r.id,sourceId:r.id,state:'open'});}
- return {work:work.slice(0,limit),pendingQuality:0,workHasMore:declarations.length>limit||rows.length>limit||clearances.length>limit||work.length>limit};
+ const page=work.slice(0,limit),photos=await assetListPhotos(page.map(row=>row.sourceId));
+ return {work:page.map(row=>({...row,assetPhotoUrl:photos.get(row.sourceId)})),pendingQuality:0,workHasMore:declarations.length>limit||rows.length>limit||clearances.length>limit||work.length>limit};
 }

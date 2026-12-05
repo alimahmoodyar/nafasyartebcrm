@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {formatDateTime} from '@/lib/persian-date';
 import {AssetDeclarationsPanel} from './asset-declarations-panel';
+import {AssetListName} from './asset-list-name';
 
 const states={
  returned:'در انتظار اصلاح شخص',
@@ -9,7 +10,7 @@ const states={
  submitted:'ارسال مجدد برای بررسی',
  approved:'تأیید شده'
 };
-type Entry={id:string;person:string;items:string[];noAssets:boolean;state:keyof typeof states;returnedAt:string;reason:string;returnCount:number};
+type Entry={id:string;person:string;items:string[];assetItems?:{name:string;photoUrl?:string}[];noAssets:boolean;state:keyof typeof states;returnedAt:string;reason:string;returnCount:number};
 
 export function AssetReturnReport({accountId,onBack}:{accountId:string;onBack:()=>void}){
  const [records,setRecords]=useState<Entry[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -45,7 +46,7 @@ export function AssetReturnReport({accountId,onBack}:{accountId:string;onBack:()
    <p role="status">{visible.length?visible.length.toLocaleString('fa-IR')+' درخواست در این صفحه':query||status?'درخواستی با این مشخصات پیدا نشد.':'درخواست برگشتی برای پیگیری ندارید.'}</p>
    {visible.map(row=><article className="flow-card" key={row.id}>
     <h3>{row.person} · {states[row.state]}</h3>
-    <p>{row.noAssets?'اعلام نداشتن مال':row.items.join('، ')}</p>
+    {row.noAssets?<p>اعلام نداشتن مال</p>:row.assetItems?<ul className="asset-list-choices">{row.assetItems.map((item,index)=><li key={index}><AssetListName name={item.name} photoUrl={item.photoUrl}/></li>)}</ul>:<p>{row.items.join('، ')}</p>}
     <p>آخرین برگشت شما در {formatDateTime(row.returnedAt)} · {row.returnCount.toLocaleString('fa-IR')} بار برگشت</p>
     <p>دلیل برگشت: {row.reason}</p>
     <button className="btn" onClick={()=>setSelected(row.id)}>باز کردن درخواست</button>

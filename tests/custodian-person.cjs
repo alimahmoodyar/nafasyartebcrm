@@ -42,6 +42,17 @@ const transfer=(id,revision,kind='employee',extra={})=>({mode:'transfer',recordI
  assert.deepEqual((await currentPeople()).data.people,[]);
  await perform(alice,{mode:'accept_transfer',recordId:id,revision:entity(id).revision,scan:load('lib/asset-label.ts').assetQrText(id),condition:'good'});
  let current=await read(keeper,{person:'alice',view:'current'});assert.equal(current.data.currentTotal,1);assert.equal(current.data.records[0].data.holderId,'alice');assert.match(current.data.records[0].data.handedAt,/T/);assert.ok(!('specifications' in current.data.records[0].data));
+ const photoUrl=current.data.records[0].photoUrl;
+ assert.match(photoUrl,/^\/api\/assets\/photos\?id=/);
+ const found=await ctx.run(keeper,()=>wf.GET(req('/api/assets/workflow?q='+encodeURIComponent(reg.name)))).then(r=>r.json());
+ assert.equal(found.records.find(r=>r.id===id).photoUrl,photoUrl);
+ assert.equal((await read(keeper,{person:'alice',view:'history'})).data.history[0].photoUrl,photoUrl);
+ const photoApi=load('app/api/assets/photos/route.ts');
+ const photo=await ctx.run(keeper,()=>photoApi.GET(req(photoUrl)));
+ assert.equal(photo.headers.get('content-type'),'image/png');
+ assert.equal((await ctx.run(bob,()=>photoApi.GET(req(photoUrl)))).status,404);
+ const scoped=await ctx.run(alice,()=>wf.GET(req('/api/assets/workflow?view=mine'))).then(r=>r.json());
+ assert.equal(scoped.records.find(r=>r.id===id).photoUrl,undefined,'Photo references are added only in the custodian lists');
  let holders=(await currentPeople()).data.people;
  assert.deepEqual(holders.map(({id,currentTotal})=>[id,currentTotal]),[['alice',1]],'Keep the actual holder and exclude empty role accounts and same-name nonholders');
  await perform(alice,{mode:'transfer',recordId:id,revision:entity(id).revision,holderKind:'employee',holderId:'bob',location:'Other office',condition:'good'});

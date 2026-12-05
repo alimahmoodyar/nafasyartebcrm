@@ -65,7 +65,7 @@ export const roleProfiles:RoleProfile[]=[
  {id:'driver',title:'راننده تدارکات',group:'تدارکات',operational:true,workflowRoles:[],missionScope:true,links:[link('مأموریت‌های حمل و ثبت گزارش راننده','transport')],gaps:[]},
  {id:'logistics',title:'مسئول تدارکات و حمل',group:'نقش‌های مرتبط',operational:true,workflowRoles:['logistics'],links:[link('ثبت مأموریت و گزارش حمل','transport')],gaps:[]},
 ];
-export type ProfileWork={id:string;title:string;section:string;target:string;sourceId:string;state:string;warehouseId?:string;due?:string;review?:boolean;context?:string;instructions?:string};
+export type ProfileWork={id:string;title:string;section:string;target:string;sourceId:string;state:string;assetPhotoUrl?:string;warehouseId?:string;due?:string;review?:boolean;context?:string;instructions?:string};
 export function materialProfileWork(profileId:string,rows:any[]):ProfileWork[]{
  return rows.flatMap(r=>{const d=r.data;
  if(r.type==='receipt_observation'&&d.reviewKind==='receipt_edit'&&d.state==='open'&&['central-store','quality'].includes(profileId))return [{id:r.id+':edit-review',title:'بررسی درخواست اصلاح رسید '+d.materialName,section:'tasks',target:'receipt-note:'+r.id,sourceId:r.id,state:d.state,warehouseId:d.warehouseId}];
