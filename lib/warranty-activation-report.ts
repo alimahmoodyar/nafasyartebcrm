@@ -1,7 +1,8 @@
 import {solarParts,solarToIso} from './persian-date';
 
-export type ActivationDay={day:string;site:number;staff:number};
-export type ActivationMonth={start:string;end:string;total:number;partial:boolean};
+type ActivationCounts={site:number;staff:number};
+export type ActivationDay=ActivationCounts&{day:string};
+export type ActivationMonth=ActivationCounts&{start:string;end:string;total:number;partial:boolean};
 export type ActivationReport={today:string;daily:ActivationDay[];monthly:ActivationMonth[]};
 
 function previousDay(today:string,days:number){
@@ -46,20 +47,21 @@ export async function warrantyActivationReport(db:D1Database,today:string):Promi
  const emptyDay=(day:string):ActivationDay=>({day,site:0,staff:0});
  const monthly=boundaries.slice(0,-1).map((start,index)=>{
   const end=previousDay(boundaries[index+1],1);
-  return {start,end,total:0,partial:today<end};
+  return {start,end,site:0,staff:0,partial:today<end};
  });
- let monthIndex=0;
  for(const row of results){
   const day=byDay.get(row.day)||emptyDay(row.day);
   if(row.source==='public-warranty')day.site+=row.count;
   else day.staff+=row.count;
   byDay.set(row.day,day);
-  while(monthIndex+1<monthly.length&&monthly[monthIndex+1].start<=row.day)monthIndex++;
-  if(row.day>=monthly[monthIndex].start&&row.day<=monthly[monthIndex].end)monthly[monthIndex].total+=row.count;
+ }
+ for(const day of byDay.values()){
+  const month=monthly.find(month=>month.start<=day.day&&day.day<=month.end);
+  if(month){month.site+=day.site;month.staff+=day.staff;}
  }
  const daily=Array.from({length:30},(_,index)=>{
   const day=previousDay(today,29-index);
   return byDay.get(day)||emptyDay(day);
  });
- return {today,daily,monthly};
+ return {today,daily,monthly:monthly.map(month=>({...month,total:month.site+month.staff}))};
 }

@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,RefreshCw} from 'lucide-react';
 import {Bar,BarChart,CartesianGrid,LabelList,Legend,Line,LineChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
-import {formatDate,solarMonths,solarParts} from '@/lib/persian-date';
+import {formatDate,formatMonth,solarMonths,solarParts} from '@/lib/persian-date';
 import type {ActivationReport} from '@/lib/warranty-activation-report';
 
 const number=(n:number)=>n.toLocaleString('fa-IR');
@@ -58,12 +58,10 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
  const days=data?.daily.slice(-range)||[];
  const showSite=source!=='staff',showStaff=source!=='site';
  const tally=(row:{site:number;staff:number})=>(showSite?row.site:0)+(showStaff?row.staff:0);
- const completedMonths=data?.monthly.filter(row=>!row.partial)||[];
- const completed=completedMonths.at(-1),prior=completedMonths.at(-2),currentMonth=data?.monthly.at(-1);
- const trend=completed&&prior&&prior.total>0?(completed.total-prior.total)/prior.total:null;
- const months=data?.monthly.map(row=>({
-  ...row,complete:row.partial?null:row.total,current:row.partial?row.total:null,
- }))||[];
+ const months=data?data.monthly.map(row=>({...row,selectedTotal:tally(row),reportedThrough:row.partial?data.today:row.end})):[];
+ const completedMonths=months.filter(row=>!row.partial);
+ const completed=completedMonths.at(-1),prior=completedMonths.at(-2),currentMonth=months.at(-1);
+ const trend=completed&&prior&&prior.selectedTotal>0?(completed.selectedTotal-prior.selectedTotal)/prior.selectedTotal:null;
  return <section dir="rtl" className="panel inside activation-report" aria-label="گزارش فعال‌سازی">
   <header className="activation-report-heading">
    <h2>گزارش فعال‌سازی</h2>
@@ -123,10 +121,13 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
    </section>
    <section className="activation-report-section" aria-labelledby="activation-report-monthly">
     <h3 id="activation-report-monthly">مجموع ثبت گارانتی ماه‌ها</h3>
-    {completed&&<p>{number(completed.total)} ثبت گارانتی در {monthName(completed.start)}
-     {trend!==null&&prior&&<span className="subtle"> · {trend===0?'بدون تغییر':percent.format(Math.abs(trend))+(trend>0?' افزایش':' کاهش')} نسبت به {monthName(prior.start)}</span>}
-    </p>}
-    {currentMonth&&<p className="subtle">بازهٔ ماه جاری از {formatDate(currentMonth.start)} تا {formatDate(currentMonth.end)} است.{currentMonth.partial&&' آمار ثبت‌شده تا '+shortDay(data.today)+' است.'}</p>}
+    {currentMonth&&<>
+     <p className="activation-report-totals" aria-live="polite">
+      <span><strong>{number(currentMonth.selectedTotal)}</strong> ثبت گارانتی در {formatMonth(currentMonth.start)}</span>
+     </p>
+     <p className="subtle">از {formatDate(currentMonth.start)} تا {formatDate(currentMonth.reportedThrough)}{currentMonth.partial&&' · ماه جاری تا امروز'}</p>
+    </>}
+    {trend!==null&&completed&&prior&&<p className="subtle">{formatMonth(completed.start)} نسبت به {formatMonth(prior.start)} · {trend===0?'بدون تغییر':percent.format(Math.abs(trend))+(trend>0?' افزایش':' کاهش')}</p>}
     <div dir="ltr" className="activation-report-chart">
      <ResponsiveContainer width="100%" height="100%">
       <LineChart data={months} margin={{top:28,right:4,left:4,bottom:5}} accessibilityLayer>
@@ -135,18 +136,25 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
        <YAxis orientation="right" width={42} allowDecimals={false} tickFormatter={number}/>
        <Tooltip contentStyle={{direction:'rtl'}} labelFormatter={day=>{
         const row=months.find(item=>item.start===day);
-        return row?monthName(row.start)+' · '+formatDate(row.start)+' تا '+formatDate(row.end):monthName(String(day));
+        return row?formatMonth(row.start)+' · '+formatDate(row.start)+' تا '+formatDate(row.reportedThrough):formatMonth(String(day));
        }} formatter={value=>number(Number(value))}/>
-       <Legend/>
-       <Line name="ماه‌های کامل" dataKey="complete" stroke="var(--activation-site)" strokeWidth={3} dot={{r:4}}>
-        <LabelList dataKey="complete" position="top" formatter={value=>value==null?'':number(Number(value))}/>
-       </Line>
-       <Line name="ماه جاری تا امروز" dataKey="current" stroke="var(--activation-staff)" dot={{r:6}}>
-        <LabelList dataKey="current" position="top" formatter={value=>value==null?'':number(Number(value))}/>
+       <Line name="تعداد ثبت گارانتی" dataKey="selectedTotal" stroke="var(--activation-site)" strokeWidth={3} dot={{r:4}}>
+        <LabelList dataKey="selectedTotal" position="top" formatter={value=>number(Number(value))}/>
        </Line>
       </LineChart>
      </ResponsiveContainer>
     </div>
+    <details>
+     <summary>جدول فعال‌سازی گارانتی به تفکیک ماه</summary>
+     <div className="activation-report-table">
+      <table>
+       <thead><tr><th scope="col">ماه شمسی</th><th scope="col">بازهٔ شمارش</th><th scope="col">تعداد ثبت گارانتی</th></tr></thead>
+       <tbody>{[...months].reverse().map(row=><tr key={row.start}><th scope="row">{formatMonth(row.start)}</th>
+        <td>{formatDate(row.start)} تا {formatDate(row.reportedThrough)}</td><td>{number(row.selectedTotal)}</td>
+       </tr>)}</tbody>
+      </table>
+     </div>
+    </details>
    </section>
   </>}
  </section>;
