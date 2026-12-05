@@ -8,7 +8,8 @@ import {GET as finishedReport} from '@/app/api/fulfillment/report/route';
 import {GET as finishedSnapshot} from '@/app/api/fulfillment/route';
 import {GET as serviceSnapshot} from '@/app/api/after-sales/route';
 import {GET as hospitalSnapshot} from '@/app/api/hospital/route';
-import {dispatchCategories,productDispatchRows,serviceDispatchRows,hospitalDispatchRows,type DispatchRow} from '@/lib/warehouse-dispatch';
+import {officeRepairPartsRows,repairWarehouseScope} from '@/lib/office-repair-parts';
+import {dispatchCategories,productDispatchRows,serviceDispatchRows,hospitalDispatchRows,officeRepairDispatchRows,type DispatchRow} from '@/lib/warehouse-dispatch';
 export async function GET(request:Request){try{
  const u=await requireAccess();if(!canOpenSection(u,'warehouse'))throw new AccessError('دسترسی انبار ندارید.',403);
  const category=new URL(request.url).searchParams.get('category')||'';if(category&&!Object.hasOwn(dispatchCategories,category))throw new AccessError('دسته‌بندی معتبر نیست.',400);
@@ -19,6 +20,10 @@ export async function GET(request:Request){try{
  if((!category||category==='product')&&canOpenSection(u,'fulfillment')&&(warehouseAccess(u,'finished')||flowRole(u,'logistics'))){const [r,s]=await Promise.all([finishedReport(new Request(base+'/api/fulfillment/report?status=all'+query)),finishedSnapshot(request)]);rows.push(...productDispatchRows(await read(r),await read(s)));}
  for(const d of ['home','hospital'])if(!scope&&(!category||category===d)&&canOpenSection(u,'after-sales')&&domainAccess(u,d)&&['inventory','logistics','coordinator','manager'].some(r=>role(u,r))){rows.push(...serviceDispatchRows(await read(await serviceSnapshot(new Request(base+'/api/after-sales?domain='+d))),d));}
  if(!scope&&(!category||category==='hospital')&&canOpenSection(u,'hospital')&&(hospitalInventory(u)||hospitalLogistics(u)||hospitalManager(u)))rows.push(...hospitalDispatchRows(await read(await hospitalSnapshot(new Request(base+'/api/hospital')))));
+ if(!category||category==='home'){
+  const central=await repairWarehouseScope(u,request);
+  if(central)rows.push(...officeRepairDispatchRows(await officeRepairPartsRows(central.warehouseId)));
+ }
  rows.sort((a,b)=>a.created.localeCompare(b.created)||a.id.localeCompare(b.id));
  return Response.json({rows,category},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
  }catch(e){return accessResponse(e)||Response.json({error:'فهرست سفارش‌های باز دریافت نشد.'},{status:503});}}

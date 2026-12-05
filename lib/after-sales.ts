@@ -1,3 +1,4 @@
+import {officeRepairCase,repairPaymentBalance} from './office-repair-billing';
 import {syncServicePaymentTasks} from './service-payment-tasks';
 import {servicePaymentSteps} from './service-payment-schedule';
 import {serviceCollection,collectionPolicy} from './service-collection';
@@ -75,6 +76,10 @@ export async function serviceSteps(c:any){const d=c.data,steps:any[]=[],stageDay
  if(d.state==='approved')add('repair',d.agentId?'agent':'technician','تأمین قطعه و انجام تعمیر',d.nextDue||addDay(stageDay,2));
  if(d.state==='repaired')add('test',d.agentId?'agent':'technician','ثبت آزمون پس از تعمیر',addDay(stageDay,1));
  if(d.state==='tested')add('deliver',d.agentId?'agent':'intake','تحویل دستگاه',addDay(stageDay,1));
+ if(officeRepairCase(d)&&d.repairedAt){
+  if(!d.repairInvoice&&['tested','delivered'].includes(d.state))add('office_repair_invoice','support','صدور صورت‌حساب تعمیر',addDay(stageDay,1));
+  if(d.repairInvoice&&BigInt(repairPaymentBalance(d).remainingRial)>BigInt(0))add('office_repair_payment','support','پیگیری مانده صورت‌حساب تعمیر',addDay(d.repairInvoice.at.slice(0,10),1));
+ }
  if(d.state==='delivered'&&d.confirmation?.result!=='confirmed')add('confirm','support','تماس تأیید مشتری',addDay(d.deliveredDay,1));
  if(d.domain==='home'&&d.agentId&&d.repairedAt&&!d.reportSubmittedAt)add('report_submit','agent','ارسال گزارش کامل تعمیر',addDay(stageDay,1));
  if(d.agentId&&!d.laborApproved){const ready=d.domain==='home'?d.reportSubmittedAt&&(await list('as_claim')).filter(r=>r.data.caseId===c.id).every(r=>r.data.state==='credited'):d.confirmation?.result==='confirmed';if(ready)add('labor','coordinator','تأیید اجرت نماینده',addDay(stageDay,1));}

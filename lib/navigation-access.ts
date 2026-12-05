@@ -133,7 +133,7 @@ export function warehouseNavigation(user:Session){
    add('returns','service-return-'+domain,'قطعات، داغی و برگشتی '+title,'after-sales',domain+':orders');
   }
  }
- if(!groups.dispatch.length&&canOpenSection(u,'warehouse')&&canOpenSection(u,'after-sales')&&serviceReadDomains(u).length&&(u.isAdmin||p.serviceRoles?.some(r=>['inventory','logistics','manager','coordinator'].includes(r))))add('dispatch','dispatch','سفارش‌های باز','warehouse','dispatch');
+ if(!groups.dispatch.length&&canOpenSection(u,'warehouse')&&(warehouseAccess(u,'raw')||canOpenSection(u,'after-sales')&&serviceReadDomains(u).length&&(u.isAdmin||p.serviceRoles?.some(r=>['inventory','logistics','manager','coordinator'].includes(r)))))add('dispatch','dispatch','سفارش‌های باز','warehouse','dispatch');
  if(canOpenSection(u,'build-projects')&&(inventory&&warehouseAccess(u,'raw')||p.serviceRoles?.includes('technician')))add('issue','project-materials','درخواست‌های قطعات پروژه','build-projects','materials');
  groups.operations=[...groups.receive,...groups.issue];delete groups.receive;delete groups.issue;
  return groups;
