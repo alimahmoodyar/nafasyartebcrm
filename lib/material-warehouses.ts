@@ -21,7 +21,9 @@ export async function warehouseDirectory(warehouses?:any[],members?:any[]){
   const keepers=new Map<string,any>(w.inventoryMembers.map((m:any)=>[m.id,m]));
   const seen=new Set([w.id]);
   let parent=directory.find(p=>p.id===w.data.parentId);
-  while(parent&&parent.data.active&&!parent.data.deletedAt&&!seen.has(parent.id)){
+  // An independently staffed warehouse keeps its own custody. The nearest
+  // staffed parent only covers child locations without an inventory keeper.
+  while(!keepers.size&&parent&&parent.data.active&&!parent.data.deletedAt&&!seen.has(parent.id)){
    seen.add(parent.id);
    for(const m of parent.inventoryMembers)keepers.set(m.id,m);
    parent=directory.find(p=>p.id===parent.data.parentId);

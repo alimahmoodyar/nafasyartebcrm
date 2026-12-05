@@ -14,7 +14,7 @@ import {collectionPolicy,collectionPolicyId,serviceCollection} from '@/lib/servi
 import {serviceSchedulePage} from '@/lib/service-payment-schedule';
 import {annualCountMovementStatements,assertWarehouseNotCounting,type CountMovement} from '@/lib/stocktake-lock';
 import {warehouseDirectory} from '@/lib/material-warehouses';
-import {ownsSlot} from '@/lib/warehouse-custody';
+import {ownsSlot,slotWarehouse} from '@/lib/warehouse-custody';
 import {normalizeIranLocation,iranProvinces,iranLocalities} from '@/lib/iran-locations';
 import {serviceRepresentationLinks,serviceLinkWorkspace} from '@/lib/representative-links';
 import {storedAccessPermissions} from '@/lib/permissions';
@@ -62,7 +62,14 @@ async function get(request:Request){try{
  const caseId=q.get('case');if(caseId){const c=cases.find(c=>c.id===caseId);if(!c)fail('پرونده پیدا نشد.',404);const f=(await db.prepare('SELECT id,purpose,filename,mime,byte_size,sha256,created,actor FROM service_files WHERE case_id=? ORDER BY created').bind(caseId).all()).results;return json({case:caseProjection(c),files:f,steps:await serviceSteps(c),reservations:(await db.prepare('SELECT * FROM service_reservations WHERE case_id=?').bind(caseId).all()).results,claims:claims.filter(r=>r.data.caseId===caseId),lineage:(await lineage(c.data.serial)).map(a=>({batchId:a.batchId,partCode:a.partCode||'',quantity:a.quantity,warrantyStart:a.warrantyStart||'',warrantyEnd:a.warrantyEnd||''}))});}
  const account=q.get('agent')||own;let accountRows:any[]=[];if(account&&!unassignedProfile){if(own&&account!==own||!own&&!serviceSupervisor(u)&&!role(u,'finance')&&!role(u,'coordinator'))fail('دسترسی حساب ندارید.',403);if(!agents.some(a=>a.id===account))fail('نماینده پیدا نشد.',404);accountRows=await ledger(account);}
  const physical=await warehouseDirectory(),partCatalogs=domain==='home'?await list('as_service_part_catalog'):[];
- const raw=operational&&!own&&(role(u,'inventory')||role(u,'technician'))?(await db.prepare("SELECT r.id,r.payload,i.quantity,s.location,s.quantity AS slotQuantity FROM records r JOIN inventory_balances i ON i.item_id=r.id LEFT JOIN flow_slots s ON s.batch_id=r.id AND s.quantity>0 WHERE r.kind='batch' AND i.warehouse='raw' AND i.quantity>0 AND json_extract(r.payload,'$.status')='تأیید'").all()).results.filter((r:any)=>!r.location?.includes('|')||ownsSlot(u,physical,r.location)).map((r:any)=>({id:r.id,...JSON.parse(r.payload),available:r.location?Math.min(r.quantity,r.slotQuantity):r.quantity,location:r.location})):[];
+ const raw=operational&&!own&&(role(u,'inventory')||role(u,'technician'))?(await db.prepare(`SELECT r.id,r.payload,i.quantity,s.location,s.quantity AS slotQuantity,
+  coalesce(nullif(json_extract(f.data,'$.warehouseId'),''),json_extract(r.payload,'$.warehouseId'),'') AS sourceWarehouse
+  FROM records r JOIN inventory_balances i ON i.item_id=r.id
+  LEFT JOIN flow_slots s ON s.batch_id=r.id AND s.quantity>0
+  LEFT JOIN flow_entities f ON f.id=r.id AND f.type='receipt'
+  WHERE r.kind='batch' AND i.warehouse='raw' AND i.quantity>0 AND json_extract(r.payload,'$.status')='تأیید'`).all()).results
+  .filter((r:any)=>slotWarehouse(r.location||'',r.sourceWarehouse)?ownsSlot(u,physical,r.location||'',r.sourceWarehouse):u.isAdmin||u.permissions.warehouseResponsibilities===undefined)
+  .map((r:any)=>({id:r.id,...JSON.parse(r.payload),available:r.location?Math.min(r.quantity,r.slotQuantity):r.quantity,location:r.location})):[];
  const members=!own?(await db.prepare("SELECT id,name,permissions FROM app_members WHERE status='active'").all()).results.filter((m:any)=>storedAccessPermissions(m.permissions).serviceDomains?.includes(domain)).map((m:any)=>({id:m.id,name:m.name,roles:storedAccessPermissions(m.permissions).serviceRoles})):[];
  const links=await serviceLinkWorkspace(db,u,domain,agents);
  return json({unassignedProfile,canLinkSales:links.canLinkSales,salesAgentChoices:links.salesAgentChoices,domain,roles:domainWriteAccess(u,domain)?u.isAdmin?Object.keys(serviceRoles):u.permissions.serviceRoles:[],readOnly:!domainWriteAccess(u,domain),ownAgent:own||'',cases:cases.map(caseProjection),agents:links.agents.map(a=>representativePublic(a,operational&&role(u,'manager'))),tariffs:own&&domain==='home'?tariffs.filter(t=>t.data.kind!=='part'||orderableCodes(agents.find(a=>a.id===own),partCatalogs).has(t.data.partCode)):technicalOnly?tariffs.map(t=>({...t,data:{kind:t.data.kind,name:t.data.name,active:t.data.active,domain:t.data.domain,partCode:t.data.partCode,validFrom:t.data.validFrom,workId:t.data.workId,formula:!!t.data.formula}})):tariffs,orders,shipments,claims,lots,raw,members,materials:(operational?await list('material'):[]).filter(m=>!own||domain!=='home'||orderableCodes(agents.find(a=>a.id===own),partCatalogs).has(m.data.code)).map(r=>({id:r.id,code:r.data.code,name:r.data.name,unit:r.data.unit,serviceConsumable:r.data.serviceConsumable===true})),account:accountRows,collection:domain==='home'&&account&&!unassignedProfile?serviceSchedulePage(await serviceCollection(account),schedulePage):null,collectionPolicy:domain==='home'?await collectionPolicy():null,orderableByAgent:domain==='home'?Object.fromEntries(agents.map(a=>[a.id,[...orderableCodes(a,partCatalogs)]])):null,products:(await db.prepare("SELECT id,payload FROM records WHERE kind='product'").all()).results.map((r:any)=>({id:r.id,code:JSON.parse(r.payload).code,name:JSON.parse(r.payload).name,model:JSON.parse(r.payload).model}))});
@@ -83,7 +90,23 @@ async function post(request:Request){try{
  const book=(agent:string,kind:string,source:string,debit:string,credit:string,due:string|null,data:any)=>{const eid=crypto.randomUUID();stmts.push(db.prepare('INSERT INTO service_ledger(id,agent_id,domain,kind,source_id,debit,credit,due,data,created,actor) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(eid,agent,domain,kind,source,debit,credit,due,JSON.stringify(data),now,u.userId));return eid;};
  async function agentCheck(agentId:string){const a=await entity(agentId,'as_agent');if(!a.data.active||a.data.domain!==domain||isAgent(u)&&agentId!==u.permissions.serviceAgentId)fail('نماینده مجاز نیست.',403);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',a.id,a.revision);return a;}
  async function takeRaw(batchId:string,q:number,location:string){const raw:any=await db.prepare("SELECT * FROM records WHERE id=? AND kind='batch'").bind(batchId).first();if(!raw)fail('بچ پیدا نشد.');const data=JSON.parse(raw.payload);if(data.status!=='تأیید'||data.expiry&&data.expiry<today)fail('بچ تأییدشده و معتبر لازم است.');guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',batchId,raw.payload);if(!u.isAdmin&&!u.permissions.warehouses?.includes('raw'))fail('مجوز انبار مواد اولیه لازم است.',403);
- if(await db.prepare("SELECT id FROM flow_entities WHERE id=? AND type='receipt'").bind(batchId).first()){if(!location)fail('کد محل برداشت لازم است.');if(location.includes('|')&&!ownsSlot(u,await warehouseDirectory(),location))fail('برداشت این محل در مسئولیت انبار شما نیست.',403);guard('EXISTS(SELECT 1 FROM flow_slots WHERE location=? AND batch_id=? AND quantity>=?)',location,batchId,q);stmts.push(db.prepare('UPDATE flow_slots SET quantity=quantity-? WHERE location=? AND batch_id=?').bind(q,location,batchId));}entry(batchId,'raw',-q);return data;}
+ const receipt=await db.prepare("SELECT revision,data FROM flow_entities WHERE id=? AND type='receipt'").bind(batchId).first<{revision:number;data:string}>();
+ const fallback=receipt&&JSON.parse(receipt.data).warehouseId||data.warehouseId||'',warehouseId=slotWarehouse(location,fallback);
+ if(!warehouseId&&!u.isAdmin&&u.permissions.warehouseResponsibilities!==undefined)fail('انبار فیزیکی این بچ مشخص نشده است.',403);
+ if(warehouseId){
+  const physical=await warehouseDirectory(),site=physical.find(w=>w.id===warehouseId);
+  if(!site||!ownsSlot(u,physical,location,fallback))fail('برداشت این محل در مسئولیت انبار شما نیست.',403);
+  await assertWarehouseNotCounting(db,warehouseId);
+  guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='material_warehouse' AND revision=?)",warehouseId,site.revision);
+ }
+ if(receipt)guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='receipt' AND revision=?)",batchId,receipt.revision);
+ const slotted=location||receipt||await db.prepare('SELECT 1 FROM flow_slots WHERE batch_id=? AND quantity>0 LIMIT 1').bind(batchId).first();
+ if(slotted){
+  if(!location)fail('کد محل برداشت لازم است.');
+  guard('EXISTS(SELECT 1 FROM flow_slots WHERE location=? AND batch_id=? AND quantity>=?)',location,batchId,q);
+  stmts.push(db.prepare('UPDATE flow_slots SET quantity=quantity-? WHERE location=? AND batch_id=?').bind(q,location,batchId));
+ }else guard('NOT EXISTS(SELECT 1 FROM flow_slots WHERE batch_id=? AND quantity>0)',batchId);
+ entry(batchId,'raw',-q);return data;}
  function version(e:any){if(b.revision!==e.revision)fail('اطلاعات تغییر کرده؛ تازه‌سازی کنید.',409);target=e.id;}
  if(mode==='collection_policy'){
  if(domain!=='home'||!serviceCommercialPermissions(u).manager)fail('تنظیم مهلت با مدیر خدمات خانگی است.',403);const policy=await collectionPolicy();if(b.revision!==policy.revision)fail('تنظیمات تغییر کرده است.',409);const dispatchDays=Number(b.dispatchDays),reviewDays=Number(b.reviewDays);if(!Number.isInteger(dispatchDays)||dispatchDays<1||dispatchDays>90||!Number.isInteger(reviewDays)||reviewDays<1||reviewDays>90)fail('مهلت‌ها از ۱ تا ۹۰ روز تقویمی باشند.');const old=policy.revision?await get(collectionPolicyId,'as_service_collection_policy'):null;if(!old)guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)',collectionPolicyId);put(collectionPolicyId,'as_service_collection_policy',{domain,dispatchDays,reviewDays,by:u.userId,at:now,notes:req(b.notes)},old);target=collectionPolicyId;

@@ -12,8 +12,8 @@ import {internalWarehouseUser} from '@/lib/warehouse-custody';
 import {materialStockEntries,filterWarehouseStock,groupWarehouseStock} from '@/lib/warehouse-stock';
 export async function GET(request:Request){try{
  const u=await requireAccess();if(!internalWarehouseUser(u))throw new AccessError('دسترسی موجودی انبار ندارید.',403);
- const params=new URL(request.url).searchParams,kind=params.get('kind')||'',query=params.get('query')||'',warehouse=params.get('warehouse')||'',stage=params.get('stage')||'';
- if(!['','material','product'].includes(kind)||query.length>200||warehouse.length>200||stage.length>200)throw new AccessError('فیلتر موجودی معتبر نیست.',400);
+ const params=new URL(request.url).searchParams,kind=params.get('kind')||'',query=params.get('query')||'',warehouse=params.get('warehouse')||'',stage=params.get('stage')||'',materialId=params.get('materialId')||'';
+ if(!['','material','product'].includes(kind)||query.length>200||warehouse.length>200||stage.length>200||materialId.length>200)throw new AccessError('فیلتر موجودی معتبر نیست.',400);
  const includeChildren=params.get('includeChildren')!=='false';if(params.has('includeChildren')&&!['true','false'].includes(params.get('includeChildren')!))throw new AccessError('فیلتر زیرانبار معتبر نیست.',400);
  const inventory=await inventoryWorkspaceScope(u,request);
  const snapshot=await flowSnapshot(request);if(!snapshot.ok&&(snapshot.status!==403||!inventory&&!stockServiceDomains(u).length))return snapshot;
@@ -54,6 +54,7 @@ export async function GET(request:Request){try{
   }
  }
  const scopedEntries=inventory?entries.filter((entry:{warehouseId:string})=>inventory.ids.has(entry.warehouseId)):entries;
- const filtered=filterWarehouseStock(scopedEntries,{kind,query,warehouse,stage,includeChildren},directory);
+ const matching=materialId?scopedEntries.filter((entry:any)=>entry.kind==='material'&&entry.passport?.materialId===materialId):scopedEntries;
+ const filtered=filterWarehouseStock(matching,{kind,query,warehouse,stage,includeChildren},directory);
  return Response.json({warehouses:directory,assignedWarehouses:inventory?.warehouses,unassignedLineStock:inventory?.profileId==='line-store'&&allWarehouses.filter(w=>w.data.warehouseType==='production_line'&&w.data.active&&!w.data.deletedAt).length>1,entries:filtered,groups:groupWarehouseStock(filtered)},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت موجودی ممکن نشد.'},{status:503});}}

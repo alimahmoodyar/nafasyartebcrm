@@ -2,10 +2,32 @@ import {stockQuality} from './stock-quality';
 import {warehouseDescendants} from './warehouse-tree';
 import type {Session} from './permissions';
 export const normalizeStockSearch=(s:string)=>String(s||'').toLowerCase().replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/\u200c/g,' ').trim();
+export type WarehouseStockLocation={location:string;quantity:number};
+export type WarehouseStockSummary={key:string;warehouseId:string;warehouseName:string;quantity:number;locations:WarehouseStockLocation[]};
 export function filterWarehouseStock(entries:any[],filters:{kind?:string;query?:string;warehouse?:string;stage?:string;includeChildren?:boolean},warehouses:any[]=[]){
  const scope=filters.warehouse?filters.includeChildren===false?new Set([filters.warehouse]):warehouseDescendants(warehouses,filters.warehouse):null;
  const words=normalizeStockSearch(filters.query||'').split(/\s+/).filter(Boolean);
- return entries.filter(e=>(!filters.kind||e.kind===filters.kind)&&(!scope||scope.has(e.warehouseId))&&(!filters.stage||e.warehouse===filters.stage)&&words.every(word=>normalizeStockSearch([e.name,e.itemCode,e.row.data.code,e.row.data.model,e.locations].join(' ')).includes(word)));
+ return entries.filter(e=>(!filters.kind||e.kind===filters.kind)&&(!scope||scope.has(e.warehouseId))&&(!filters.stage||e.warehouse===filters.stage)&&words.every(word=>normalizeStockSearch([e.name,e.itemCode,e.row.data.code,e.row.data.model,e.warehouseName,e.locations].join(' ')).includes(word)));
+}
+
+// Use physical IDs rather than names. Unassigned entries keep their existing
+// stage label and never contribute to a named warehouse.
+export function warehouseStockBreakdown(entries:any[]):WarehouseStockSummary[]{
+ const grouped=new Map<string,Omit<WarehouseStockSummary,'locations'>&{locations:Map<string,number>}>();
+ for(const entry of entries){
+  if(!(entry.quantity>0))continue;
+  const warehouseId=entry.warehouseId||'',warehouseName=entry.warehouseName||'انبار مشخص نشده';
+  const key=warehouseId?JSON.stringify(['warehouse',warehouseId]):JSON.stringify(['stage',entry.warehouse,warehouseName]);
+  let stock=grouped.get(key);
+  if(!stock){
+   stock={key,warehouseId,warehouseName,quantity:0,locations:new Map()};
+   grouped.set(key,stock);
+  }
+  stock.quantity+=entry.quantity;
+  const location=entry.locations||'';
+  stock.locations.set(location,(stock.locations.get(location)||0)+entry.quantity);
+ }
+ return [...grouped.values()].map(stock=>({...stock,locations:[...stock.locations].map(([location,quantity])=>({location,quantity}))}));
 }
 // Group only already-authorized and filtered entries. Never add unlike units or
 // merge unidentified items by their display name.
@@ -18,7 +40,10 @@ export function groupWarehouseStock(entries:any[]){
   if(!group){group={key,grouped:true,kind:e.kind,name:e.name,itemCode:e.itemCode,unit:e.unit,passport:e.passport?{...e.passport,lot:[]}:undefined,quantity:0,usable:0,pending:0,rejected:0,reserved:0,available:0,entries:[],lotCount:0};groups.set(key,group);}
   const quality=e.quality||stockQuality(e.warehouse,e.quantity,undefined,e.row);group.quantity+=e.quantity;group.usable+=quality.usable;group.pending+=quality.pending;group.rejected+=quality.rejected;group.reserved+=e.reserved||0;group.available+=Math.max(0,quality.usable-(e.reserved||0));group.entries.push({...e,quality});
  }
- for(const group of groups.values())group.lotCount=new Set(group.entries.map((e:any)=>e.row.id)).size;
+ for(const group of groups.values()){
+  group.lotCount=new Set(group.entries.map((e:any)=>e.row.id)).size;
+  group.warehouseBreakdown=warehouseStockBreakdown(group.entries);
+ }
  return [...groups.values()];
 }
 // Material visibility follows the existing flow snapshot and physical slot custody.

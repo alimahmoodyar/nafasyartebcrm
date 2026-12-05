@@ -9,7 +9,8 @@ import {BatchLabelLink} from './batch-label-link';
 import {Fragment,useEffect,useState} from 'react';
 import type {Session} from '@/lib/permissions';
 import type {Row} from '@/lib/model';
-import {filterWarehouseStock,groupWarehouseStock} from '@/lib/warehouse-stock';
+import {filterWarehouseStock,groupWarehouseStock,warehouseStockBreakdown} from '@/lib/warehouse-stock';
+import {WarehouseStockBreakdown} from './warehouse-stock-breakdown';
 import {warehouseName} from '@/lib/production';
 type TestStockPreview={batchId:string;code:string;name:string;unit:string;quantity:number;revision:number;balances:{warehouse:string;quantity:number}[]};
 export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,workspace='',finishedOnly=false}:{workspace?:string;finishedOnly?:boolean;onHistory?:(group:any)=>void;user:Session;demo:boolean;onOpen:(row:Row)=>void;lineOnly?:boolean}){
@@ -49,6 +50,8 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
  const selectedWarehouse=warehouseChoices.some((w:{id:string})=>w.id===warehouse)?warehouse:'';
  const filtered=filterWarehouseStock(entries,{kind:finishedOnly?'product':kind,query,warehouse:selectedWarehouse,includeChildren,stage:lineOnly?'line':undefined},warehouses);
  const groups=groupWarehouseStock(filtered);
+ const passportStock=selected?.grouped?groupWarehouseStock(entries).find(group=>group.key===selected.key)?.warehouseBreakdown
+  :selected?warehouseStockBreakdown([selected]):undefined;
  const showService=filtered.some((e:any)=>e.serviceLotId||(e.reserved||0)>0),columns=showService?8:6;
  return <section className="panel warehouse-stock"><div className="inside">
   {assignedWarehouses?.length===1&&<p><strong>موجودی {assignedWarehouses[0].name}</strong></p>}
@@ -84,7 +87,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
      <th scope="col" className="warehouse-stock__action-heading">جزئیات</th>
     </tr></thead><tbody>{groups.map((g:any)=><Fragment key={g.key}>
      <tr className={expanded.includes(g.key)?'warehouse-stock__row is-expanded':'warehouse-stock__row'}>
-      <td className="warehouse-stock__item"><MaterialName materialId={g.passport?.materialId} name={g.name}><button data-pair-open="warehouse-stock-panel:2d2ce641ff51" type="button" className="warehouse-stock__name" onClick={()=>setSelected(g)} aria-label={'مشاهده شناسنامه '+g.name}>{g.name}</button><button data-pair-open="warehouse-stock-panel:72a3e29f1114" type="button" className="warehouse-stock__code" onClick={()=>setSelected(g)} aria-label={'شناسنامه کد '+g.itemCode}><bdi dir="ltr">{g.itemCode||'—'}</bdi></button></MaterialName></td>
+      <td className="warehouse-stock__item"><MaterialName materialId={g.passport?.materialId} name={g.name}><button data-pair-open="warehouse-stock-panel:2d2ce641ff51" type="button" className="warehouse-stock__name" onClick={()=>setSelected(g)} aria-label={'مشاهده شناسنامه '+g.name}>{g.name}</button><button data-pair-open="warehouse-stock-panel:72a3e29f1114" type="button" className="warehouse-stock__code" onClick={()=>setSelected(g)} aria-label={'شناسنامه کد '+g.itemCode}><bdi dir="ltr">{g.itemCode||'—'}</bdi></button></MaterialName><WarehouseStockBreakdown stocks={g.warehouseBreakdown} warehouses={warehouses} unit={g.unit}/></td>
       <td className="warehouse-stock__unit">{g.unit}</td>
       {stockNumber(g.usable,'usable')}{stockNumber(g.pending,'pending')}{stockNumber(g.rejected,'rejected')}
       {showService&&<>{stockNumber(g.reserved)}{stockNumber(g.available)}</>}
@@ -114,6 +117,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
   {selected.passport?.historical&&<p className="notice">شناسنامهٔ اصلی در سوابق موجود نیست؛ برای بررسی مشخصات ثبت‌شده، جزئیات بچ یا دستگاه را باز کنید.</p>}
   <dl className="formgrid">{(selected.passport?.details||[{label:'نام',value:selected.name},{label:'کد کالا / محصول',value:selected.itemCode}]).filter((f:any)=>f.value!==undefined&&f.value!==null&&f.value!=='').map((f:any)=><div key={f.label}><dt className="subtle">{f.label}</dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{String(f.value)}</dd></div>)}</dl>
   {!selected.grouped&&<><h3>{selected.kind==='material'?'بچ انتخاب‌شده':'دستگاه انتخاب‌شده'}</h3><dl className="formgrid">{(selected.passport?.lot||[{label:selected.kind==='material'?'کد بچ':'سریال دستگاه',value:selected.row.data.code}]).filter((f:any)=>f.value!==undefined&&f.value!==null&&f.value!=='').map((f:any)=><div key={f.label}><dt className="subtle">{f.label}</dt><dd style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{String(f.value)}</dd></div>)}</dl></>}
+  {!!passportStock?.length&&<section aria-label="موجودی و محل نگهداری"><h3>موجودی و محل نگهداری</h3><WarehouseStockBreakdown stocks={passportStock} warehouses={warehouses} unit={selected.unit}/></section>}
   {selected.passport?.materialId&&<details><summary>عکس و مدارک کالا</summary><MaterialAttachments key={selected.passport.materialId} materialId={selected.passport.materialId} write={false}/></details>}
  </>}</DialogContent></Dialog>
  </div></section>;

@@ -49,6 +49,25 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  const warehouse=load('app/api/warehouse/service-repairs/route.ts'),queue=load('app/api/warehouse/dispatch/route.ts');
  seed('central','material_warehouse',{name:'انبار مرکزی',warehouseType:'storage',active:true,locations:[]});
  seed('outside','material_warehouse',{name:'انبار دیگر',warehouseType:'storage',active:true,locations:[]});
+ const serviceKeeper=warehouseId=>actor(warehouseId+'-service-stock',['inventory'],'home',{warehouses:['raw'],warehouseResponsibilities:[{warehouseId,role:'inventory'}]});
+ const centralService=serviceKeeper('central'),outsideService=serviceKeeper('outside');
+ const legacyBatch='legacy-assigned-batch',legacyShelf='L-1-1-1';
+ seed('material:02','material',{code:'02',name:'Legacy assigned part',unit:'unit'});
+ seed(legacyBatch,'receipt',{state:'stored',materialId:'material:02',warehouseId:'central',quantity:2000});
+ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").run(legacyBatch,JSON.stringify({code:'02-14050914-0003',partCode:'02',part:'Legacy assigned part',unit:'unit',status:'تأیید'}),now);
+ sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'raw',2000)").run(legacyBatch+'@raw',legacyBatch);
+ sql.prepare('INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,2000)').run(legacyShelf,legacyBatch);
+ const rawStock=async user=>{
+  const response=await context.run(user,()=>api.GET(request('/api/after-sales?domain=home')));
+  assert.equal(response.status,200);return (await response.json()).raw;
+ };
+ assert.ok(!(await rawStock(outsideService)).some(item=>item.id===legacyBatch));
+ assert.ok((await rawStock(centralService)).some(item=>item.id===legacyBatch));
+ const takeLegacy={batchId:legacyBatch,location:legacyShelf,quantity:'1',costRial:'50'};
+ await post(outsideService,'office_stock',takeLegacy,403);
+ assert.equal(sql.prepare('SELECT quantity FROM flow_slots WHERE batch_id=?').get(legacyBatch).quantity,2000);
+ await post(centralService,'office_stock',takeLegacy);
+ assert.equal(sql.prepare('SELECT quantity FROM flow_slots WHERE batch_id=?').get(legacyBatch).quantity,1000);
  const keeperAt=(store)=>actor(store+'-keeper',[],'home',{flowRoles:['inventory'],warehouses:['raw'],warehouseResponsibilities:[{warehouseId:store,role:'inventory'}]});
  const keeper=keeperAt('central'),otherKeeper=keeperAt('outside');
  assert.ok(load('lib/navigation-access.ts').warehouseNavigation(keeper).dispatch.some(entry=>entry.key==='dispatch'),'Raw-only central keeper can open the same UI queue as the API');

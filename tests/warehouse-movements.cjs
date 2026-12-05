@@ -53,6 +53,17 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  assert.equal((await read(a)).stock.find(s=>s.itemId==='device').itemCode,'OX-PROD');const devicePayload=sql.prepare("SELECT payload FROM records WHERE id='device'").get().payload;sql.prepare("UPDATE records SET payload=? WHERE id='device'").run(JSON.stringify({product:'stock-product',code:'SERIAL-1',productName:'Oxygen'}));assert.equal((await read(a)).stock.find(s=>s.itemId==='device').itemCode,'OX-PROD','Legacy serial resolves current product code without exposing product records');sql.prepare("UPDATE records SET payload=? WHERE id='device'").run(devicePayload);
  // Stock report includes real finished products and materials with physical custody and stage isolation.
  const report=async(user,params='')=>{const r=await context.run(user,()=>stockReport.GET(request('/api/warehouse/stock'+params)));assert.equal(r.status,200,await r.clone().text());return r.json()};
+ const detail='?materialId='+encodeURIComponent('material:11')+'&stage=raw';
+ const adminBreakdown=(await report(admin,detail)).groups[0].warehouseBreakdown;
+ assert.deepEqual(adminBreakdown.map(w=>[w.warehouseId,w.quantity,w.locations]).sort((a,b)=>a[0].localeCompare(b[0])),[
+  ['a',3000,[{location:'A-1-1-1',quantity:3000}]],['b',1000,[{location:'A-1-1-1',quantity:1000}]]
+ ],'The same shelf code remains separate in each warehouse');
+ assert.deepEqual((await report(a,detail)).groups[0].warehouseBreakdown.map(w=>w.warehouseId),['a']);
+ assert.deepEqual((await report(b,detail)).groups[0].warehouseBreakdown.map(w=>w.warehouseId),['b']);
+ assert.equal((await report(c,detail)).groups.length,0);
+ assert.equal((await report(admin,'?materialId=material%3Aunknown')).entries.length,0);
+ const mcpStock=await catalog.executeTool('get_warehouse_stock',{materialId:'material:11',stage:'raw'},base,{user:b,scope:'read',tokenId:null});
+ assert.deepEqual(JSON.parse(JSON.stringify(mcpStock.groups[0].warehouseBreakdown)),(await report(b,detail)).groups[0].warehouseBreakdown);
  let stockView=await report(a);const masterPassport=stockView.entries.find(e=>e.kind==='product').passport;assert.ok(masterPassport.details.some(f=>f.value==='Current Oxygen Master'));assert.ok(!masterPassport.details.some(f=>f.label.includes('گارانتی')),'Hospital product passport does not invent product warranty');assert.equal(masterPassport.lot.find(f=>f.label==='سریال دستگاه').value,'SERIAL-1');const matPassport=stockView.entries.find(e=>e.kind==='material').passport;assert.equal(matPassport.materialId,'material:11');assert.ok(matPassport.details.some(f=>f.value==='Exact master specification'));assert.equal(matPassport.historical,false);assert.ok(stockView.entries.some(e=>e.kind==='product'&&e.row.id==='device'));assert.ok(stockView.entries.some(e=>e.kind==='material'));assert.ok(!(await report(b)).entries.some(e=>e.row.id==='device'),'Other physical custodian cannot see finished device');
  assert.equal((await report(a,'?kind=product&query=serial-1')).entries.length,1);assert.equal((await report(a,'?kind=product&query=ox-prod')).entries.length,1);assert.equal((await report(a,'?kind=product&warehouse=b')).entries.length,0);assert.equal((await report(a,'?kind=material&query=serial-1')).entries.length,0);const persianMatches=(await report(a,'?query='+encodeURIComponent('۱۱'))).entries;assert.ok(persianMatches.length>0&&persianMatches.every(e=>e.kind==='material'&&e.itemCode==='11'));
  assert.equal(stockView.groups.find(g=>g.kind==='material').quantity,stockView.entries.filter(e=>e.kind==='material').reduce((n,e)=>n+e.quantity,0));assert.equal(stockView.groups.find(g=>g.kind==='product').lotCount,1);assert.equal(stockView.groups.find(g=>g.kind==='product').passport.lot.length,0);
@@ -67,6 +78,11 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  assert.equal(JSON.stringify((await report(a,'?warehouse=parent')).entries),JSON.stringify((await report(a)).entries.filter(e=>['a','b'].includes(e.warehouseId))));
  assert.equal((await report(a,'?warehouse=parent&includeChildren=false')).entries.length,0);
  assert.ok(!(await report(a,'?warehouse=parent')).entries.some(e=>e.warehouseId==='b'));
+ const parentKeeper={...c,permissions:{...c.permissions,warehouseResponsibilities:[{warehouseId:'parent',role:'inventory'}]}};
+ sql.prepare('UPDATE app_members SET permissions=? WHERE id=?').run(JSON.stringify(parentKeeper.permissions),'c');
+ assert.equal((await report(parentKeeper,'?warehouse=parent&stage=raw')).entries.length,0,'A separately staffed child does not inherit the parent keeper');
+ await send(parentKeeper,body('send',{itemId:'batch',fromWarehouseId:'b',toWarehouseId:'a',sourceLocation:'b|A-1-1-1',quantity:'1'}),403);
+ sql.prepare('UPDATE app_members SET permissions=? WHERE id=?').run(JSON.stringify(c.permissions),'c');
  // Real service lots (not mirrored balance buckets) retain reservations and domain scope.
  insert('service-child','material_warehouse',{name:'Home office',parentId:'parent',serviceDomain:'home',serviceOwner:'office',locations:[],active:true});
  insert('repair-fixture','as_case',{domain:'home'});

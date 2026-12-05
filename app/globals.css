@@ -328,6 +328,14 @@ html,button,input,textarea,select,option,svg text{font-family:"Vazirmatn",sans-s
 .warehouse-stock .warehouse-stock__table>tbody>.warehouse-stock__row:hover,.warehouse-stock .warehouse-stock__table>tbody>.warehouse-stock__row.is-expanded { background: #f7f9fd; }
 .warehouse-stock .warehouse-stock__table>tbody>tr:last-child>td { border-bottom: 0; }
 .warehouse-stock__item { min-width: 210px; width: 30%; }
+.warehouse-stock-breakdown,.warehouse-stock-breakdown__locations { list-style: none; padding: 0; margin: 0; }
+.warehouse-stock-breakdown { display: grid; gap: 6px; margin-block: 8px 0; }
+.warehouse-stock-breakdown>li { padding: 4px 8px; border-inline-start: 2px solid var(--border,#d6deec); background: var(--muted,#f5f7fb); min-width: 0; }
+.warehouse-stock-breakdown__warehouse { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: .86rem; }
+.warehouse-stock-breakdown__warehouse>span { white-space: nowrap; }
+.warehouse-stock-breakdown__warehouse>strong { overflow-wrap: anywhere; }
+.warehouse-stock-breakdown__locations { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: .78rem; color: var(--muted-foreground,#52637b); }
+.warehouse-stock-breakdown__locations>li { overflow-wrap: anywhere; min-width: 0; }
 .warehouse-stock .warehouse-stock__table .warehouse-stock__unit { width: 65px; min-width: 55px; text-align: center; color: #66758b; white-space: nowrap; font-size: 13px; }
 .warehouse-stock .warehouse-stock__table .warehouse-stock__quantity,.warehouse-stock .warehouse-stock__table .warehouse-stock__number { text-align: center; min-width: 92px; }
 .warehouse-stock__number { font-variant-numeric: tabular-nums; font-size: 16px; font-weight: 600; white-space: nowrap; }
