@@ -14,6 +14,7 @@ import type {Session} from './permissions';
 import {dayAt,taskRequired,taskText,validDay,addDay} from './duties';
 import {solarParts,solarToIso,solarMonthDays,localDay} from './device-analytics';
 import {firstWarrantyCodeIssuedAt} from './warranty';
+import {digest} from './password-auth';
 import {serviceSalesDealer} from './service-sales-dealer';
 import {normalizeSerial} from './distribution';
 import {scaled} from './production';
@@ -41,12 +42,14 @@ export const warehouse=(owner:string,domain:string)=>'service:'+domain+':'+owner
 export async function warranty(serial:string,at:string){
  const db=storage(),s=normalizeSerial(serial),a:any=await db.prepare('SELECT * FROM service_activations WHERE serial=?').bind(s).first();
  const row:any=await db.prepare("SELECT * FROM records WHERE kind='device' AND json_extract(payload,'$.code')=?").bind(s).first();const device=row?{...row,data:JSON.parse(row.payload)}:null;
+ const profile=a?.source==='office-legacy-history'?await db.prepare("SELECT data FROM flow_entities WHERE id=? AND type='phone_activation_device'").bind('phone-activation-device:'+await digest(s)).first<{data:string}>():null;
+ const legacyProduct=profile?JSON.parse(profile.data).product:null;
  const activation=a?.day||(device?localDay(await firstWarrantyCodeIssuedAt(device.id)||''):''),months=Number(a?.months??device?.data.warrantyMonths??0);
  const validMonths=Number.isSafeInteger(months)&&months>0,end=activation&&validMonths?monthsAfter(activation,months):'';
  const state=end?(at<activation?'not_started':at<end?'active':'expired'):device&&!activation?'not_activated':'unknown';
  const remainingDays=state==='active'?Math.max(0,Math.round((Date.parse(end+'T00:00:00Z')-Date.parse(at+'T00:00:00Z'))/86400000)):null;
  const salesDealer=await serviceSalesDealer(device?.id||'',at);const explanation=state==='not_activated'?'دستگاه شناسایی شد، اما تاریخ فعال‌سازی گارانتی ثبت نشده است.':state==='unknown'?(activation&&!validMonths?'مدت معتبر گارانتی ثبت نشده است.':'اطلاعات کافی برای تعیین وضعیت گارانتی ثبت نشده است.'):state==='not_started'?'تاریخ تماس پیش از شروع گارانتی است.':'';
- return {salesDealer,explanation,serial:s,deviceId:device?.id||'',model:device?.data.model||'',productId:device?.data.product||'',activatedAt:activation,months:validMonths?months:0,endsAt:end,state,checkedAt:at,remainingDays,source:a?.source||'activation-history'};
+ return {salesDealer,explanation,serial:s,deviceId:device?.id||'',model:device?.data.model||legacyProduct?.model||legacyProduct?.name||'',productId:device?.data.product||legacyProduct?.id||'',activatedAt:activation,months:validMonths?months:0,endsAt:end,state,checkedAt:at,remainingDays,source:a?.source||'activation-history'};
 }
 export async function lineage(serial:string){
  const cases=(await list('as_case')).filter(c=>c.data.serial===serial),d:any=await storage().prepare("SELECT id FROM records WHERE kind='device' AND json_extract(payload,'$.code')=?").bind(serial).first(),events:any[]=[],installed:any[]=[];
@@ -73,7 +76,10 @@ export async function serviceSteps(c:any){const d=c.data,steps:any[]=[],stageDay
  if(d.state==='declined')add('return',d.agentId?'agent':'intake','تحویل بدون تعمیر به مشتری',addDay(stageDay,1));
  if(d.state==='received')add('diagnose',d.agentId?'agent':'technician','عیب‌یابی دستگاه',d.nextDue||addDay(stageDay,1));
  if(d.state==='diagnosed'){if(!d.authorization)add('authorize','coordinator','بررسی مستندات و پوشش گارانتی',d.nextDue||addDay(stageDay,1));if(d.customerTotal!=='0'&&d.consent?.approved!==true)add('consent',d.agentId?'agent':'support','دریافت پاسخ مشتری به هزینه',d.nextDue||addDay(stageDay,1));}
- if(d.state==='approved')add('repair',d.agentId?'agent':'technician','تأمین قطعه و انجام تعمیر',d.nextDue||addDay(stageDay,2));
+ if(d.state==='approved')add('repair',d.agentId?'agent':'technician',officeRepairCase(d)&&d.consent?.approved?'تأیید شروع تعمیر دستگاه':'تأمین قطعه و انجام تعمیر',d.nextDue||addDay(stageDay,2));
+ if(d.state==='diagnosed'&&officeRepairCase(d)&&d.consent?.approved)add('customer-approved','technician','تأیید مشتری · در انتظار بررسی گارانتی',d.nextDue||addDay(stageDay,1));
+ if(officeRepairCase(d)&&['diagnosed','approved'].includes(d.state)&&d.estimateVersion&&d.customerTotal==='0'&&!d.consent)
+  add('consent','support','اعلام برآورد تحت پوشش به مشتری',d.nextDue||addDay(stageDay,1));
  if(d.state==='repaired')add('test',d.agentId?'agent':'technician','ثبت آزمون پس از تعمیر',addDay(stageDay,1));
  if(d.state==='tested')add('deliver',d.agentId?'agent':'intake','تحویل دستگاه',addDay(stageDay,1));
  if(officeRepairCase(d)&&d.repairedAt){

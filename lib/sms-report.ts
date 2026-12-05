@@ -7,7 +7,7 @@ const reportType='sms_attempt_report';
 const daysKept=30;
 const maxReports=3000;
 const pageSize=25;
-const purposes=['recovery_enroll','recovery_enroll_confirm','recovery_reset','admin_test','warranty_link_test','warranty_activation','warranty_welcome','asset_otp','other'] as const;
+const purposes=['recovery_enroll','recovery_enroll_confirm','recovery_reset','admin_test','warranty_link_test','warranty_activation','warranty_welcome','asset_otp','repair_followup','other'] as const;
 export type SmsPurpose=typeof purposes[number];
 const outcomes=[
  'invalid_mobile','rate_limited','invalid_password','backup_required','mobile_in_use','config_unavailable',

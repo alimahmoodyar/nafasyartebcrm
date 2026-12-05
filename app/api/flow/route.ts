@@ -221,6 +221,11 @@ async function previewPOST(request:Request){try{
  if(old&&text(b.specs||'')!==(old.data.specs||'')&&(!u.isAdmin&&!materialCatalogEngineer(u)||Object.values(old.data.technicalControls||{}).some((v:any)=>v.held)))fail('تغییر طراحی موجود از کنترل فنی تحقیق‌وتوسعه یا تضمین کیفیت انجام شود.',403);
  if(!old&&b.revision>0)fail('شناسنامه کالا پیدا نشد؛ فهرست را تازه‌سازی کنید.',409);
  const previous={...(old?.data||{})};
+ if(Object.hasOwn(b,'serviceConsumable')){
+  if(typeof b.serviceConsumable!=='boolean')fail('وضعیت مصرفی خدمات معتبر نیست.');
+  if(previous.serviceConsumable!==b.serviceConsumable&&!u.isAdmin&&!u.permissions.flowRoles?.includes('inventory'))fail('تنظیم قطعهٔ مصرفی خدمات با انبار یا مدیر سامانه است.',403);
+  previous.serviceConsumable=b.serviceConsumable;
+ }
  if(Object.hasOwn(b,'accountingCode')){
   const value=materialAccountingCode(b.accountingCode);
   if(value!==String(previous.accountingCode||'')){

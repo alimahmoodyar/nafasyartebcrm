@@ -5,6 +5,7 @@ import {firmwareBucket,boundedBody} from '@/lib/firmware-storage';
 import {sha256} from '@/lib/firmware';
 import {materialPhotoAccess,photoMaterial,storedMaterialPhoto,publicMaterialPhoto,materialPhotoBytes,validateMaterialJpeg,photoBase64,materialVisualRules,materialThumbnailIndex,MAX_MATERIAL_PHOTOS,MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from '@/lib/material-photos';
 import {MATERIAL_THUMBNAIL_BATCH} from '@/lib/material-photo-limits';
+import {officeServiceAccess} from '@/lib/service-office-access';
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 const uuid=(v:unknown)=>{if(typeof v!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(v))throw new AccessError('شناسه درخواست معتبر نیست.',400);return v;};
 async function previewGET(request:Request){try{
@@ -12,6 +13,8 @@ async function previewGET(request:Request){try{
  if(q.get('scope')==='employee-purchases'&&(view==='thumbnail-index'||!view&&!!q.get('id'))){
   const {hrActor}=await import('@/lib/personnel');
   await hrActor(await requireAccess());
+ }else if(q.get('scope')==='service-office'&&(view==='thumbnail-index'||!view&&!!q.get('id'))){
+  if(!officeServiceAccess(await requireAccess()))throw new AccessError('دسترسی خدمات دفتر شرکت لازم است.',403);
  }else await materialPhotoAccess();
  if(view==='thumbnail-index'){
   const ids=[...new Set(q.getAll('materialId'))];

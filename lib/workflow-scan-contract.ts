@@ -23,11 +23,11 @@ export const agencyCaseForms=['authorize','report_submit','labor','followup'] as
 export type AgencyCaseForm=typeof agencyCaseForms[number];
 export type CustomerCaseForm='contact'|'consent'|'deliver'|'confirm'|'return_unrepaired';
 export const customerCaseForms:readonly CustomerCaseForm[]=['contact','consent','deliver','confirm','return_unrepaired'];
-export function customerCaseForm(d:{agentId?:string;domain:string;state:string;customerTotal?:string;consent?:{approved?:boolean};confirmation?:{result?:string}},access:{support:boolean;intake:boolean}):CustomerCaseForm|undefined{
+export function customerCaseForm(d:{agentId?:string;domain:string;state:string;customerTotal?:string;estimateVersion?:number;consent?:{approved?:boolean};confirmation?:{result?:string}},access:{support:boolean;intake:boolean}):CustomerCaseForm|undefined{
  if(d.domain!=='home'||d.agentId)return;
  if(access.support){
   if(['contact','followup','referred'].includes(d.state))return 'contact';
-  if(['diagnosed','approved'].includes(d.state)&&d.customerTotal&&/^[0-9]+$/.test(d.customerTotal)&& /[1-9]/.test(d.customerTotal)&&!d.consent?.approved)return 'consent';
+  if(['diagnosed','approved'].includes(d.state)&&(d.estimateVersion||d.customerTotal&&/^[0-9]+$/.test(d.customerTotal)&&/[1-9]/.test(d.customerTotal))&&!d.consent)return 'consent';
   if(d.state==='delivered'&&d.confirmation?.result!=='confirmed')return 'confirm';
  }
  if(access.intake){

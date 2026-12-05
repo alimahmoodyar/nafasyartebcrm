@@ -12,6 +12,7 @@ const purposes={
  warranty_activation:'کد فعال‌سازی گارانتی',
  warranty_welcome:'خوش‌آمدگویی گارانتی',
  asset_otp:'کد تأیید اموال',
+ repair_followup:'پیگیری تعمیر خدمات خانگی',
  other:'سایر پیامک‌ها',
 } as const;
 const outcomes={

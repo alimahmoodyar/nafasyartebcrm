@@ -58,7 +58,8 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
  const days=data?.daily.slice(-range)||[];
  const showSite=source!=='staff',showStaff=source!=='site';
  const tally=(row:{site:number;staff:number})=>(showSite?row.site:0)+(showStaff?row.staff:0);
- const completed=data?.monthly.at(-2),prior=data?.monthly.at(-3);
+ const completedMonths=data?.monthly.filter(row=>!row.partial)||[];
+ const completed=completedMonths.at(-1),prior=completedMonths.at(-2),currentMonth=data?.monthly.at(-1);
  const trend=completed&&prior&&prior.total>0?(completed.total-prior.total)/prior.total:null;
  const months=data?.monthly.map(row=>({
   ...row,complete:row.partial?null:row.total,current:row.partial?row.total:null,
@@ -125,14 +126,17 @@ export function ActivationReportPanel({active,load,onBack}:{active:boolean;load:
     {completed&&<p>{number(completed.total)} ثبت گارانتی در {monthName(completed.start)}
      {trend!==null&&prior&&<span className="subtle"> · {trend===0?'بدون تغییر':percent.format(Math.abs(trend))+(trend>0?' افزایش':' کاهش')} نسبت به {monthName(prior.start)}</span>}
     </p>}
-    <p className="subtle">نقطهٔ ماه جاری آمار تا {shortDay(data.today)} را نشان می‌دهد.</p>
+    {currentMonth&&<p className="subtle">بازهٔ ماه جاری از {formatDate(currentMonth.start)} تا {formatDate(currentMonth.end)} است.{currentMonth.partial&&' آمار ثبت‌شده تا '+shortDay(data.today)+' است.'}</p>}
     <div dir="ltr" className="activation-report-chart">
      <ResponsiveContainer width="100%" height="100%">
       <LineChart data={months} margin={{top:28,right:4,left:4,bottom:5}} accessibilityLayer>
        <CartesianGrid vertical={false} strokeDasharray="3 3"/>
        <XAxis dataKey="start" tickFormatter={monthName} minTickGap={7} tick={{fontSize:12}}/>
        <YAxis orientation="right" width={42} allowDecimals={false} tickFormatter={number}/>
-       <Tooltip contentStyle={{direction:'rtl'}} labelFormatter={day=>monthName(String(day))} formatter={value=>number(Number(value))}/>
+       <Tooltip contentStyle={{direction:'rtl'}} labelFormatter={day=>{
+        const row=months.find(item=>item.start===day);
+        return row?monthName(row.start)+' · '+formatDate(row.start)+' تا '+formatDate(row.end):monthName(String(day));
+       }} formatter={value=>number(Number(value))}/>
        <Legend/>
        <Line name="ماه‌های کامل" dataKey="complete" stroke="var(--activation-site)" strokeWidth={3} dot={{r:4}}>
         <LabelList dataKey="complete" position="top" formatter={value=>value==null?'':number(Number(value))}/>

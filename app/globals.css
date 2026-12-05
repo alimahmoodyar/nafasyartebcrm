@@ -214,6 +214,29 @@ html,button,input,textarea,select,option,svg text{font-family:"Vazirmatn",sans-s
 .sourcing-work { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); gap: .75rem; margin: 1rem 0; }
 /* After-sales workspace: usable on the shop floor and on a phone. */
 .after-sales select,.as-dialog select{width:100%;border:1px solid #d6deec;border-radius:10px;padding:10px;background:var(--background,#fff);font:inherit;color:inherit;min-width:0}
+.as-office-followup{display:grid;gap:12px;min-width:0}
+.as-office-followup>.btn{justify-self:start}
+.as-estimate-lines,.as-estimate-totals{display:grid;gap:6px;margin:0}
+.as-estimate-lines>div,.as-estimate-totals>div{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0}
+.as-estimate-lines>div>span{display:flex;align-items:center;gap:8px}
+.as-estimate-totals>div:last-child{border-top:1px solid var(--border,#d6deec);padding-top:10px}
+.as-estimate-totals dd{margin:0;font-variant-numeric:tabular-nums}
+.as-followup-contacts{display:flex;gap:8px;flex-wrap:wrap}
+.as-followup-contacts .btn{gap:8px}
+@media(max-width:640px){
+ .as-technician-dialog{width:calc(100% - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;padding:14px}
+ .as-technician-dialog .formgrid{grid-template-columns:minmax(0,1fr)}
+ .as-technician-dialog .as-row{min-width:0;padding:10px}
+ .as-technician-dialog .as-technician-actions{position:sticky;bottom:-14px;z-index:2;padding:10px 0 max(10px,env(safe-area-inset-bottom));background:var(--background,#fff)}
+ .as-technician-actions .btn,.as-technical-case .btn,.as-followup-contacts .btn{min-height:44px}
+ .as-technical-case{padding:12px}
+ .as-technical-case .as-diagnosis-lines table,.as-technical-case .as-diagnosis-lines tbody{display:block;width:100%;min-width:0}
+ .as-technical-case .as-diagnosis-lines thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .as-technical-case .as-diagnosis-lines tr{display:grid;grid-template-columns:minmax(0,1fr);margin:0 0 8px;border:1px solid var(--border,#d6deec);border-radius:10px;padding:8px}
+ .as-technical-case .as-diagnosis-lines td{display:block;min-width:0;padding:6px;border:0;white-space:normal;overflow-wrap:anywhere}
+ .as-technical-case .as-diagnosis-lines td:first-child{font-weight:600}
+ .as-technical-case .as-diagnosis-lines td[data-repair-label]::before{content:attr(data-repair-label) " · ";font-weight:600}
+}
 .after-sales>.panelhead{margin-top:24px}.as-tabs{margin:20px 0;flex-wrap:wrap}.as-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;margin:18px 0}.as-grid .flow-card{margin:0}.as-badge{display:inline-block;padding:6px 12px;border-radius:20px;background:#eef2fb;color:#394987;font-size:.85rem}.as-case{margin-top:16px}.as-case .tools{margin:18px 0}.as-case details{padding:12px 0}.as-table{overflow-x:auto;margin:20px 0}.as-table table{width:100%;border-collapse:collapse;text-align:right;font-size:.92rem}.as-table th,.as-table td{padding:12px;border-bottom:1px solid #e2e7ef;vertical-align:top}.as-table th{background:#f1f4fa;white-space:nowrap}.as-table td p{font-size:.85em;color:#6b7588;margin:5px 0}.as-dialog{width:min(94vw,920px)!important;max-width:920px!important;max-height:90dvh;overflow-y:auto;padding:24px!important}.part-repair-dialog{width:min(94vw,720px)!important;max-width:720px!important}.part-repair-dialog input[type=checkbox]{width:18px}.as-rows{border:1px solid #dde3ef;border-radius:14px;padding:14px;margin:12px 0;grid-column:1/-1}.as-row{border-bottom:1px solid #e2e7ef;padding:12px 0}.as-row>.formgrid{padding:12px 0}.as-check{display:flex;flex-direction:row!important;align-items:center;gap:10px}.as-check input{width:18px!important;height:18px}.as-dialog form>.tools{margin-top:20px;position:sticky;bottom:-24px;background:#fff;padding:14px 0}.after-sales .notice{display:block}.after-sales .notice p{margin:8px 0}@media(max-width:640px){.as-dialog{padding:16px!important}.as-dialog .formgrid{grid-template-columns:1fr}.after-sales .panelhead{align-items:stretch;flex-direction:column}.after-sales .tools{flex-wrap:wrap}.as-table{max-width:calc(100vw - 64px)}}
 
 .transport-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}.transport-card{width:100%;text-align:right;cursor:pointer;font:inherit;color:inherit}.transport-card:hover{border-color:var(--primary,#454ba3)}

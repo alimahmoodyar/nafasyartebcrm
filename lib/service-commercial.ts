@@ -7,15 +7,17 @@ import {serviceCommercialPermissions,calculatedLabor} from './service-commercial
 import {req,txt,amount,qty,date,ledger,decode,list} from './after-sales';
 import type {Session} from './permissions';
 import {dayAt} from './duties';
+import {officeTechnicalOnly} from './office-diagnosis';
 
 export async function serviceCommercialWorkspace(u:Session,agencyId='',ratesOnly=false){
  const rights=serviceCommercialPermissions(u),own=u.permissions.serviceAgentId;
  if(own&&(!u.permissions.serviceDomains?.includes('home')||!u.permissions.serviceRoles?.includes('agent')))throw new AccessError('دسترسی نماینده خدمات خانگی لازم است.',403);
  if(!Object.values(rights).some(Boolean)&&!own&&!(u.permissions.serviceDomains?.includes('home')&&u.permissions.serviceRoles?.length))throw new AccessError('دسترسی اعتبار و تعرفه خدمات ندارید.',403);
+ if(officeTechnicalOnly(u,'home'))throw new AccessError('تعرفه‌های مالی در دسترس نقش فنی نیست.',403);
  if(ratesOnly){
   const tariffs=(await list('as_tariff')).filter(t=>t.data.domain==='home'&&t.data.active&&t.data.validFrom<=dayAt());
   const current=new Map<string,any>();
-  for(const t of tariffs){const key=t.data.kind+':'+(t.data.partCode||t.data.workId||t.data.name),old=current.get(key);if(!old||[t.data.validFrom,t.created,t.id].join('|')>[old.data.validFrom,old.created,old.id].join('|'))current.set(key,t);}
+  for(const t of tariffs){const key=t.data.kind+':'+(t.data.workId||t.data.partCode||t.data.name),old=current.get(key);if(!old||[t.data.validFrom,t.created,t.id].join('|')>[old.data.validFrom,old.created,old.id].join('|'))current.set(key,t);}
   return {tariffs:[...current.values()].map(t=>({...t,data:{...t.data,costRial:undefined}}))};
  }
  const agents=(await list('as_agent')).filter(a=>a.data.domain==='home'&&(!own||a.id===own)&&(!agencyId||a.id===agencyId));
@@ -60,7 +62,13 @@ export async function applyServiceCommercial(u:Session,b:any){
   put(r.id,'as_commercial_request',d,r);
  }else if(mode==='work_define'){
   const old=b.workId?await get(req(b.workId),'as_service_work'):null;if(old)revision(old);const minutes=qty(b.minutes);if(typeof b.active!=='boolean')throw new AccessError('وضعیت فعال کار لازم است.',400);
-  target=old?.id||id;put(target,'as_service_work',{domain:'home',name:req(b.name),minutes,active:b.active,state:'pending_rate',notes:req(b.notes),submitted:actor,published:old?.data.published||null},old);
+  const partCode=b.partCode===undefined?old?.data.partCode||'':txt(b.partCode,12);
+  if(partCode){
+   const part=await db.prepare("SELECT revision FROM flow_entities WHERE id=? AND type='material'").bind('material:'+partCode).first<{revision:number}>();
+   if(!part)throw new AccessError('قطعه را از شناسنامهٔ کالا انتخاب کنید.',400);
+   guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)','material:'+partCode,part.revision);
+  }
+  target=old?.id||id;put(target,'as_service_work',{domain:'home',name:req(b.name),partCode,minutes,active:b.active,state:'pending_rate',notes:req(b.notes),submitted:actor,published:old?.data.published||null},old);
  }else if(mode==='labor_publish'){
   const works=(await list('as_service_work')).filter(w=>w.data.domain==='home'),rate=amount(b.ratePerMinuteRial),multiplier=qty(b.customerMultiplier);if(rate==='0'||multiplier<1000)throw new AccessError('فی دقیقه باید مثبت و ضریب مشتری حداقل ۱ باشد.',400);if(!works.some(w=>w.data.active))throw new AccessError('ابتدا مدیر خدمات یک کار فعال و زمان آن را تعریف کند.',400);
   const policyId='service-labor-policy:home',raw:any=await db.prepare('SELECT * FROM flow_entities WHERE id=?').bind(policyId).first(),old=raw?decode(raw):null;
@@ -69,7 +77,7 @@ export async function applyServiceCommercial(u:Session,b:any){
   guard(old?'EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)':'NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)',policyId,...(old?[old.revision]:[]));
   const version=(old?.revision||0)+1,policy={domain:'home',ratePerMinuteRial:rate,customerMultiplier:multiplier,validFrom:today,decision:{...actor,notes:req(b.notes)}};
   for(const w of works){guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',w.id,w.revision);const tariffId=crypto.randomUUID();
-   if(w.data.active){const prices=calculatedLabor(w.data.minutes,rate,multiplier);put(tariffId,'as_tariff',{domain:'home',kind:'labor',name:w.data.name,partCode:'',...prices,costRial:null,active:true,validFrom:today,workId:w.id,workRevision:w.revision,policyId,policyRevision:version,formula:{minutes:w.data.minutes,ratePerMinuteRial:rate,customerMultiplier:multiplier},approval:actor});}
+   if(w.data.active){const prices=calculatedLabor(w.data.minutes,rate,multiplier);put(tariffId,'as_tariff',{domain:'home',kind:'labor',name:w.data.name,partCode:w.data.partCode||'',...prices,costRial:null,active:true,validFrom:today,workId:w.id,workRevision:w.revision,policyId,policyRevision:version,formula:{minutes:w.data.minutes,ratePerMinuteRial:rate,customerMultiplier:multiplier},approval:actor});}
    else for(const t of (await list('as_tariff')).filter(t=>t.data.workId===w.id&&t.data.domain==='home'&&t.data.active)){guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',t.id,t.revision);put(t.id,'as_tariff',{...t.data,active:false},t);}
    put(w.id,'as_service_work',{...w.data,state:'published',published:{...actor,policyRevision:version,tariffId:w.data.active?tariffId:null}},w);
   }

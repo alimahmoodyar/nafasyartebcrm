@@ -5,7 +5,8 @@ import {Maximize2,X} from 'lucide-react';
 import {MATERIAL_THUMBNAIL_BATCH} from '@/lib/material-photo-limits';
 import {latinDigits} from '@/lib/persian-date';
 
-type Scope='employee-purchases'|'';
+export type MaterialPhotoScope='employee-purchases'|'service-office'|'';
+type Scope=MaterialPhotoScope;
 const changedEvent='nafasyar-material-photos-changed';
 type Lookup={materialId:string;scope:Scope;resolve:(id:string)=>void};
 let waiting:Lookup[]=[];

@@ -8,7 +8,7 @@ export const serviceCommercialForms:Record<string,ServiceField[]>={
  credit_decide:[f('approved','حد اعتبار تأیید شود','boolean'),f('notes','دلیل تصمیم','textarea')],
  part_price_propose:[f('partCode','کالای انبار مرکزی','select',{source:'materials'}),f('priceRial','قیمت فروش قطعه به نماینده (ریال)','money',{optional:true}),f('consumerPriceRial','قیمت قطعه در فاکتور مشتری (ریال)','money',{optional:true}),f('validFrom','شروع اعتبار','date'),f('notes','توضیح قیمت‌گذاری','textarea')],
  part_price_decide:[f('approved','قیمت‌ها تأیید شوند','boolean'),f('notes','دلیل تصمیم مالی','textarea')],
- work_define:[f('name','عنوان کار / خدمت'),f('minutes','زمان استاندارد انجام کار (دقیقه)','quantity'),f('active','کار فعال است','boolean'),f('notes','شرح زمان‌سنجی','textarea')],
+ work_define:[f('name','عنوان کار / خدمت'),f('partCode','قطعه مرتبط با این عملیات','select',{source:'materials',optional:true}),f('minutes','زمان استاندارد انجام کار (دقیقه)','quantity'),f('active','کار فعال است','boolean'),f('notes','شرح زمان‌سنجی','textarea')],
  labor_publish:[f('ratePerMinuteRial','فی هر دقیقه برای اجرت نماینده (ریال)','money'),f('customerMultiplier','ضریب اجرت مشتری نسبت به نماینده','quantity'),f('notes','توضیح مصوبه مدیرعامل','textarea')]
 };
 export function serviceCommercialPermissions(u:Session){

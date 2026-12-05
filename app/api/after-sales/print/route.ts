@@ -1,5 +1,6 @@
 import {documentPrintButton} from '@/lib/direct-document';
 import {deviceLabelHtml} from '@/lib/device-label-print';
+import {officeTechnicalOnly} from '@/lib/office-diagnosis';
 import {serviceCaseTiming,serviceMoment} from '@/lib/service-timing';
 import {serviceDeviceQr} from '@/lib/service-device-contract';
 import {officeServiceAccess} from '@/lib/service-office';
@@ -43,6 +44,7 @@ async function get(request:Request){try{const u=await requireAccess(),q=new URL(
   });
  }
  if(['repair_estimate','repair_invoice','repair_payment'].includes(kind)||kind==='invoice'&&officeRepairCase(d)){
+  if(officeTechnicalOnly(u,d.domain))fail('برآورد مالی برای کارشناس پاسخ‌گویی در دسترس است.',403);
   if(!officeRepairCase(d)||!officeServiceAccess(u)&&!(domainWriteAccess(u,'home')&&role(u,'finance')))fail('دسترسی صورت‌حساب تعمیرات شرکت لازم است.',403);
   return repairDocument(kind==='invoice'?'repair_invoice':kind,c,q.get('payment'));
  } if(!['receipt','warranty','invoice'].includes(kind))fail('نوع چاپ معتبر نیست.');if(kind==='receipt'&&!d.intake)fail('ابتدا پذیرش ثبت شود.');if(kind==='warranty'&&!d.deliveredDay)fail('ابتدا تحویل واقعی دستگاه ثبت شود.');if(kind==='invoice'&&!d.repairedAt)fail('ابتدا تعمیر ثبت شود.');

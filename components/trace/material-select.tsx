@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useId,useRef,useState} from 'react';
 import {ChevronDown,Check} from 'lucide-react';
-import {MaterialThumbnail} from './material-thumbnail';
+import {MaterialThumbnail,type MaterialPhotoScope} from './material-thumbnail';
 
 type Choice={id:string;code:string;name:string;accountingCode?:string;materialId?:string};
 const normalize=(s:string)=>s.toLowerCase().replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/\u200c/g,' ').trim();
@@ -10,7 +10,7 @@ export function searchMaterials(choices:Choice[],query:string){
  return choices.filter(c=>words.every(word=>normalize([c.code,c.accountingCode,c.name].join(' ')).includes(word)));
 }
 
-export function MaterialSelect({value,onChange,choices,title='کالا',placeholder='جست‌وجو با نام یا کد کالا',required=true,disabled=false,className='',emptyMessage='کالایی با این نام یا کد پیدا نشد.',listLabel='کالاها',photoScope=''}:{value:string;onChange:(id:string)=>void;choices:Choice[];title?:string;placeholder?:string;required?:boolean;disabled?:boolean;className?:string;emptyMessage?:string;listLabel?:string;photoScope?:''|'employee-purchases'}){
+export function MaterialSelect({value,onChange,choices,title='کالا',placeholder='جست‌وجو با نام یا کد کالا',required=true,disabled=false,className='',emptyMessage='کالایی با این نام یا کد پیدا نشد.',listLabel='کالاها',photoScope=''}:{value:string;onChange:(id:string)=>void;choices:Choice[];title?:string;placeholder?:string;required?:boolean;disabled?:boolean;className?:string;emptyMessage?:string;listLabel?:string;photoScope?:MaterialPhotoScope}){
  const id=useId(),input=useRef<HTMLInputElement>(null),[open,setOpen]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState(0);
  const selected=choices.find(c=>c.id===value),matches=searchMaterials(choices,query),shown=matches.slice(0,100),index=Math.min(active,Math.max(0,shown.length-1));
  const label=(c:Choice)=>[c.code,c.name].filter(Boolean).join(' · ');

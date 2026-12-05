@@ -2,6 +2,7 @@ import type {Session} from './permissions';
 import {consumerTariffValue,selectConsumerPartTariff} from './after-sales-pricing';
 import {amount,array,entity,fail,need,req,txt,visible,list} from './after-sales';
 import {dayAt} from './duties';
+import {officeTechnicalOnly} from './office-diagnosis';
 
 // Both pending assistant actions and final writes use the same price/source check.
 // An omitted source supports old clients; a declared source is an approved snapshot.
@@ -32,6 +33,9 @@ export async function prepareServiceDiagnosisArgs(user:Session,args:any){
  if(serviceCase.data.domain!==domain)fail('حوزه پرونده متفاوت است.',403);
  if(args.revision!==serviceCase.revision)fail('اطلاعات تغییر کرده؛ تازه‌سازی کنید.',409);
  if(!['received','diagnosed','approved'].includes(serviceCase.data.state)||serviceCase.data.repairs?.length)fail('پرونده قابل عیب‌یابی مجدد نیست.');
+ if(officeTechnicalOnly(user,domain)&&!serviceCase.data.agentId){
+  return {...args,data:{...data,deriveLabor:true,lines:array(data.lines).map(({customerUnitRial,customerPriceSource,customerTariffId,customerTariffRevision,...row})=>row)}};
+ }
  const tariffs=await list('as_tariff'),today=dayAt(),lines=[];
  for(const row of array(data.lines)){
   if(!row||typeof row!=='object'||Array.isArray(row))fail('ردیف قطعه معتبر نیست.');

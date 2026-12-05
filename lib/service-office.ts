@@ -6,6 +6,8 @@ export {officeServiceAccess} from './service-office-access';
 import {AccessError} from './authorization';
 import {memberId} from './duties';
 import {parseServiceDeviceQr,serviceDeviceSerial,serviceDeviceQr} from './service-device-contract';
+import {officeTechnicalOnly} from './office-diagnosis';
+import {officeRepairProgress} from './office-repair-billing';
 export async function serviceWorkPerformer(u:Session,b:any){
  const own=await memberId(u)||u.userId,id=String(b.performerId||own);let name=u.name,member:any=null;
  if(id!==own&&id!==u.userId){
@@ -27,8 +29,9 @@ export async function readOfficeService(u:Session,q:URLSearchParams){
  const base="type='as_case' AND json_extract(data,'$.domain')='home' AND COALESCE(json_extract(data,'$.agentId'),'')=''",closed="json_extract(data,'$.state') IN ('closed','resolved','returned')";
  const filter=base+' AND '+(serial?"json_extract(data,'$.serial')=?":view==='history'?closed:'NOT ('+closed+')')+(search?" AND (instr(json_extract(data,'$.serial'),?)>0 OR instr(json_extract(data,'$.customer'),?)>0 OR instr(json_extract(data,'$.phone'),?)>0 OR instr(COALESCE(json_extract(data,'$.model'),''),?)>0)":""),args=[...(serial?[serial]:[]),...(search?[search,search,search,search]:[])];
  const total:any=await db.prepare('SELECT COUNT(*) n FROM flow_entities WHERE '+filter).bind(...args).first();
- const rows=(await db.prepare('SELECT id,revision,data FROM flow_entities WHERE '+filter+' ORDER BY created DESC,id LIMIT 20 OFFSET ?').bind(...args,(page-1)*20).all()).results.map((r:any)=>{const d=JSON.parse(r.data);return {id:r.id,revision:r.revision,serial:d.serial,model:d.model,customer:d.customer,state:d.state,day:d.intake?.day||d.contactDay,intakeAt:d.intake?.at||'',stageAt:d.stageSince||d.history?.at(-1)?.at||'',estimate:d.estimateVersion?d.customerTotal:null}});
- const active:any=serial?await db.prepare('SELECT id FROM flow_entities WHERE '+base+" AND json_extract(data,'$.serial')=? AND json_extract(data,'$.state') NOT IN ('closed','resolved','returned') ORDER BY created DESC,id LIMIT 1").bind(serial).first():null;
+ const canReadEstimate=!officeTechnicalOnly(u,'home');
+ const rows=(await db.prepare('SELECT id,revision,data FROM flow_entities WHERE '+filter+' ORDER BY created DESC,id LIMIT 20 OFFSET ?').bind(...args,(page-1)*20).all()).results.map((r:any)=>{const d=JSON.parse(r.data);return {id:r.id,revision:r.revision,serial:d.serial,model:d.model,customer:d.customer,state:d.state,day:d.intake?.day||d.contactDay,intakeAt:d.intake?.at||'',stageAt:d.stageSince||d.history?.at(-1)?.at||'',estimate:canReadEstimate&&d.estimateVersion?d.customerTotal:null}});
+ const active:any=serial?await db.prepare('SELECT id,data FROM flow_entities WHERE '+base+" AND json_extract(data,'$.serial')=? AND json_extract(data,'$.state') NOT IN ('closed','resolved','returned') ORDER BY created DESC,id LIMIT 1").bind(serial).first():null;
  const device:any=serial?await db.prepare("SELECT payload FROM records WHERE kind='device' AND json_extract(payload,'$.code')=? LIMIT 1").bind(serial).first():null;
- return {rows,total:total?.n||0,page,pages:Math.max(1,Math.ceil((total?.n||0)/20)),serial,qr:serial?serviceDeviceQr(serial):'',activeCaseId:active?.id||'',model:device?JSON.parse(device.payload).model||'':'',known:!!(device||total?.n)};
+ return {rows,total:total?.n||0,page,pages:Math.max(1,Math.ceil((total?.n||0)/20)),serial,qr:serial?serviceDeviceQr(serial):'',activeCaseId:active?.id||'',activeRepairProgress:active?officeRepairProgress(JSON.parse(active.data)):'',model:device?JSON.parse(device.payload).model||'':'',known:!!(device||total?.n)};
 }

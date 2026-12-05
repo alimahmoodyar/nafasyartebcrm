@@ -1,7 +1,7 @@
 import {solarParts,solarToIso} from './persian-date';
 
 export type ActivationDay={day:string;site:number;staff:number};
-export type ActivationMonth={start:string;total:number;partial:boolean};
+export type ActivationMonth={start:string;end:string;total:number;partial:boolean};
 export type ActivationReport={today:string;daily:ActivationDay[];monthly:ActivationMonth[]};
 
 function previousDay(today:string,days:number){
@@ -12,12 +12,12 @@ function previousDay(today:string,days:number){
 
 export async function warrantyActivationReport(db:D1Database,today:string):Promise<ActivationReport>{
  const {year,month}=solarParts(today);
- const monthStarts=Array.from({length:6},(_,index)=>{
+ const boundaries=Array.from({length:7},(_,index)=>{
   const offset=year*12+month-1-5+index;
   return solarToIso(Math.floor(offset/12),offset%12+1,1);
  });
  const dailyStart=previousDay(today,29);
- const start=monthStarts[0]<dailyStart?monthStarts[0]:dailyStart;
+ const start=boundaries[0]<dailyStart?boundaries[0]:dailyStart;
  // Use the initial warranty record when present. For legacy devices with only
  // a successful public form, count the first issuance in that same site channel.
  const {results}=await db.prepare(`
@@ -44,7 +44,10 @@ export async function warrantyActivationReport(db:D1Database,today:string):Promi
  `).bind(today,start,today,start,today).all<{day:string;source:string;count:number}>();
  const byDay=new Map<string,ActivationDay>();
  const emptyDay=(day:string):ActivationDay=>({day,site:0,staff:0});
- const monthly=monthStarts.map((start,index)=>({start,total:0,partial:index===monthStarts.length-1}));
+ const monthly=boundaries.slice(0,-1).map((start,index)=>{
+  const end=previousDay(boundaries[index+1],1);
+  return {start,end,total:0,partial:today<end};
+ });
  let monthIndex=0;
  for(const row of results){
   const day=byDay.get(row.day)||emptyDay(row.day);
@@ -52,7 +55,7 @@ export async function warrantyActivationReport(db:D1Database,today:string):Promi
   else day.staff+=row.count;
   byDay.set(row.day,day);
   while(monthIndex+1<monthly.length&&monthly[monthIndex+1].start<=row.day)monthIndex++;
-  if(row.day>=monthly[monthIndex].start)monthly[monthIndex].total+=row.count;
+  if(row.day>=monthly[monthIndex].start&&row.day<=monthly[monthIndex].end)monthly[monthIndex].total+=row.count;
  }
  const daily=Array.from({length:30},(_,index)=>{
   const day=previousDay(today,29-index);

@@ -147,7 +147,7 @@ Keep the CRM private. Only the dedicated public-cargo companion may be public, l
 
 ## Office device service (owner agreement 2026-11-13)
 
-- Customer-response staff receive devices at the company office. Home technician means «سرویسکار خدمات پس از فروش خانگی»; keep its profile separate from customer response and agency coordinator.
+- Customer-response staff receive devices at the company office. Home technician means «کارشناس فنی خدمات پس از فروش خانگی»; keep its profile separate from customer response and agency coordinator.
 - Permanent device QR identifies the serial across visits; each repair visit is a separate existing as_case. Reuse the same protocol in manufacturing back labels and legacy-service labels; no customer data inside QR. Scan only resolves authorized records, never consents, receives, consumes or delivers by itself.
 - Derive office estimates from published consumer part prices and formula labor rates. Missing prices remain incomplete; no manual-price fallback. Keep historical estimates and invalidate consent/authorization on revision.
 - Append actual performer and recorder separately for each office technical action. Self defaults to authenticated staff; manager/admin may record another active home technician only with a reason and CAS-protected membership. Never fabricate another person’s work/approval in role preview.

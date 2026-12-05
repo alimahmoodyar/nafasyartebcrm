@@ -24,13 +24,21 @@ const options=source=>source==='materials'?[['P','P · Priced · عدد'],['MANU
 let draft={lines:[{...source,customerUnitRial:''}],laborLines:[],notes:'Diagnosis'};
 function render(){return flatten(ServiceFields({fields:serviceForms.diagnose,value:draft,onChange:v=>{draft=v},options,pricing:{tariffs,day:today,domain:'home'}}));}
 function rowEditor(){const child=render().find(n=>n.type===ServiceFields);return flatten(ServiceFields(child.props));}
-function field(key){const label=rowEditor().find(n=>n.type==='label'&&n.key===key);assert.ok(label,key);return flatten(label).find(n=>n!==label&&['select','textarea'].includes(n.type)||n!==label&&typeof n.type==='function');}
+function field(key){const item=rowEditor().find(n=>n.key===key);assert.ok(item,key);return item.type==='label'?flatten(item).find(n=>n!==item&&(['select','textarea'].includes(n.type)||typeof n.type==='function')):item;}
 assert.equal(field('customerUnitRial').props.value,'33600');assert.equal(field('customerUnitRial').props.readOnly,true);assert.equal(field('customerUnitRial').props.required,false);assert.ok(text(render()).includes('۳۷٬۸۰۰ ریال'));
 field('quantity').props.onChange({target:{value:'2.5'}});assert.equal(draft.lines[0].customerUnitRial,'33600');assert.equal(draft.lines[0].customerTariffId,'consumer');assert.ok(text(render()).includes('۸۴٬۰۰۰ ریال'));
 field('coverage').props.onChange({target:{value:'warranty'}});assert.equal(draft.lines[0].customerUnitRial,'0');assert.equal(field('customerUnitRial').props.readOnly,true);assert.ok(text(rowEditor()).includes('گارانتی؛ مبلغ مشتری صفر است.'));assert.ok(text(render()).includes('۰ ریال'));
-field('coverage').props.onChange({target:{value:'paid'}});assert.equal(draft.lines[0].customerUnitRial,'33600');field('partCode').props.onChange({target:{value:'MANUAL'}});assert.equal(draft.lines[0].customerUnitRial,'');assert.equal(field('customerUnitRial').props.readOnly,false);assert.equal(field('customerUnitRial').props.required,true);assert.ok(text(rowEditor()).includes('تعرفه مصرف‌کننده ثبت نشده؛ قیمت را وارد کنید.'));
-field('customerUnitRial').props.onChange('101');assert.equal(draft.lines[0].customerUnitRial,'101');assert.ok(text(render()).includes('۲۵۳ ریال'));field('partCode').props.onChange({target:{value:'BIG'}});assert.equal(field('customerUnitRial').props.value,'999999999999999999');assert.equal(field('customerUnitRial').props.readOnly,true);assert.equal(draft.lines[0].customerTariffId,'large');
+field('coverage').props.onChange({target:{value:'paid'}});assert.equal(draft.lines[0].customerUnitRial,'33600');field('partCode').props.onChange('MANUAL');assert.equal(draft.lines[0].customerUnitRial,'');assert.equal(field('customerUnitRial').props.readOnly,false);assert.equal(field('customerUnitRial').props.required,true);assert.ok(text(rowEditor()).includes('تعرفه مصرف‌کننده ثبت نشده؛ قیمت را وارد کنید.'));
+field('customerUnitRial').props.onChange('101');assert.equal(draft.lines[0].customerUnitRial,'101');assert.ok(text(render()).includes('۲۵۳ ریال'));field('partCode').props.onChange('BIG');assert.equal(field('customerUnitRial').props.value,'999999999999999999');assert.equal(field('customerUnitRial').props.readOnly,true);assert.equal(draft.lines[0].customerTariffId,'large');
 console.log('PASS consumer service forms: approved price/IDs, warranty and manual switching, no stale carried price, exact 18-digit/fraction totals, automatic read-only versus required manual field, and shared ServiceFields interactions.');
+
+const officeRows=flatten(ServiceFields({fields:serviceForms.diagnose,value:draft,onChange(){},options,
+ pricing:{tariffs,day:today,domain:'home',officeDiagnosis:true,hideAmounts:true,materials:[{code:'BIG',serviceConsumable:true}]}}));
+const officeRow=officeRows.find(n=>n.type===ServiceFields);
+const officePartControls=flatten(ServiceFields(officeRow.props));
+assert.equal(officePartControls.find(n=>n.key==='partCode').props.photoScope,'service-office');
+assert.ok(!officePartControls.some(n=>n.key==='customerUnitRial'||n.key==='coverage'));
+assert.match(text(officeRows),/قطعهٔ مصرفی/);
 
 let stockDraft={batchId:'old',quantity:'2',location:'A-1-1-1',notes:'Keep'};
 const stockPicker=()=>flatten(ServiceFields({fields:serviceForms.office_stock,value:stockDraft,onChange:v=>stockDraft=v,options:source=>source==='raw'?[['batch-exact','20100040 · LOT-X · فیلتر']]:[],disabled:true})).find(n=>n.props?.title==='بچ انبار مواد');

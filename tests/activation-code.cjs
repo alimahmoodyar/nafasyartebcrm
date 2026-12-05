@@ -426,7 +426,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(report.daily.at(-1).site,3,'the site channel includes both registered warranties and the legacy public form');
  assert.equal(Object.hasOwn(report.daily.at(-1),'siteLegacyCodes'),false);
  assert.ok(report.daily.at(-1).staff>0);
- assert.equal(report.monthly.at(-1).partial,true);
+ assert.equal(report.monthly.at(-1).partial,report.today<report.monthly.at(-1).end);
  assert.ok(!JSON.stringify(report).includes(details.serial));
 
  const fakeActivation=sql.prepare("INSERT INTO service_activations(serial,day,months,source,created,actor) VALUES(?,?,24,?,?,?)");
@@ -455,6 +455,17 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(fixed.monthly.at(-2).total,1);
  assert.equal(fixed.monthly.at(-1).total,2);
  assert.equal(fixed.monthly.at(-1).start,'2026-03-21');
+ assert.equal(fixed.monthly.at(-2).end,'2026-03-20');
+ assert.equal(fixed.monthly.at(-1).end,'2026-04-20');
+ assert.equal(fixed.monthly.at(-1).partial,true);
+ fakeActivation.run('REPORT-FARVARDIN-LAST','2026-04-20','phone-activation',now,'test');
+ fakeActivation.run('REPORT-ORDIBEHESHT-FIRST','2026-04-21','public-warranty',now,'test');
+ const lastDay=await load('lib/warranty-activation-report.ts').warrantyActivationReport(db,'2026-04-20');
+ assert.equal(lastDay.monthly.at(-1).partial,false);
+ assert.equal(lastDay.monthly.at(-1).total,4);
+ const firstDay=await load('lib/warranty-activation-report.ts').warrantyActivationReport(db,'2026-04-21');
+ assert.equal(firstDay.monthly.at(-2).total,4);
+ assert.equal(firstDay.monthly.at(-1).total,1);
  console.log('PASS activation report: same permissions as issuance, no personal data, distinct paths, Persian New Year, and test/correction/import exclusion.');
 
  const readiness=async()=>await (await publicApi.GET(request('/api/public-warranty?view=readiness'))).json();
