@@ -1,5 +1,4 @@
 import {ensurePasskeyStorage,PasskeyStorageError} from './passkey-storage';
-import {generateRegistrationOptions,verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse} from '@simplewebauthn/server';
 import {cookies} from 'next/headers';
 import {storage} from './storage';
 import {realSession,checkOrigin,AccessError,accessResponse} from './authorization';
@@ -23,6 +22,11 @@ export async function passkeyPost(request:Request){let stage='request',mode='unk
  checkOrigin(request);await throttle(request);const raw=await request.text();if(raw.length>64000)throw new AccessError('حجم درخواست بیش از حد است.',413);const b:any=JSON.parse(raw);mode=['remove','register_options','login_options','register_verify','login_verify'].includes(b?.mode)?b.mode:'unknown';
  const origin=request.headers.get('origin')!,url=new URL(origin);if(url.protocol!=='https:')throw new AccessError('Passkey فقط روی نشانی امن HTTPS فعال است.',400);const rpID=url.hostname,db=storage(),now=new Date().toISOString();if(mode==='unknown')throw new AccessError('عملیات معتبر نیست.',400);stage='storage';await ensurePasskeyStorage(db);stage='options';
  if(b.mode==='remove'){const a=await account(b.password??'');if(b.confirmed!==true||typeof b.credentialId!=='string')throw new AccessError('تأیید حذف لازم است.',400);await db.batch([db.prepare('DELETE FROM auth_passkeys WHERE id=? AND member_id=?').bind(b.credentialId,a.member_id),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),'local:'+a.member_id,a.member_id,'passkey_remove',JSON.stringify({credentialId:b.credentialId}),now)]);return json({saved:true});}
+ // Build output can evaluate the X.509 dependency before the library's side-effect import.
+ stage='library';
+ await import('reflect-metadata');
+ const {generateRegistrationOptions,verifyRegistrationResponse,generateAuthenticationOptions,verifyAuthenticationResponse}=await import('@simplewebauthn/server');
+ stage='options';
  if(b.mode==='register_options'||b.mode==='login_options'){
   let options:any,a:any=null;
   if(b.mode==='register_options'){

@@ -173,6 +173,7 @@ const stationFor=async mode=>{
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','disabled') WHERE id='employee-a'").run();
  assert.equal((await faces.stationFaces(faceReq(fixed))).people.length,0);
  console.log('PASS shared face, cross-station punch, active employees, replacement, revision conflict, HR authorization and duplicate rejection');
+ require('reflect-metadata');
  const {X509CertificateGenerator,BasicConstraintsExtension,KeyUsagesExtension,KeyUsageFlags,CertificatePolicyExtension}=require('@peculiar/x509');
  const rsa={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256',modulusLength:2048,publicExponent:new Uint8Array([1,0,1])};
  const makeKey=()=>globalThis.crypto.subtle.generateKey(rsa,true,['sign','verify']);

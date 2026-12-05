@@ -1,5 +1,3 @@
-import 'reflect-metadata';
-import {BasicConstraintsExtension,CertificatePolicyExtension,KeyUsageFlags,KeyUsagesExtension,X509Certificate} from '@peculiar/x509';
 import {env} from 'cloudflare:workers';
 import {AccessError} from './authorization';
 
@@ -39,6 +37,9 @@ export async function attestStationDevice(ticket:string,fingerprint:string,certi
   const raw=decode(certificate,10000);
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
   if(digest!==fingerprint)throw Error('Unexpected certificate');
+  // Initialize the Reflect API before loading the certificate parser in the Worker.
+  await import('reflect-metadata');
+  const {BasicConstraintsExtension,CertificatePolicyExtension,KeyUsageFlags,KeyUsagesExtension,X509Certificate}=await import('@peculiar/x509');
   const cert=new X509Certificate(raw),issuer=new X509Certificate(decode(trustedIssuer,16000));
   const now=new Date();
   const leafUsage=cert.getExtension(KeyUsagesExtension)?.usages||0;

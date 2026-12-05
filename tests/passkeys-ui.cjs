@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const React=require('react');
 
 let slots=[],cursor=0,effects=[],authCalls=0,loginCalls=0,registrationCalls=0;
-let mounted=false,optionsFail=true,loginNeedsTap=false,registrationDenied=true,now=Date.now();
+let mounted=false,optionsFail=true,loginNeedsTap=false,registrationDenied=true,now=Date.now(),unexpected='';
 const requests=[];
 const react={
  ...React,
@@ -34,7 +34,7 @@ const source=ts.transpileModule(fs.readFileSync('components/trace/passkeys.tsx',
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
 vm.runInNewContext(source,{
- exports:out,Error,DOMException,Date:{now:()=>now},
+ exports:out,Error,DOMException,Headers,Date:{now:()=>now},
  require(name){
   if(name==='react')return react;
   if(name==='react/jsx-runtime')return require(name);
@@ -44,13 +44,20 @@ vm.runInNewContext(source,{
  window:{isSecureContext:true,location:{hostname:'test.local'}},
  async fetch(url,options){
   assert.equal(url,'/api/auth/passkeys');
+  assert.equal(options.redirect,'manual');assert.equal(options.cache,'no-store');
+  assert.equal(options.headers.get('Accept'),'application/json');
   const body=options.body?JSON.parse(options.body):null;
   requests.push(body?.mode||'list');
+  if(unexpected==='html')return new Response('<!DOCTYPE html>',{headers:{'Content-Type':'text/html'}});
+  if(unexpected==='redirect')return {type:'opaqueredirect',headers:new Headers()};
+  if(unexpected==='network')throw new TypeError('Failed to fetch');
+  if(unexpected==='invalid-json')return new Response('{invalid',{headers:{'Content-Type':'application/json'}});
   if(!body)return Response.json({keys:[]});
   if(body.mode==='login_options'&&optionsFail)
    return Response.json({error:'زیرساخت ورود آماده نیست.',reference:'test-incident'},{status:503});
   if(body.mode.endsWith('_options'))return Response.json({options:{challenge:'synthetic-challenge'},validForMs:300000});
   if(body.mode==='register_verify')assert.equal(body.response.id,'new-device');
+  if(body.mode==='login_verify')return Response.json(unexpected==='no-session'?{}:{loggedIn:true});
   return Response.json({saved:true});
  },
 });
@@ -81,6 +88,16 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
  assert.ok(nodes(login()).some(element=>element.props.role==='alert'));
  assert.equal(button(login(),/فیس‌آیدی/).props.disabled,false);
 
+ for(unexpected of ['html','redirect','network','invalid-json']){
+  await button(login(),/فیس‌آیدی/).props.onClick();
+  assert.match(text(login()),/ارتباط با سرویس ورود.*رمز عبور/);
+  assert.equal(authCalls,0,'The device must not prompt without JSON options');
+  assert.equal(loginCalls,0);
+ }
+ unexpected='no-session';optionsFail=false;
+ await button(login(),/فیس‌آیدی/).props.onClick();
+ assert.equal(loginCalls,0,'A passkey response without a confirmed server session is not a login');
+ unexpected='';
  optionsFail=false;loginNeedsTap=true;requests.length=0;
  await button(login(),/فیس‌آیدی/).props.onClick();
  assert.equal(loginCalls,0);

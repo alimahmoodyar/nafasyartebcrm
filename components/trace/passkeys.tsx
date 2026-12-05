@@ -7,16 +7,27 @@ import {notifyAccountChange} from '@/lib/account-change';
 
 const entryLabel='ورود با فیس‌آیدی یا اثر انگشت';
 const endpoint='/api/auth/passkeys';
+const serviceUnavailable='ارتباط با سرویس ورود با فیس‌آیدی یا اثر انگشت برقرار نشد. فعلاً با رمز عبور وارد شوید.';
 
 async function readResponse(response:Response){
- const data=await response.json() as any;
+ const type=response.headers.get('content-type')?.split(';',1)[0].trim();
+ if(response.redirected||response.type==='opaqueredirect'||type!=='application/json')throw new Error(serviceUnavailable);
+ const data=await response.json().catch(()=>null);
+ if(!data||typeof data!=='object'||Array.isArray(data))throw new Error(serviceUnavailable);
  if(!response.ok)throw new Error((data.error||'درخواست ورود با گوشی انجام نشد.')+(data.reference?' کد پیگیری: '+data.reference:''));
  return data;
 }
 
-async function post(body:unknown){
- const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function request(init?:RequestInit){
+ const headers=new Headers(init?.headers);
+ headers.set('Accept','application/json');
+ const response=await fetch(endpoint,{...init,headers,cache:'no-store',redirect:'manual'})
+  .catch(()=>{throw new Error(serviceUnavailable)});
  return readResponse(response);
+}
+
+async function post(body:unknown){
+ return request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 }
 
 function deviceErrorName(error:unknown){
@@ -48,7 +59,8 @@ export function PasskeyLogin({onLogin}:{onLogin:()=>void}){
    if(!options)throw new Error('درخواست ورود با گوشی آماده نشد.');
    const response=await startAuthentication({optionsJSON:options});
    options=null;setRetryOptions(null);
-   await post({mode:'login_verify',response});
+   const result=await post({mode:'login_verify',response});
+   if(result.loggedIn!==true)throw new Error(serviceUnavailable);
    notifyAccountChange();onLogin();
   }catch(error){
    const retry=options&&!retryOptions&&deviceErrorName(error)==='NotAllowedError';
@@ -75,8 +87,8 @@ function DeviceSetup(){
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
 
  async function refresh(){
-  const response=await fetch(endpoint,{cache:'no-store'});
-  const data=await readResponse(response) as {keys:DeviceKey[]};
+  const data=await request() as {keys:DeviceKey[]};
+  if(!Array.isArray(data.keys))throw new Error(serviceUnavailable);
   return data.keys.filter(key=>key.rp_id===window.location.hostname);
  }
 
