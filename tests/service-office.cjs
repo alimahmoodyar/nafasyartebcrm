@@ -83,6 +83,7 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  await post(tech,'repair',{caseId:fresh,notes:'Installed all parts'});
  assert.equal(balance('raw'),1000);assert.equal(balance('service:home:office'),0);
  await post(support,'office_repair_invoice',{caseId:fresh},409);
+ assert.equal((await doc('invoice')).status,409,'The original print link enforces the repair invoice workflow');
  await post(tech,'test',{caseId:fresh,notes:'Passed',tests:[{name:'Pressure',value:'5',passed:true}]});
  await post(tech,'office_repair_invoice',{caseId:fresh},403);
  const payment={caseId:fresh,amountRial:'250',method:'card',reference:'PAY01',day:today};
@@ -91,6 +92,7 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  await post(support,'office_repair_invoice',{caseId:fresh},409);
  assert.equal(record(fresh).data.repairInvoice.totalRial,'600');
  assert.match(await (await doc('repair_invoice')).text(),/صورت‌حساب تعمیر/);
+ assert.match(await (await doc('invoice')).text(),/صورت‌حساب تعمیر/);
  assert.equal((await doc('repair_payment')).status,404);
  const paid=await post(support,'office_repair_payment',payment);
  assert.equal((await context.run(support,()=>api.POST(request('/api/after-sales',paid.body)))).status,200);
@@ -98,6 +100,10 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  await post(support,'office_repair_payment',{...payment,amountRial:'351',reference:'PAY02'},409);
  const receipt=await doc('repair_payment',support,paid.body.id);
  assert.equal(receipt.status,200);assert.match(await receipt.text(),/مانده پس از این پرداخت ۳۵۰/);
+ await post(support,'deliver',{caseId:fresh,day:today,person:'Customer',reference:'DEL-RETAIL',physicallyDelivered:true,accessoriesConfirmed:true});
+ await post(support,'confirm',{caseId:fresh,result:'confirmed',person:'Customer',paidRial:'600',rating:'5',notes:'Working'});
+ assert.equal(record(fresh).data.confirmation.paidRial,'250','Callback uses actual recorded receipts, including stale callers supplying the old input');
+ assert.ok((await load('lib/after-sales.ts').serviceSteps(record(fresh))).some(step=>step.key.startsWith('office_repair_payment:')));
  await post(support,'office_repair_payment',{...payment,amountRial:'350',reference:'PAY02'});
  const billed=record(fresh).data;
  assert.equal(billed.repairPayments.length,2);
