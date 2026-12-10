@@ -13,6 +13,7 @@ const text=(expression:string)=>"lower(replace(replace(replace(replace("+express
 type HistorySource={
  id:string; kind:PhoneActivationHistoryRow['kind']; serial:string; at:string; payload:string;
  dealerKey:string; dealer:string; profile:string|null; legacy:string|null;
+ smsStatus?:PhoneActivationHistoryRow['smsStatus'];
 };
 function toHistoryRow(row:HistorySource):PhoneActivationHistoryRow{
  const legacy=row.legacy?JSON.parse(row.legacy).event as LegacyActivation:undefined;
@@ -25,7 +26,7 @@ function toHistoryRow(row:HistorySource):PhoneActivationHistoryRow{
  const source=JSON.parse(row.payload);
  const channel=row.kind==='legacy'?undefined:source.actorId==='public-warranty'?'site':source.actorId?'staff':undefined;
  return {id:row.id,kind:row.kind,serial:row.serial,at:row.at,activatedAt:p?.at,warrantyStartDay:p?.warrantyStartDay,
-  dealer:row.dealer,actor:source.actorName,channel,legacy,
+  dealer:row.dealer,actor:source.actorName,channel,legacy,...(row.smsStatus?{smsStatus:row.smsStatus}:{}),
   model:[p?.product?.name,p?.product?.model].filter(Boolean).join(' · '),months:p?.product?.months,
   customer:source.customer||p?.customer||priorCustomer};
 }
@@ -75,11 +76,42 @@ export async function phoneActivationHistory(q:URLSearchParams){
   access('فیلتر سوابق معتبر نیست.');
  const term=normalized((q.get('q')||'').slice(0,160));
  const pageSize=30;
- const rows=await db.prepare(activationRows+
-  "SELECT id,kind,serial,at,payload,dealerKey,dealer,profile,legacy FROM activity "+
-  "WHERE (?='' OR instr("+text('name')+",?)>0 OR instr("+text('aliases')+",?)>0) "+
-  "AND (?='' OR dealerKey=?) AND (?='' OR kind=?) AND (?='' OR day>=?) AND (?='' OR day<=?) "+
-  "ORDER BY day DESC,at DESC,id DESC LIMIT ? OFFSET ?")
-   .bind(term,term,term,agency,agency,kind,kind,from,from,to,to,pageSize+1,(page-1)*pageSize).all<HistorySource>();
+ const device=q.get('device')||'';
+ if(device.length>240)access('سریال جست‌وجو معتبر نیست.');
+ const eligible=activationRows+`, eligible AS (
+  SELECT *,CASE WHEN trim(serial)='' THEN id ELSE upper(trim(serial)) END AS deviceKey,
+  COALESCE(json_extract(payload,'$.actorId'),'') AS actorId FROM activity
+  WHERE (?='' OR dealerKey=?) AND (?='' OR kind=?) AND (?='' OR day>=?) AND (?='' OR day<=?)
+ ) `;
+ const filters=[agency,agency,kind,kind,from,from,to,to];
+ const search="(?='' OR instr("+text('name')+",?)>0 OR instr("+text('aliases')+",?)>0)";
+ const paging=[pageSize+1,(page-1)*pageSize];
+ if(q.get('grouped')==='1'){
+  const grouped=await db.prepare(eligible+`, matching AS (SELECT DISTINCT deviceKey FROM eligible WHERE ${search}), ranked AS (
+   SELECT *,ROW_NUMBER() OVER (PARTITION BY deviceKey ORDER BY day DESC,at DESC,id DESC) AS position,
+   COUNT(*) OVER (PARTITION BY deviceKey) AS count,
+   SUM(actorId='public-warranty') OVER (PARTITION BY deviceKey) AS siteCount,
+   SUM(kind<>'legacy' AND actorId<>'' AND actorId<>'public-warranty') OVER (PARTITION BY deviceKey) AS staffCount,
+   SUM(kind='legacy') OVER (PARTITION BY deviceKey) AS legacyCount
+   FROM eligible WHERE deviceKey IN (SELECT deviceKey FROM matching)
+  ) SELECT * FROM ranked WHERE position=1 ORDER BY day DESC,at DESC,id DESC LIMIT ? OFFSET ?`)
+   .bind(...filters,term,term,term,...paging).all<HistorySource&{deviceKey:string;count:number;siteCount:number;staffCount:number;legacyCount:number}>();
+  return {groups:grouped.results.slice(0,pageSize).map(row=>({key:row.deviceKey,latest:toHistoryRow(row),
+   count:row.count,siteCount:row.siteCount,staffCount:row.staffCount,legacyCount:row.legacyCount})),more:grouped.results.length>pageSize};
+ }
+ const rows=await db.prepare(eligible+`SELECT f.*,
+  CASE WHEN f.actorId='public-warranty' THEN CASE WHEN json_extract(issuance.data,'$.shownOnSite')=1 THEN 'shown'
+    WHEN json_extract(issuance.data,'$.deliveryStatus') IN ('pending','delivered') THEN json_extract(issuance.data,'$.deliveryStatus')
+    ELSE json_extract(issuance.data,'$.codeStatus') END
+   WHEN f.kind<>'legacy' AND op.id IS NOT NULL THEN
+    COALESCE(json_extract(op.payload,'$.sms.code'),'skipped') END AS smsStatus
+  FROM eligible f
+  LEFT JOIN flow_entities issuance ON f.actorId='public-warranty' AND issuance.type='public_warranty_issuance'
+   AND issuance.id='public_warranty_issuance:'||substr(f.id,24,64)
+  LEFT JOIN inventory_operations op ON f.kind<>'legacy' AND f.actorId<>'public-warranty'
+   AND op.kind='phone_activation' AND op.id=substr(f.id,89)
+  WHERE ${device?'f.deviceKey=?':search}
+  ORDER BY f.day DESC,f.at DESC,f.id DESC LIMIT ? OFFSET ?`)
+   .bind(...filters,...(device?[device]:[term,term,term]),...paging).all<HistorySource>();
  return {rows:rows.results.slice(0,pageSize).map(toHistoryRow),more:rows.results.length>pageSize};
 }

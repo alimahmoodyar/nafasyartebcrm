@@ -21,6 +21,7 @@ export async function POST(request:Request){
   const body=JSON.parse(new TextDecoder().decode(await boundedBody(request,4000)));
   const client=(request.headers.get('cf-connecting-ip')||request.headers.get('x-real-ip')||'shared').slice(0,64);
   if(body?.mode==='request'){stage='send';return reply(await requestPublicWarranty(body.details,client));}
+  if(body?.mode==='status'){stage='delivery';return reply(await requestPublicWarranty(body.details,client,true));}
   if(body?.mode==='panel-settings'||body?.mode==='save-panel'){
    await smsTestAdmin();
    return reply(body.mode==='save-panel'?await savePanel(body):publicFields(await panelConfig()));

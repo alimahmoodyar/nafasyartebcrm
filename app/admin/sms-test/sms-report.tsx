@@ -13,6 +13,7 @@ const purposes={
  warranty_welcome:'خوش‌آمدگویی گارانتی',
  asset_otp:'کد تأیید اموال',
  repair_followup:'پیگیری تعمیر خدمات خانگی',
+ sms_credit_warning:'هشدار کاهش اعتبار پنل',
  other:'سایر پیامک‌ها',
 } as const;
 const outcomes={
@@ -77,6 +78,29 @@ type Page={entries:Entry[];nextCursor:string|null};
 
 const noFilters:Filters={last4:'',purpose:''};
 const unavailable='خواندن گزارش پیامک ممکن نشد. دوباره تلاش کنید.';
+
+export function SmsCredit(){
+ const [busy,setBusy]=useState(false);
+ const [balance,setBalance]=useState<{credit:number;warningThreshold:number}|null>(null);
+ const [error,setError]=useState('');
+ async function check(){
+  if(busy)return;
+  setBusy(true);setError('');setBalance(null);
+  try{
+   const response=await fetch('/api/admin/sms-report?view=credit',{cache:'no-store'});
+   const data=await response.json() as {credit:number;warningThreshold:number;error?:string}|null;
+   if(!response.ok)throw Error(data?.error||'استعلام ماندهٔ پنل ممکن نشد.');
+   if(!data||!Number.isFinite(data.credit)||!Number.isFinite(data.warningThreshold))throw Error('پاسخ ماندهٔ پنل قابل خواندن نبود.');
+   setBalance(data);
+  }catch(e){setError(e instanceof Error?e.message:'استعلام ماندهٔ پنل ممکن نشد.');}
+  finally{setBusy(false);}
+ }
+ return <div className="sms-report-delivery">
+  <button type="button" className="btn" disabled={busy} onClick={()=>void check()}>{busy?'در حال استعلام…':'استعلام ماندهٔ پنل پیامک'}</button>
+  {balance&&<span role="status">اعتبار باقی‌ماندهٔ پنل {balance.credit.toLocaleString('fa-IR')}{balance.credit<=balance.warningThreshold?' · نیاز به شارژ':''}</span>}
+  {error&&<span role="alert" className="public-warranty-error">{error}</span>}
+ </div>;
+}
 
 async function loadPage(filters:Filters,before?:string,signal?:AbortSignal):Promise<Page>{
  const params=new URLSearchParams();

@@ -2,7 +2,7 @@ import {requireAdmin} from '@/lib/authorization';
 import {redirect} from 'next/navigation';
 import type {Metadata} from 'next';
 import {SmsTestButton} from './sms-test-button';
-import {SmsReport} from './sms-report';
+import {SmsCredit,SmsReport} from './sms-report';
 import './sms-report.css';
 import '../../../public/warranty-form/form.css';
 
@@ -17,6 +17,7 @@ export default async function SmsTestPage(){
    <h1>پیامک</h1>
    <p>پیامک آزمایشی و لینک فرم گارانتی به شمارهٔ تست ذخیره‌شده ارسال می‌شوند.</p>
    <SmsTestButton/>
+   <SmsCredit/>
    <SmsReport/>
   </div>
  </section></main>;

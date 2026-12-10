@@ -12,6 +12,7 @@
 .public-warranty-body small{color:var(--muted-foreground);font-size:.82em}
 .public-warranty-body input,.public-warranty-body textarea{display:block;width:100%;margin:4px 0;padding:8px 10px;min-height:44px;border:1px solid var(--input);border-radius:9px;background:var(--background);color:var(--foreground);font:inherit;font-size:16px}
 .public-warranty-result{display:grid;gap:10px}
+.public-warranty-code{display:block;width:max-content;font-size:2rem;font-weight:700;letter-spacing:.18em;font-variant-numeric:tabular-nums}
 .public-warranty-actions{display:flex;flex-wrap:wrap;gap:10px}
 .public-warranty-actions button{min-height:44px;padding:8px 15px;border-radius:9px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font:inherit}
 .public-warranty-actions button[type=submit]{background:var(--primary);color:var(--primary-foreground)}

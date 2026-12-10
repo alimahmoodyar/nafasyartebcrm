@@ -27,10 +27,12 @@ import {tickDuties} from '@/lib/duties';
 import {storage} from '@/lib/storage';
 import {installDutyStarter} from '@/lib/duty-starter-install';
 import {sha256} from '@/lib/firmware';
+import {scanSmsCredit} from '@/lib/sms-credit';
 export async function POST(request:Request){try{
  let source='interactive';const supplied=request.headers.get('authorization');
  if(supplied){if(!env.TASK_SCHEDULER_TOKEN||await sha256(new TextEncoder().encode(supplied).buffer)!==await sha256(new TextEncoder().encode('Bearer '+env.TASK_SCHEDULER_TOKEN).buffer))throw new AccessError('دسترسی زمان‌بند مجاز نیست.',401);source='background';}else{checkOrigin(request);const user=await requireAccess();if(user.isAdmin){await installDutyStarter(user);await installForeignPosition(user);await installSupplyPositions(user);await installServicePositions(user);await installTransportPositions(user);}}
  const last:any=await storage().prepare("SELECT updated FROM flow_entities WHERE id='duty_scheduler'").first();if(source!=='background'&&last&&Date.now()-Date.parse(last.updated)<60000)return Response.json({skipped:true,at:last.updated},{headers:{'Cache-Control':'no-store'}});
+ await scanSmsCredit();
  await syncReminders();
  await scanHospitalMaintenance(source);
  await syncHospitalTasks();

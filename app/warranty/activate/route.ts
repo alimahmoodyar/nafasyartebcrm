@@ -21,7 +21,7 @@ const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"
 <main class="public-warranty-page public-warranty-activation"><section class="public-warranty-card" aria-labelledby="public-warranty-title">
 <header><img src="/warranty-form/logo.png" alt="نفس‌یار طب" width="142" height="48"><span>خدمات پس از فروش</span></header>
 <div class="public-warranty-body"><h1 id="public-warranty-title">فعال‌سازی گارانتی دستگاه</h1>
-<form autocomplete="off" method="post"><p class="public-warranty-intro">اطلاعات را وارد کنید. کد فعال‌سازی برای ورود روی دستگاه به شمارهٔ همراه شما پیامک می‌شود.</p>
+<form autocomplete="off" method="post"><p class="public-warranty-intro">اطلاعات را وارد کنید و منتظر نتیجه بمانید. کد فعال‌سازی پیامک می‌شود و در صورت مشکل در ارسال، همین‌جا نمایش داده می‌شود.</p>
 <div id="readiness" class="public-warranty-actions"><p role="status">در حال بررسی امکان ارسال کد…</p><button type="button" id="check" hidden>بررسی دوبارهٔ امکان ارسال</button></div>
 <fieldset><legend>اطلاعات دستگاه</legend><div class="public-warranty-fields">${inputs(deviceFields)}</div></fieldset>
 <fieldset><legend>اطلاعات بیمار یا خریدار</legend><div class="public-warranty-fields">${inputs(buyerFields)}<label class="public-warranty-wide">آدرس <small>اختیاری</small><textarea name="address" rows="2" maxlength="400"></textarea></label></div></fieldset>

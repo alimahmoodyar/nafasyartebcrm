@@ -6,11 +6,15 @@ import {smsPanelNetworkFailure,smsPanelTimeoutMs} from './sms-panel-network';
 // SMS.ir official API: https://github.com/IPeCompany/SmsPanelV2.nodejs (SendBulk).
 // Fixed destination: credentials can never be redirected to a client-supplied host.
 export async function assetSmsReady(){const config=await panelConfig();return !!config.apiKey&&validLine(config.line);}
+export class SmsCreditExhausted extends AccessError {}
+export function sendSmsCreditWarning(mobile:string,text:string,config:PanelConfig){
+ return withSmsReport('sms_credit_warning',update=>send(mobile,text,config,undefined,update,false));
+}
 export function sendNafasyarSms(mobile:string,message:string,config?:PanelConfig,otp?:string,report?:SmsReportUpdate|SmsPurpose){
  if(typeof report==='function')return send(mobile,message,config,otp,report);
  return withSmsReport(report||'other',update=>send(mobile,message,config,otp,update));
 }
-async function send(mobile:string,message:string,config:PanelConfig|undefined,otp:string|undefined,report:SmsReportUpdate){
+async function send(mobile:string,message:string,config:PanelConfig|undefined,otp:string|undefined,report:SmsReportUpdate,mirror=true){
  report('config_unavailable',{mobile});
  const {apiKey,line}=config??await panelConfig();
  if(!apiKey||!validLine(line))throw new AccessError('تنظیمات پنل پیامک را در خانهٔ مدیر تکمیل کنید.',503);
@@ -33,10 +37,15 @@ async function send(mobile:string,message:string,config:PanelConfig|undefined,ot
  const ids=reply?.data?.messageIds,messageId=Array.isArray(ids)&&ids.length===1&&Number.isSafeInteger(ids[0])&&ids[0]>0?Number(ids[0]):undefined;
  if(!r.ok||panelCode!==1||messageId===undefined){
   report(panelCode!==undefined&&panelCode!==1||r.status>=400&&r.status<500?'provider_rejected':'provider_response_unknown',{httpStatus:r.status,panelCode});
+  if(panelCode===102){
+   try{await (await import('./sms-credit')).notifySmsCredit('insufficient');}
+   catch{console.warn('SMS credit notification failed.');}
+   throw new SmsCreditExhausted('اعتبار پنل پیامک کافی نیست (کد پنل 102).',503);
+  }
   throw new AccessError('پنل پیامک ارسال را تأیید نکرد. وضعیت HTTP '+r.status+'، کد پنل '+(panelCode??'نامشخص')+'؛ خط، اعتبار و دسترسی IP سرور را در SMS.ir بررسی کنید.',503);
  }
  report('provider_accepted',{httpStatus:r.status,panelCode,messageId});
- await mirrorBaleSms(mobile,body.replace(/\nلغو11$/,''),otp);
+ if(mirror)await mirrorBaleSms(mobile,body.replace(/\nلغو11$/,''),otp);
  return messageId;
 }
 export async function sendAssetOtp(mobile:string,code:string){

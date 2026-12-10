@@ -2,10 +2,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
-const sentSms=[];let smsAccepted=true, beforeSms;
+const sentSms=[];let smsAccepted=true, beforeSms, providerFailureCode=0, panelCredit=250, deliveryState=1;
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)} ,fetch:async(url,options)=>{assert.equal(url,'https://api.sms.ir/v1/send/bulk');sentSms.push(JSON.parse(options.body));if(beforeSms)await beforeSms(sentSms.at(-1));return Response.json({status:smsAccepted?1:0,data:{messageIds:[12]}});},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,AbortSignal,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)} ,fetch:async(url,options)=>{
+ if(url==='https://api.sms.ir/v1/credit'){assert.equal(options.method,'GET');return Response.json({status:1,data:panelCredit});}
+ if(url==='https://api.sms.ir/v1/send/12'){assert.equal(options.method,'GET');if(deliveryState===null)throw Error('Network failed');return Response.json({status:1,data:{messageId:12,deliveryState}});}
+ assert.equal(url,'https://api.sms.ir/v1/send/bulk');sentSms.push(JSON.parse(options.body));if(beforeSms)await beforeSms(sentSms.at(-1));return Response.json({status:smsAccepted?1:providerFailureCode,data:{messageIds:[12]}},{status:!smsAccepted&&providerFailureCode?400:200});
+},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,AbortSignal,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
 const base='https://test.local';const owner={userId:'owner',email:'owner@example.com',displayName:'Owner',fullName:null};
 const request=(path,method='GET',body,headers={})=>new Request(base+path,{method,headers:{origin:base,...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});
@@ -318,31 +322,34 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(inflight.status,200);
  assert.equal((await inflight.json()).codeStatus,'pending');
  assert.equal(sentSms.length,1,'An overlapping request never sends another SMS');
- smsAccepted=false;
  releaseSms();
  const sent=await sending;
  beforeSms=undefined;
  assert.equal(sent.status,200,await sent.clone().text());
- const failed=await sent.json(),originalWarranty=publicWarrantyRow();
- assert.deepEqual(failed,{activatedDay:originalWarranty.day,mobileLast4:'4567',codeStatus:'unconfirmed',welcomeStatus:'pending'});
+ const final=await sent.json(),originalWarranty=publicWarrantyRow();
+ assert.deepEqual(final,{activatedDay:originalWarranty.day,mobileLast4:'4567',codeStatus:'sent',welcomeStatus:'sent',deliveryStatus:'pending'});
  assert.ok(sentSms[0].MessageText.includes('کد فعال‌سازی: '+publicCode));
  assert.ok(sentSms[0].MessageText.endsWith('\nلغو11'));
  assert.equal((await publicRequest({...startPublic,details:{...details,address:'changed'}})).status,409);
 
- smsAccepted=true;
- const retry=await publicRequest(startPublic);
- assert.equal(retry.status,200,await retry.clone().text());
- const final=await retry.json();
- assert.deepEqual(final,{activatedDay:originalWarranty.day,mobileLast4:'4567',codeStatus:'sent',welcomeStatus:'sent'});
  assert.deepEqual(publicWarrantyRow(),originalWarranty);
- assert.equal(sentSms.length,3);
- assert.equal(sentSms[1].MessageText,sentSms[0].MessageText);
- assert.ok(sentSms[2].MessageText.includes('شروع گارانتی دستگاه'));
- assert.ok(sentSms[2].MessageText.endsWith('\nلغو11'));
+ assert.equal(sentSms.length,2);
+ assert.ok(sentSms[1].MessageText.includes('شروع گارانتی دستگاه'));
+ assert.ok(sentSms[1].MessageText.endsWith('\nلغو11'));
  const publicDossier=sql.prepare("SELECT data FROM flow_entities WHERE type='phone_activation_device' AND json_extract(data,'$.serial')=?").get(details.serial);
  assert.equal(JSON.parse(publicDossier.data).customer.address,'نشانی نمونه');
  assert.deepEqual(await (await publicRequest(startPublic)).json(),final);
- assert.equal(sentSms.length,3,'Replaying a completed issuance sends nothing');
+ assert.equal(sentSms.length,2,'Replaying a completed issuance sends nothing');
+ const statusOf=details=>publicRequest({mode:'status',details});
+ assert.equal((await statusOf({...details,nationalId:'1234567890'})).status,400);
+ assert.equal((await statusOf({...details,address:'different'})).status,409);
+ deliveryState=3;
+ assert.deepEqual(await (await statusOf(details)).json(),final);
+ const issuanceId=serial=>'public_warranty_issuance:'+require('node:crypto').createHash('sha256').update(serial).digest('hex');
+ sql.prepare("UPDATE flow_entities SET data=json_remove(data,'$.deliveryCheckedAt') WHERE id=?").run(issuanceId(details.serial));
+ deliveryState=1;
+ assert.deepEqual(await (await statusOf(details)).json(),{...final,deliveryStatus:'delivered'});
+ assert.equal(sentSms.length,2,'Delivery checks do not resend the SMS');
  assert.equal((await publicRequest({mode:'confirm',details,token:'obsolete',code:publicCode})).status,400);
  sentSms.length=0;
 
@@ -354,6 +361,11 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(oldResponse.status,200,await oldResponse.clone().text());
  assert.equal((await oldResponse.json()).legacyCodeOnly,true);
  assert.ok(sentSms[0].MessageText.includes(publicCode));
+ deliveryState=2;
+ const undelivered=await (await statusOf(oldDevice.details)).json();
+ assert.equal(undelivered.deliveryStatus,'failed');
+ assert.equal(undelivered.activationCode,publicCode);
+ deliveryState=1;
  assert.equal(sql.prepare('SELECT day FROM service_activations WHERE serial=?').get(oldDevice.details.serial),undefined);
  assert.ok(!sentSms[1].MessageText.includes('شروع گارانتی'));
  const event=sql.prepare("SELECT data FROM flow_entities WHERE type='phone_activation_event' AND json_extract(data,'$.serial')=?").get(oldDevice.details.serial);
@@ -496,6 +508,12 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(sentSms[0].SendDateTime,null);
  assert.equal((await publicRequest(customerRequest)).status,200);
  assert.equal(sentSms.length,2);
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.codeAcceptedAt','2000-01-01T00:00:00Z') WHERE id=?").run(issuanceId(customerRequest.details.serial));
+ deliveryState=null;
+ const unconfirmedDelivery=await (await statusOf(customerRequest.details)).json();
+ assert.equal(unconfirmedDelivery.deliveryStatus,'unknown');
+ assert.equal(unconfirmedDelivery.activationCode,publicCode);
+ deliveryState=1;
  assert.equal((await changeMode('pilot')).status,200);
  assert.equal((await publicRequest(customerRequest)).status,403);
  assert.equal((await changeMode('off')).status,200);
@@ -547,7 +565,76 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.ok(sql.prepare('SELECT 1 FROM service_activations WHERE serial=?').get(rejected.device.serial));
  console.log('PASS staff warranty SMS: both specialist profiles use the public messages, opt-out suppresses SMS, duplicate request sends once and provider failure preserves activation.');
 
- console.log('PASS public warranty: gate, origin, known device, pilot number, single submission, warranty before SMS, no code in response, retry, two SMS and replay.');
+ const notifier=load('lib/sms-credit.ts');
+ const creditApi=load('app/api/admin/sms-report/route.ts');
+ const creditRequest=()=>creditApi.GET(request('/api/admin/sms-report?view=credit'));
+ assert.equal((await context.run(manager,creditRequest)).status,403);
+ assert.deepEqual(await (await asAdmin(creditRequest)).json(),{credit:250,warningThreshold:100});
+ const office=actor('sms-office-manager'),treasurer=actor('sms-treasurer');
+ const retired=actor('sms-retired'),external=actor('sms-agent',{...perms,salesAgentId:'agent1'});
+ for(const [member,roles] of [[office,['office-manager','treasurer']],[treasurer,['treasurer']],[retired,['treasurer']],[external,['office-manager']]]){
+  put('member-role-assignment:'+member.userId,'member_role_assignment',{memberId:member.userId,bindings:roles.map(profileId=>({profileId}))});
+ }
+ const deskMobile='09121000001',treasurerMobile='09121000002';
+ const contacts=load('lib/member-contact.ts');
+ await contacts.memberContactWrite(db,office.userId,{mobile:deskMobile,contactEmail:''},now).run();
+ await contacts.memberContactWrite(db,treasurer.userId,{mobile:treasurerMobile,contactEmail:''},now).run();
+ sql.prepare("UPDATE app_members SET status='disabled' WHERE id=?").run(retired.userId);
+ const smsAlerts=()=>sql.prepare("SELECT data FROM flow_entities WHERE type='inbox_thread' AND id LIKE 'sms-credit:%' ORDER BY id").all().map(row=>JSON.parse(row.data));
+ const alertSmsStart=sentSms.length;
+ panelCredit=75;
+ await notifier.scanSmsCredit();
+ await notifier.scanSmsCredit();
+ assert.equal(smsAlerts().length,2,'Each active target gets the advance warning only once');
+ assert.deepEqual(smsAlerts().map(alert=>alert.recipientId).sort(),[office.userId,treasurer.userId].sort());
+ assert.ok(smsAlerts().every(alert=>alert.lastMessage.includes('۷۵')));
+ const warningSms=sentSms.slice(alertSmsStart);
+ assert.deepEqual(warningSms.map(sms=>sms.Mobiles[0]).sort(),[deskMobile,treasurerMobile].sort());
+ assert.ok(warningSms.every(({MessageText})=>MessageText==='هشدار نفس‌یار\nماندهٔ پنل پیامک ۷۵ واحد است. لطفاً شارژ کنید.\nلغو11'&&MessageText.length<=70));
+ const afterWarning=sentSms.length;
+ sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:sms-credit-monitor:%'").run();
+ panelCredit=0;
+ await notifier.scanSmsCredit();
+ assert.equal(sentSms.length,afterWarning,'An empty SMS panel is never asked to send the recharge alert');
+ assert.equal(smsAlerts().filter(alert=>alert.lastMessage==='هشدار نفس‌یار\nاعتبار پیامک تمام شد. لطفاً پنل را شارژ کنید.').length,2);
+ sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
+ const fallbackInput={mode:'request',details:{...details,serial:'TEST-OLD-BALANCE',deviceCode:'0000000000'}};
+ smsAccepted=false;providerFailureCode=102;
+ const fallback=await publicRequest(fallbackInput);
+ assert.equal(fallback.status,200,await fallback.clone().text());
+ const fallbackData=await fallback.json();
+ assert.equal(fallbackData.activationCode,'00000');
+ assert.equal(fallbackData.legacyCodeOnly,true);
+ assert.equal(fallbackData.codeStatus,'unconfirmed');
+ assert.equal(sql.prepare('SELECT day FROM service_activations WHERE serial=?').get(fallbackInput.details.serial),undefined);
+ assert.equal(smsAlerts().length,4,'The insufficient-credit warning also goes to both targets without duplicates');
+ const sentBeforeRetry=sentSms.length;
+ assert.deepEqual(await (await publicRequest(fallbackInput)).json(),fallbackData);
+ assert.equal(sentSms.length,sentBeforeRetry);
+ const changedMobile=await publicRequest({mode:'request',details:{...fallbackInput.details,mobile:'09121111111'}});
+ assert.equal(changedMobile.status,409);
+ assert.equal((await changedMobile.json()).activationCode,undefined);
+ providerFailureCode=12;
+ const unrelatedFailure=await publicRequest({mode:'request',details:{...details,serial:'TEST-OLD-PANEL-FAILURE'}});
+ assert.equal((await unrelatedFailure.json()).activationCode,publicCode);
+ assert.equal(smsAlerts().length,4,'Non-credit SMS errors do not send a recharge alert');
+ const unread=load('lib/inbox.ts').unreadDirectMessages;
+ assert.equal((await unread(office.userId)).count,2);
+ assert.equal((await unread(treasurer.userId)).count,2);
+ const fallbackRows=(await history(actors[1],{view:'history',device:fallbackInput.details.serial})).data.rows;
+ assert.equal(fallbackRows[0].smsStatus,'shown');
+ assert.equal(fallbackRows[0].activationCode,undefined);
+ smsAccepted=true;providerFailureCode=0;
+ const grouped=(await history(actors[1],{view:'history',q:oldDevice.details.serial,grouped:'1'})).data.groups;
+ assert.equal(grouped.length,1);
+ assert.deepEqual([grouped[0].count,grouped[0].siteCount,grouped[0].staffCount],[2,1,1]);
+ const attempts=(await history(actors[1],{view:'history',device:oldDevice.details.serial})).data.rows;
+ assert.equal(attempts.length,2);
+ assert.equal(attempts.find(row=>row.channel==='site').smsStatus,'shown');
+ assert.equal(attempts.find(row=>row.channel==='staff').smsStatus,'skipped');
+ console.log('PASS SMS balance and 102 fallback: authenticated credit lookup, both roles alerted, safe same-request replay, grouped device history and per-attempt SMS status.');
+
+ console.log('PASS public warranty: gate, origin, known device, pilot number, single submission, warranty before SMS, normal SMS path, retry, two SMS and replay.');
 
  console.log('PASS activation: 10,000 VB-compatible vectors; normalization, leading zeros, roles, account/origin, fresh permissions, rollback, reset freeze/backup contract, retry audit, isolated history and MCP scopes.');
 })().catch(e=>{console.error(e);process.exit(1)});

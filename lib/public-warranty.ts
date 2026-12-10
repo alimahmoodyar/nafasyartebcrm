@@ -3,6 +3,7 @@ import {env} from 'cloudflare:workers';
 import {generateActivationCode,normalizeActivationInput} from './activation-code';
 import {panelConfig,validLine,warrantyAccess,type PanelConfig} from './sms-panel';
 import {sendWarrantyCodeSms,sendWarrantyWelcomeSms} from './warranty-sms';
+import {readSmsDelivery} from './sms-delivery';
 import {AccessError} from './authorization';
 import {normalizeSerial} from './distribution';
 import {dayAt} from './duties';
@@ -20,7 +21,9 @@ const contactSupport=()=>fail('این دستگاه برای فعال‌سازی 
 
 function ready(config:PanelConfig){
  const {mode,pilotMobile}=warrantyAccess(config);
- return !!config.apiKey&&validLine(config.line)&&(mode==='public'||mode==='pilot'&&/^09\d{9}$/.test(pilotMobile));
+ const configured=!!config.apiKey&&validLine(config.line);
+ const explicitlyEnabled=config.warrantyMode==='public'||config.warrantyMode==='pilot'||settings().PUBLIC_WARRANTY_ACTIVATION==='1';
+ return (configured||explicitlyEnabled)&&(mode==='public'||mode==='pilot'&&/^09\d{9}$/.test(pilotMobile));
 }
 export async function publicWarrantyReady(){
  return ready(await panelConfig());
@@ -64,20 +67,30 @@ async function candidate(serial:string, nationalId:string){
  return {found,device:found.device,row,selected,reservation};
 }
 type SmsStatus='pending'|'sent'|'unconfirmed';
+type DeliveryStatus='pending'|'delivered'|'failed'|'unknown';
+const deliveryTimeoutMs=60000;
+const deliveryCheckIntervalMs=5000;
 type Issuance={
  fingerprint:string;
  activatedDay:string;
  legacyCodeOnly?:true;
  codeStatus:SmsStatus;
  welcomeStatus:SmsStatus;
+ shownOnSite?:true;
+ codeMessageId?:number;
+ codeAcceptedAt?:string;
+ deliveryStatus?:DeliveryStatus;
+ deliveryCheckedAt?:string;
  sendingAt?:string;
 };
-const result=(issuance:Issuance,mobile:string)=>({
+const result=(issuance:Issuance,mobile:string,code?:string)=>({
  activatedDay:issuance.activatedDay,
  ...(issuance.legacyCodeOnly?{legacyCodeOnly:true}:{}),
  mobileLast4:mobile.slice(-4),
  codeStatus:issuance.codeStatus,
  welcomeStatus:issuance.welcomeStatus,
+ ...(issuance.deliveryStatus?{deliveryStatus:issuance.deliveryStatus}:{}),
+ ...(issuance.shownOnSite&&code!==undefined?{activationCode:code}:{}),
 });
 
 async function preparePilotDevice(serial:string,pilotMobile:string){
@@ -102,9 +115,14 @@ async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:strin
  };
  if(issuance.codeStatus!=='sent'){
   try{
-   await sendWarrantyCodeSms(mobile,code,config);
+   issuance.codeMessageId=await sendWarrantyCodeSms(mobile,code,config);
+   issuance.codeAcceptedAt=new Date().toISOString();
+   issuance.deliveryStatus='pending';
    issuance.codeStatus='sent';
-  }catch{issuance.codeStatus='unconfirmed';}
+  }catch{
+   issuance.codeStatus='unconfirmed';
+   issuance.shownOnSite=true;
+  }
   await update();
  }
  if(issuance.codeStatus==='sent'&&issuance.welcomeStatus!=='sent'){
@@ -115,15 +133,16 @@ async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:strin
  }
  delete issuance.sendingAt;
  await update();
- return result(issuance,mobile);
+ return result(issuance,mobile,code);
 }
 
-export async function requestPublicWarranty(raw:unknown,client:string){
+export async function requestPublicWarranty(raw:unknown,client:string,statusOnly=false){
  const config=await panelConfig();
  if(!ready(config))fail('ارسال پیامک فعال‌سازی فعلاً در دسترس نیست.',503);
  const {pilotMobile}=warrantyAccess(config);
  const details=input(raw,pilotMobile),{serial,customer,deviceCode}=details,mobile=customer.mobile;
- await rate('client',client,10,600000);
+ if(statusOnly)await rate('delivery',client+':'+serial,30,120000);
+ else await rate('client',client,10,600000);
  const db=storage();
  const id=issuanceType+':'+await hash(serial);
  const fingerprint=await hash(JSON.stringify(details));
@@ -135,9 +154,43 @@ export async function requestPublicWarranty(raw:unknown,client:string){
   await rate('send','global',80,3600000);
  };
  const existing=await findIssuance();
+ if(statusOnly){
+  if(!existing)return contactSupport();
+  const saved=JSON.parse(existing.data) as Issuance;
+  if(saved.fingerprint!==fingerprint)return contactSupport();
+  const code=()=>saved.shownOnSite?generateActivationCode(deviceCode):undefined;
+  if(saved.shownOnSite||saved.deliveryStatus==='delivered')return result(saved,mobile,code());
+  const save=(value:Issuance,revision:number)=>db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision")
+   .bind(JSON.stringify(value),new Date().toISOString(),id,issuanceType,revision).first<{revision:number}>();
+  const now=Date.now();
+  if(saved.sendingAt){
+   if(now-Date.parse(saved.sendingAt)<120000)return result(saved,mobile);
+   delete saved.sendingAt;
+   saved.shownOnSite=true;saved.deliveryStatus='unknown';
+   if(await save(saved,existing.revision))return result(saved,mobile,code());
+  }else if(saved.deliveryStatus==='pending'&&saved.codeMessageId&&saved.codeAcceptedAt){
+   if(saved.deliveryCheckedAt&&now-Date.parse(saved.deliveryCheckedAt)<deliveryCheckIntervalMs)return result(saved,mobile);
+   saved.deliveryCheckedAt=new Date(now).toISOString();
+   const claim=await save(saved,existing.revision);
+   if(claim){
+    const state=await readSmsDelivery(saved.codeMessageId,config.apiKey,4000).catch(()=>null);
+    if(state===1)saved.deliveryStatus='delivered';
+    else if(state!==null&&[2,4,6,7].includes(state))saved.deliveryStatus='failed';
+    else if(Date.now()-Date.parse(saved.codeAcceptedAt)>=deliveryTimeoutMs)saved.deliveryStatus='unknown';
+    if(saved.deliveryStatus==='pending')return result(saved,mobile);
+    if(saved.deliveryStatus!=='delivered')saved.shownOnSite=true;
+    if(await save(saved,claim.revision))return result(saved,mobile,code());
+   }
+  }else return result(saved,mobile);
+  const latest=await findIssuance();
+  if(!latest)return contactSupport();
+  const snapshot=JSON.parse(latest.data) as Issuance;
+  return result(snapshot,mobile,snapshot.shownOnSite?generateActivationCode(deviceCode):undefined);
+ }
  if(existing){
   const saved=JSON.parse(existing.data) as Issuance;
   if(saved.fingerprint!==fingerprint)return contactSupport();
+  if(saved.shownOnSite)return result(saved,mobile,generateActivationCode(deviceCode));
   if(saved.codeStatus==='sent'&&saved.welcomeStatus==='sent')return result(saved,mobile);
   if(saved.sendingAt&&Date.now()-Date.parse(saved.sendingAt)<120000)
    return result({...saved,codeStatus:saved.codeStatus==='sent'?'sent':'pending'},mobile);
@@ -184,7 +237,7 @@ export async function requestPublicWarranty(raw:unknown,client:string){
   if(!winner)throw error;
   const saved=JSON.parse(winner.data) as Issuance;
   if(saved.fingerprint!==fingerprint)return contactSupport();
-  return result(saved,mobile);
+  return result(saved,mobile,code);
  }
  return sendIssuance(id,issuance,mobile,code,config);
 }

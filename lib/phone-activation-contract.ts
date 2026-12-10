@@ -67,7 +67,16 @@ export type PhoneActivationHistoryRow={
  customer:Partial<PhoneActivationCustomer>;
  actor?:string;
  channel?:'site'|'staff';
+ smsStatus?:'sent'|'pending'|'unconfirmed'|'shown'|'skipped'|'delivered';
  legacy?:LegacyActivation;
+};
+export type PhoneActivationHistoryGroup={
+ key:string;
+ latest:PhoneActivationHistoryRow;
+ count:number;
+ siteCount:number;
+ staffCount:number;
+ legacyCount:number;
 };
 export type PhoneActivationSms={code:'pending'|'sent'|'unconfirmed';welcome:'pending'|'sent'|'unconfirmed'|'skipped'};
 export type PhoneActivationResult = {
