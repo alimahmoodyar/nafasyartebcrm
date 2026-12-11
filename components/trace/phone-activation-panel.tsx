@@ -202,9 +202,12 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
 
     <label className="field phone-activation-purpose">نوع درخواست
      <select value={purpose} onChange={event=>{
-      resetLookup();setPurpose(event.target.value as PhoneActivationPurpose);
+      const next=event.target.value;
+      if(next==='group'){onGroup();return;}
+      resetLookup();setPurpose(next as PhoneActivationPurpose);
      }}>
       <option value="activate">فعال‌سازی دستگاه</option>
+      <option value="group">فعال‌سازی گروهی</option>
       <option value="board">تعویض برد الکترونیکی</option>
       <option value="legacy-correction">اصلاح سامانه قدیم</option>
      </select>

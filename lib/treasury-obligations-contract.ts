@@ -4,6 +4,17 @@ import {solarMonthDays,solarParts,solarToIso} from './persian-date';
 export const obligationTypes=['treasury_subscription','treasury_property','treasury_bill','treasury_rent'];
 export const obligationCenters={office:'اداری',production:'تولید',warehouse:'انبار'} as const;
 export const utilityKinds={electricity:'برق',water:'آب',gas:'گاز',phone:'تلفن',internet:'اینترنت',other:'سایر قبوض'} as const;
+export function rentMatchesFilters(rental:{propertyId:string;state:string;from:string;to:string},filters:{propertyId:string;state:string;from:string;to:string}){
+ return (!filters.propertyId||rental.propertyId===filters.propertyId)&&(!filters.state||rental.state===filters.state)&&
+  (!filters.from||rental.to>=filters.from)&&(!filters.to||rental.from<=filters.to);
+}
+export function premisesId(id:string){return id&&!id.startsWith('premises:')?'premises:'+id:id;}
+export function isSelectablePremises(record:any){
+ return record.type==='treasury_property'&&record.data.registry===1&&record.data.kind!=='group'&&record.data.state==='active';
+}
+export function billSubscriptionTitle(kind:string,caption:string){
+ return caption&&Object.hasOwn(utilityKinds,kind)?utilityKinds[kind as keyof typeof utilityKinds]+' '+caption:'';
+}
 export const obligationLabels={bill:'قبض',rent:'اجاره',rent_deposit:'ودیعه اجاره',rent_refund:'استرداد ودیعه اجاره',
  guarantee_fee:'کارمزد ضمانت‌نامه',guarantee_deposit:'سپرده ضمانت‌نامه',guarantee_refund:'استرداد سپرده ضمانت‌نامه',guarantee_claim:'وصول مطالبه ضمانت‌نامه'} as const;
 type ObligationKind=keyof typeof obligationLabels;

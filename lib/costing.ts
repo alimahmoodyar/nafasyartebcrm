@@ -1,3 +1,4 @@
+import {routinePeriodCosting} from './routine-period-costing';
 import {financialAccess} from './financial-access';
 // Costing is a read model over posted stock movements. All money uses micro-rials.
 export const MICRO=BigInt(1000000);
@@ -81,6 +82,18 @@ export function calculateCosts(src:any,derived=false):any{
 }
 export function periodCosts(result:any,entities:any[],period:any){
  const {start,end}=period;const inPeriod=(at:string)=>{const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));return day>=start&&day<=end;};
+ if(period.basis==='routine'){
+  const routine=routinePeriodCosting(entities,period,moneyMicro(period.fixedOverhead));
+  const blockers:string[]=[];
+  if(!period.methodConfirmed)blockers.push('تأیید مبنای تخصیص با حسابداری لازم است.');
+  if(routine.rows.some(row=>!row.closed||(row.provisional&&!row.reviewJob)))blockers.push('کار باز یا کارسنجی ناقص در دوره وجود دارد.');
+  return {start,end,basis:'routine',devices:[],minutes:routine.earnedSeconds/60,blockers,complete:!blockers.length&&routine.rows.length>0,
+   routine:{...routine,absorbedFixed:moneyText(routine.absorbedFixed),unabsorbedFixed:moneyText(routine.unabsorbedFixed),
+    rows:routine.rows.map(row=>({...row,absorbedFixed:moneyText(row.absorbedFixed)}))},
+   unabsorbedFixed:moneyText(routine.unabsorbedFixed),nonproduction:period.nonproduction||'0',
+   unassigned:result.unassigned.filter((line:any)=>inPeriod(line.at)),
+   note:'گزارش مدیریتی؛ سهم محاسبه‌شدهٔ سربار به بهای مصوب بچ یا اسناد حسابداری اضافه نمی‌شود.'};
+ }
  const labor=entities.filter((e:any)=>e.type==='cost_time'&&e.data.day>=start&&e.data.day<=end);
  const selected=result.devices.filter((d:any)=>d.lines.some((l:any)=>inPeriod(l.at))||labor.some((l:any)=>l.data.deviceId===d.id));
  const blockers:string[]=[];if(!period.methodConfirmed)blockers.push('تطبیق روش میانگین موزون متحرک با حسابداری تأیید نشده است.');

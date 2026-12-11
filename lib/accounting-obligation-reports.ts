@@ -55,7 +55,7 @@ export async function obligationExpenseReport(u:Session,q:URLSearchParams){
    category:{key:expenseKind==='bill'?'bill:'+(utility||''):expenseKind,label:category},
    center:{key:d.costCenter||'',label:center||'مرکز نامشخص'},
    party:{key:p.partyId||party,label:party||'طرف حساب نامشخص'},
-   location:{key:d.property||location,label:location||'محل نامشخص'},
+   location:{key:d.property||d.location||location,label:location||'محل نامشخص'},
    month:{key:year+'-'+month,label:formatMonth(row.reportDay)},
   };
   const chosen=[dimensions[group as Group],...(second?[dimensions[second as Group]]:[])];

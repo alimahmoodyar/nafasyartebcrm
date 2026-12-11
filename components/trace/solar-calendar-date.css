@@ -1,0 +1,11 @@
+.solar-picker{min-inline-size:0}
+.solar-picker-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.solar-picker-calendar{max-inline-size:320px;padding:8px;border:1px solid var(--border);border-radius:8px;margin-block-start:6px}
+.solar-picker-nav{display:grid;grid-template-columns:auto minmax(0,1.3fr) minmax(0,1fr) auto;gap:4px;align-items:center}
+.solar-picker-nav .btn{min-inline-size:0;padding:5px}
+.solar-picker-nav select{min-inline-size:0;width:100%;padding-inline:3px}
+.solar-picker-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;margin-block-start:8px}
+.solar-picker-days abbr{text-decoration:none}
+.solar-picker-days button{min-block-size:36px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:inherit;font:inherit}
+.solar-picker-days button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground)}
+.solar-picker-days button[aria-current=date]{border-color:currentColor}

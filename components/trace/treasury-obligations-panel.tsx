@@ -3,11 +3,11 @@ import {useEffect,useState} from 'react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {dailyFormFetch} from '@/lib/daily-form-request';
 import {formatDate,latinDigits,localDay} from '@/lib/persian-date';
-import {obligationCenters,obligationLabels,utilityKinds} from '@/lib/treasury-obligations-contract';
+import {billSubscriptionTitle,isSelectablePremises,obligationCenters,obligationLabels,premisesId,rentMatchesFilters,utilityKinds} from '@/lib/treasury-obligations-contract';
 import {TreasurySmsAccounting} from './treasury-sms-accounting';
 import {GuaranteesPanel} from './guarantees-panel';
 import {NumberInput} from './number-input';
-import {SolarDate} from './solar-date';
+import {SolarCalendarDate} from './solar-calendar-date';
 
 const sections={agenda:'سررسیدها',bills:'قبوض',rents:'اجاره‌ها',loans:'تسهیلات بانکی',guarantees:'ضمانت‌نامه‌ها',sms:'اعتبار پیامک'} as const;
 const forms:Record<string,string>={obligation_subscription:'تعریف اشتراک قبض',obligation_bill:'ثبت قبض دوره',bill_record_payment:'ثبت پرداخت انجام‌شده',
@@ -17,6 +17,7 @@ const states:Record<string,string>={draft:'پیش‌نویس',review:'در ان�
  ceo_review:'در انتظار مجوز مدیرعامل',partial:'اجرای جزئی',paid:'تسویه‌شده',terminated:'خاتمه‌یافته',
  closed:'بسته',rejected:'ردشده',cancelled:'متوقف'};
 const cash=(value:string,currency='IRR')=>Number(value).toLocaleString('fa-IR',{maximumFractionDigits:6})+' '+(currency==='IRR'?'ریال':currency);
+const emptyRentFilters={propertyId:'',state:'',from:'',to:''};
 type Choice={id:string;title:string};
 
 function MasterPicker({kind,label,value,caption,onPick,required=true}:{kind:'party'|'contract';label:string;value:string;
@@ -44,26 +45,41 @@ function MasterPicker({kind,label,value,caption,onPick,required=true}:{kind:'par
  </>;
 }
 
-export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenRequest,onOpenLoan,onLoans}:{workspace:any;targetId:string;
+export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenRequest,onOpenLoan,onLoans,showHeading=true,initialSection='agenda'}:{showHeading?:boolean;initialSection?:'agenda'|'bills';workspace:any;targetId:string;
  refresh:()=>Promise<void>;onOpenRequest:(id:string)=>void;onOpenLoan:(id:string)=>void;onLoans:()=>void}){
  const {records,items,guarantees,allowGuarantees,statuses}=workspace.obligations;
- const [section,setSection]=useState<keyof typeof sections>('agenda'),[selected,setSelected]=useState(targetId),[query,setQuery]=useState('');
+ const [section,setSection]=useState<keyof typeof sections>(initialSection),[selected,setSelected]=useState(targetId),[query,setQuery]=useState('');
  const [mode,setMode]=useState(''),[form,setForm]=useState<any>({}),[working,setWorking]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState('');
  const [includeSettled,setIncludeSettled]=useState(false),[guaranteeId,setGuaranteeId]=useState('');
+ const [rentFilters,setRentFilters]=useState(emptyRentFilters);
  const today=localDay(),canWrite=workspace.roles.treasury,manage=workspace.roles.manager;
  const subscriptions=records.filter((r:any)=>r.type==='treasury_subscription');
- const properties=records.filter((r:any)=>r.type==='treasury_property');
+ const chosenSubscription=subscriptions.find((r:any)=>r.id===form.subscriptionId);
+ const premises=records.filter(isSelectablePremises);
+ const properties=premises.filter((r:any)=>r.data.ownership==='leased');
+ const eligibleSubscriptions=subscriptions.filter((r:any)=>premises.some((site:any)=>site.id===premisesId(r.data.locationId)));
+ const chosenSite=premises.find((r:any)=>r.id===form.locationId);
+ const rentPlaces=Object.fromEntries(records.filter((r:any)=>r.type==='treasury_rent'&&r.data.propertyId)
+  .map((r:any)=>[String(r.data.propertyId),String(r.data.location||r.data.title)])) as Record<string,string>;
  const record=records.find((r:any)=>r.id===selected);
  useEffect(()=>{
   const r=records.find((r:any)=>r.id===targetId);
   if(!r)return;
   setSelected(targetId);setSection(['treasury_rent','treasury_property'].includes(r.type)?'rents':'bills');
  },[targetId]);
- const search=(...values:any[])=>values.join(' ').toLowerCase().includes(query.trim().toLowerCase());
+ const usage=(r:any)=>r?.data.usageLabel||obligationCenters[r?.data.center as keyof typeof obligationCenters];
+ const search=(...values:any[])=>latinDigits(values.join(' ')).toLowerCase().includes(latinDigits(query.trim()).toLowerCase());
+ const invalidRentRange=!!(rentFilters.from&&rentFilters.to&&rentFilters.from>rentFilters.to);
+ const visibleRecords=records.filter((r:any)=>{
+  if(!search(r.data.title,r.data.party,r.data.number,r.data.reference,r.data.location,usage(r)))return false;
+  if(section==='bills')return ['treasury_subscription','treasury_bill'].includes(r.type);
+  if(r.type!=='treasury_rent'||invalidRentRange)return false;
+  return rentMatchesFilters(r.data,rentFilters);
+ });
  const begin=(mode:string,r?:any,extra:any={})=>{
   setError('');setSaved('');setMode(mode);
   setForm({id:crypto.randomUUID(),entityId:r?.id,revision:r?.revision||0,notice:'7',center:'office',
-   deposit:'0',...(r?.data||{}),...extra,notes:''});
+   deposit:'0',...(r?.data||{}),...(mode==='obligation_subscription'&&r?.data.locationId?{locationId:premisesId(r.data.locationId)}:{}),...extra,notes:''});
  };
  const change=(key:string,value:any)=>setForm((f:any)=>({...f,[key]:value}));
  async function save(){
@@ -92,7 +108,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const select=(key:string,label:string,options:Record<string,string>)=><label className="field" key={key}>{label}<select required
   value={form[key]||''} onChange={e=>change(key,e.target.value)}><option value="">انتخاب کنید</option>
   {Object.entries(options).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>;
- const date=(key:string,label:string)=><SolarDate key={key} label={label} value={form[key]||''} onChange={value=>change(key,value)}/>;
+ const date=(key:string,label:string,required=true)=><SolarCalendarDate key={key} label={label} required={required} value={form[key]||''} onChange={value=>change(key,value)}/>;
  const button=(mode:string,r?:any,extra?:any)=><button type="button" className="btn" disabled={working} onClick={()=>begin(mode,r,extra)}>{forms[mode]}</button>;
  const caseFiles=workspace.files.filter((file:any)=>file.caseId===record?.id);
  const caseItems=items.filter((item:any)=>item.caseId===record?.id);
@@ -146,14 +162,27 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const [agendaLimit,setAgendaLimit]=useState(24);
  const editor=['obligation_subscription','obligation_property','obligation_bill','obligation_rent'].includes(mode);
  return <section aria-label="تعهدات مالی و سررسیدها">
-  <h3>تعهدات مالی و سررسیدها</h3>
+  {showHeading&&<h3>تعهدات مالی و سررسیدها</h3>}
   <nav aria-label="ابزارهای تعهدات" style={{display:'flex',gap:8,flexWrap:'wrap',marginBlock:12}}>
    {(Object.keys(sections) as (keyof typeof sections)[]).filter(key=>key!=='guarantees'||allowGuarantees).map(key=>
     <button type="button" key={key} className={'btn '+(key===section?'primary':'')} aria-pressed={key===section}
      onClick={()=>{setQuery('');setSelected('');setSection(key);if(key==='loans')onLoans();}}>{sections[key]}</button>)}
   </nav>
   {saved&&<p role="status">{saved}</p>}{error&&!mode&&<p className="error" role="alert">{error}</p>}
-  {section!=='sms'&&<label className="field">جست‌وجوی تعهد<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setAgendaLimit(24);}}/></label>}
+  {section!=='sms'&&<label className="field">{section==='rents'?'جست‌وجوی ملک، موجر یا شماره قرارداد':'جست‌وجوی تعهد'}<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setAgendaLimit(24);}}/></label>}
+  {section==='rents'&&<details>
+   <summary>جست‌وجوی پیشرفتهٔ اجاره</summary>
+   <div className="grid">
+    <label className="field">ملک<select value={rentFilters.propertyId} onChange={event=>setRentFilters({...rentFilters,propertyId:event.target.value})}>
+     <option value="">همه</option>{Object.entries(rentPlaces).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+    <label className="field">وضعیت<select value={rentFilters.state} onChange={event=>setRentFilters({...rentFilters,state:event.target.value})}>
+     <option value="">همه</option>{['draft','review','active'].map(id=><option key={id} value={id}>{states[id]}</option>)}</select></label>
+    <SolarCalendarDate label="از تاریخ" required={false} value={rentFilters.from} onChange={from=>setRentFilters({...rentFilters,from})}/>
+    <SolarCalendarDate label="تا تاریخ" required={false} value={rentFilters.to} onChange={to=>setRentFilters({...rentFilters,to})}/>
+   </div>
+   <button className="btn" type="button" onClick={()=>{setRentFilters(emptyRentFilters);setQuery('');}}>پاک کردن فیلترها</button>
+  </details>}
+  {section==='rents'&&invalidRentRange&&<p className="error" role="alert">تاریخ شروع جست‌وجو باید قبل از پایان یا برابر آن باشد.</p>}
   {section==='sms'&&<TreasurySmsAccounting/>}
  {section==='agenda'&&<>
    <label><input type="checkbox" checked={includeSettled} onChange={e=>setIncludeSettled(e.target.checked)}/> نمایش سررسیدهای تسویه‌شده</label>
@@ -163,18 +192,20 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
   </>}
   {['bills','rents'].includes(section)&&<>
    {canWrite&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-    {section==='bills'?<>{button('obligation_subscription')}{subscriptions.length>0&&button('obligation_bill')}</>:<>{button('obligation_property')}{properties.length>0&&button('obligation_rent')}</>}
+    {section==='bills'?<>{premises.length>0&&button('obligation_subscription')}{eligibleSubscriptions.length>0&&button('obligation_bill')}</>:<>{properties.length>0&&button('obligation_rent')}</>}
    </div>}
-   {section==='bills'&&!subscriptions.length&&<p>برای ثبت اولین قبض، اشتراک را تعریف کنید.</p>}
-   {section==='rents'&&!properties.length&&<p>برای ثبت اولین اجاره، ملک و مرکز هزینه‌اش را تعریف کنید.</p>}
-   <div className="grid">{records.filter((r:any)=>(section==='rents'?['treasury_rent','treasury_property'].includes(r.type):['treasury_subscription','treasury_bill'].includes(r.type))&&
-    search(r.data.title,r.data.party,r.data.number,r.data.reference)).map((r:any)=>
+   {section==='bills'&&premises.length>0&&!eligibleSubscriptions.length&&<p>برای ثبت قبض، اشتراک را به یکی از محل‌های فعال وصل کنید.</p>}
+   {section==='bills'&&!premises.length&&<p>اموال‌دار می‌تواند محل مصرف را در شناسنامهٔ محل‌ها ثبت کند.</p>}
+   {section==='rents'&&!properties.length&&<p>اموال‌دار باید وضعیت ملک را در شناسنامهٔ محل‌ها «اجاره‌ای» ثبت کند.</p>}
+   {section==='rents'&&!invalidRentRange&&!visibleRecords.length&&<p>قرارداد اجاره‌ای با این شرایط پیدا نشد.</p>}
+   <div className="grid">{visibleRecords.map((r:any)=>
     <article key={r.id} className="card"><strong>{r.data.title}</strong><p>{r.data.party} · {r.type==='treasury_bill'?formatDate(r.data.from)+' تا '+formatDate(r.data.to):r.data.reference||r.data.number} · {states[r.data.state]}</p>
      <button type="button" className="btn" aria-expanded={r.id===selected} onClick={()=>setSelected(r.id)}>مشاهدهٔ پرونده</button></article>)}</div>
-   {record&&<section className="card" aria-label="جزئیات پرونده">
+   {record&&(section!=='rents'||visibleRecords.includes(record))&&<section className="card" aria-label="جزئیات پرونده">
     <h4>{record.data.title}</h4>
-    <p>{record.data.party} · {record.data.location} · {obligationCenters[record.data.center as keyof typeof obligationCenters]}</p>
+    <p>{[record.data.party,record.data.location,usage(record)].filter(Boolean).join(' · ')}</p>
     {record.data.from&&<p>{formatDate(record.data.from)} تا {formatDate(record.data.to)} · {cash(record.data.amount)}</p>}
+    {record.type==='treasury_rent'&&record.data.reference&&<p>شماره قرارداد {record.data.reference}</p>}
     {record.type==='treasury_bill'&&record.data.paymentId&&<p>شناسه پرداخت {record.data.paymentId}</p>}
     {canWrite&&record.type==='treasury_subscription'&&button('obligation_subscription',record)}
     {canWrite&&record.type==='treasury_property'&&button('obligation_property',record)}
@@ -218,30 +249,37 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       </select>
      </label>}
 
-     {editor&&mode!=='obligation_bill'&&input('title','عنوان')}
+     {editor&&!['obligation_bill','obligation_subscription'].includes(mode)&&input('title','عنوان')}
      {mode==='obligation_subscription'&&<>
-      {input('number','شماره اشتراک')}{select('utilityKind','نوع قبض',utilityKinds)}
+      {select('utilityKind','نوع قبض',utilityKinds)}
+      {select('locationId','محل مصرف',Object.fromEntries(premises.map((site:any)=>[site.id,site.data.location||site.data.title])))}
+      {chosenSite&&<p role="status">{billSubscriptionTitle(form.utilityKind,chosenSite.data.caption||chosenSite.data.title)}</p>}
+      {input('number','شماره اشتراک (اختیاری)',false)}
+      <details><summary>تنظیمات درخواست پرداخت</summary>{input('destination','شبا یا مرجع پرداخت',false)}</details>
      </>}
      {mode==='obligation_bill'&&<>
-      {select('subscriptionId','اشتراک',Object.fromEntries(subscriptions.map((r:any)=>[r.id,r.data.title+' · '+r.data.number])))}
+      {select('subscriptionId','اشتراک',Object.fromEntries(subscriptions.filter((r:any)=>eligibleSubscriptions.includes(r)||r.id===form.subscriptionId).map((r:any)=>[r.id,[r.data.title,r.data.number].filter(Boolean).join(' · ')])))}
+      {chosenSubscription&&<p>{[chosenSubscription.data.location,usage(chosenSubscription)].filter(Boolean).join(' · ')}</p>}
+      {input('reference','مرجع مستند',false)}
       <details><summary>شناسه‌های قبض برای استعلام و پرداخت</summary>{input('statementId','شناسه قبض یا شماره صورت‌حساب',false)}{input('paymentId','شناسه پرداخت',false)}</details>
      </>}
      {mode==='obligation_property'&&<>{input('location','نشانی یا محل ملک')}{select('center','مرکز هزینه',obligationCenters)}</>}
      {mode==='obligation_rent'&&<>
-      {select('propertyId','ملک و مرکز هزینه',Object.fromEntries(properties.map((r:any)=>[r.id,r.data.title+' · '+obligationCenters[r.data.center as keyof typeof obligationCenters]])))}
+      {select('propertyId','ملک اجاره‌ای',Object.fromEntries(records.filter((r:any)=>properties.includes(r)||r.type==='treasury_property'&&r.id===form.propertyId).map((r:any)=>[r.id,r.data.location||r.data.title])))}
       <MasterPicker kind="contract" label="قرارداد موجود" value={form.contractId} caption={form.contractTitle||form.reference} required={false}
        onPick={choice=>setForm((f:any)=>({...f,contractId:choice?.id||'',contractTitle:choice?.title||''}))}/>
-      {!form.contractId&&input('reference','شماره قرارداد')}
+      {!form.contractId&&input('reference','شماره قرارداد (اختیاری)',false)}
      </>}
-     {['obligation_subscription','obligation_rent'].includes(mode)&&<>
-      <MasterPicker kind="party" label={mode==='obligation_rent'?'موجر':'ارائه‌دهنده خدمت'} value={form.partyId} caption={form.party}
+     {mode==='obligation_rent'&&<>
+      <MasterPicker kind="party" label="موجر" value={form.partyId} caption={form.party}
        onPick={choice=>setForm((f:any)=>({...f,partyId:choice?.id||'',party:choice?.title||''}))}/>
-      {input('destination','شبا یا مرجع پرداخت')}{mode==='obligation_subscription'&&<>{input('location','محل مصرف')}{select('center','مرکز هزینه',obligationCenters)}</>}
+      {input('destination','شبا یا مرجع پرداخت')}
      </>}
      {['obligation_bill','obligation_rent'].includes(mode)&&<>
       {input('amount',mode==='obligation_rent'?'اجاره ماهانه (ریال)':'مبلغ قبض (ریال)')}
-      {date('from','شروع دوره')}{date('to','پایان دوره')}{date('due',mode==='obligation_rent'?'اولین سررسید':'سررسید پرداخت')}
-      {mode==='obligation_bill'?<details><summary>یادآوری اختیاری</summary>{input('notice','چند روز پیش از سررسید',false)}</details>:input('notice','یادآوری چند روز پیش از سررسید')}
+      {date('from','شروع دوره')}{date('to','پایان دوره')}
+      {mode==='obligation_bill'?<details><summary>سررسید و یادآوری</summary>{date('due','سررسید پرداخت',false)}{input('notice','چند روز پیش از سررسید',false)}</details>:<>
+       {date('due','اولین سررسید')}{input('notice','یادآوری چند روز پیش از سررسید')}</>}
      </>}
      {mode==='obligation_rent'&&<>
       {input('deposit','ودیعه (ریال)',false)}

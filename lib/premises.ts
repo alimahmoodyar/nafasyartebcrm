@@ -1,0 +1,83 @@
+import {AccessError} from './authorization';
+import {isIsoDay,latinDigits,localDay,solarParts} from './persian-date';
+import type {Session} from './permissions';
+import {assetActor,assetMemberGuard,assetMembers} from './assets';
+import {storage} from './storage';
+import {premisesOwnership,premisesUses} from './premises-contract';
+
+const fail=(message:string,status=400):never=>{throw new AccessError(message,status);};
+const clean=(value:unknown,max=200)=>typeof value==='string'&&value.length<=max?value.trim():fail('اطلاعات متنی معتبر وارد کنید.');
+function area(value:unknown,label:string){
+ const amount=latinDigits(clean(value??'',24)).replace('٫','.');
+ if(amount&&!/^\d{1,9}(\.\d{1,2})?$/.test(amount))fail(label+' باید عدد غیرمنفی با حداکثر دو رقم اعشار باشد.');
+ return amount;
+}
+
+export async function premisesAccess(user:Session){
+ const members=await assetMembers();
+ const actor=await assetActor(user,members);
+ if(!actor.custodian||user.profileReview&&user.profileReview.id!=='custodian')
+  fail('دسترسی اموال‌دار لازم است.',403);
+ return members;
+}
+
+export async function readPremises(user:Session){
+ await premisesAccess(user);
+ const db=storage();
+ const [records,documents]=await Promise.all([
+  db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='treasury_property' AND json_extract(data,'$.registry')=1 ORDER BY json_extract(data,'$.title'),id").all(),
+  db.prepare("SELECT id,json_extract(data,'$.placeId') AS placeId,json_extract(data,'$.filename') AS filename FROM flow_entities WHERE type='premises_document' ORDER BY created,id").all<{id:string;placeId:string;filename:string}>(),
+ ]);
+ const byPlace=new Map<string,{id:string;filename:string}[]>();
+ for(const {id,placeId,filename} of documents.results){
+  const files=byPlace.get(placeId)||[];
+  files.push({id,filename});
+  byPlace.set(placeId,files);
+ }
+ return records.results.map((row:any)=>({...row,data:JSON.parse(row.data),documents:byPlace.get(row.id)||[]}));
+}
+
+export async function savePremises(user:Session,input:any){
+ const members=await premisesAccess(user),db=storage();
+ const title=clean(input.title),address=clean(input.address||'',500),day=localDay();
+ const requestedUses=input.usages??[input.usage];
+ if(!Array.isArray(requestedUses)||!requestedUses.length||requestedUses.length>Object.keys(premisesUses).length||
+  requestedUses.some(usage=>typeof usage!=='string'||!Object.hasOwn(premisesUses,usage)))fail('حداقل یک کاربری معتبر انتخاب کنید.');
+ const usages=[...new Set<string>(requestedUses)];
+ if(!title||!address||!Object.hasOwn(premisesOwnership,input.ownership)||
+  !['active','inactive'].includes(input.state)||!isIsoDay(day))fail('عنوان، نشانی، کاربرد و وضعیت محل را تکمیل کنید.');
+ const id=input.id?clean(input.id):'premises:'+crypto.randomUUID();
+ const rows=(await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='treasury_property' AND json_extract(data,'$.registry')=1").all()).results
+  .map((row:any)=>({...row,data:JSON.parse(row.data)}));
+ const old=rows.find(row=>row.id===id),parentId=old?.data.parentId||'';
+ if(input.id&&(!old||input.revision!==old.revision))fail('اطلاعات محل تغییر کرده است. صفحه را تازه کنید.',409);
+ if(input.state==='inactive'&&rows.some(row=>row.data.parentId===id&&row.data.state==='active'))
+  fail('ابتدا وضعیت واحدهای زیرمجموعه را مشخص کنید.',409);
+ if(old?.data.effectiveDay&&day<old.data.effectiveDay)fail('تاریخ اثر قبل از آخرین تغییر است.');
+ const leased=input.ownership==='leased';
+ const deed=clean((leased?undefined:input.deed)??old?.data.deed??'',100);
+ const constructionYear=latinDigits(clean((leased?undefined:input.constructionYear)??old?.data.constructionYear??'',4));
+ if(!leased&&constructionYear&&(!/^\d{4}$/.test(constructionYear)||Number(constructionYear)<1000||Number(constructionYear)>solarParts(day).year))
+  fail('سال ساخت شمسی معتبر وارد کنید.');
+ const acquisitionDay=clean((leased?undefined:input.acquisitionDay)??old?.data.acquisitionDay??'',10);
+ if(!leased&&acquisitionDay&&(!isIsoDay(acquisitionDay)||acquisitionDay>day))fail('تاریخ تملک معتبر وارد کنید.');
+ const landArea=area(input.landArea??old?.data.landArea,'مساحت زمین');
+ const buildingArea=area(input.buildingArea??old?.data.buildingArea,'زیربنا');
+ const location=old?.data.title===title&&old.data.location?old.data.location:title;
+ const data={...old?.data,registry:1,title,caption:title,parentId,address,usages,ownership:input.ownership,
+  kind:old?.data.kind||'site',state:input.state,effectiveDay:day,location,deed,constructionYear,acquisitionDay,landArea,buildingArea};
+ const now=new Date().toISOString(),op=crypto.randomUUID();
+ await db.batch([
+  db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) SELECT ?,'premises',?,?,?,CASE WHEN "+
+   "(SELECT COUNT(*) FROM flow_entities WHERE type='treasury_property' AND json_extract(data,'$.registry')=1)=?"+
+   " AND (SELECT COALESCE(SUM(revision),0) FROM flow_entities WHERE type='treasury_property' AND json_extract(data,'$.registry')=1)=?"+
+   " AND NOT EXISTS(SELECT 1 FROM flow_entities WHERE id<>? AND type='treasury_property' AND json_extract(data,'$.registry')=1"+
+   " AND COALESCE(json_extract(data,'$.parentId'),'')=? AND json_extract(data,'$.title')=?) THEN 1 ELSE 0 END")
+   .bind(op,JSON.stringify({id,day}),user.userId,now,rows.length,rows.reduce((sum,row)=>sum+row.revision,0),id,parentId,title),
+  assetMemberGuard(db,op,members),
+  old?db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=?").bind(JSON.stringify(data),now,id):
+   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'treasury_property',?,1,?,?)").bind(id,JSON.stringify(data),now,now),
+  db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'premises',?,?)").bind(op,user.userId,id,JSON.stringify(data),now),
+ ]);
+ return {id};
+}

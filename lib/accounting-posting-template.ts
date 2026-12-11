@@ -4,6 +4,10 @@ const expenseKinds=['bill','rent','rent_deposit','rent_refund'];
 const systemObligationTemplate='treasury-bill-rent-v1';
 export const missingPostingRule='قاعده فعال برای این رویداد تعریف نشده است.';
 
+export function standardAccountDetails(code:string,detail?:string){
+ return detailSlots.map(i=>({kind:i===0?detail||null:null,required:i===0&&!!detail&&!['1204','2401'].includes(code)}));
+}
+
 function usesSystemObligationTemplate(kind:string,expenseKind:unknown){
  return kind==='obligation_accrual'&&(expenseKind==='bill'||expenseKind==='rent')||
   kind==='obligation_payment'&&typeof expenseKind==='string'&&expenseKinds.includes(expenseKind);
@@ -20,7 +24,7 @@ export function standardChartInserts(db:D1Database,accounts:{code:string}[],temp
    (id,code,title,parent_id,level,classification,details,active,revision)
    SELECT ?,?,?,id,?,?,?,1,1 FROM accounting_accounts WHERE code=? AND classification=? AND level=?
    ON CONFLICT(code) DO NOTHING`).bind('account:'+code,code,title,level,classification,
-   JSON.stringify(detailSlots.map(i=>({kind:i===0?detail||null:null,required:i===0&&!!detail}))),
+   JSON.stringify(standardAccountDetails(code,detail)),
    parent,classification,level==='general'?'group':'general'));
 }
 

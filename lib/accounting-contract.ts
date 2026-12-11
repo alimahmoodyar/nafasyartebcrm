@@ -125,7 +125,8 @@ export function eventLines(kind:AccountingKind,p:any,m:Record<string,string>,map
  else if(kind==='sms_purchase')pair('smsPrepaid','smsClearing');
  else if(kind==='sms_consumption')pair('smsExpense','smsPrepaid');
  else if(kind==='obligation_accrual'){
-  if(!['bill','rent'].includes(p.expenseKind)||!p.partyId)throw Error('مبنای شناسایی هزینه یا تفصیل طرف حساب معتبر نیست.');
+  const billByLocation=p.expenseKind==='bill'&&p.dimensions?.subscription&&p.dimensions?.location;
+  if(!['bill','rent'].includes(p.expenseKind)||(!p.partyId&&!billByLocation))throw Error('مبنای شناسایی هزینه یا تفصیل طرف حساب معتبر نیست.');
   const prepaid=accountingMoney(p.prepaid),total=accountingMoney(p.amount);
   if(prepaid>total)throw Error('پیش‌پرداخت بیشتر از هزینه دوره است.');
   const key=p.expenseKind==='bill'?'bill':'rent';
@@ -134,7 +135,10 @@ export function eventLines(kind:AccountingKind,p:any,m:Record<string,string>,map
   add(key+'Payable',accountingText(total-prepaid),'credit');
  }else if(kind==='obligation_payment'){
   switch(p.expenseKind){
-   case 'bill': case 'rent': pair(p.prepaid?'obligationPrepaid':p.expenseKind+'Payable','bank');break;
+   case 'bill': case 'rent':
+    if(!p.partyId&&!(p.expenseKind==='bill'&&p.dimensions?.subscription&&p.dimensions?.location))
+     throw Error('مبنای پرداخت قبض یا تفصیل طرف حساب معتبر نیست.');
+    pair(p.prepaid?'obligationPrepaid':p.expenseKind+'Payable','bank');break;
    case 'rent_deposit': pair('rentDeposit','bank');break;
    case 'rent_refund': pair('bank','rentDeposit');break;
    case 'guarantee_fee': pair('guaranteeFee','bank');break;

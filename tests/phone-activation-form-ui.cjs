@@ -97,6 +97,19 @@ const send=()=>nodes().find(node=>node.type==='form').props.onSubmit({preventDef
 
 (async()=>{
  const initial=nodes();
+ const requestType=inputFrom(initial,'نوع درخواست');
+ assert.equal(requestType.props.children.find(option=>option.props.value==='group').props.children,'فعال‌سازی گروهی');
+ const roles=load('lib/role-profiles.ts').roleProfiles;
+ for(const id of ['home-service-customer-support','home-service']){
+  assert.ok(roles.find(role=>role.id===id).links.some(link=>link.section==='phone-activation'));
+ }
+ update(requestType,'group');
+ cursor=0;
+ const opened=PhoneActivationPanel({accountId});
+ assert.equal(opened.props.children[0].props.hidden,true);
+ assert.equal(typeof opened.props.children[1].props.issue,'function');
+ opened.props.children[1].props.onBack();
+ assert.equal(input('نوع درخواست').props.value,'activate');
  const reportTrigger=initial.find(node=>node.type==='button'&&node.props.className?.includes('phone-activation-report-button'));
  assert.ok(reportTrigger);
  update(input('کد ۱۰رقمی'),'۰۰۱۰۱۲۳۴۵۶');

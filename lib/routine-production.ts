@@ -2,18 +2,7 @@ import {costRead,costWrite} from './costing';
 import {workMembers} from './routine-planning';
 export function routineRoles(u:any){const p=u.permissions,internal=!p.salesAgentId&&!p.serviceAgentId&&!p.hospitalCenterId,manager=internal&&(u.isAdmin||p.supplyRoles?.includes('ceo')),foreman=internal&&(manager||p.flowRoles?.includes('production')),engineering=internal&&(manager||p.supplyRoles?.includes('engineering')),quality=internal&&(manager||p.flowRoles?.includes('qc')),warehouse=internal&&(u.isAdmin||p.flowRoles?.includes('inventory')),section=internal&&!!(!!warehouse||!!manager||!!foreman||!!engineering||!!quality||p.roleAssignment?.roles.includes('production_worker')||p.manualPrograms?.includes('routine-production')),read=internal;
  return {read,section,warehouse:!!warehouse,manager:!!manager,foreman:!!foreman,engineering:!!engineering,quality:!!quality,finance:costWrite(u),financial:costRead(u),staff:!!(section&&(warehouse||foreman||engineering||quality||costRead(u)))};}
-export function allocateDailyRest(jobs:any[]){const used=new Set<string>(),result=new Map<string,{minutes:number;configured:boolean}>();
- const ordered=[...jobs].filter(j=>(j.data||j).state!=='cancelled').sort((a:any,b:any)=>{const x=a.data||a,y=b.data||b;return String(x.day).localeCompare(String(y.day))||Number(x.start)-Number(y.start)||String(a.id||'').localeCompare(String(b.id||''));});
- for(const item of ordered){const j=item.data||item,id=item.id||j.id||'',members=workMembers(j),keys=members.map((m:any)=>j.day+'|'+m.id),first=keys.some((key:string)=>!used.has(key)),configured=j.restMinutes!=null||j.policy?.restMinutes!=null,rest=j.restMinutes??j.policy?.restMinutes??0;
-  result.set(id,{minutes:first?Number(rest)||0:0,configured});for(const key of keys)used.add(key);
- }return result;}
-export function targetFor(j:any,dailyRest?:{minutes:number;configured:boolean}){const p=j.policy,s=j.step,span=j.end-j.start,rest=dailyRest?.minutes??j.restMinutes??p.restMinutes??0,restConfigured=dailyRest?.configured??(j.restMinutes??p.restMinutes)!=null,setup=j.setupMinutes??p.setupMinutes??0;
- const useful=Math.max(0,span-j.leaveMinutes-j.downtimeMinutes-rest-setup)*(p.efficiencyPercent??100)/100;
- const standard=Math.floor(useful*60/s.seconds),lower=Math.floor(standard*(p.lowerPercent??100)/100),upper=Math.floor(standard*(p.upperPercent??100)/100);
- const provisional=j.rework===true||!restConfigured||(j.setupMinutes??p.setupMinutes)===null||p.efficiencyPercent===null||p.lowerPercent===null||p.upperPercent===null;
- const regular=j.outputs.filter((x:any)=>!x.overtime).reduce((n:number,x:any)=>n+x.good,0),overtime=j.outputs.filter((x:any)=>x.overtime).reduce((n:number,x:any)=>n+x.good,0);
- const target=Math.min(standard,j.assigned),low=Math.min(lower,j.assigned),high=Math.min(upper,j.assigned);
- return {usefulMinutes:useful,standard,target,lower:low,upper:high,provisional,regular,overtime,shortfall:Math.max(0,low-regular),attainment:target?Math.round(regular/target*1000)/10:null};}
+export {allocateDailyRest,targetFor} from './routine-target';
 export const routineHelp=[
  'افراد قابل تخصیص، کارکنان فعال با سمت کارگر/مسئول تولید یا گزینه تأییدشدهٔ قابل تخصیص در پرونده پرسنلی هستند. اداری این گزینه را مدیریت می‌کند؛ این گزینه مجوز برنامه‌ریزی یا کنترل کیفیت عمومی نمی‌دهد. گروه تولید از ابتدا خالی است و مسئول تولید افراد را انتخاب می‌کند.',
  'مبنای زمان مفید برای برنامه و تخصیص جدید ثابت و برابر ۱۰۰٪ است؛ از زمان کار، استراحت روزانه، آماده‌سازی، مرخصی و توقف ثبت‌شده کم می‌شود. کف و سقف فقط بازه ارزیابی عملکرد را تعیین می‌کنند. تنظیمات و گزارش کارهای قبلی حفظ می‌شوند.',

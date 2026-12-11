@@ -9,7 +9,7 @@ import {dayAt} from './duties';
 import {trainingContext} from './training-context';
 import type {Session} from './permissions';
 import {postingAccountKeys,accountingRoles,accountingKinds,accountingRuleKinds,guaranteeRuleKind,matchesPostingRule,ruleEventKind,accountingAccountTemplates,defaultPostingAccounts,defaultDetailSources,detailSources,detailSlots,validDetailArray,eventLines,validatePosting,accountingMoney,accountingText,type AccountingKind,type PostingLine} from './accounting-contract';
-import {hasCompatibleStandardAccount,missingPostingRule,needsStandardChartAccounts,standardChartInserts,standardPostingRule} from './accounting-posting-template';
+import {hasCompatibleStandardAccount,missingPostingRule,needsStandardChartAccounts,standardAccountDetails,standardChartInserts,standardPostingRule} from './accounting-posting-template';
 export const accountFail=(message:string,status=400):never=>{throw new AccessError(message,status)};
 const text=(v:any,n=200)=>{if(typeof v!=='string'||!v.trim()||v.length>n)accountFail('متن الزامی یا طول آن نامعتبر است.');return v.trim();};
 const date=(v:any)=>{const s=text(v,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||new Date(s+'T12:00:00Z').toISOString().slice(0,10)!==s)accountFail('تاریخ معتبر لازم است.');return s;};
@@ -197,7 +197,7 @@ export async function accountingApply(u:Session,b:any){
  }else if(b.mode==='setup'){
   configure();if(s.config)accountFail('دفتر قبلاً تنظیم شده است؛ تاریخ شروع را بازنویسی نکنید.',409);const data={name:text(b.companyName),currency:'IRR',start:date(b.start),chartVersion:1};
   stmts.push(guard(db,b.id,"NOT EXISTS(SELECT 1 FROM accounting_settings WHERE id='company')"),db.prepare("INSERT INTO accounting_settings(id,data,revision,updated,actor) VALUES('company',?,1,?,?)").bind(JSON.stringify(data),now,u.userId));
-  for(const [code,title,level,classification,parent,detail] of accountingAccountTemplates)stmts.push(db.prepare('INSERT INTO accounting_accounts(id,code,title,parent_id,level,classification,details,active,revision) VALUES(?,?,?,?,?,?,?,1,1)').bind('account:'+code,code,title,parent?'account:'+parent:null,level,classification,JSON.stringify(detailSlots.map(i=>({kind:i===0?detail||null:null,required:i===0&&!!detail})))));
+  for(const [code,title,level,classification,parent,detail] of accountingAccountTemplates)stmts.push(db.prepare('INSERT INTO accounting_accounts(id,code,title,parent_id,level,classification,details,active,revision) VALUES(?,?,?,?,?,?,?,1,1)').bind('account:'+code,code,title,parent?'account:'+parent:null,level,classification,JSON.stringify(standardAccountDetails(code,detail))));
  }else if(b.mode==='obligation_chart'){
   configure();if(!s.config)accountFail('ابتدا دفتر حسابداری را راه‌اندازی کنید.');
   stmts.push(...standardChartInserts(db,s.accounts));

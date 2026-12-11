@@ -6,7 +6,7 @@ import {isIsoDay,latinDigits,localDay,solarParts} from './persian-date';
 import type {Session} from './permissions';
 import {storage} from './storage';
 import {trainingContext} from './training-context';
-import {obligationAccrualId,obligationCenters,obligationItems,obligationMovements,obligationProgress,utilityKinds,type ObligationItem} from './treasury-obligations-contract';
+import {billSubscriptionTitle,isSelectablePremises,obligationAccrualId,obligationCenters,obligationItems,obligationMovements,obligationProgress,premisesId,utilityKinds,type ObligationItem} from './treasury-obligations-contract';
 
 const zero=BigInt(0);
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status);};
@@ -84,6 +84,13 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   }
   const item=obligationItems(source,rows).find(item=>item.key===b.itemKey);
   if(!item)return fail('سررسید قابل اقدام پیدا نشد.',409);
+  let destination=d.destination||d.bank;
+  if(source.type==='treasury_bill'&&!destination){
+   const subscription=master(rows,d.subscriptionId,['treasury_subscription']);
+   destination=subscription.data.destination;
+   if(!destination)fail('برای ایجاد درخواست پرداخت، ابتدا مقصد پرداخت را در اشتراک ثبت کنید.',409);
+   remember(subscription);
+  }
   const progress=obligationProgress(rows,item);
   if(progress.requestId||progress.remaining==='0')return fail('درخواست باز یا تسویه‌شده برای همین سررسید وجود دارد.',409);
   if(source.type==='bank_guarantee'&&['guarantee_fee','guarantee_deposit'].includes(item.kind)&&b.outstandingConfirmed!==true)
@@ -92,7 +99,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
    extra.push(db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=?')
     .bind(JSON.stringify({...d,treasuryManaged:{...d.treasuryManaged,[item.key]:true}}),now,source.id));
   }
-  return {type:'treasury_request',d:{title:item.title,party:d.party||d.bank,destination:d.destination||d.bank,
+  return {type:'treasury_request',d:{title:item.title,party:d.party||d.bank,destination,
    currency:'IRR',direction:item.direction,category:'obligation',amount:progress.remaining,due:item.due,
    obligation:{caseId:source.id,key:item.key,kind:item.kind,...(item.openingDeposit?{openingDeposit:true}:{})},referenceDocument:d.reference||d.number,
    createdBy:u.userId,state:'review',source:null}};
@@ -101,9 +108,10 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   b.mode==='obligation_bill'?'treasury_bill':'treasury_rent';
  const editsMaster=type==='treasury_subscription'||type==='treasury_property';
  if(old&&(old.type!==type||!editsMaster&&!draft))fail('فقط اطلاعات پایه و پیش‌نویس تعهد قابل ویرایش است.',409);
- const title=type==='treasury_bill'?blank(b.title):text(b.title);
+ const title=type==='treasury_bill'||type==='treasury_subscription'?blank(b.title):text(b.title);
  const createdBy=old?.data.createdBy||u.userId;
  if(type==='treasury_property'){
+  if(old?.data.registry===1)fail('شناسنامهٔ محل را در نقش اموال‌دار تغییر دهید.',403);
   const location=text(b.location);
   if(!known(obligationCenters,b.center))fail('مرکز هزینه معتبر لازم است.');
   if(rows.some(r=>r.type===type&&r.id!==old?.id&&(identity(r.data.title)===identity(title)||identity(r.data.location)===identity(location))))
@@ -111,40 +119,67 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   return {type,d:{title,location,center:b.center,createdBy,state:'active'}};
  }
  if(type==='treasury_subscription'){
-  if(!known(utilityKinds,b.utilityKind)||!known(obligationCenters,b.center))fail('نوع قبض و مرکز هزینه معتبر لازم است.');
-  const party=master(rows,b.partyId,['supplier','sales_agent','as_agent','party']),number=text(b.number,80);
-  remember(party);
-  if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.utilityKind===b.utilityKind&&identity(r.data.number)===identity(number)))
+  if(!known(utilityKinds,b.utilityKind))fail('نوع قبض معتبر لازم است.');
+  const locationId=blank(b.locationId,100),registeredId=premisesId(locationId);
+  const site=rows.find(row=>row.id===registeredId&&isSelectablePremises(row));
+  if(locationId&&!site)fail('محل قبض را از فهرست انتخاب کنید.');
+  if(!site&&(old?.data.locationId||!known(obligationCenters,b.center)))fail('محل قبض را مشخص کنید.');
+  const number=site?blank(b.number,80):text(b.number,80);
+  if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.utilityKind===b.utilityKind&&
+   (number?identity(r.data.number||'')===identity(number):premisesId(r.data.locationId||'')===registeredId&&!r.data.number)))
    fail('این اشتراک قبلاً ثبت شده است.',409);
-  return {type,d:{title,number,party:named(party),partyId:party.id,destination:text(b.destination),location:text(b.location),
-   utilityKind:b.utilityKind,center:b.center,createdBy,state:'active'}};
+  const subscription={number,utilityKind:b.utilityKind,createdBy,state:'active'};
+  if(site){
+   remember(site);
+   return {type,d:{...subscription,title:billSubscriptionTitle(b.utilityKind,site.data.caption||site.data.title),locationId:site.id,
+    location:site.data.location||site.data.title,destination:blank(b.destination)}};
+  }
+  const party=master(rows,b.partyId,['supplier','sales_agent','as_agent','party']);
+  remember(party);
+  return {type,d:{...subscription,title:text(title),party:named(party),partyId:party.id,
+   destination:text(b.destination),location:text(b.location),center:b.center}};
  }
- const from=day(b.from),to=day(b.to),due=day(b.due),notice=Number(b.notice??0);
+ const from=day(b.from),to=day(b.to),due=type==='treasury_bill'&&!b.due?to:day(b.due),notice=Number(b.notice??0);
  if(from>to||due<from||!Number.isInteger(notice)||notice<0||notice>90)fail('ترتیب تاریخ‌ها و فاصله یادآوری تا ۹۰ روز را بررسی کنید.');
  const common={title,amount:amount(b.amount),from,to,due,notice,createdBy,state:'draft'};
  if(type==='treasury_bill'){
-  const subscription=master(rows,b.subscriptionId,['treasury_subscription']),statementId=blank(b.statementId,100),paymentId=blank(b.paymentId,100);
+  const subscription=master(rows,b.subscriptionId,['treasury_subscription']),statementId=blank(b.statementId,100),paymentId=blank(b.paymentId,100),reference=blank(b.reference,200);
+  const sameSubscription=old?.data.subscriptionId===subscription.id;
+  const site=rows.find(row=>row.id===premisesId(subscription.data.locationId||'')&&isSelectablePremises(row));
+  if(subscription.data.locationId&&!sameSubscription){
+   if(!site)return fail('محل این اشتراک غیرفعال است.',409);
+   remember(site);
+  }
   if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.subscriptionId===subscription.id&&
    (statementId&&r.data.statementId&&identity(r.data.statementId)===identity(statementId)||paymentId&&r.data.paymentId&&identity(r.data.paymentId)===identity(paymentId)||
     r.data.from<=to&&from<=r.data.to)))fail('قبض همین شناسه، پرداخت یا دوره قبلاً ثبت شده است.',409);
-  const {party,partyId,center,location,destination,utilityKind,number}=subscription.data;
-  return {type,d:{...common,title:title||subscription.data.title,subscriptionId:subscription.id,party,partyId,center,location,destination,utilityKind,number,statementId,paymentId,reference:paymentId||statementId||subscription.id+':'+from+':'+to}};
+  const snapshot=sameSubscription?old.data:subscription.data;
+  const {party,partyId,center,location,locationId,usage,usageLabel,destination,utilityKind,number}=snapshot;
+  remember(subscription);
+  const currentSite=!sameSubscription&&site?{location:site.data.location||site.data.title,locationId:site.id}:{};
+  return {type,d:{...common,title:title||(site&&!sameSubscription?billSubscriptionTitle(utilityKind,site.data.caption||site.data.title):snapshot.title),subscriptionId:subscription.id,
+   party,partyId,center,location,locationId,usage,usageLabel,destination,utilityKind,number,...currentSite,statementId,paymentId,reference:reference||paymentId||statementId||subscription.id+':'+from+':'+to}};
  }
  const start=solarParts(from),end=solarParts(to),deposit=amount(b.deposit||'0',true);
  if((end.year-start.year)*12+end.month-start.month>=120||due>to)
   fail('اولین سررسید باید داخل قرارداد باشد و مدت اجاره کمتر از ۱۰ سال باشد.');
  const property=master(rows,b.propertyId,['treasury_property']);
+ if(property.data.registry===1&&(!isSelectablePremises(property)||property.data.ownership!=='leased'))fail('محل اجاره‌ای فعال را از شناسنامهٔ واحدها انتخاب کنید.');
+ remember(property);
  const contract=b.contractId?master(rows,b.contractId,['business_contract']):null;
  const party=master(rows,b.partyId,['supplier','sales_agent','as_agent','party']);
- const reference=contract?contract.data.number:text(b.reference);
+ const reference=contract?blank(contract.data.number):blank(b.reference);
  if(rows.some(r=>r.type===type&&r.id!==old?.id&&(contract&&r.data.contractId===contract.id||
-  r.data.partyId===party.id&&identity(r.data.reference)===identity(reference))))fail('این اجاره قبلاً ثبت شده است.',409);
+  reference&&r.data.partyId===party.id&&identity(r.data.reference||'')===identity(reference))))fail('این اجاره قبلاً ثبت شده است.',409);
+ if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.propertyId===property.id&&
+  !['cancelled','rejected'].includes(r.data.state)&&r.data.from<=to&&from<=r.data.to))
+  fail('این ملک در بخشی از بازهٔ انتخابی قرارداد اجارهٔ دیگری دارد.',409);
  remember(party);
  if(contract)remember(contract);
  const depositDue=deposit!=='0'?day(b.depositDue):'',refundDue=deposit!=='0'?day(b.refundDue):'';
  if(deposit!=='0'&&(depositDue>to||refundDue<to))fail('تاریخ پرداخت و استرداد ودیعه را بررسی کنید.');
  return {type,d:{...common,contractId:contract?.id||'',reference,party:named(party),partyId:party.id,center:property.data.center,propertyId:property.id,
-  location:property.data.location,destination:text(b.destination),deposit,depositDue,refundDue}};
+  location:property.data.location||property.data.title,destination:text(b.destination),deposit,depositDue,refundDue}};
 }
 
 function eventFields(source:any,item:ObligationItem){
@@ -153,9 +188,11 @@ function eventFields(source:any,item:ObligationItem){
  const category=source.type==='treasury_bill'?'utilities':'rent';
  const periodFrom=item.kind==='rent'?item.key.slice('rent:'.length):d.from;
  return {currency:'IRR',partyId:d.partyId||(['supplier','party'].includes(d.linkType)?d.linkId:undefined),
-  contractId:d.contractId||(d.linkType==='business_contract'?d.linkId:undefined),expenseKind:item.kind,description:item.title,
-  ...(isExpenseSource?{expenseContext:{party:d.party,location:d.location,reference:source.type==='treasury_bill'?(d.statementId||d.paymentId||''):d.reference},expenseDay:item.accrualDay}:{}),
+  contractId:d.contractId||(d.linkType==='business_contract'?d.linkId:undefined),expenseKind:item.kind,
+  description:d.locationId?[item.title,d.location,d.usageLabel].filter(Boolean).join(' · '):item.title,
+  ...(isExpenseSource?{expenseContext:{party:d.party,location:d.location,reference:d.reference||''},expenseDay:item.accrualDay}:{}),
   dimensions:{obligation:source.id,period:item.key,...(d.center?{costCenter:d.center}:{}),...(d.utilityKind?{utility:d.utilityKind}:{}),
+   ...(d.locationId?{location:d.locationId}:{}),...(d.usage?{billUsage:d.usage}:{}),
    ...(d.propertyId?{property:d.propertyId}:{}),...(source.type==='bank_guarantee'?{
     guarantee:source.id,...(d.direction?{guaranteeDirection:d.direction}:{}),
     ...(d.bank?{bank:d.bank}:{}),category:'bank_guarantee'}:{}),...(isExpenseSource?{category,party:d.partyId,
