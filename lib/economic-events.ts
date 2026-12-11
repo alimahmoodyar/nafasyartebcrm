@@ -1,12 +1,12 @@
 import {storage} from './storage';
 import {trainingContext} from './training-context';
 import type {AccountingKind} from './accounting-contract';
-export type EconomicInput={kind:AccountingKind;sourceId:string;sourceVersion:number;operationId:string;part?:string;day:string;actor:string;payload:any};
+export type EconomicInput={kind:AccountingKind;sourceId:string;sourceVersion:number;operationId:string;part?:string;once?:boolean;day:string;actor:string;payload:any};
 /** Transactional outbox: callers include these statements in their original domain batch. */
 export function economicStatements(db:D1Database,e:EconomicInput):D1PreparedStatement[]{
  if(trainingContext.getStore())return [];
  const key=e.kind+':'+e.operationId+':'+(e.part||e.sourceId),payload=JSON.stringify({contractVersion:1,...e.payload}),now=new Date().toISOString();
- return [db.prepare("INSERT INTO economic_events(id,source_key,kind,source_id,source_version,occurred_day,created,actor,payload,state,attempts) VALUES(?,?,?,?,?,?,?,?,?,'pending',0) ON CONFLICT(source_key) DO UPDATE SET payload=excluded.payload").bind(key,key,e.kind,e.sourceId,e.sourceVersion,e.day,now,e.actor,payload)];
+ return [db.prepare('INSERT INTO economic_events(id,source_key,kind,source_id,source_version,occurred_day,created,actor,payload,state,attempts) VALUES(?,?,?,?,?,?,?,?,?,\'pending\',0) ON CONFLICT(source_key) '+(e.once?'DO NOTHING':'DO UPDATE SET payload=excluded.payload')).bind(key,key,e.kind,e.sourceId,e.sourceVersion,e.day,now,e.actor,payload)];
 }
 export function receiptProvisionalPrice(order:any,quantity:number){
  const d=order?.data||order,q=d.quoteSnapshot;

@@ -27,6 +27,7 @@ import {tickDuties} from '@/lib/duties';
 import {storage} from '@/lib/storage';
 import {installDutyStarter} from '@/lib/duty-starter-install';
 import {sha256} from '@/lib/firmware';
+import {closeSmsAccounting} from '@/lib/sms-accounting';
 import {scanSmsCredit} from '@/lib/sms-credit';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {scanTreasuryLoanCosts} from '@/lib/treasury-loan-accrual';
@@ -38,6 +39,7 @@ export async function POST(request:Request){try{
  const last:any=await storage().prepare("SELECT updated FROM flow_entities WHERE id='duty_scheduler'").first();if(source!=='background'&&last&&Date.now()-Date.parse(last.updated)<60000)return Response.json({skipped:true,at:last.updated},{headers:{'Cache-Control':'no-store'}});
  await scanSmsCredit();
  if(source==='background'){
+  await closeSmsAccounting().catch(()=>{});
   await scanTreasuryLoanCosts().catch(()=>console.warn('Treasury loan cost scan failed.'));
   await scanObligationAccruals(treasuryRows).catch(()=>console.warn('Treasury obligation accrual scan failed.'));
   await drainAccountingQueue(12,'treasury').catch(()=>console.warn('Treasury journal processing failed.'));

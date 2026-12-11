@@ -43,7 +43,7 @@ export function issueRepairInvoice(data:any,id:string,at:string,actor:string) {
   throw new Error('برای صدور صورت‌حساب، تعمیر و قبولی آزمون نهایی را ثبت کنید.');
  if(data.repairInvoice) throw new Error('صورت‌حساب این تعمیر قبلاً صادر شده است.');
  const {parts,labor}=billGroups(data,true),lines=[...parts,...labor];
- const bill={lines,totalRial:totalOf(lines).toString()};
+ const bill={lines,totalRial:totalOf(lines).toString(),partsRial:totalOf(parts).toString(),laborRial:totalOf(labor).toString()};
  if(!bill.lines.length||BigInt(bill.totalRial)!==BigInt(data.customerTotal))
   throw new Error('ریز کار انجام‌شده با مبلغ تأییدشدهٔ تعمیر تطبیق ندارد.');
  return {...bill,id,at,actor,estimateVersion:data.estimateVersion};

@@ -8,5 +8,22 @@ export function suggestExpense(description:string,rules:any[]=[]){
  for(const [pattern,treatment] of special)if(pattern.test(text))return {group:'',center:'',treatment,account:'',reason:'این پرداخت ممکن است هزینه دوره نباشد؛ مالی تعیین تکلیف کند.',confidence:'review'};
  const candidates=[[/گارانتی|اعزام تکنسین|تعمیر مشتری/,'service','خدمات','period'],[/گمرک|ترخیص|حمل خرید|حمل.*از گمرک/,'purchase','بازرگانی','inventory'],[/پورسانت|تبلیغات|حمل.*مشتری|حمل.*نماینده/,'selling','فروش','period'],[/نمونه سازی|تحقیق|توسعه محصول/,'research','تحقیق و توسعه','review'],[/سود تسهیلات|بهره وام|تامین مالی|تأمین مالی/,'finance','مالی','period'],[/برق کارخانه|استهلاک خط|تعمیر تجهیزات|سرپرستی تولید/,'overhead','تولید','production'],[/دستمزد.*مونتاژ|حقوق.*مونتاژ/,'labor','تولید','production'],[/حقوق حسابداری|ملزومات اداری|اجاره دفتر/,'admin','اداری','period'],[/خرید.*(کمپرسور|زئولیت|برد|بدنه)/,'materials','تولید','inventory']] as const;
  const found=candidates.filter(([p,g])=>p.test(text)&&!(g==='materials'&&/حمل|گمرک|ترخیص/.test(text)));if(found.length!==1)return {group:'',center:'',treatment:'review',account:'',reason:'شرح مبهم یا چندمنظوره است؛ ردیف‌ها را تفکیک و هدف را مشخص کنید.',confidence:'review'};
- const [,group,center,treatment]=found[0];return {group,center,treatment,account:'',reason:'پیشنهاد بر اساس شرح؛ حساب معین و ارتباط مدرک را مالی تأیید کند.',confidence:'suggestion'};
+ const [,group,center,treatment]=found[0];return {group,center,treatment,account:'',reason:'پیشنهاد بر اساس شرح؛ طبقه‌بندی و ارتباط مدرک را مالی بررسی کند.',confidence:'suggestion'};
+}
+
+export const expenseLinkDimensions:Record<string,string>={
+ build_project:'project',
+ purchase_payable:'purchaseCase',
+ purchase_settlement:'settlement',
+ purchase_order:'purchaseOrder',
+ hospital_job:'serviceCase',
+ cost_period:'costPeriod',
+};
+export function expenseLineDimensions(line:{group:string;center:string;treatment:string;linkId:string},
+ document:{supplier:string;reference:string},linkType?:string):Record<string,string>{
+ const dimensions:Record<string,string>={partyName:document.supplier,documentReference:document.reference,treatment:line.treatment};
+ if(line.group)dimensions.category=line.group;
+ if(line.center)dimensions.costCenter=line.center;
+ if(line.linkId)dimensions[expenseLinkDimensions[linkType||'']||'sourceRecord']=line.linkId;
+ return dimensions;
 }

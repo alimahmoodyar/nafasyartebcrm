@@ -197,11 +197,6 @@ await ledger('period',{title:'Treasury test period',start:'2026-09-01',end:'2026
 user=treasurer;
 const treasuryBank=(await action('account',null,{title:'Treasury bank',number:'TREASURY-1',kind:'bank',currency:'IRR',opening:'100000',day:'2026-10-01'})).id;
 user=manager;await action('approve_account',treasuryBank);
-async function authorizeRule(kind,sampleEventId){
- const proposal={kind,sampleEventId,postingMode:'automatic',effective:'2026-09-01'};
- const preview=await ledger('preview_rule',proposal);
- await ledger('rule',{...proposal,previewToken:preview.previewToken});
-}
 // One approved facility funds, accrues documented costs and repays through treasury.
 const loanDraft={title:'تسهیلات سرمایه در گردش',party:'بانک نمونه',number:'LOAN-01',purpose:'سرمایه در گردش',
  signedDay:'2026-10-01',drawDue:'2026-10-03',principal:'1000',withheldFee:'10',repaymentDestination:'loan-bank-account',
@@ -224,11 +219,11 @@ assert.equal(by(drawId).data.amount,'990');
 assert.equal(by(drawId).data.referenceDocument,loanDraft.number);
 user=treasurer;
 await action('loan_request_payment',loanId,{installmentId:'1'},409);
+sql.prepare("UPDATE accounting_accounts SET active=0 WHERE code='5301'").run();
 const drawProof=await proof(drawId);
 await action('execute',drawId,{amount:'989',accountId:treasuryBank,reference:'LOAN-DRAW',day:'2026-10-03',fileId:drawProof},400);
 await action('execute',drawId,{amount:'990',accountId:treasuryBank,reference:'LOAN-DRAW',day:'2026-10-03',fileId:drawProof});
 const drawEvent=sql.prepare("SELECT id FROM economic_events WHERE kind='loan_draw' AND source_id=?").get(loanId);
-await authorizeRule('loan_draw',drawEvent.id);
 await accounting.drainAccountingQueue(12,'treasury');
 function journalRows(eventId){
  const journal=sql.prepare("SELECT id,state FROM accounting_journals WHERE event_id=?").get(eventId);
@@ -253,14 +248,21 @@ user=manager;await action('approve',firstInstallment);await authorize(firstInsta
 user=treasurer;const firstPaymentProof=await proof(firstInstallment);
 const firstPayment={amount:'400',accountId:treasuryBank,reference:'LOAN-PAY-A',day:'2026-10-20',fileId:firstPaymentProof,loanPrincipal:'350',loanInterest:'45',loanFee:'5'};
 await action('execute',firstInstallment,firstPayment,409);
-await authorizeRule('loan_cost',costEvents[0].id);
-await accounting.drainAccountingQueue(12,'treasury');
+sql.prepare("UPDATE accounting_accounts SET active=1 WHERE code='5301'").run();
+await accounting.processEconomicEvent(admin,costEvents[0].id);
 assert.deepEqual(journalRows(costEvents[0].id),[['account:1701','20000000','0'],['account:2302','0','85000000'],['account:5301','60000000','0'],['account:5302','5000000','0']]);
 await action('execute',firstInstallment,firstPayment);
 const payment=sql.prepare("SELECT id FROM economic_events WHERE kind='loan_payment' AND source_id=?").get(loanId);
-await authorizeRule('loan_payment',payment.id);
 await accounting.drainAccountingQueue(12,'treasury');
 assert.deepEqual(journalRows(payment.id),[['account:1101','0','400000000'],['account:2301','350000000','0'],['account:2302','50000000','0']]);
+for(const {id} of [drawEvent,costEvents[0],payment]){
+ const journal=sql.prepare('SELECT id,rule_id,source FROM accounting_journals WHERE event_id=?').get(id);
+ assert.equal(journal.rule_id,null);
+ assert.equal(JSON.parse(journal.source).postingTemplate,'treasury-loan-v1');
+ for(const line of sql.prepare('SELECT dimensions FROM accounting_lines WHERE journal_id=?').all(journal.id))
+  assert.equal(JSON.parse(line.dimensions).facility,loanId);
+}
+
 assert.equal((await readLoan()).balance.outstanding,'650');
 user=manager;await action('loan_close',loanId,{},409);
 user=treasurer;
@@ -438,14 +440,30 @@ user=treasurer;
 await ledger('obligation_chart',{});
 await ledger('obligation_chart',{});
 for(const [code] of chart)assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM accounting_accounts WHERE code=?').get(code).n,1);
+sql.prepare("DELETE FROM accounting_accounts WHERE code IN ('1802','2403','5303')").run();
 const outgoing=await createGuarantee('outgoing','BG-OUT',{fees:'20',deposit:'80'});
 assert.ok((await get()).obligations.guarantees.some(g=>g.id===outgoing.id));
 await action('obligation_request',null,{caseId:outgoing.id,itemKey:'fee'},400);
 const fee=await newObligation(outgoing.id,'fee',{outstandingConfirmed:true});
 await movement(fee,'20','2026-12-01','GUARANTEE-FEE-20');
 const guaranteeFee=event(outgoing.id,'obligation_payment','guarantee_fee')[0];
-assert.equal(sql.prepare('SELECT state FROM economic_events WHERE id=?').get(guaranteeFee).state,'exception');
-await authorizeRule('obligation_payment',guaranteeFee);
+const feeJournal=sql.prepare('SELECT id,rule_id,source,state FROM accounting_journals WHERE event_id=?').get(guaranteeFee);
+assert.equal(feeJournal.state,'posted');
+assert.equal(feeJournal.rule_id,null);
+assert.equal(JSON.parse(feeJournal.source).postingTemplate,'treasury-guarantee-v1');
+for(const line of sql.prepare('SELECT dimensions FROM accounting_lines WHERE journal_id=?').all(feeJournal.id)){
+ const dimensions=JSON.parse(line.dimensions);
+ assert.equal(dimensions.guarantee,outgoing.id);
+ assert.equal(dimensions.bankAccount,treasuryBank);
+}
+
+const ruleSample={effective:'2026-09-01',postingMode:'automatic'};
+await assert.rejects(ledger('preview_rule',{...ruleSample,kind:'obligation_accrual',sampleEventId:event(bill,'obligation_accrual','bill')[0]}),/تعریف قاعده/);
+await assert.rejects(ledger('preview_rule',{...ruleSample,kind:'obligation_payment',sampleEventId:guaranteeFee}),/تعریف قاعده/);
+await assert.rejects(ledger('preview_rule',{...ruleSample,kind:'guarantee_payment',sampleEventId:event(bill,'obligation_payment','bill')[0]}),/رویداد واقعی/);
+const guaranteeRule={...ruleSample,kind:'guarantee_payment',sampleEventId:guaranteeFee};
+const guaranteePreview=await ledger('preview_rule',guaranteeRule);
+await ledger('rule',{...guaranteeRule,previewToken:guaranteePreview.previewToken});
 await accounting.drainAccountingQueue(12,'treasury');
 const security=await newObligation(outgoing.id,'deposit',{outstandingConfirmed:true});
 await movement(security,'80','2026-12-01','GUARANTEE-DEPOSIT-80');
@@ -481,6 +499,25 @@ assert.equal(by(legacyRefund).data.obligation.openingConfirmedBy,manager.userId)
 assert.deepEqual(journalRows(event(legacyDeposit.id,'obligation_payment','guarantee_refund')[0]),[['account:1101','35000000','0'],['account:1802','0','35000000']]);
 user=ceo;const restricted=await get();
 assert.equal(restricted.obligations.records.length,0);assert.equal(restricted.obligations.guarantees.length,0);
+user=treasurer;
+const manual=(await action('obligation_bill',null,{subscriptionId,amount:'33',from:'2026-10-04',to:'2026-10-06',due:'2026-10-10'})).id;
+assert.equal(by(manual).data.statementId,'');
+assert.equal(by(manual).data.paymentId,'');
+await action('obligation_bill',null,{subscriptionId,amount:'33',from:'2026-10-04',to:'2026-10-07',due:'2026-10-10'},409);
+const manualProof=await proof(manual);
+await action('obligation_submit',manual,{fileId:manualProof});
+user=manager;await action('obligation_approve',manual);
+user=treasurer;
+const manualStatement=(await action('statement',null,{accountId:treasuryBank,from:'2026-10-08',to:'2026-10-08',
+ opening:'1000',closing:'967',filename:'manual-paid.xlsx',referenceDocument:'Statement',
+ rows:[{bankId:'BANK-MANUAL-BILL',day:'2026-10-08',direction:'out',amount:'33',reference:'MANUAL-BILL-33'}]})).id;
+const manualRow=by(manualStatement).data.rows[0].id;
+await action('bill_record_payment',manualStatement,{caseId:manual,rowId:manualRow});
+assert.ok(by(manualStatement).data.rows[0].match.movementId);
+assert.equal((await get()).obligations.items.find(row=>row.caseId===manual).remaining,'0');
+await action('bill_record_payment',manualStatement,{caseId:manual,rowId:manualRow},409);
+const manualEvent=event(manual,'obligation_payment','bill')[0];
+assert.deepEqual(journalRows(manualEvent),[['account:1101','0','33000000'],['account:2401','33000000','0']]);
 console.log('PASS treasury obligations: reuse of parties, subscription, contract, loan and guarantee; duplicate prevention, full bank reconciliation, accrual, partial advance, deposit return and balanced journals.');
 console.log('PASS treasury: position+grant access, independent approval and reconciliation, partial payments, duplicate/reference/retry, balanced statement and suggestions, check reservation/settlement, petty cash ceilings, live purchase allowance and atomic integration, private evidence, stale permission, maintenance freeze and FK-safe reset rollback.');
 })().catch(e=>{console.error(e);process.exit(1)});

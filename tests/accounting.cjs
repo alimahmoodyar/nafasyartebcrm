@@ -5,7 +5,8 @@ const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async fir
 let user,training=false;class AccessError extends Error{constructor(m,s){super(m);this.status=s;}}
 const auth={AccessError,requireAccess:async()=>user,session:async()=>user,checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>e instanceof AccessError?Response.json({error:e.message},{status:e.status}):null};
 const objects=new Map(),bucket={async put(k,v){objects.set(k,new Uint8Array(v))},async get(k){const v=objects.get(k);return v?{arrayBuffer:async()=>v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength)}:null},async delete(k){objects.delete(k)}};
-const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},Response,Request,URL,URLSearchParams,Date,Intl,Set,Map,Error,TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
+let smsFetch;
+const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/sms-panel.ts'))return {panelConfig:async()=>({apiKey:'test'})};if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},Response,Request,URL,URLSearchParams,Date,Intl,Set,Map,Error,AbortSignal,fetch:(...args)=>smsFetch(...args),TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
 
 const domain=load('lib/accounting.ts'),contract=load('lib/accounting-contract.ts'),events=load('lib/economic-events.ts');
 const admin={userId:'owner',name:'Owner',isAdmin:true,permissions:{}},clerk={userId:'clerk',name:'Accountant',isAdmin:false,permissions:{read:[],write:[],eventStages:[],roleAssignment:{roles:['finance']}}};
@@ -13,7 +14,7 @@ const now=new Date().toISOString(),body=(mode,extra={})=>({id:crypto.randomUUID(
 (async()=>{
 sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)").run('supplier-1','supplier',JSON.stringify({name:'Supplier',active:true}),now,now);sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)").run('bank-1','treasury_account',JSON.stringify({title:'Bank',state:'active',currency:'IRR'}),now,now);
 user=admin;await domain.accountingApply(admin,body('setup',{companyName:'Company',start:'2026-01-01'}));
-const period=body('period',{title:'Period',start:'2026-01-01',end:'2026-11-14'});await domain.accountingApply(admin,period);
+const period=body('period',{title:'Period',start:'2026-01-01',end:'2026-12-31'});await domain.accountingApply(admin,period);
 const seed=async(kind,payload,part=crypto.randomUUID())=>{const input={kind,sourceId:'ap-1',sourceVersion:1,operationId:crypto.randomUUID(),part,day:'2026-11-01',actor:'treasurer',payload:{currency:'IRR',partyId:'supplier-1',...payload}};await db.batch(events.economicStatements(db,input));return sql.prepare('SELECT * FROM economic_events WHERE source_key=?').get(kind+':'+input.operationId+':'+part);};
 const advance=await seed('purchase_advance',{amount:'6000000',bankId:'bank-1'});
 const ruleInput={kind:'purchase_advance',effective:'2026-01-01',postingMode:'automatic',sampleEventId:advance.id},rulePreview=await domain.accountingApply(admin,body('preview_rule',ruleInput));await domain.accountingApply(admin,body('rule',{...ruleInput,previewToken:rulePreview.previewToken}));
@@ -45,6 +46,73 @@ const fake=await seed('purchase_payment',{amount:'5',bankId:'supplier-1'});await
 const reversedOp=crypto.randomUUID();await db.batch(await events.economicReversalStatements(db,{sourceId:'ap-1',operationId:reversedOp,actor:'owner',day:'2026-11-02',reason:'test',invoiceId:'none'}));
 await db.batch(events.economicStatements(db,{kind:'reversal',sourceId:'ap-1',sourceVersion:2,operationId:crypto.randomUUID(),day:'2026-11-02',actor:'owner',payload:{originalEventId:advance.id,reason:'correction'}}));
 const reversal=sql.prepare("SELECT id FROM economic_events WHERE kind='reversal'").get();await domain.processEconomicEvent(admin,reversal.id);await domain.processEconomicEvent(admin,reversal.id);assert.equal(sql.prepare('SELECT COUNT(*) n FROM accounting_journals WHERE reverses_id IS NOT NULL').get().n,1);
+// Standard classification adds a balanced, dimensional draft without requiring a configured rule.
+const standard=await seed('purchase_payment',{amount:'12',bankId:'bank-1',dimensions:{purchaseCase:'ap-1'}});
+await domain.processEconomicEvent(admin,standard.id);
+const draft=sql.prepare('SELECT * FROM accounting_journals WHERE event_id=?').get(standard.id);
+assert.equal(draft.state,'draft');
+assert.equal(draft.rule_id,null);
+assert.equal(JSON.parse(draft.source).postingTemplate,'accounting-standard-v1');
+for(const row of sql.prepare('SELECT dimensions FROM accounting_lines WHERE journal_id=?').all(draft.id)){
+ assert.deepEqual(JSON.parse(row.dimensions),{party:'supplier-1',bankAccount:'bank-1',purchaseCase:'ap-1'});
+}
+await domain.accountingApply(admin,body('post_journal',{journalId:draft.id}));
+assert.equal(sql.prepare('SELECT state FROM accounting_journals WHERE id=?').get(draft.id).state,'posted');
+// Delivered sale, billed repair and actual SMS credit consumption use the same journal pipeline.
+const insertEntity=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),now,now);
+insertEntity('customer-sales','sales_agent',{name:'Customer'});
+insertEntity('sale-order','sales_order',{invoiceId:'sale-invoice'});
+insertEntity('sale-invoice','sales_invoice',{agentId:'customer-sales',orderId:'sale-order',amount:'5000',lines:[{productId:'model-a',unitNet:'2500'}]});
+const sales=load('lib/sale-accounting.ts'),shipment={id:'shipment',data:{productId:'model-a',salesOrderId:'sale-order',salesAgentId:'customer-sales'}};
+assert.equal((await sales.saleDeliveryAccounting(db,{...shipment,data:{...shipment.data,deliveryMode:'consignment'}},'retained','2026-11-02','seller')).length,0);
+await db.batch(await sales.saleDeliveryAccounting(db,shipment,'serial-a','2026-11-02','seller'));
+await db.batch(await sales.saleDeliveryAccounting(db,shipment,'serial-a','2026-11-02','seller'));
+const saleEvent='sale_revenue:sale-invoice:serial-a';
+const journal=(eventId)=>sql.prepare('SELECT * FROM accounting_journals WHERE event_id=?').get(eventId);
+const rowsFor=(eventId)=>sql.prepare('SELECT account_id,debit,credit FROM accounting_lines WHERE journal_id=? ORDER BY account_id').all(journal(eventId).id).map(Object.values);
+await domain.processEconomicEvent(admin,saleEvent);
+assert.deepEqual(rowsFor(saleEvent),[['account:1901','2500000000','0'],['account:4101','0','2500000000']]);
+assert.equal(journal(saleEvent).state,'draft');
+await domain.accountingApply(admin,body('post_journal',{journalId:journal(saleEvent).id}));
+await db.batch(await sales.saleReturnAccounting(db,{id:'returned',revision:1,data:{invoiceId:'sale-invoice',deviceIds:['serial-a'],amount:'2500',agentId:'customer-sales'}},{offset:'1000',payable:'1500'},'seller','2026-11-03'));
+const saleCredit='sale_credit:returned:sale-invoice';
+await domain.processEconomicEvent(admin,saleCredit);
+assert.deepEqual(rowsFor(saleCredit),[['account:1901','0','1000000000'],['account:2405','0','1500000000'],['account:4102','2500000000','0']]);
+const repair=load('lib/repair-accounting.ts'),invoice={id:'repair-invoice',at:'2026-11-02T09:00:00Z',actor:'technician',partsRial:'400',laborRial:'600',totalRial:'1000'};
+await db.batch(repair.repairAccounting(db,'repair-case',2,{repairInvoice:invoice,serial:'repair-serial'},'cashier',{id:'receipt-a',amountRial:'350',day:'2026-11-03',method:'card',reference:'ABC'}));
+const repairBill='repair_revenue:repair-invoice:repair-case',repairReceipt='repair_receipt:receipt-a:repair-case';
+assert.match((await domain.processEconomicEvent(admin,repairReceipt)).exception,/سند مبنا/);
+await domain.processEconomicEvent(admin,repairBill);
+assert.deepEqual(rowsFor(repairBill),[['account:1902','1000000000','0'],['account:4201','0','400000000'],['account:4202','0','600000000']]);
+await domain.accountingApply(admin,body('post_journal',{journalId:journal(repairBill).id}));
+await domain.processEconomicEvent(admin,repairReceipt);
+assert.deepEqual(rowsFor(repairReceipt),[['account:1902','0','350000000'],['account:1903','350000000','0']]);
+const sms=load('lib/sms-accounting.ts'),buyA={id:crypto.randomUUID(),day:'2026-10-25',units:'1.5',unitRial:'80',reference:'credit-1'};
+const buyB={id:crypto.randomUUID(),day:'2026-10-26',units:'4',unitRial:'100',reference:'credit-2'};
+await sms.registerSmsPurchase(admin,buyA);
+assert.equal((await sms.registerSmsPurchase(admin,buyA)).repeated,true);
+await sms.registerSmsPurchase(admin,buyB);
+await assert.rejects(sms.registerSmsPurchase(admin,{...buyA,id:crypto.randomUUID()}),/قبلاً/);
+smsFetch=async url=>{
+ assert.match(url,/\/v1\/send\/archive/);
+ const params=new URL(url).searchParams;
+ assert.ok(Number(params.get('fromDate'))>0);
+ return Response.json({status:1,data:[{messageId:1,sendDateTime:Math.floor(Date.parse('2026-10-27T09:00:00Z')/1000),cost:2}]});
+};
+const smsClose=await sms.closeSmsAccounting(admin);
+const closed=(await sms.readSmsAccounting(admin)).periods.find(p=>p.id===smsClose.id);
+assert.equal(closed.data.amount,'170');
+assert.equal(closed.data.units,'2');
+assert.equal(closed.data.count,1);
+for(const purchase of [buyA,buyB]){
+ const eventId='sms_purchase:'+purchase.id+':'+purchase.id;
+ await domain.processEconomicEvent(admin,eventId);
+ await domain.accountingApply({...admin,userId:'reviewer'},body('post_journal',{journalId:journal(eventId).id}));
+}
+const usageEvent='sms_consumption:'+smsClose.id+':'+smsClose.id;
+await domain.processEconomicEvent(admin,usageEvent);
+assert.deepEqual(rowsFor(usageEvent),[['account:1205','0','170000000'],['account:5501','170000000','0']]);
+assert.equal(journal(usageEvent).state,'draft');
 const valuation=load('lib/accounting-valuation.ts');const tx=(id,quantity,deviceId)=>({id,kind:'flow_build',payload:JSON.stringify({deviceId}),created:'2026-11-01',sequence:quantity});
 const trace={batches:[{id:'root',quantity:10000,partCode:'A',unit:'each'}],orders:[],operations:[{id:'stock',kind:'flow_shelve',payload:'{}',created:'2026-10-31',sequence:1},tx('c1',1,'wip'),tx('c2',2,'finished'),tx('c3',3,'sold')],entries:[{operation_id:'stock',item_id:'root',warehouse:'quarantine',delta:-10000},{operation_id:'stock',item_id:'root',warehouse:'raw',delta:10000},...[[1,'wip',3000],[2,'finished',2000],[3,'sold',1000]].flatMap(([n,d,q])=>[{operation_id:'c'+n,item_id:'root',warehouse:'raw',delta:-q},...(d==='wip'?[]:[{operation_id:'c'+n,item_id:d,warehouse:'line_finished',delta:1000}])])],entities:[{id:'sold',type:'build',data:{state:'delivered',saleId:'sale'}},{id:'sale',type:'sale',data:{state:'delivered',deviceIds:['sold'],invoiceId:'invoice'}},{id:'invoice',type:'sales_invoice',data:{reference:'INV-1'}}]};
 const allocations=valuation.traceReceiptValue(trace,'root','3000000');const sums=Object.fromEntries(allocations.map(a=>[a.kind,a.amount]));assert.equal(sums.inventory,'1200000');assert.equal(sums.wip,'900000');assert.equal(sums.finished,'600000');assert.equal(sums.cogs,'300000');

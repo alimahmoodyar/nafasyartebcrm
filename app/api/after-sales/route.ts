@@ -1,3 +1,4 @@
+import {repairAccounting} from '@/lib/repair-accounting';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {recordDailyForm} from '@/lib/daily-work';
 import {dailyWorkFormKey} from '@/lib/daily-work-contract';
@@ -177,6 +178,7 @@ async function post(request:Request){try{
   }else if(mode==='office_repair_invoice'){
    need(u,domain,'support','finance');
    d.repairInvoice=issueRepairInvoice(d,id,now,u.userId);
+   stmts.push(...repairAccounting(db,c.id,c.revision+1,d,u.userId));
   }else{
    need(u,domain,'support','finance');
    if(!d.repairInvoice)fail('ابتدا صورت‌حساب تعمیر را صادر کنید.',409);
@@ -186,7 +188,9 @@ async function post(request:Request){try{
    if(value<=BigInt(0)||value>BigInt(balance.remainingRial))fail('مبلغ پرداخت باید مثبت و در محدوده مانده صورت‌حساب باشد.',409);
    if(day<d.intake.day||!Object.hasOwn(repairPaymentMethods,method))fail('تاریخ یا روش پرداخت معتبر نیست.');
    if(payments.some((payment:any)=>payment.reference===reference))fail('این مرجع پرداخت قبلاً برای همین تعمیر ثبت شده است.',409);
-   d.repairPayments=[...payments,{id,amountRial:paymentAmount,day,reference,method,at:now,actor:u.userId,remainingRial:(BigInt(balance.remainingRial)-value).toString()}];
+   const payment={id,amountRial:paymentAmount,day,reference,method,at:now,actor:u.userId,remainingRial:(BigInt(balance.remainingRial)-value).toString()};
+   d.repairPayments=[...payments,payment];
+   stmts.push(...repairAccounting(db,c.id,c.revision+1,d,u.userId,payment));
   }
  }
  else if(mode==='intake'){need(u,domain,'intake','agent');if(!['contact','referred','followup'].includes(d.state))fail('پذیرش قبلاً ثبت شده است.');const day=past(b.day);if(day<d.contactDay)fail('تاریخ پذیرش قبل از تماس است.');d.state='received';d.intake={day,hours:txt(b.hours,30),deliverer:req(b.deliverer),...intakeContact(b),accessories:req(b.accessories),appearance:req(b.appearance),by:u.name,at:now};if(d.intake.hours&&!/^\d+(\.\d{1,2})?$/.test(d.intake.hours))fail('ساعت کارکرد عدد نامنفی یا خالی باشد.');d.warranty=await warranty(d.serial,day);}

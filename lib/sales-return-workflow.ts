@@ -1,3 +1,4 @@
+import {saleReturnAccounting} from './sale-accounting';
 import {returnTaskStatements} from './sales-return-tasks';
 import type {Session} from './permissions';
 import {storage} from './storage';
@@ -173,6 +174,7 @@ export async function applyReturnAction(u:Session,b:any){
   for(const [index,a] of settlement.allocations.entries())insert(id+':'+index,'sales_allocation',{...a,agentId:d.agentId,creditId:row.id,by:u.userId,policy:'sales_return'});
   d.settlement={...actor,offset:settlement.offset,payable:settlement.payable};
   d.state='credited';d.reviewedAt=now;
+  writes.push(...await saleReturnAccounting(db,row,settlement,u.userId,dayAt()));
  }else if(mode==='refund'){
   if(req(b.paidAmount,18)!==d.settlement.payable)fail('مبلغ پرداخت ثبت‌شده باید برابر ماندهٔ قابل پرداخت باشد.');
   d.settlement={...d.settlement,paidAt:now,paidBy:u.userId,paymentReference:req(b.reference,200)};

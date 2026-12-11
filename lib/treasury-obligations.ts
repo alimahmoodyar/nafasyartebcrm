@@ -101,7 +101,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   b.mode==='obligation_bill'?'treasury_bill':'treasury_rent';
  const editsMaster=type==='treasury_subscription'||type==='treasury_property';
  if(old&&(old.type!==type||!editsMaster&&!draft))fail('فقط اطلاعات پایه و پیش‌نویس تعهد قابل ویرایش است.',409);
- const title=text(b.title);
+ const title=type==='treasury_bill'?blank(b.title):text(b.title);
  const createdBy=old?.data.createdBy||u.userId;
  if(type==='treasury_property'){
   const location=text(b.location);
@@ -119,16 +119,16 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   return {type,d:{title,number,party:named(party),partyId:party.id,destination:text(b.destination),location:text(b.location),
    utilityKind:b.utilityKind,center:b.center,createdBy,state:'active'}};
  }
- const from=day(b.from),to=day(b.to),due=day(b.due),notice=Number(b.notice);
+ const from=day(b.from),to=day(b.to),due=day(b.due),notice=Number(b.notice??0);
  if(from>to||due<from||!Number.isInteger(notice)||notice<0||notice>90)fail('ترتیب تاریخ‌ها و فاصله یادآوری تا ۹۰ روز را بررسی کنید.');
  const common={title,amount:amount(b.amount),from,to,due,notice,createdBy,state:'draft'};
  if(type==='treasury_bill'){
-  const subscription=master(rows,b.subscriptionId,['treasury_subscription']),statementId=text(b.statementId,100),paymentId=blank(b.paymentId,100);
+  const subscription=master(rows,b.subscriptionId,['treasury_subscription']),statementId=blank(b.statementId,100),paymentId=blank(b.paymentId,100);
   if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.subscriptionId===subscription.id&&
-   (identity(r.data.statementId)===identity(statementId)||paymentId&&r.data.paymentId&&identity(r.data.paymentId)===identity(paymentId)||
+   (statementId&&r.data.statementId&&identity(r.data.statementId)===identity(statementId)||paymentId&&r.data.paymentId&&identity(r.data.paymentId)===identity(paymentId)||
     r.data.from<=to&&from<=r.data.to)))fail('قبض همین شناسه، پرداخت یا دوره قبلاً ثبت شده است.',409);
   const {party,partyId,center,location,destination,utilityKind,number}=subscription.data;
-  return {type,d:{...common,subscriptionId:subscription.id,party,partyId,center,location,destination,utilityKind,number,statementId,paymentId,reference:paymentId||statementId}};
+  return {type,d:{...common,title:title||subscription.data.title,subscriptionId:subscription.id,party,partyId,center,location,destination,utilityKind,number,statementId,paymentId,reference:paymentId||statementId||subscription.id+':'+from+':'+to}};
  }
  const start=solarParts(from),end=solarParts(to),deposit=amount(b.deposit||'0',true);
  if((end.year-start.year)*12+end.month-start.month>=120||due>to)
@@ -154,9 +154,11 @@ function eventFields(source:any,item:ObligationItem){
  const periodFrom=item.kind==='rent'?item.key.slice('rent:'.length):d.from;
  return {currency:'IRR',partyId:d.partyId||(['supplier','party'].includes(d.linkType)?d.linkId:undefined),
   contractId:d.contractId||(d.linkType==='business_contract'?d.linkId:undefined),expenseKind:item.kind,description:item.title,
-  ...(isExpenseSource?{expenseContext:{party:d.party,location:d.location,reference:d.reference},expenseDay:item.accrualDay}:{}),
+  ...(isExpenseSource?{expenseContext:{party:d.party,location:d.location,reference:source.type==='treasury_bill'?(d.statementId||d.paymentId||''):d.reference},expenseDay:item.accrualDay}:{}),
   dimensions:{obligation:source.id,period:item.key,...(d.center?{costCenter:d.center}:{}),...(d.utilityKind?{utility:d.utilityKind}:{}),
-   ...(d.propertyId?{property:d.propertyId}:{}),...(isExpenseSource?{category,party:d.partyId,
+   ...(d.propertyId?{property:d.propertyId}:{}),...(source.type==='bank_guarantee'?{
+    guarantee:source.id,...(d.direction?{guaranteeDirection:d.direction}:{}),
+    ...(d.bank?{bank:d.bank}:{}),category:'bank_guarantee'}:{}),...(isExpenseSource?{category,party:d.partyId,
     ...(d.subscriptionId?{subscription:d.subscriptionId}:{}),...(d.contractId?{contract:d.contractId}:{}),
     ...(periodFrom?{serviceFrom:periodFrom}:{}),...(item.accrualDay?{serviceTo:item.accrualDay}:{})}: {})}};
 }

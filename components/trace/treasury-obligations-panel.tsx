@@ -4,12 +4,13 @@ import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/u
 import {dailyFormFetch} from '@/lib/daily-form-request';
 import {formatDate,latinDigits,localDay} from '@/lib/persian-date';
 import {obligationCenters,obligationLabels,utilityKinds} from '@/lib/treasury-obligations-contract';
+import {TreasurySmsAccounting} from './treasury-sms-accounting';
 import {GuaranteesPanel} from './guarantees-panel';
 import {NumberInput} from './number-input';
 import {SolarDate} from './solar-date';
 
-const sections={agenda:'سررسیدها',bills:'قبوض',rents:'اجاره‌ها',loans:'تسهیلات بانکی',guarantees:'ضمانت‌نامه‌ها'} as const;
-const forms:Record<string,string>={obligation_subscription:'تعریف اشتراک قبض',obligation_bill:'ثبت قبض دوره',
+const sections={agenda:'سررسیدها',bills:'قبوض',rents:'اجاره‌ها',loans:'تسهیلات بانکی',guarantees:'ضمانت‌نامه‌ها',sms:'اعتبار پیامک'} as const;
+const forms:Record<string,string>={obligation_subscription:'تعریف اشتراک قبض',obligation_bill:'ثبت قبض دوره',bill_record_payment:'ثبت پرداخت انجام‌شده',
  obligation_property:'تعریف ملک و مرکز هزینه',obligation_rent:'ثبت قرارداد اجاره',obligation_submit:'ارسال تعهد برای تأیید مالی',obligation_approve:'تأیید تعهد',
  obligation_return:'بازگشت برای تکمیل',obligation_request:'ایجاد درخواست خزانه'};
 const states:Record<string,string>={draft:'پیش‌نویس',review:'در انتظار تأیید مالی',active:'فعال',approved:'مصوب',
@@ -74,7 +75,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
    setMode('');setSaved('ثبت شد.');window.dispatchEvent(new Event('nafasyar-tasks-changed'));
    await refresh();
    if(mode==='obligation_request'){onOpenRequest(result.id);return;}
-   setSelected(result.id);
+   setSelected(mode==='bill_record_payment'?form.caseId:result.id);
   }catch(e){setError((e as Error).message);}finally{setWorking(false);}
  }
  async function upload(file:File){
@@ -152,8 +153,9 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
      onClick={()=>{setQuery('');setSelected('');setSection(key);if(key==='loans')onLoans();}}>{sections[key]}</button>)}
   </nav>
   {saved&&<p role="status">{saved}</p>}{error&&!mode&&<p className="error" role="alert">{error}</p>}
-  <label className="field">جست‌وجوی تعهد<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setAgendaLimit(24);}}/></label>
-  {section==='agenda'&&<>
+  {section!=='sms'&&<label className="field">جست‌وجوی تعهد<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setAgendaLimit(24);}}/></label>}
+  {section==='sms'&&<TreasurySmsAccounting/>}
+ {section==='agenda'&&<>
    <label><input type="checkbox" checked={includeSettled} onChange={e=>setIncludeSettled(e.target.checked)}/> نمایش سررسیدهای تسویه‌شده</label>
    <div className="grid">{agenda.slice(0,agendaLimit).map(entry=><div key={entry.key}>{entry.content}</div>)}</div>
    {agenda.length>agendaLimit&&<button type="button" className="btn" onClick={()=>setAgendaLimit(limit=>limit+24)}>نمایش بیشتر</button>}
@@ -167,7 +169,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
    {section==='rents'&&!properties.length&&<p>برای ثبت اولین اجاره، ملک و مرکز هزینه‌اش را تعریف کنید.</p>}
    <div className="grid">{records.filter((r:any)=>(section==='rents'?['treasury_rent','treasury_property'].includes(r.type):['treasury_subscription','treasury_bill'].includes(r.type))&&
     search(r.data.title,r.data.party,r.data.number,r.data.reference)).map((r:any)=>
-    <article key={r.id} className="card"><strong>{r.data.title}</strong><p>{r.data.party} · {r.data.reference||r.data.number} · {states[r.data.state]}</p>
+    <article key={r.id} className="card"><strong>{r.data.title}</strong><p>{r.data.party} · {r.type==='treasury_bill'?formatDate(r.data.from)+' تا '+formatDate(r.data.to):r.data.reference||r.data.number} · {states[r.data.state]}</p>
      <button type="button" className="btn" aria-expanded={r.id===selected} onClick={()=>setSelected(r.id)}>مشاهدهٔ پرونده</button></article>)}</div>
    {record&&<section className="card" aria-label="جزئیات پرونده">
     <h4>{record.data.title}</h4>
@@ -185,7 +187,10 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     </>}
     {manage&&record.data.state==='review'&&<>{button('obligation_approve',record)}{' '}{button('obligation_return',record)}</>}
     {caseFiles.map((file:any)=><p key={file.id}><a href={'/api/treasury/files?id='+encodeURIComponent(file.id)}>{file.filename}</a></p>)}
-    <div className="grid">{caseItems.map((item:any)=>itemRow(item))}</div>
+    <div className="grid">{caseItems.map((item:any)=>itemRow(item))}
+    {canWrite&&record.type==='treasury_bill'&&caseItems.some((item:any)=>item.remaining!=='0'&&!item.requestId)&&
+     button('bill_record_payment',undefined,{caseId:record.id,remaining:caseItems[0].remaining})}
+    </div>
    </section>}
   </>}
   {section==='guarantees'&&allowGuarantees&&<>
@@ -202,13 +207,24 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     <DialogTitle>{forms[mode]}</DialogTitle>
     <DialogDescription>{mode==='obligation_request'?'درخواست از روی اطلاعات همین سررسید آماده می‌شود.':'اطلاعات و مدارک این مرحله را بررسی کنید.'}</DialogDescription>
     <form onSubmit={e=>{e.preventDefault();void save();}}>
-     {editor&&input('title','عنوان')}
+     {mode==='bill_record_payment'&&<label className="field">ردیف برداشت در صورتحساب بانک
+      <select value={form.rowId||''} required onChange={event=>{
+       const row=workspace.bankRows.find((r:any)=>r.id===event.target.value);
+       setForm((f:any)=>({...f,rowId:row?.id||'',entityId:row?.statementId,revision:row?.statementRevision||0}));
+      }}>
+       <option value="">انتخاب کنید</option>
+       {workspace.bankRows.filter((row:any)=>!row.match&&row.currency==='IRR'&&row.direction==='out'&&row.reference&&Number(row.amount)<=Number(form.remaining))
+        .map((row:any)=><option key={row.id} value={row.id}>{formatDate(row.day)} · {cash(row.amount)} · {row.reference}</option>)}
+      </select>
+     </label>}
+
+     {editor&&mode!=='obligation_bill'&&input('title','عنوان')}
      {mode==='obligation_subscription'&&<>
       {input('number','شماره اشتراک')}{select('utilityKind','نوع قبض',utilityKinds)}
      </>}
      {mode==='obligation_bill'&&<>
       {select('subscriptionId','اشتراک',Object.fromEntries(subscriptions.map((r:any)=>[r.id,r.data.title+' · '+r.data.number])))}
-      {input('statementId','شناسه قبض یا شماره صورتحساب')}{input('paymentId','شناسه پرداخت',false)}
+      <details><summary>شناسه‌های قبض برای استعلام و پرداخت</summary>{input('statementId','شناسه قبض یا شماره صورت‌حساب',false)}{input('paymentId','شناسه پرداخت',false)}</details>
      </>}
      {mode==='obligation_property'&&<>{input('location','نشانی یا محل ملک')}{select('center','مرکز هزینه',obligationCenters)}</>}
      {mode==='obligation_rent'&&<>
@@ -225,7 +241,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
      {['obligation_bill','obligation_rent'].includes(mode)&&<>
       {input('amount',mode==='obligation_rent'?'اجاره ماهانه (ریال)':'مبلغ قبض (ریال)')}
       {date('from','شروع دوره')}{date('to','پایان دوره')}{date('due',mode==='obligation_rent'?'اولین سررسید':'سررسید پرداخت')}
-      {input('notice','یادآوری چند روز پیش از سررسید')}
+      {mode==='obligation_bill'?<details><summary>یادآوری اختیاری</summary>{input('notice','چند روز پیش از سررسید',false)}</details>:input('notice','یادآوری چند روز پیش از سررسید')}
      </>}
      {mode==='obligation_rent'&&<>
       {input('deposit','ودیعه (ریال)',false)}
@@ -239,7 +255,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
        از روی مدرک بانک بررسی کردم که مبلغ قبلاً ثبت یا پرداخت نشده است.
       </label>}
      </>}
-     <label className="field">یادداشت ثبت<textarea required maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>
+     <label className="field">یادداشت ثبت<textarea required={!['obligation_bill','bill_record_payment'].includes(mode)} maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>
      {error&&<p className="error" role="alert">{error}</p>}
      <button className="btn primary" type="submit" disabled={working}>{working?'در حال ثبت…':forms[mode]}</button>
     </form>

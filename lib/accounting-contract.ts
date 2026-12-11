@@ -1,7 +1,24 @@
 import {accessPermissions,type Session} from './permissions';
 import {moneyMicro,moneyText} from './costing';
-export const accountingKinds={obligation_accrual:'شناسایی هزینه قبوض و اجاره',obligation_payment:'گردش مالی تعهدات',loan_draw:'دریافت تسهیلات بانکی',loan_cost:'شناسایی مخارج تأمین مالی تسهیلات',loan_payment:'بازپرداخت قسط تسهیلات',payroll_accrual:'شناسایی بدهی حقوق و دستمزد',payroll_payment:'پرداخت حقوق تطبیق‌شده',inventory_reclassification:'انتقال بهای موجودی و مصرف',reversal:'برگشت اثر حسابداری',purchase_advance:'پیش‌پرداخت خرید',purchase_advance_recovery:'بازیافت پیش‌پرداخت خرید',purchase_credit_offset:'تهاتر طلب برگشت با بدهی خرید',purchase_receipt:'دریافت دارای ارزش',purchase_invoice:'شناسایی فاکتور خرید',purchase_allocation:'تخصیص پیش‌پرداخت',purchase_payment:'پرداخت فاکتور',purchase_variance:'تعدیل ارزش خرید',purchase_return:'برگشت خرید',purchase_exchange:'دریافت جایگزین',purchase_refund:'دریافت وجه برگشت'} as const;
+export const accountingKinds={
+ sale_revenue:'شناسایی درآمد فروش تحویل‌شده',sale_credit:'اعتبار فروش برگشتی',
+ repair_revenue:'درآمد صورت‌حساب تعمیرات',repair_receipt:'دریافت وجه تعمیرات',
+ sms_purchase:'خرید اعتبار پیامک',sms_consumption:'هزینه مصرف ماهانه پیامک',obligation_accrual:'شناسایی هزینه قبوض و اجاره',obligation_payment:'گردش مالی تعهدات',loan_draw:'دریافت تسهیلات بانکی',loan_cost:'شناسایی مخارج تأمین مالی تسهیلات',loan_payment:'بازپرداخت قسط تسهیلات',payroll_accrual:'شناسایی بدهی حقوق و دستمزد',payroll_payment:'پرداخت حقوق تطبیق‌شده',inventory_reclassification:'انتقال بهای موجودی و مصرف',reversal:'برگشت اثر حسابداری',purchase_advance:'پیش‌پرداخت خرید',purchase_advance_recovery:'بازیافت پیش‌پرداخت خرید',purchase_credit_offset:'تهاتر طلب برگشت با بدهی خرید',purchase_receipt:'دریافت دارای ارزش',purchase_invoice:'شناسایی فاکتور خرید',purchase_allocation:'تخصیص پیش‌پرداخت',purchase_payment:'پرداخت فاکتور',purchase_variance:'تعدیل ارزش خرید',purchase_return:'برگشت خرید',purchase_exchange:'دریافت جایگزین',purchase_refund:'دریافت وجه برگشت'} as const;
 export type AccountingKind=keyof typeof accountingKinds;
+export const guaranteeRuleKind='guarantee_payment';
+const guaranteeExpenseKinds=['guarantee_fee','guarantee_deposit','guarantee_refund','guarantee_claim'];
+export const accountingRuleKinds:Record<string,string>=Object.fromEntries([
+ ...Object.entries(accountingKinds).filter(([kind])=>!['reversal','obligation_accrual','obligation_payment'].includes(kind)),
+ [guaranteeRuleKind,'گردش مالی ضمانت‌نامه'],
+]);
+export function ruleEventKind(kind:string){
+ return kind===guaranteeRuleKind?'obligation_payment':kind;
+}
+export function matchesPostingRule(kind:string,event:{kind:string;payload?:{expenseKind?:unknown}}){
+ return event.kind===ruleEventKind(kind)&&(kind!==guaranteeRuleKind||
+  typeof event.payload?.expenseKind==='string'&&guaranteeExpenseKinds.includes(event.payload.expenseKind));
+}
+
 export function accountingRoles(u:Session){const p=accessPermissions(u.permissions),internal=!p.salesAgentId&&!p.serviceAgentId&&!p.hospitalCenterId&&!p.salesRoles?.includes('agent')&&!p.serviceRoles?.includes('agent'),roles=p.roleAssignment?.roles||[],has=(a:string[])=>roles.some(r=>a.includes(r));return {read:internal&&(u.isAdmin||has(['finance','finance_director','accounting_head','warehouse_finance'])||p.financialRead?.includes('accounting')===true),write:internal&&(u.isAdmin||has(['finance','finance_director','accounting_head'])||p.financialWrite?.includes('accounting')===true),configure:internal&&(u.isAdmin||has(['finance_director'])||u.profileReview?.id==='finance-director'&&p.financialWrite?.includes('accounting')===true)};}
 export const accountingMoney=(v:unknown)=>{const n=moneyMicro(v);if(n>BigInt('999999999999999999'))throw Error('مبلغ هر ردیف از سقف دقت ثبت حسابداری بیشتر است.');return n;};
 export const accountingText=moneyText;
@@ -21,6 +38,21 @@ export const obligationAccountTemplates=[
  ['24','بدهی تعهدات مالی','general','liability','2'],['2401','قبوض پرداختنی','subsidiary','liability','24','party'],['2402','اجاره پرداختنی','subsidiary','liability','24','party'],['2403','وصول ضمانت‌نامه در انتظار تعیین تکلیف','subsidiary','liability','24',''],
  ['54','هزینه قبوض و اجاره','general','expense','5'],['5401','هزینه قبوض','subsidiary','expense','54',''],['5402','هزینه اجاره','subsidiary','expense','54',''],['5303','کارمزد ضمانت‌نامه بانکی','subsidiary','expense','53',''],
 ] as const;
+export const operatingAccountTemplates=[
+ ['1205','پیش‌پرداخت اعتبار پیامک','subsidiary','asset','12'],
+ ['19','مطالبات و دریافت‌های عملیاتی','general','asset','1'],
+ ['1901','مطالبات فروش','subsidiary','asset','19','party'],
+ ['1902','مطالبات تعمیرات','subsidiary','asset','19'],
+ ['1903','دریافت تعمیرات در انتظار تطبیق','subsidiary','asset','19'],
+ ['2404','خرید اعتبار پیامک در انتظار تطبیق','subsidiary','liability','24'],
+ ['2405','مبلغ قابل استرداد فروش','subsidiary','liability','24','party'],
+ ['4102','برگشت و تخفیفات فروش','subsidiary','income','41','party'],
+ ['42','درآمد خدمات','general','income','4'],
+ ['4201','درآمد قطعات تعمیرات','subsidiary','income','42'],
+ ['4202','درآمد اجرت تعمیرات','subsidiary','income','42'],
+ ['55','هزینه ارتباطات','general','expense','5'],
+ ['5501','هزینه پیامک','subsidiary','expense','55'],
+] as const;
 export const accountingAccountTemplates=[
  ['1','دارایی','group','asset',''],['11','نقد و بانک','general','asset','1'],['1101','حساب‌های بانکی','subsidiary','asset','11','bank'],
  ['12','پیش‌پرداخت','general','asset','1'],['1201','پیش‌پرداخت تأمین‌کنندگان','subsidiary','asset','12','party'],
@@ -37,23 +69,62 @@ export const accountingAccountTemplates=[
  ['52','هزینه پرسنلی','general','expense','5'],['5201','حقوق و بیمه سهم شرکت','subsidiary','expense','52',''],
  ['22','بدهی پرسنلی','general','liability','2'],['2201','حقوق پرداختنی','subsidiary','liability','22','employee'],['2202','بیمه پرداختنی','subsidiary','liability','22',''],['2203','مالیات حقوق پرداختنی','subsidiary','liability','22',''],['2204','سایر کسور پرداختنی حقوق','subsidiary','liability','22',''],
  ['16','مطالبات پرسنلی','general','asset','1'],['1601','مساعده و وام پرسنل','subsidiary','asset','16','employee'],
- ...obligationAccountTemplates,
+ ...obligationAccountTemplates,...operatingAccountTemplates,
 ] as const;
 const obligationAccounts={obligationPrepaid:'account:1204',billExpense:'account:5401',rentExpense:'account:5402',
  billPayable:'account:2401',rentPayable:'account:2402',rentDeposit:'account:1801',guaranteeDeposit:'account:1802',guaranteeFee:'account:5303',guaranteeClearing:'account:2403'};
-export const defaultPostingAccounts={...obligationAccounts,loanPrincipal:'account:2301',loanCostPayable:'account:2302',loanInterest:'account:5301',loanFee:'account:5302',loanAsset:'account:1701',payrollExpense:'account:5201',salaryPayable:'account:2201',insurancePayable:'account:2202',salaryTaxPayable:'account:2203',staffReceivable:'account:1601',deductionPayable:'account:2204',bank:'account:1101',advance:'account:1201',inventory:'account:1301',wip:'account:1302',finished:'account:1303',replacement:'account:1401',claim:'account:1402',payable:'account:2101',grni:'account:2102',cogs:'account:5101',expense:'account:5102',tax:'account:1501',returnDifference:'account:5102'};
+const operatingAccounts={salesReceivable:'account:1901',salesRevenue:'account:4101',salesReturns:'account:4102',salesRefundPayable:'account:2405',
+ repairReceivable:'account:1902',repairClearing:'account:1903',repairPartsRevenue:'account:4201',repairLaborRevenue:'account:4202',
+ smsPrepaid:'account:1205',smsClearing:'account:2404',smsExpense:'account:5501'};
+export const defaultPostingAccounts={...obligationAccounts,...operatingAccounts,loanPrincipal:'account:2301',loanCostPayable:'account:2302',loanInterest:'account:5301',loanFee:'account:5302',loanAsset:'account:1701',payrollExpense:'account:5201',salaryPayable:'account:2201',insurancePayable:'account:2202',salaryTaxPayable:'account:2203',staffReceivable:'account:1601',deductionPayable:'account:2204',bank:'account:1101',advance:'account:1201',inventory:'account:1301',wip:'account:1302',finished:'account:1303',replacement:'account:1401',claim:'account:1402',payable:'account:2101',grni:'account:2102',cogs:'account:5101',expense:'account:5102',tax:'account:1501',returnDifference:'account:5102'};
+const operatingPostingKeys:Record<string,string[]>={
+ sale_revenue:['salesReceivable','salesRevenue'],sale_credit:['salesReceivable','salesReturns','salesRefundPayable'],
+ repair_revenue:['repairReceivable','repairPartsRevenue','repairLaborRevenue'],
+ repair_receipt:['repairReceivable','repairClearing'],
+ sms_purchase:['smsPrepaid','smsClearing'],sms_consumption:['smsExpense','smsPrepaid'],
+};
 const payrollPostingKeys=['payrollExpense','salaryPayable','insurancePayable','salaryTaxPayable','staffReceivable','deductionPayable'];
 export function postingAccountKeys(kind:string){
+ if(Object.hasOwn(operatingPostingKeys,kind))return operatingPostingKeys[kind];
+ if(kind===guaranteeRuleKind)return ['bank','guaranteeDeposit','guaranteeFee','guaranteeClearing'];
  if(kind==='obligation_accrual')return ['billExpense','rentExpense','obligationPrepaid','billPayable','rentPayable'];
  if(kind==='obligation_payment')return ['bank','obligationPrepaid','billPayable','rentPayable','rentDeposit','guaranteeDeposit','guaranteeFee','guaranteeClearing'];
- if(kind==='loan_draw')return ['bank','loanPrincipal','loanFee'];if(kind==='loan_cost')return ['loanInterest','loanFee','loanAsset','loanCostPayable'];if(kind==='loan_payment')return ['loanPrincipal','loanCostPayable','bank'];return kind==='payroll_accrual'?payrollPostingKeys:kind==='payroll_payment'?['salaryPayable','bank']:Object.keys(defaultPostingAccounts).filter(k=>!payrollPostingKeys.includes(k)&&!k.startsWith('loan')&&!Object.hasOwn(obligationAccounts,k));}
+ if(kind==='loan_draw')return ['bank','loanPrincipal','loanFee'];if(kind==='loan_cost')return ['loanInterest','loanFee','loanAsset','loanCostPayable'];if(kind==='loan_payment')return ['loanPrincipal','loanCostPayable','bank'];return kind==='payroll_accrual'?payrollPostingKeys:kind==='payroll_payment'?['salaryPayable','bank']:Object.keys(defaultPostingAccounts).filter(k=>!payrollPostingKeys.includes(k)&&!k.startsWith('loan')&&!Object.hasOwn(obligationAccounts,k)&&!Object.hasOwn(operatingAccounts,k));}
 export const detailSources:Record<string,string>={partyId:'party',bankId:'bank',projectId:'project',contractId:'contract',employeeId:'employee',assetId:'asset'};
-export const defaultDetailSources:Record<string,(string|null)[]>={obligationPrepaid:['partyId',null,null],billPayable:['partyId',null,null],rentPayable:['partyId',null,null],rentDeposit:['partyId',null,null],salaryPayable:['employeeId',null,null],staffReceivable:['employeeId',null,null],bank:['bankId',null,null],advance:['partyId',null,null],replacement:['partyId',null,null],claim:['partyId',null,null],payable:['partyId',null,null],grni:['partyId',null,null]};
+export const defaultDetailSources:Record<string,(string|null)[]>={salesReceivable:['partyId',null,null],salesRevenue:['partyId',null,null],salesReturns:['partyId',null,null],salesRefundPayable:['partyId',null,null],obligationPrepaid:['partyId',null,null],billPayable:['partyId',null,null],rentPayable:['partyId',null,null],rentDeposit:['partyId',null,null],salaryPayable:['employeeId',null,null],staffReceivable:['employeeId',null,null],bank:['bankId',null,null],advance:['partyId',null,null],replacement:['partyId',null,null],claim:['partyId',null,null],payable:['partyId',null,null],grni:['partyId',null,null]};
+export function accountingDimensions(payload:any):Record<string,string>{
+ const sourceDimensions:Record<string,string>={};
+ for(const [field,dimension] of Object.entries({partyId:'party',bankId:'bankAccount',employeeId:'employee',
+  projectId:'project',contractId:'contract',assetId:'asset',documentId:'document'})){
+  if(typeof payload[field]==='string'&&payload[field])sourceDimensions[dimension]=payload[field];
+ }
+ return {...sourceDimensions,...payload.dimensions};
+}
 export function eventLines(kind:AccountingKind,p:any,m:Record<string,string>,mapping:Record<string,(string|null)[]>=defaultDetailSources):PostingLine[]{
- if(p.normalizationIssue)throw Error(p.normalizationIssue);if(p.currency!=='IRR')throw Error('رویداد ارزی نیازمند نگاشت و نرخ مصوب حسابداری است.');if(!p.partyId&&!kind.startsWith('loan_')&&!kind.startsWith('obligation_'))throw Error('هویت طرف حساب معتبر نیست.');const lines:PostingLine[]=[];
- const add=(key:string,amount:string,side:'debit'|'credit',dimensions=p.dimensions||{})=>{if(accountingMoney(amount)===BigInt(0))return;const sources=mapping[key]||[null,null,null];if(!validDetailArray(sources)||sources.some(source=>source&&!detailSources[source]))throw Error('منبع تفصیل قاعده معتبر نیست.');const details=detailSlots.map(i=>{const source=sources[i];return source?(p[source]||p.dimensions?.[source.replace(/Id$/,'')]||null):null;});if(key==='bank'&&!p.bankId)throw Error('حساب بانک مبدأ مشخص نیست.');lines.push({accountId:m[key],debit:side==='debit'?amount:'0',credit:side==='credit'?amount:'0',details,dimensions,description:p.description||''});};
+ if(p.normalizationIssue)throw Error(p.normalizationIssue);if(p.currency!=='IRR')throw Error('رویداد ارزی نیازمند نگاشت و نرخ مصوب حسابداری است.');if(!p.partyId&&!kind.startsWith('loan_')&&!kind.startsWith('obligation_')&&!kind.startsWith('repair_')&&!kind.startsWith('sms_'))throw Error('هویت طرف حساب معتبر نیست.');const lines:PostingLine[]=[];
+ const sourceDimensions=accountingDimensions(p);
+ const add=(key:string,amount:string,side:'debit'|'credit',dimensions:Record<string,string>={})=>{if(accountingMoney(amount)===BigInt(0))return;const sources=mapping[key]||[null,null,null];if(!validDetailArray(sources)||sources.some(source=>source&&!detailSources[source]))throw Error('منبع تفصیل قاعده معتبر نیست.');const details=detailSlots.map(i=>{const source=sources[i];return source?(p[source]||p.dimensions?.[source.replace(/Id$/,'')]||null):null;});if(key==='bank'&&!p.bankId)throw Error('حساب بانک مبدأ مشخص نیست.');lines.push({accountId:m[key],debit:side==='debit'?amount:'0',credit:side==='credit'?amount:'0',details,dimensions:{...sourceDimensions,...dimensions},description:p.description||''});};
  const pair=(debit:string,credit:string,amount=p.amount)=>{accountingMoney(amount);add(debit,amount,'debit');add(credit,amount,'credit');};
- if(kind==='obligation_accrual'){
+ if(kind==='sale_revenue')pair('salesReceivable','salesRevenue');
+ else if(kind==='sale_credit'){
+  if(accountingMoney(p.offset)+accountingMoney(p.payable)!==accountingMoney(p.amount))throw Error('مبلغ اعتبار فروش متوازن نیست.');
+  add('salesReturns',p.amount,'debit');
+  if(Array.isArray(p.allocations)){
+   const allocated=p.allocations.reduce((sum:bigint,line:any)=>sum+accountingMoney(line.amount),BigInt(0));
+   if(allocated!==accountingMoney(p.offset))throw Error('تهاتر مرجوعی با مانده فاکتورها تطبیق ندارد.');
+   for(const line of p.allocations)add('salesReceivable',line.amount,'credit',{invoice:line.invoiceId,installment:line.installmentId});
+  }else add('salesReceivable',p.offset,'credit');
+  add('salesRefundPayable',p.payable,'credit');
+ }
+ else if(kind==='repair_revenue'){
+  if(accountingMoney(p.parts)+accountingMoney(p.labor)!==accountingMoney(p.amount))throw Error('ریز صورت‌حساب تعمیر متوازن نیست.');
+  add('repairReceivable',p.amount,'debit');
+  add('repairPartsRevenue',p.parts,'credit');
+  add('repairLaborRevenue',p.labor,'credit');
+ }else if(kind==='repair_receipt')pair('repairClearing','repairReceivable');
+ else if(kind==='sms_purchase')pair('smsPrepaid','smsClearing');
+ else if(kind==='sms_consumption')pair('smsExpense','smsPrepaid');
+ else if(kind==='obligation_accrual'){
   if(!['bill','rent'].includes(p.expenseKind)||!p.partyId)throw Error('مبنای شناسایی هزینه یا تفصیل طرف حساب معتبر نیست.');
   const prepaid=accountingMoney(p.prepaid),total=accountingMoney(p.amount);
   if(prepaid>total)throw Error('پیش‌پرداخت بیشتر از هزینه دوره است.');
