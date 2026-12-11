@@ -1,10 +1,28 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
-const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
+const objects=new Map(),hashes=new Map(),reads=[];
+let includeChecksums=true;
+const metadata=(key)=>{
+ const full=objects.get(key),hash=hashes.get(key);
+ return full?{size:full.byteLength,checksums:includeChecksums&&hash?{sha256:Uint8Array.from(Buffer.from(hash,'hex')).buffer}:{}}:null;
+};
+const bucket={
+ async put(k,b,o){objects.set(k,b.slice(0));if(o?.sha256)hashes.set(k,o.sha256);return {key:k}},
+ async head(k){return metadata(k)},
+ async get(k,options){
+  const info=metadata(k);
+  if(!info)return null;
+  const full=objects.get(k),range=options?.range,bytes=range?full.slice(range.offset,range.offset+range.length):full.slice(0);
+  reads.push({range,mode:'stream'});
+  return {...info,range,body:new ReadableStream({start(controller){controller.enqueue(new Uint8Array(bytes));controller.close();}}),
+   arrayBuffer:async()=>{reads.push({range,mode:'buffer'});return bytes;}};
+ },
+ async delete(k){objects.delete(k);hashes.delete(k)}
+};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,Headers,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
 const base='https://test.local';const owner={userId:'owner',email:'owner@example.com',displayName:'Owner',fullName:null};
 const request=(path,method='GET',body,headers={})=>new Request(base+path,{method,headers:{origin:base,...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});
@@ -30,7 +48,7 @@ async function upload(u,thread,id=crypto.randomUUID()){const f=new FormData();f.
 let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=chain.then(()=>batch(s));chain=p.catch(()=>{});return p};
 // Synthetic 440 Hz browser recording, never a real person's voice.
 const webm=Uint8Array.from(Buffer.from(fs.readFileSync(path.join(__dirname,'fixtures/inbox-voice.webm.base64.txt'),'utf8').trim(),'base64'));
-async function voice(u,args={},audio=webm){const q={requestId:crypto.randomUUID(),recipientId:'bob',purpose:'voice',confirmed:'true',...args},form=new FormData();form.set('file',new Blob([audio]),'voice.webm');form.set('durationMs','1800');const mailbox=await lib.inboxMailbox(u);const response=await run(u,()=>files.POST(new Request(base+'/api/inbox/files?'+new URLSearchParams(Object.entries(q).filter(([,v])=>v!==undefined)),{method:'POST',headers:{origin:base,'x-inbox-mailbox':mailbox.id},body:form})));return {status:response.status,data:await response.json(),q};}
+async function voice(u,args={},audio=webm,duration='1800'){const q={requestId:crypto.randomUUID(),recipientId:'bob',purpose:'voice',confirmed:'true',...args},form=new FormData();form.set('file',new Blob([audio]),'voice.webm');form.set('durationMs',duration);const mailbox=await lib.inboxMailbox(u);const response=await run(u,()=>files.POST(new Request(base+'/api/inbox/files?'+new URLSearchParams(Object.entries(q).filter(([,v])=>v!==undefined)),{method:'POST',headers:{origin:base,'x-inbox-mailbox':mailbox.id},body:form})));return {status:response.status,data:await response.json(),q};}
 (async()=>{
  let sent=await voice(a);assert.equal(sent.status,201,JSON.stringify(sent));const thread=sent.data.threadId,fid=sent.data.file.id;
  assert.equal(entity(thread).data.recipientId,'bob');assert.equal(entity(thread).data.lastMessage,'پیام صوتی');assert.equal((await get(a,thread)).data.messages.length,1,'first voice creates one real attachment message, no placeholder');
@@ -39,9 +57,56 @@ async function voice(u,args={},audio=webm){const q={requestId:crypto.randomUUID(
  assert.equal((await voice(a,sent.q)).data.repeated,true);assert.equal((await get(a,thread)).data.messages.length,1);
  assert.equal((await voice(a,{...sent.q,recipientId:'charlie'})).status,409,'operation cannot change recipient');
  assert.equal((await voice(c,{recipientId:undefined,thread})).status,404);assert.equal((await voice(admin,{recipientId:undefined,thread})).status,404,'admin cannot hear others private voice');
- const media=(u,view='play')=>run(u,()=>files.GET(request('/api/inbox/files?thread='+encodeURIComponent(thread)+'&id='+fid+'&view='+view)));
+ const media=(u,view='play',headers={},method='GET')=>run(u,()=>files[method](request('/api/inbox/files?thread='+encodeURIComponent(thread)+'&id='+fid+'&view='+view,method,undefined,headers)));
  assert.equal((await media(c)).status,404);const playback=await media(b);assert.equal(playback.headers.get('content-type'),'audio/webm');assert.match(playback.headers.get('content-disposition'),/^inline/);assert.match(playback.headers.get('cache-control'),/private/);assert.deepEqual(new Uint8Array(await playback.arrayBuffer()),webm);assert.equal((await media(b,'download')).headers.get('content-type'),'application/octet-stream');
- assert.equal((await voice(a,{},new TextEncoder().encode('<html>fake audio</html>'))).status,400);assert.equal((await voice(a,{confirmed:'false'})).status,400);assert.equal((await voice(a,{thread,recipientId:'bob'})).status,400);
+ reads.length=0;
+ const partial=await media(b,'play',{Range:'bytes=0-31'});
+ assert.equal(partial.status,206);
+ assert.equal(partial.headers.get('accept-ranges'),'bytes');
+ assert.equal(partial.headers.get('content-length'),'32');
+ assert.equal(partial.headers.get('content-range'),'bytes 0-31/'+webm.length);
+ assert.deepEqual(new Uint8Array(await partial.arrayBuffer()),webm.slice(0,32));
+ assert.equal(reads.length,1);
+ assert.equal(reads[0].mode,'stream');
+ assert.equal(reads[0].range.offset,0);assert.equal(reads[0].range.length,32);
+ assert.equal((await media(c,'play',{Range:'bytes=0-31'})).status,404);
+ const end=await media(b,'download',{Range:'bytes=-17'});
+ assert.equal(end.status,206);
+ assert.match(end.headers.get('content-disposition'),/^attachment/);
+ assert.deepEqual(new Uint8Array(await end.arrayBuffer()),webm.slice(-17));
+ const unsatisfied=await media(b,'play',{Range:'bytes='+webm.length+'-'});
+ assert.equal(unsatisfied.status,416);
+ assert.equal(unsatisfied.headers.get('content-range'),'bytes */'+webm.length);
+ const differentVersion=await media(b,'play',{Range:'bytes=0-31','If-Range':'"different"'});
+ assert.equal(differentVersion.status,200);
+ await differentVersion.arrayBuffer();
+ const metadataResponse=await media(b,'play',{},'HEAD');
+ assert.equal(metadataResponse.headers.get('content-length'),String(webm.length));
+ assert.equal((await metadataResponse.arrayBuffer()).byteLength,0);
+ includeChecksums=false;
+ const legacy=await media(b,'play',{Range:'bytes=30-44'});
+ assert.equal(legacy.status,206);
+ assert.deepEqual(new Uint8Array(await legacy.arrayBuffer()),webm.slice(30,45));
+ includeChecksums=true;
+ const objectKey=entity(fid).data.objectKey,originalHash=hashes.get(objectKey);
+ hashes.set(objectKey,'0'.repeat(64));
+ assert.equal((await media(b,'play',{Range:'bytes=0-31'})).status,503);
+ hashes.set(objectKey,originalHash);
+
+ assert.equal((await voice(a,{},new TextEncoder().encode('<html>fake audio</html>'))).status,400);assert.equal((await voice(a,{confirmed:'false'})).status,400);
+ const extended=await voice(a,{recipientId:'charlie'},webm,'900000');assert.equal(extended.status,201);
+ assert.equal(extended.data.file.durationMs,900000);
+ assert.equal((await voice(a,{recipientId:'charlie'},webm,'900001')).status,400);
+ if(process.env.HAMNAFAS_LONG_VOICE_FIXTURE){
+  const bytes=new Uint8Array(fs.readFileSync(process.env.HAMNAFAS_LONG_VOICE_FIXTURE));
+  assert.ok(bytes.byteLength>1024*1024,'real browser-playable long voice exceeds 1 MiB');
+  const sentLong=await voice(a,{recipientId:'charlie'},bytes,'360000');
+  assert.equal(sentLong.status,201,JSON.stringify(sentLong.data));
+  const result=await run(c,()=>files.GET(request('/api/inbox/files?thread='+sentLong.data.threadId+'&id='+sentLong.data.file.id+'&view=play','GET',undefined,{Range:'bytes=500000-501023'})));
+  assert.equal(result.status,206);
+  assert.deepEqual(new Uint8Array(await result.arrayBuffer()),bytes.slice(500000,501024));
+ }
+assert.equal((await voice(a,{thread,recipientId:'bob'})).status,400);
  assert.equal((await voice(agent)).status,400,'restricted representative cannot start arbitrary contact');
  const reply=await voice(b,{recipientId:undefined,thread});assert.equal(reply.status,201);assert.equal(entity(thread).revision,2);assert.equal((await get(a,thread)).data.messages.length,2);assert.equal((await get(b)).data.summary.unread,0);
  // Same request races never create two attachment messages.

@@ -1,7 +1,7 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {startRegistration,startAuthentication,browserSupportsWebAuthn,platformAuthenticatorIsAvailable} from '@simplewebauthn/browser';
+import {useEffect,useRef,useState} from 'react';
+import {startRegistration,startAuthentication,browserSupportsWebAuthn,browserSupportsWebAuthnAutofill,platformAuthenticatorIsAvailable,WebAuthnAbortService} from '@simplewebauthn/browser';
 import type {PublicKeyCredentialCreationOptionsJSON,PublicKeyCredentialRequestOptionsJSON} from '@simplewebauthn/browser';
 import {notifyAccountChange} from '@/lib/account-change';
 
@@ -12,9 +12,9 @@ const serviceUnavailable='ارتباط با سرویس ورود با فیس‌آ
 async function readResponse(response:Response){
  const type=response.headers.get('content-type')?.split(';',1)[0].trim();
  if(response.redirected||response.type==='opaqueredirect'||type!=='application/json')throw new Error(serviceUnavailable);
- const data=await response.json().catch(()=>null);
+ const data=await response.json().catch(()=>null) as Record<string,unknown>|null;
  if(!data||typeof data!=='object'||Array.isArray(data))throw new Error(serviceUnavailable);
- if(!response.ok)throw new Error((data.error||'درخواست ورود با گوشی انجام نشد.')+(data.reference?' کد پیگیری: '+data.reference:''));
+ if(!response.ok)throw new Error((typeof data.error==='string'?data.error:'درخواست ورود با گوشی انجام نشد.')+(typeof data.reference==='string'?' کد پیگیری: '+data.reference:''));
  return data;
 }
 
@@ -26,8 +26,8 @@ async function request(init?:RequestInit){
  return readResponse(response);
 }
 
-async function post(body:unknown){
- return request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function post<T=Record<string,unknown>>(body:unknown,signal?:AbortSignal){
+ return await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal}) as T;
 }
 
 function deviceErrorName(error:unknown){
@@ -44,34 +44,141 @@ function message(error:unknown){
  return error instanceof Error?error.message:'عملیات انجام نشد.';
 }
 
-export function PasskeyLogin({onLogin}:{onLogin:()=>void}){
- const [supported,setSupported]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [retryOptions,setRetryOptions]=useState<PublicKeyCredentialRequestOptionsJSON|null>(null);
- useEffect(()=>setSupported(browserSupportsWebAuthn()&&window.isSecureContext),[]);
- if(!supported)return null;
+const rememberKey='hamnafas-passkey-device';
+const credentialId=/^[A-Za-z0-9_-]{1,2048}$/;
+function rememberedDevice(){
+ try{
+  const id=window.localStorage.getItem(rememberKey)||'';
+  return credentialId.test(id)?id:'';
+ }catch{return '';}
+}
+function rememberDevice(id:string){
+ if(!credentialId.test(id))return;
+ try{window.localStorage.setItem(rememberKey,id);}catch{/* Browser storage is optional. */}
+}
+function forgetDevice(id:string){
+ try{if(rememberedDevice()===id)window.localStorage.removeItem(rememberKey);}catch{/* Browser storage is optional. */}
+}
 
- async function login(){
-  if(busy)return;
-  setBusy(true);setError('');
-  let options=retryOptions;
+type LoginChallenge={options:PublicKeyCredentialRequestOptionsJSON;attemptId?:string;deadline:number};
+type LoginMode='automatic'|'conditional'|'manual';
+
+export function PasskeyLogin({onLogin,paused=false}:{onLogin:()=>void;paused?:boolean}){
+ const [supported,setSupported]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const challenge=useRef<LoginChallenge|null>(null),loading=useRef<Promise<LoginChallenge>|null>(null);
+ const current=useRef<{mode:LoginMode;stage:'auth'|'verify';signal:AbortController}|null>(null);
+ const lifecycle=useRef<AbortController|null>(null),attempted=useRef(false),autofill=useRef(false),manualPending=useRef(false);
+ const onSuccess=useRef(onLogin);
+ onSuccess.current=onLogin;
+
+ function abortCurrent(){
+  if(!current.current)return;
+  current.current.signal.abort();
+  current.current=null;
+  WebAuthnAbortService.cancelCeremony();
+ }
+ function fresh(){
+  const item=challenge.current;
+  return item&&item.deadline>Date.now()+3000?item:null;
+ }
+ function prepare(signal:AbortSignal){
+  if(loading.current)return loading.current;
+  const started=Date.now();
+  const promise=post<{options?:PublicKeyCredentialRequestOptionsJSON;validForMs?:number;attemptId?:string}>({mode:'login_options',isolated:true},signal)
+   .then(({options,validForMs,attemptId})=>{
+    if(signal.aborted||!options)throw new Error(serviceUnavailable);
+    const item={options,attemptId,deadline:started+(validForMs??300000)};
+    challenge.current=item;
+    return item;
+   });
+  loading.current=promise;
+  return promise.finally(()=>{if(loading.current===promise)loading.current=null;});
+ }
+ async function authenticate(item:LoginChallenge,mode:LoginMode,id=''){
+  abortCurrent();
+  const run={mode,stage:'auth' as 'auth'|'verify',signal:new AbortController()};
+  current.current=run;
+  if(mode!=='conditional'){setBusy(true);setError('');}
   try{
-   if(!options)options=(await post({mode:'login_options'})).options;
-   if(!options)throw new Error('درخواست ورود با گوشی آماده نشد.');
-   const response=await startAuthentication({optionsJSON:options});
-   options=null;setRetryOptions(null);
-   const result=await post({mode:'login_verify',response});
+   const optionsJSON:PublicKeyCredentialRequestOptionsJSON=id?{...item.options,allowCredentials:[{id,type:'public-key' as const,transports:['internal' as const]}],hints:['client-device']} : item.options;
+   const response=await startAuthentication({optionsJSON,useBrowserAutofill:mode==='conditional'});
+   if(run.signal.signal.aborted)return;
+   run.stage='verify';challenge.current=null;setBusy(true);
+   const result=await post<{loggedIn?:boolean}>({mode:'login_verify',response,...(item.attemptId?{attemptId:item.attemptId}:{})},run.signal.signal);
+   if(run.signal.signal.aborted)return;
    if(result.loggedIn!==true)throw new Error(serviceUnavailable);
-   notifyAccountChange();onLogin();
+   if(response.authenticatorAttachment==='platform'&&response.id)rememberDevice(response.id);
+   lifecycle.current?.abort();
+   notifyAccountChange();onSuccess.current();
   }catch(error){
-   const retry=options&&!retryOptions&&deviceErrorName(error)==='NotAllowedError';
-   setRetryOptions(retry?options:null);
-   setError(message(error));
-  }finally{setBusy(false);}
+   if(run.signal.signal.aborted)return;
+   if(mode==='manual'||run.stage==='verify')setError(message(error));
+   if(mode==='automatic'&&run.stage==='auth'&&autofill.current&&fresh()){
+    void authenticate(fresh()!,'conditional');
+   }
+  }finally{
+   if(current.current===run)current.current=null;
+   if(!run.signal.signal.aborted)setBusy(false);
+   else if(current.current?.mode==='conditional')setBusy(false);
+  }
  }
 
+ useEffect(()=>{
+  if(!browserSupportsWebAuthn()||!window.isSecureContext)return;
+  setSupported(true);
+  if(paused){setBusy(false);return;}
+  const controller=new AbortController();
+  lifecycle.current=controller;
+  const {signal}=controller;
+  async function warm(first:boolean){
+   if(signal.aborted||manualPending.current||current.current?.stage==='verify'||current.current?.mode==='manual'||current.current?.mode==='automatic')return;
+   const existing=fresh();
+   if(!first&&existing&&existing.deadline>Date.now()+30000)return;
+   if(!first)abortCurrent();
+   try{
+    const options=first&&existing?existing:await prepare(signal);
+    if(signal.aborted||manualPending.current||current.current)return;
+    const id=first&&!attempted.current?rememberedDevice():'';
+    if(id){
+     attempted.current=true;
+     const platform=await platformAuthenticatorIsAvailable().catch(()=>false);
+     if(signal.aborted||manualPending.current||current.current)return;
+     if(platform){void authenticate(options,'automatic',id);return;}
+    }
+    if(autofill.current)void authenticate(options,'conditional');
+   }catch{/* Password and explicit device login remain available. */}
+  }
+  void browserSupportsWebAuthnAutofill().catch(()=>false).then(supported=>{
+   if(signal.aborted)return;
+   autofill.current=supported;
+   void warm(true);
+  });
+  const timer=setInterval(()=>{if(!document.hidden)void warm(false);},20000);
+  return ()=>{
+   controller.abort();
+   clearInterval(timer);
+   loading.current=null;
+   abortCurrent();
+  };
+ },[paused]);
+
+ async function login(){
+  if(paused||manualPending.current||current.current?.stage==='verify'||current.current?.mode==='manual')return;
+  const ready=fresh(),signal=lifecycle.current?.signal;
+  if(!signal||signal.aborted)return;
+  if(ready){await authenticate(ready,'manual');return;}
+  setBusy(true);setError('');manualPending.current=true;
+  try{
+   const item=await prepare(signal);
+   if(!signal.aborted)await authenticate(item,'manual');
+  }catch(error){if(!signal.aborted){setError(message(error));setBusy(false);}}
+  finally{manualPending.current=false;}
+ }
+
+ if(!supported)return null;
  return <div>
-  <button type="button" className="btn" disabled={busy} style={{width:'100%',marginTop:12}} onClick={login}>
-   {busy?'در حال تأیید…':retryOptions?'تأیید ورود روی همین گوشی':entryLabel}
+  <button type="button" className="btn" disabled={busy||paused} style={{width:'100%',marginTop:12}} onClick={login}>
+   {busy?'در حال تأیید…':entryLabel}
   </button>
   {error&&<p className="notice error" role="alert">{error}</p>}
  </div>;
@@ -105,7 +212,8 @@ function DeviceSetup(){
   setBusy(true);setError('');setNotice('');
   try{
    const started=Date.now();
-   const {options,validForMs}=await post({mode:'register_options',password});
+   const {options,validForMs}=await post<{options:PublicKeyCredentialCreationOptionsJSON;validForMs?:number}>({mode:'register_options',password});
+   if(!options)throw new Error(serviceUnavailable);
    setPassword('');setRegistration({options,deadline:started+(validForMs??300000)});
   }catch(error){setError(message(error));}finally{setBusy(false);}
  }
@@ -124,7 +232,8 @@ function DeviceSetup(){
    setRegistration(null);
    const result=await post({mode:'register_verify',response,name:'ورود با دستگاه'});
    if(!result.saved)throw new Error('ذخیرهٔ روش ورود تأیید نشد.');
-   setNotice('ورود با گوشی فعال شد. در صفحهٔ ورود همین گزینه را بزنید.');
+   rememberDevice(response.id);
+   setNotice('ورود با گوشی فعال شد. هم‌نفس در ورود بعدی روی همین مرورگر از این روش شروع می‌کند.');
    await refresh().then(setKeys,()=>{});
   }catch(error){
    const name=deviceErrorName(error);
@@ -144,6 +253,7 @@ function DeviceSetup(){
   setBusy(true);setError('');setNotice('');
   try{
    await post({mode:'remove',credentialId:id,password,confirmed:true});
+   forgetDevice(id);
    setKeys(current=>current?.filter(key=>key.id!==id)||[]);
    setPassword('');setNotice('این روش ورود حذف شد.');
   }catch(error){setError(message(error));}finally{setBusy(false);}

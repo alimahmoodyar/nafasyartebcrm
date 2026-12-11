@@ -19,6 +19,17 @@ async function assertion(challenge,flags=5,n=1){const count=Buffer.alloc(4);coun
 ({d}=await post({mode:'login_options'}));signed=await assertion(d.options.challenge,1,2);await post({mode:'login_verify',response:signed},400);
 ({d}=await post({mode:'login_options'}));signed=await assertion(d.options.challenge,5,2);signed.response.signature=b64(Buffer.alloc(64));await post({mode:'login_verify',response:signed},400);
 ({d}=await post({mode:'login_options'}));signed=await assertion(d.options.challenge,5,2);sql.prepare('UPDATE password_accounts SET version=2').run();await post({mode:'login_verify',response:signed},401);assert.equal(sql.prepare('SELECT COUNT(*) n FROM password_sessions').get().n,1);
+sql.prepare('UPDATE password_accounts SET version=1').run();
+const isolated1=(await post({mode:'login_options',isolated:true})).d;
+const isolated2=(await post({mode:'login_options',isolated:true})).d;
+assert.match(isolated1.attemptId,/^[a-f0-9]{32}$/);
+assert.notEqual(isolated1.attemptId,isolated2.attemptId);
+const firstAssertion=await assertion(isolated1.options.challenge,5,2);
+await post({mode:'login_verify',attemptId:isolated1.attemptId,response:firstAssertion});
+const secondAssertion=await assertion(isolated2.options.challenge,5,3);
+await post({mode:'login_verify',attemptId:isolated2.attemptId,response:secondAssertion});
+await post({mode:'login_verify',attemptId:isolated1.attemptId,response:firstAssertion},400);
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM password_sessions').get().n,3);
 await post({mode:'remove',password,credentialId:id,confirmed:true});assert.equal(sql.prepare('SELECT COUNT(*) n FROM auth_passkeys').get().n,0);assert.equal(await auth.verifyPassword(password,sql.prepare('SELECT password_hash FROM password_accounts').get().password_hash),true);
 console.log('PASS real WebAuthn registration/signature, one-use challenges, origin, UV, tampered signature, account-version invalidation, key removal, password fallback and SQLite migration.');
 })().catch(e=>{console.error(e);process.exitCode=1});

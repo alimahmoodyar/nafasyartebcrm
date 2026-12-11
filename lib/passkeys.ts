@@ -14,7 +14,13 @@ const challengeLifetimeMs=5*60*1000;
 const challengeCookie='__Host-nafasyar-passkey';
 const encode=(v:Uint8Array)=>btoa(String.fromCharCode(...v)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const decode=(v:string)=>Uint8Array.from(atob(v.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-const json=(data:unknown,status=200,cookie?:string)=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})}});
+const json=(data:unknown,status=200,cookie?:string|string[])=>{
+ const headers=new Headers({'Cache-Control':'no-store'});
+ for(const value of Array.isArray(cookie)?cookie:cookie?[cookie]:[])headers.append('Set-Cookie',value);
+ return Response.json(data,{status,headers});
+};
+const challengeCookieOptions='; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=';
+const attemptPattern=/^[a-f0-9]{32}$/;
 async function throttle(request:Request){const db=storage(),now=new Date().toISOString(),reset=new Date(Date.now()+900000).toISOString(),key=await digest('passkey-ip:'+(request.headers.get('cf-connecting-ip')||'unknown'));const row:any=await db.prepare('INSERT INTO login_attempts(key,count,reset) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN reset<=? THEN 1 ELSE count+1 END,reset=CASE WHEN reset<=? THEN excluded.reset ELSE reset END RETURNING count').bind(key,reset,now,now).first();if(row.count>60)throw new AccessError('تعداد تلاش‌ها زیاد است؛ ۱۵ دقیقه دیگر امتحان کنید.',429);}
 async function account(password?:unknown){const u=await realSession();if(!u.userId.startsWith('local:')||u.rolePreview||u.profileReview)throw new AccessError('برای تنظیم Passkey با حساب شخصی و رمز وارد شوید.',403);const row:any=await storage().prepare("SELECT a.*,m.name FROM password_accounts a JOIN app_members m ON m.id=a.member_id WHERE a.member_id=? AND m.status='active'").bind(u.userId.slice(6)).first();if(!row||u.mustChangePassword)throw new AccessError('ابتدا رمز اولیه را تغییر دهید.',403);if(password!==undefined&&(typeof password!=='string'||password.length>128||!await verifyPassword(password,row.password_hash)))throw new AccessError('رمز فعلی صحیح نیست.',401);return row;}
 export async function passkeyGet(){try{const a=await account();await ensurePasskeyStorage(storage());const rows=await storage().prepare('SELECT id,name,rp_id,created,last_used FROM auth_passkeys WHERE member_id=? AND account_version=? ORDER BY created').bind(a.member_id,a.version).all();return json({keys:rows.results});}catch(e){return failure(e,'list');}}
@@ -34,10 +40,15 @@ export async function passkeyPost(request:Request){let stage='request',mode='unk
    options=await generateRegistrationOptions({rpName:'نفس‌یار',rpID,timeout:120000,preferredAuthenticatorType:'localDevice',userID:new TextEncoder().encode(a.member_id),userName:a.username,userDisplayName:a.name,attestationType:'none',supportedAlgorithmIDs:[-7,-257],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',userVerification:'required'},excludeCredentials:keys.results.map(k=>({id:k.id,transports:JSON.parse(k.transports)}))});
   }else options=await generateAuthenticationOptions({rpID,userVerification:'required'});
   stage='challenge';const token=newToken();await db.batch([db.prepare('DELETE FROM auth_passkey_challenges WHERE expires<=?').bind(now),db.prepare('INSERT INTO auth_passkey_challenges(hash,kind,challenge,origin,rp_id,member_id,account_version,expires) VALUES(?,?,?,?,?,?,?,?)').bind(await digest(token),b.mode,options.challenge,origin,rpID,a?.member_id||null,a?.version||null,new Date(Date.now()+challengeLifetimeMs).toISOString())]);
-  return json({options,validForMs:challengeLifetimeMs},200,challengeCookie+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=300');
+  const attemptId=b.mode==='login_options'&&b.isolated===true?crypto.randomUUID().replace(/-/g,''):'';
+  const name=attemptId?challengeCookie+'-'+attemptId:challengeCookie;
+  return json({options,validForMs:challengeLifetimeMs,...(attemptId?{attemptId}:{})},200,name+'='+token+challengeCookieOptions+'300');
  }
  if(!['register_verify','login_verify'].includes(b.mode))throw new AccessError('عملیات معتبر نیست.',400);
- stage='challenge_verify';const token=(await cookies()).get(challengeCookie)?.value;if(!token||!/^[a-f0-9]{64}$/.test(token))throw new AccessError('درخواست منقضی شده؛ دوباره تلاش کنید.',400);
+ stage='challenge_verify';
+ if(b.attemptId!==undefined&&(b.mode!=='login_verify'||typeof b.attemptId!=='string'||!attemptPattern.test(b.attemptId)))throw new AccessError('درخواست منقضی یا نامعتبر است.',400);
+ const name=b.attemptId?challengeCookie+'-'+b.attemptId:challengeCookie;
+ const token=(await cookies()).get(name)?.value;if(!token||!/^[a-f0-9]{64}$/.test(token))throw new AccessError('درخواست منقضی شده؛ دوباره تلاش کنید.',400);
  const c:any=await db.prepare('DELETE FROM auth_passkey_challenges WHERE hash=? AND expires>? RETURNING *').bind(await digest(token),now).first();
  if(!c||c.origin!==origin||c.rp_id!==rpID||c.kind!==(b.mode==='register_verify'?'register_options':'login_options'))throw new AccessError('درخواست منقضی یا نامعتبر است.',400);
  if(b.mode==='register_verify'){
@@ -52,5 +63,6 @@ export async function passkeyPost(request:Request){let stage='request',mode='unk
  stage='session';const sessionToken=newToken(),hash=await digest(sessionToken),expires=new Date(Date.now()+28800000).toISOString();
  const result=await db.batch([db.prepare('UPDATE auth_passkeys SET counter=?,last_used=? WHERE id=? AND counter=?').bind(v.authenticationInfo.newCounter,now,k.id,k.counter),db.prepare("INSERT INTO password_sessions(hash,member_id,version,expires,created) SELECT ?,a.member_id,a.version,?,? FROM password_accounts a JOIN app_members m ON m.id=a.member_id WHERE a.member_id=? AND a.version=? AND m.status='active' AND EXISTS(SELECT 1 FROM auth_passkeys k WHERE k.id=? AND k.account_version=a.version AND k.counter=?)").bind(hash,expires,now,k.member_id,k.account_version,k.id,v.authenticationInfo.newCounter),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),'local:'+k.member_id,k.member_id,'passkey_login',JSON.stringify({credentialId:k.id,rpID}),now)]);
  if(!result[1].meta.changes)throw new AccessError('حساب تغییر کرده؛ دوباره وارد شوید.',401);
- return json({loggedIn:true},200,cookieName+'='+sessionToken+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800');
+ const sessionCookie=cookieName+'='+sessionToken+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800';
+ return json({loggedIn:true},200,b.attemptId?[sessionCookie,name+'='+challengeCookieOptions+'0']:sessionCookie);
  }catch(e){return failure(e,stage,mode);}}

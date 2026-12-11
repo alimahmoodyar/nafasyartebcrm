@@ -1,5 +1,5 @@
 import {AccessError} from './authorization';
-export const inboxVoiceLimit=20*1024*1024;
+import {inboxVoiceLimit} from './inbox-voice-format';
 export function validateInboxVoice(filename:string,bytes:Uint8Array){
  if(!filename||filename.length>240||/[\x00-\x1f]/.test(filename)||!bytes.length||bytes.length>inboxVoiceLimit)throw new AccessError('پیام صوتی غیرخالی و حداکثر ۲۰ مگابایت لازم است.',400);
  const head=new TextDecoder('latin1').decode(bytes.slice(0,65536)),tail=new TextDecoder('latin1').decode(bytes.slice(-65536)),ext=filename.split('.').at(-1)?.toLowerCase();

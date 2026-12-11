@@ -398,13 +398,23 @@ const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST'
    uploadOperation.current={file,recipient,mailbox,replyToMessageId,id:crypto.randomUUID(),query:destination?{thread:destination}:{recipientId:recipient}};
   const operation=uploadOperation.current,voice=durationMs!==undefined,form=new FormData();form.set('file',file);if(voice)form.set('durationMs',String(durationMs));
   const q=new URLSearchParams({...operation.query,requestId:operation.id,...(replyToMessageId?{replyToMessageId}:{}),...(voice?{purpose:'voice',confirmed:'true'}:{})});
-  let threadId='';
+  let threadId='',failure='';
   const saved=await act(async()=>{
-   const result=await request<{threadId:string}>('/api/inbox/files?'+q,{method:'POST',headers:{'x-inbox-mailbox':mailbox},body:form});
-   threadId=result.threadId;
+   const url='/api/inbox/files?'+q,options={method:'POST',headers:{'x-inbox-mailbox':mailbox},body:form};
+   const upload=()=>request<{threadId:string}>(url,options);
+   try{
+    let result;
+    try{result=await upload();}
+    catch(error){
+     const status=(error as {status?:number}).status;
+     if(!voice||status!==undefined&&![502,503,504].includes(status))throw error;
+     result=await upload();
+    }
+    threadId=result.threadId;
+   }catch(error){failure=(error as Error).message;throw error;}
    if(clearReply&&contactRef.current===recipient)setReplyTo(null);
   });
-  if(!saved)throw Error('ارسال انجام نشد؛ فایل محفوظ است و می‌توانید دوباره ارسال کنید.');
+  if(!saved)throw Error(failure||'ارسال انجام نشد. فایل را می‌توانید دوباره ارسال کنید.');
   if(uploadOperation.current===operation)uploadOperation.current=null;
   return threadId;
  }

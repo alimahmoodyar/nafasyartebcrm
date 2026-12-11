@@ -1,6 +1,8 @@
 import {advanceDirectCursor,changedDirectCursor,wakeDirectChat} from '@/lib/direct-chat-live';
 import {directAttachmentLimit} from '@/lib/inbox-contract';
-import {inboxVoiceLimit,validateInboxMp3,validateInboxVoice} from '@/lib/inbox-voice';
+import {validateInboxMp3,validateInboxVoice} from '@/lib/inbox-voice';
+import {inboxVoiceLimit,inboxVoiceMaxDurationMs} from '@/lib/inbox-voice-format';
+import {respondInboxAudio} from '@/lib/inbox-audio-response';
 import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {conversationFiles,requireInboxAccess,inboxAccess,inboxClosed,checkInboxMailbox,inboxMailbox,inboxDirectory,prepareInboxCreate,inboxCreateGuards} from '@/lib/inbox';
@@ -12,7 +14,18 @@ const present=(r:any)=>{const d=JSON.parse(r.data);delete d.objectKey;return {id
 export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,thread=q.get('thread')||'';
  if(q.has('peer'))return Response.json(await conversationFiles(u,q),{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
  await inboxAccess(thread,u);const db=storage(),id=q.get('id');if(!id)return Response.json({files:(await db.prepare("SELECT * FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=? ORDER BY created DESC LIMIT 100").bind(thread).all()).results.map(present)},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
- const row:any=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_file' AND json_extract(data,'$.thread')=?").bind(id,thread).first();if(!row)throw new AccessError('فایل یافت نشد.',404);const f=JSON.parse(row.data),object=await firmwareBucket().get(f.objectKey);if(!object)throw new Error('missing');const bytes=await object.arrayBuffer();if(bytes.byteLength!==f.byteSize||await sha256(bytes)!==f.sha256)throw new Error('integrity');const play=q.get('view')==='play'&&['audio/webm','audio/ogg','audio/mp4','audio/mpeg'].includes(f.audioMime);const showImage=q.get('view')==='image';
+ const row:any=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_file' AND json_extract(data,'$.thread')=?").bind(id,thread).first();if(!row)throw new AccessError('فایل یافت نشد.',404);const f=JSON.parse(row.data),bucket=firmwareBucket();
+ const audio=['audio/webm','audio/ogg','audio/mp4','audio/mpeg'].includes(f.audioMime);
+ const play=q.get('view')==='play'&&audio,showImage=q.get('view')==='image';
+ const headers=new Headers({
+  'Content-Type':play?f.audioMime:'application/octet-stream',
+  'Content-Disposition':(play||showImage?'inline':'attachment')+"; filename=inbox-file; filename*=UTF-8''"+encodeURIComponent(f.filename).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),
+  'X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",
+  'Cache-Control':'private, no-store, no-transform','Vary':'Cookie, Authorization',
+ });
+ if(audio&&!showImage)return await respondInboxAudio(bucket,f,request,headers);
+ const object=await bucket.get(f.objectKey);if(!object)throw new Error('missing');
+ const bytes=await object.arrayBuffer();if(bytes.byteLength!==f.byteSize||await sha256(bytes)!==f.sha256)throw new Error('integrity');
  let imageType='';
  if(showImage){
   const prefix=new Uint8Array(bytes,0,Math.min(bytes.byteLength,8));
@@ -20,8 +33,11 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
   else if(/\.jpe?g$/i.test(f.filename)&&prefix[0]===255&&prefix[1]===216&&prefix[2]===255)imageType='image/jpeg';
   else throw new AccessError('قالب تصویر معتبر نیست.',415);
  }
- return new Response(bytes,{headers:{'Content-Type':imageType||(play?f.audioMime:'application/octet-stream'),'Content-Disposition':(play||showImage?'inline':'attachment')+"; filename=inbox-file; filename*=UTF-8''"+encodeURIComponent(f.filename).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)),'X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
+ if(imageType)headers.set('Content-Type',imageType);
+ return new Response(request.method==='HEAD'?null:bytes,{headers});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت پیوست انجام نشد.'},{status:503})}}
+export async function HEAD(request:Request){return GET(request);}
+
 export async function POST(request:Request){let key='',id='';try{
  checkOrigin(request);const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),mailbox=await inboxMailbox(u);checkInboxMailbox(request.headers.get('x-inbox-mailbox'),mailbox.id);
  if(u.inboxChannel==='history')throw new AccessError('سوابق صندوق نقش فقط برای مشاهده در دسترس است.',403);
@@ -46,7 +62,7 @@ export async function POST(request:Request){let key='',id='';try{
  const music=direct&&purpose==='document'&&/\.(mp3)$/i.test(file.name);
  if(purpose!=='voice'&&!music)try{validateFinanceFile(file.name,file.size,fileLimit)}catch(e){throw new AccessError((e as Error).message,400)}
  const buffer=await file.arrayBuffer(),audioMime=purpose==='voice'?validateInboxVoice(file.name,new Uint8Array(buffer)):music?validateInboxMp3(file.name,new Uint8Array(buffer)):'';
- const rawDuration=form.get('durationMs'),durationMs=rawDuration===null?null:Number(rawDuration);if(durationMs!==null&&(!Number.isInteger(durationMs)||durationMs<1||durationMs>300000))throw new AccessError('مدت پیام صوتی معتبر نیست.',400);
+ const rawDuration=form.get('durationMs'),durationMs=rawDuration===null?null:Number(rawDuration);if(durationMs!==null&&(!Number.isInteger(durationMs)||durationMs<1||durationMs>inboxVoiceMaxDurationMs))throw new AccessError('مدت پیام صوتی معتبر نیست.',400);
  const hash=await sha256(buffer),old:any=await db.prepare('SELECT * FROM flow_entities WHERE id=?').bind(id).first();
  if(old){const f=JSON.parse(old.data);if(old.type!=='inbox_file'||f.thread!==thread||f.sha256!==hash||f.filename!==file.name||f.author!==mailbox.id||(f.purpose||'document')!==purpose||(f.originRecipient||'')!==recipientId||((f.durationMs??null)!==durationMs)||f.replyToMessageId!==replyToMessageId)throw new AccessError('شناسه فایل تکراری است.',409);return Response.json({file:present(old),threadId:thread,repeated:true});}
  if(t&&inboxClosed(t.data.state))throw new AccessError('گفت‌وگو بسته است.',400);

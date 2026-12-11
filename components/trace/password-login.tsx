@@ -21,11 +21,11 @@ export function PasswordLogin({onLogin}:{onLogin:()=>void}){
  }
  if(recovering)return <PasswordRecoveryForm initialUsername={username} onBack={()=>setRecovering(false)}/>;
  return <form style={{width:'100%',maxWidth:420,margin:'20px auto',textAlign:'right'}} onSubmit={submit}>
-  <label className="field">نام کاربری<NumberInput fieldKey="username" autoComplete="username" required dir="auto" maxLength={100} value={username} onChange={e=>setUsername(e.target.value)}/></label>
+  <label className="field">نام کاربری<NumberInput fieldKey="username" name="username" autoComplete="username webauthn" required dir="auto" maxLength={100} value={username} onChange={e=>setUsername(e.target.value)}/></label>
   <label className="field" style={{marginTop:12}}>رمز عبور<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
   {error&&<p className="notice error" role="alert">{error}</p>}
   <button className="btn primary" style={{marginTop:16,width:'100%'}} disabled={busy}>{busy?'در حال ورود…':'ورود به سامانه'}</button>
   <button type="button" className="btn" style={{marginTop:8,width:'100%'}} disabled={busy} onClick={()=>{setPassword('');setError('');setRecovering(true);}}>رمز عبور را فراموش کرده‌ام</button>
-  <PasskeyLogin onLogin={onLogin}/>
+  <PasskeyLogin onLogin={onLogin} paused={busy}/>
  </form>;
 }
