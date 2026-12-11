@@ -51,6 +51,31 @@ const allocations=valuation.traceReceiptValue(trace,'root','3000000');const sums
 assert.throws(()=>valuation.traceReceiptValue({...trace,entities:trace.entities.filter(e=>e.type!=='sales_invoice')},'root','3000000'),/فاکتور/);
 // SQL must reject moving a draft row into a posted journal and invalid updates.
 const manual=body('manual',{day:'2026-11-03',description:'Manual source',reference:'M1',lines:[{accountId:'account:1301',debit:'1',credit:'0',details:[null,null,null],dimensions:{}},{accountId:'account:5102',debit:'0',credit:'1',details:[null,null,null],dimensions:{}}]});await domain.accountingApply(admin,manual);assert.throws(()=>sql.prepare('UPDATE accounting_lines SET journal_id=? WHERE journal_id=?').run('journal:'+advance.id,manual.id),/IMMUTABLE/);assert.throws(()=>sql.prepare("UPDATE accounting_lines SET debit='00',credit='0' WHERE journal_id=?").run(manual.id),/INVALID/);
+// New detail positions are available to both manual and account-rule validation.
+sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)").run('contract-5','business_contract',JSON.stringify({number:'LEASE-5'}),now,now);
+const multi=body('create_account',{code:'5109',title:'Account with five detail positions',level:'subsidiary',classification:'expense',parentId:'account:51',
+ details:[{kind:'party',required:true},{kind:null,required:false},{kind:null,required:false},{kind:'bank',required:true},{kind:'contract',required:true}]});
+await domain.accountingApply(admin,multi);
+const multiJournal={...manual,id:crypto.randomUUID(),lines:[{...manual.lines[0],accountId:multi.id,
+ details:['supplier-1',null,null,'bank-1','contract-5']},manual.lines[1]]};
+await assert.rejects(()=>domain.accountingApply(admin,{...multiJournal,lines:[{...multiJournal.lines[0],details:['supplier-1',null,null,'bank-1',null]},manual.lines[1]]}),/تفصیل اجباری/);
+await assert.rejects(()=>domain.accountingApply(admin,{...multiJournal,lines:[{...multiJournal.lines[0],details:['supplier-1',null,null,'bank-1','supplier-1']},manual.lines[1]]}),/تفصیل 5/);
+await domain.accountingApply(admin,multiJournal);
+const multiLine=sql.prepare('SELECT id,details FROM accounting_lines WHERE journal_id=? AND account_id=?').get(multiJournal.id,multi.id);
+assert.deepEqual(JSON.parse(multiLine.details),['supplier-1',null,null,'bank-1','contract-5']);
+assert.throws(()=>sql.prepare("UPDATE accounting_lines SET details=json_set(details,'$[4]',123) WHERE id=?").run(multiLine.id),/INVALID_ACCOUNTING_LINE/);
+assert.throws(()=>sql.prepare("UPDATE accounting_lines SET details=json_insert(details,'$[#]',NULL) WHERE id=?").run(multiLine.id),/INVALID_ACCOUNTING_LINE/);
+assert.throws(()=>sql.prepare("UPDATE accounting_lines SET details=json_insert(details,'$[#]',NULL,'$[#]','some-contract') WHERE journal_id=? AND account_id='account:5102'").run(multiJournal.id),/INVALID_ACCOUNTING_LINE/);
+assert.deepEqual(Array.from(contract.eventLines('purchase_advance',{currency:'IRR',amount:'1',partyId:'supplier-1',bankId:'bank-1',contractId:'contract-5'},
+ {advance:multi.id,bank:'account:1101'},{advance:['partyId',null,null,'bankId','contractId']})[0].details),
+ ['supplier-1',null,null,'bank-1','contract-5']);
+const usedAccount=sql.prepare("SELECT * FROM accounting_accounts WHERE id='account:1301'").get();
+const addOptional={accountId:usedAccount.id,revision:usedAccount.revision,title:usedAccount.title,
+ details:[{kind:null,required:false},{kind:null,required:false},{kind:null,required:false},{kind:null,required:false},{kind:'contract',required:false}]};
+await assert.rejects(()=>domain.accountingApply(admin,body('account',{...addOptional,details:addOptional.details.map((slot,i)=>i===4?{...slot,required:true}:slot)})),/اختیاری/);
+await domain.accountingApply(admin,body('account',addOptional));
+assert.equal(JSON.parse(sql.prepare("SELECT details FROM accounting_accounts WHERE id='account:1301'").get().details)[4].kind,'contract');
+assert.equal(sql.prepare("SELECT json_extract(details,'$[4]') AS detail FROM accounting_lines WHERE journal_id=? AND account_id='account:1301'").get(manual.id).detail,null);
 const beforeReset=sql.prepare('SELECT COUNT(*) n FROM accounting_journals').get().n;
 // Posting pins the reviewed draft; concurrent refresh/cancellation cannot attach another plan.
 sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,created,updated) VALUES(?,?,?,'finance','active',?,?,?,?)").run('clerk','clerk@test','Clerk','clerk',JSON.stringify(clerk.permissions),now,now);

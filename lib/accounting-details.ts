@@ -1,4 +1,4 @@
-import type {PostingLine} from './accounting-contract';
+import {detailSlots,type PostingLine} from './accounting-contract';
 
 const registries:Record<string,string[]>={party:['supplier','sales_agent','as_agent','party'],bank:['treasury_account','sales_receiving_account'],project:['build_project'],contract:['business_contract','as_service_contract'],asset:['asset_item']};
 export async function accountingDetailChoices(db:D1Database,kind:string,query:string){
@@ -10,7 +10,7 @@ export type DetailGuard={condition:string;args:any[]};
 export async function validateDetailReferences(db:D1Database,lines:PostingLine[],accounts:any[]):Promise<DetailGuard[]>{
  const checks:DetailGuard[]=[],seen=new Set<string>();
  for(const line of lines){const account=accounts.find(a=>a.id===line.accountId);if(!account)throw Error('حساب تفصیل پیدا نشد.');const schema=typeof account.details==='string'?JSON.parse(account.details):account.details;
-  for(let i=0;i<3;i++){const id=line.details[i],kind=schema[i]?.kind;if(!id)continue;const key=kind+':'+id;if(seen.has(key))continue;seen.add(key);
+  for(const i of detailSlots){const id=line.details[i],kind=schema[i]?.kind;if(!id)continue;const key=kind+':'+id;if(seen.has(key))continue;seen.add(key);
    if(typeof id!=='string'||id.length>300)throw Error('شناسه تفصیل معتبر نیست.');
    if(kind==='employee'){const person:any=await db.prepare("SELECT id,revision FROM flow_entities WHERE id=? AND type='hr_employee'").bind(id).first();if(person)checks.push({condition:"EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='hr_employee' AND revision=?)",args:[id,person.revision]});else{const row:any=await db.prepare('SELECT id,revision FROM app_members WHERE id=?').bind(id).first();if(!row)throw Error('تفصیل پرسنل باید به فرد ثبت‌شده متصل باشد.');checks.push({condition:'EXISTS(SELECT 1 FROM app_members WHERE id=? AND revision=?)',args:[id,row.revision]});}}
    else {const types=registries[kind];if(!types)throw Error('نوع تفصیل پشتیبانی نمی‌شود.');const row:any=await db.prepare('SELECT type,revision FROM flow_entities WHERE id=? AND type IN ('+types.map(()=>'?').join(',')+')').bind(id,...types).first();if(!row)throw Error('تفصیل '+(i+1)+' با نوع '+kind+' در اطلاعات پایه پیدا نشد.');checks.push({condition:'EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND revision=?)',args:[id,row.type,row.revision]});}

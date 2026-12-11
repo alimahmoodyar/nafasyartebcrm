@@ -10,19 +10,39 @@ import {bankCoverage,missingBankDays,type BankStatementSource} from './sales-ban
 import {addDay,dayAt} from './duties';
 import {formatDate} from './persian-date';
 import {salesLock} from './sales';
+import {loanBalance} from './treasury-loan-contract';
+import {obligationItems,obligationProgress} from './treasury-obligations-contract';
 export async function syncTreasuryTasks(date=new Date()){
  if(trainingContext.getStore())return {generated:0,missingOwners:[]};
  await syncPurchaseTreasury();
  const db=storage(),rows=await treasuryRows(),today=tToday(),now=date.toISOString(),members=(await db.prepare('SELECT id,subject,status,permissions FROM app_members ORDER BY id').all()).results as any[];
  const owners=(role:FinancialWorkflowRole)=>members.filter(m=>m.status==='active'&&financialWorkflowRole(storedAccessPermissions(m.permissions),m.id,rows,role)).map(m=>m.id);
  const roles={treasury:owners('treasury'),manager:owners('manager'),accountant:owners('accountant'),ceo:owners('ceo')},desired=new Set<string>(),missingOwners=new Set<string>(),existing=(await db.prepare("SELECT * FROM duty_runs WHERE id LIKE 'treasury:%'").all()).results as any[],statements:any[]=[];let generated=0;
- const job=(r:any,key:string,role:keyof typeof roles,title:string,due:string,bankDay?:string,bankSource:BankStatementSource='bank')=>{if(!roles[role].length)missingOwners.add(role);for(const assignee of roles[role]){const id='treasury:'+r.id+':'+key+':'+assignee,old=existing.find(t=>t.id===id),data={treasuryWorkflow:true,recordId:r.id,workflowRole:role,sourceSection:bankDay?'sales-bank':'treasury',sourceId:bankDay?bankGapTarget+r.id+':'+bankDay+':'+bankSource:r.type==='sales_receiving_account'?treasuryDestinationTarget+r.id:r.id,title:title+' — '+(r.data.title||r.data.number||r.data.filename),instructions:bankDay?'فایل '+(bankSource==='pos'?'پوز':'گردش حساب')+' برای همین حساب و روز را ثبت کنید. اگر تراکنشی انجام نشده، گزارش بدون تراکنش همان روز را ثبت کنید.':'مرحله واقعی را در خزانه‌داری انجام دهید؛ پاسخ وظیفه جای تأیید یا اجرا نیست.',evidence:'مدرک واقعی و نتیجه بررسی مستقل',history:old?JSON.parse(old.data).history||[]:[],answer:old?JSON.parse(old.data).answer||'':''},deadline=(old&&key==='review'?old.due:due+'T09:00:00+03:30');desired.add(id);
+ const job=(r:any,key:string,role:keyof typeof roles,title:string,due:string,bankDay?:string,bankSource:BankStatementSource='bank',reminderDay=due)=>{if(!roles[role].length)missingOwners.add(role);for(const assignee of roles[role]){const id='treasury:'+r.id+':'+key+':'+assignee,old=existing.find(t=>t.id===id),data={treasuryWorkflow:true,recordId:r.id,workflowRole:role,sourceSection:bankDay?'sales-bank':'treasury',sourceId:bankDay?bankGapTarget+r.id+':'+bankDay+':'+bankSource:r.type==='sales_receiving_account'?treasuryDestinationTarget+r.id:r.id,title:title+' — '+(r.data.title||r.data.number||r.data.filename),instructions:bankDay?'فایل '+(bankSource==='pos'?'پوز':'گردش حساب')+' برای همین حساب و روز را ثبت کنید. اگر تراکنشی انجام نشده، گزارش بدون تراکنش همان روز را ثبت کنید.':'مرحله واقعی را در خزانه‌داری انجام دهید؛ پاسخ وظیفه جای تأیید یا اجرا نیست.',evidence:'مدرک واقعی و نتیجه بررسی مستقل',history:old?JSON.parse(old.data).history||[]:[],answer:old?JSON.parse(old.data).answer||'':''},deadline=(old&&key==='review'?old.due:due+'T09:00:00+03:30');desired.add(id);
   if(!old){statements.push(db.prepare("INSERT INTO duty_runs(id,template_id,period,assignee,supervisor,due,state,data,revision,created,updated) VALUES(?,?,?,?,?,?,'open',?,1,?,?)").bind(id,id,today,assignee,roles.manager[0]||'@admin',deadline,JSON.stringify(data),now,now));generated++;}
   else if(!['open','blocked'].includes(old.state)||old.due!==deadline||old.supervisor!==(roles.manager[0]||'@admin'))statements.push(db.prepare("UPDATE duty_runs SET state='open',due=?,data=?,supervisor=?,revision=revision+1,updated=? WHERE id=?").bind(deadline,JSON.stringify(data),roles.manager[0]||'@admin',now,id));
-  if(due<=today){for(const recipient of new Set([assignee,...(due<today&&!bankDay?roles.manager:[])]))statements.push(db.prepare('INSERT OR IGNORE INTO duty_notices(id,task_id,recipient,phase,message,created) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,recipient,'treasury:'+today,(due<today?'معوق: ':'موعد اقدام: ')+data.title,now));}
+  if(reminderDay<=today){for(const recipient of new Set([assignee,...(due<today&&!bankDay?roles.manager:[])]))statements.push(db.prepare('INSERT OR IGNORE INTO duty_notices(id,task_id,recipient,phase,message,created) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,recipient,'treasury:'+today,(due<today?'معوق: ':due===today?'موعد اقدام: ':'یادآوری سررسید: ')+data.title,now));}
  }};
  for(const r of rows){if(r.type==='treasury_account'&&r.data.state==='review')job(r,'review','manager','تأیید حساب و مانده اولیه',today);
   if(r.type==='sales_receiving_account'&&r.data.state==='review')job(r,'review','manager','تأیید حساب مقصد فروش',today);
+  if(['treasury_bill','treasury_rent'].includes(r.type)){
+   if(r.data.state==='review')job(r,'review','manager','بررسی مدارک و تأیید تعهد',today);
+   if(r.data.state==='active'){
+    for(const item of obligationItems(r,rows)){
+     const start=addDay(item.due,-r.data.notice),progress=obligationProgress(rows,item);
+     if(start<=today&&progress.remaining!=='0'&&!progress.requestId)job(r,item.key,'treasury',item.title,item.due,undefined,'bank',start);
+    }
+    const renewal=addDay(r.data.to,-r.data.notice);
+    if(r.type==='treasury_rent'&&today>=renewal&&today<=r.data.to)job(r,'renewal','treasury','پیگیری تمدید یا پایان قرارداد اجاره',r.data.to,undefined,'bank',renewal);
+   }
+  }
+  if(r.type==='treasury_loan'&&r.data.state==='review')job(r,'review','manager','بررسی قرارداد و جدول اقساط تسهیلات',today);
+  if(r.type==='treasury_loan'&&r.data.state==='active'){
+   const balance=loanBalance(rows,r);
+   for(const installment of balance.installments.filter(item=>item.totalRemaining!=='0'&&!item.requestId&&item.due<=addDay(today,7))){
+    if(balance.drawn!=='0')job(r,'installment-'+installment.id,'treasury','پیگیری قسط '+installment.id+' تسهیلات',installment.due);
+   }
+  }
   if(r.type==='treasury_request'){if(r.data.state==='review')job(r,'review','manager','بررسی درخواست و حساب مقصد',today);if(treasuryNeedsCeo(r.data))job(r,'ceo','ceo','مجوز نهایی پرداخت به خزانه‌دار',r.data.due);if(['approved','partial'].includes(r.data.state)&&treasuryPaymentAuthorized(r.data)&&!purchaseGate(r,rows,today).blockers.length)job(r,'execute','treasury','پیگیری اجرای دریافت / پرداخت',r.data.due);}
   if(r.type==='treasury_check'){if(r.data.state==='review')job(r,'review','manager','بررسی چک',today);if(r.data.state==='issued'&&(r.data.direction==='in'||rows.some(q=>q.id===r.data.requestId&&treasuryPaymentAuthorized(q.data))))job(r,'settle','treasury','پیگیری سررسید و نتیجه واقعی چک',r.data.due);}
   if(r.type==='treasury_expense'&&r.data.state==='review')job(r,'review','manager','بررسی مدرک هزینه تنخواه',today);

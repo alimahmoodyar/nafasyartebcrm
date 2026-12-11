@@ -28,11 +28,20 @@ import {storage} from '@/lib/storage';
 import {installDutyStarter} from '@/lib/duty-starter-install';
 import {sha256} from '@/lib/firmware';
 import {scanSmsCredit} from '@/lib/sms-credit';
+import {drainAccountingQueue} from '@/lib/accounting';
+import {scanTreasuryLoanCosts} from '@/lib/treasury-loan-accrual';
+import {scanObligationAccruals} from '@/lib/treasury-obligations';
+import {treasuryRows} from '@/lib/treasury';
 export async function POST(request:Request){try{
  let source='interactive';const supplied=request.headers.get('authorization');
  if(supplied){if(!env.TASK_SCHEDULER_TOKEN||await sha256(new TextEncoder().encode(supplied).buffer)!==await sha256(new TextEncoder().encode('Bearer '+env.TASK_SCHEDULER_TOKEN).buffer))throw new AccessError('دسترسی زمان‌بند مجاز نیست.',401);source='background';}else{checkOrigin(request);const user=await requireAccess();if(user.isAdmin){await installDutyStarter(user);await installForeignPosition(user);await installSupplyPositions(user);await installServicePositions(user);await installTransportPositions(user);}}
  const last:any=await storage().prepare("SELECT updated FROM flow_entities WHERE id='duty_scheduler'").first();if(source!=='background'&&last&&Date.now()-Date.parse(last.updated)<60000)return Response.json({skipped:true,at:last.updated},{headers:{'Cache-Control':'no-store'}});
  await scanSmsCredit();
+ if(source==='background'){
+  await scanTreasuryLoanCosts().catch(()=>console.warn('Treasury loan cost scan failed.'));
+  await scanObligationAccruals(treasuryRows).catch(()=>console.warn('Treasury obligation accrual scan failed.'));
+  await drainAccountingQueue(12,'treasury').catch(()=>console.warn('Treasury journal processing failed.'));
+ }
  await syncReminders();
  await scanHospitalMaintenance(source);
  await syncHospitalTasks();

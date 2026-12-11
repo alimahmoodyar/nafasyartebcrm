@@ -5,7 +5,12 @@ const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async fir
 let user,training=false;class AccessError extends Error{constructor(m,s){super(m);this.status=s;}}
 const auth={AccessError,requireAccess:async()=>user,session:async()=>user,checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>e instanceof AccessError?Response.json({error:e.message},{status:e.status}):null};
 const objects=new Map(),bucket={async put(k,v){objects.set(k,new Uint8Array(v))},async get(k){const v=objects.get(k);return v?{arrayBuffer:async()=>v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength)}:null},async delete(k){objects.delete(k)}};
-const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},Response,Request,URL,Date,Intl,Set,Map,Error,TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
+let scenarioClock;
+class ScenarioDate extends Date {
+ constructor(...args){super(...(args.length?args:scenarioClock?[scenarioClock]:[]));}
+ static now(){return scenarioClock?Date.parse(scenarioClock):Date.now();}
+}
+const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{if(n==='cloudflare:workers')return {env:{}};const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},Response,Request,URL,URLSearchParams,AbortSignal,Date:ScenarioDate,Intl,Set,Map,Error,TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
 const api=load('app/api/treasury/route.ts'),files=load('app/api/treasury/files/route.ts'),domain=load('lib/treasury.ts');
 const person=(id,finance='write')=>({userId:id,name:id,isAdmin:false,permissions:{finance,treasuryWorkflowRoles:({manager:['manager'],treasurer:['treasury'],accountant:['accountant'],ceo:['ceo'],reader:['accountant']})[id]||[],supplyRoles:id==='clerk'?['finance']:[]}}),clerk=person('clerk'),manager=person('manager'),treasurer=person('treasurer'),accountant=person('accountant'),ceo=person('ceo'),reader=person('reader','read');
 const entity=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),'2026-10-01','2026-10-01');
@@ -183,5 +188,299 @@ await action('purchase_review',fx.id,{destination:'FX-SUPPLIER',due:'2026-10-01'
 user=treasurer;const fxAccount=(await action('account',null,{title:'USD bank',number:'USD-1',kind:'bank',currency:'USD',opening:'100',day:'2026-10-01'})).id;user=manager;await action('approve_account',fxAccount);user=treasurer;const fxProof=await proof(fx.id);
 await action('execute',fx.id,{amount:'10',accountId:aid,reference:'FX-WRONG',day:'2026-10-01',fileId:fxProof},400);
 await action('execute',fx.id,{amount:'10',accountId:fxAccount,reference:'FX-PAID',day:'2026-10-01',fileId:fxProof});assert.equal(by('fx-shipment').data.foreign.prepayments.length,1);assert.equal(by('fx-shipment').data.foreign.physical,'preparing');
+// Prepare the existing accounting core for the treasury and loan integration.
+const accounting=load('lib/accounting.ts'),calendar=load('lib/persian-date.ts');
+const admin={userId:'owner',name:'Owner',isAdmin:true,permissions:{}};
+const ledger=(mode,extra)=>accounting.accountingApply(admin,{mode,id:crypto.randomUUID(),confirmed:true,...extra});
+await ledger('setup',{companyName:'Company',start:'2026-09-01'});
+await ledger('period',{title:'Treasury test period',start:'2026-09-01',end:'2026-12-31'});
+user=treasurer;
+const treasuryBank=(await action('account',null,{title:'Treasury bank',number:'TREASURY-1',kind:'bank',currency:'IRR',opening:'100000',day:'2026-10-01'})).id;
+user=manager;await action('approve_account',treasuryBank);
+async function authorizeRule(kind,sampleEventId){
+ const proposal={kind,sampleEventId,postingMode:'automatic',effective:'2026-09-01'};
+ const preview=await ledger('preview_rule',proposal);
+ await ledger('rule',{...proposal,previewToken:preview.previewToken});
+}
+// One approved facility funds, accrues documented costs and repays through treasury.
+const loanDraft={title:'تسهیلات سرمایه در گردش',party:'بانک نمونه',number:'LOAN-01',purpose:'سرمایه در گردش',
+ signedDay:'2026-10-01',drawDue:'2026-10-03',principal:'1000',withheldFee:'10',repaymentDestination:'loan-bank-account',
+ capitalizationBasis:'پروژهٔ مستند ثبت‌شده بر مبنای قرارداد',
+ installments:[
+  {due:'2026-10-20',accrualDay:'2026-10-15',principal:'550',interest:'80',fee:'5',capitalizedInterest:'20'},
+  {due:'2026-11-20',principal:'450',interest:'0',fee:'0'},
+ ]};
+user=clerk;
+await action('loan_save',null,loanDraft,403);
+user=treasurer;
+await action('loan_save',null,{...loanDraft,principal:'999'},400);
+const loanId=(await action('loan_save',null,loanDraft)).id;
+assert.equal(by(loanId).data.state,'draft');
+const agreement=await proof(loanId);
+await action('loan_submit',loanId,{fileId:agreement});
+user=manager;await action('loan_approve',loanId);
+const drawId=by(loanId).data.drawRequestId;
+assert.equal(by(drawId).data.amount,'990');
+assert.equal(by(drawId).data.referenceDocument,loanDraft.number);
+user=treasurer;
+await action('loan_request_payment',loanId,{installmentId:'1'},409);
+const drawProof=await proof(drawId);
+await action('execute',drawId,{amount:'989',accountId:treasuryBank,reference:'LOAN-DRAW',day:'2026-10-03',fileId:drawProof},400);
+await action('execute',drawId,{amount:'990',accountId:treasuryBank,reference:'LOAN-DRAW',day:'2026-10-03',fileId:drawProof});
+const drawEvent=sql.prepare("SELECT id FROM economic_events WHERE kind='loan_draw' AND source_id=?").get(loanId);
+await authorizeRule('loan_draw',drawEvent.id);
+await accounting.drainAccountingQueue(12,'treasury');
+function journalRows(eventId){
+ const journal=sql.prepare("SELECT id,state FROM accounting_journals WHERE event_id=?").get(eventId);
+ assert.equal(journal?.state,'posted',JSON.stringify(sql.prepare('SELECT * FROM economic_events WHERE id=?').get(eventId)));
+ return sql.prepare("SELECT account_id,debit,credit FROM accounting_lines WHERE journal_id=? ORDER BY account_id").all(journal.id).map(Object.values);
+}
+assert.deepEqual(journalRows(drawEvent.id),[['account:1101','990000000','0'],['account:2301','0','1000000000'],['account:5302','10000000','0']]);
+const loanCosts=load('lib/treasury-loan-accrual.ts');
+await loanCosts.scanTreasuryLoanCosts('2026-10-20');
+await loanCosts.scanTreasuryLoanCosts('2026-10-20');
+const costEvents=sql.prepare("SELECT id,occurred_day FROM economic_events WHERE kind='loan_cost' AND source_id=?").all(loanId);
+assert.equal(costEvents.length,1);
+assert.equal(costEvents[0].occurred_day,'2026-10-15');
+user=treasurer;
+await action('loan_request_payment',loanId,{installmentId:'1'});
+await action('loan_request_payment',loanId,{installmentId:'1'},409);
+const readLoan=async()=>(await get()).loans.find(row=>row.id===loanId);
+const firstInstallment=(await readLoan()).balance.installments[0].requestId;
+assert.equal(by(firstInstallment).data.destination,loanDraft.repaymentDestination);
+assert.equal(by(firstInstallment).data.amount,'635');
+user=manager;await action('approve',firstInstallment);await authorize(firstInstallment);
+user=treasurer;const firstPaymentProof=await proof(firstInstallment);
+const firstPayment={amount:'400',accountId:treasuryBank,reference:'LOAN-PAY-A',day:'2026-10-20',fileId:firstPaymentProof,loanPrincipal:'350',loanInterest:'45',loanFee:'5'};
+await action('execute',firstInstallment,firstPayment,409);
+await authorizeRule('loan_cost',costEvents[0].id);
+await accounting.drainAccountingQueue(12,'treasury');
+assert.deepEqual(journalRows(costEvents[0].id),[['account:1701','20000000','0'],['account:2302','0','85000000'],['account:5301','60000000','0'],['account:5302','5000000','0']]);
+await action('execute',firstInstallment,firstPayment);
+const payment=sql.prepare("SELECT id FROM economic_events WHERE kind='loan_payment' AND source_id=?").get(loanId);
+await authorizeRule('loan_payment',payment.id);
+await accounting.drainAccountingQueue(12,'treasury');
+assert.deepEqual(journalRows(payment.id),[['account:1101','0','400000000'],['account:2301','350000000','0'],['account:2302','50000000','0']]);
+assert.equal((await readLoan()).balance.outstanding,'650');
+user=manager;await action('loan_close',loanId,{},409);
+user=treasurer;
+await action('execute',firstInstallment,{amount:'235',accountId:treasuryBank,reference:'LOAN-PAY-B',day:'2026-10-20',fileId:firstPaymentProof});
+await action('loan_request_payment',loanId,{installmentId:'2'});
+const secondInstallment=(await readLoan()).balance.installments[1].requestId;
+user=manager;await action('approve',secondInstallment);await authorize(secondInstallment);
+user=treasurer;
+const secondPaymentProof=await proof(secondInstallment);
+await action('execute',secondInstallment,{amount:'450',accountId:treasuryBank,reference:'LOAN-PAY-C',day:'2026-11-20',fileId:secondPaymentProof});
+assert.equal((await readLoan()).balance.outstanding,'0');
+assert.equal((await readLoan()).balance.paidCosts,'85');
+await accounting.drainAccountingQueue(12,'treasury');
+user=manager;await action('loan_close',loanId);
+assert.equal(by(loanId).data.state,'closed');
+console.log('PASS company loan: documentary approval, net bank receipt, period accrual, capitalization allocation, payment from contract with partial/full settlement, separate balanced journals, and close.');
+// Reuse existing parties, contracts and guarantees from annual obligations through the real routes.
+scenarioClock='2026-12-10T12:00:00Z';
+entity('utility-party','party',{name:'آب منطقه'});
+entity('landlord','party',{name:'موجر شرکت'});
+entity('lease-contract','business_contract',{number:'LEASE-40',title:'اجاره انبار',party:'موجر شرکت'});
+const billFields={title:'آب انبار آبان',statementId:'BILL-10',paymentId:'PAY-ID-10',
+ from:'2026-11-01',to:'2026-11-30',due:'2026-12-08',amount:'120',notice:'5'};
+const rentFields={title:'اجاره انبار',partyId:'landlord',contractId:'lease-contract',center:'warehouse',
+ destination:'LANDLORD-BANK',location:'انبار جنوبی',from:'2026-12-01',to:'2026-12-25',due:'2026-12-09',
+ amount:'180',notice:'7',deposit:'50',depositDue:'2026-12-04',refundDue:'2026-12-26'};
+const subscription={title:'آب انبار',number:'80-15',partyId:'utility-party',destination:'UTILITY-BANK',
+ location:'انبار جنوبی',utilityKind:'water',center:'warehouse'};
+user=clerk;
+await action('obligation_subscription',null,subscription,403);
+assert.equal((await api.GET(new Request('https://test.local/api/treasury?obligationOption=party'))).status,403);
+user=treasurer;
+const optionsResponse=await api.GET(new Request('https://test.local/api/treasury?obligationOption=contract&q=LEASE-40'));
+assert.equal(optionsResponse.status,200);
+assert.equal((await optionsResponse.json()).choices[0].id,'lease-contract');
+const {id:subscriptionId}=await action('obligation_subscription',null,subscription);
+await action('obligation_subscription',null,{...subscription,number:'۸۰ ۱۵'},409);
+const chart=load('lib/accounting-contract.ts').obligationAccountTemplates;
+for(const [code] of [...chart].reverse())sql.prepare('DELETE FROM accounting_accounts WHERE code=?').run(code);
+const {id:bill}=await action('obligation_bill',null,{...billFields,subscriptionId});
+await action('obligation_bill',null,{...billFields,subscriptionId,statementId:'ANOTHER-ID',paymentId:'OTHER-ID'},409);
+await action('obligation_submit',bill,{},400);
+const billFile=await proof(bill);
+await action('obligation_submit',bill,{fileId:billFile});
+await action('obligation_approve',bill,{},403);
+user=manager;await action('obligation_approve',bill);
+user=treasurer;
+assert.equal(by(bill).data.partyId,'utility-party');
+const reminder=sql.prepare('SELECT due,state FROM duty_runs WHERE id=?').get('treasury:'+bill+':bill:treasurer');
+assert.equal(reminder?.due,'2026-12-08T09:00:00+03:30');assert.equal(reminder?.state,'open');
+const obligationSchedule=load('lib/treasury-obligations-contract.ts').obligationItems;
+const solar=(m,d)=>calendar.solarToIso(1405,m,d);
+const recurring=obligationSchedule({id:'scheduled',type:'treasury_rent',data:{state:'active',title:'Schedule',from:solar(6,31),
+ to:solar(8,30),due:solar(6,31),amount:'180',deposit:'0'}},[]);
+assert.deepEqual(Array.from(recurring,row=>row.due),[solar(6,31),solar(7,30),solar(8,30)]);
+assert.equal((await get()).obligations.items.find(row=>row.caseId===bill).remaining,'120');
+assert.equal((await get()).loans.find(row=>row.id===loanId).balance.installments.length,2);
+const register=async(mode,fields)=>{
+ user=treasurer;const {id}=await action(mode,null,fields);
+ const fileId=await proof(id);await action('obligation_submit',id,{fileId});
+ user=manager;await action('obligation_approve',id);user=treasurer;return id;
+};
+const property=(await action('obligation_property',null,{title:'انبار جنوبی',location:'انبار جنوبی',center:'warehouse'})).id;
+const rent=await register('obligation_rent',{...rentFields,propertyId:property});
+assert.equal(by(rent).data.propertyId,property);
+assert.equal(by(rent).data.center,'warehouse');
+assert.equal(by(rent).data.reference,'LEASE-40');
+const rentItem=(await get()).obligations.items.find(row=>row.caseId===rent&&row.kind==='rent');
+assert.equal(rentItem.accrualDay,'2026-12-25');
+const newObligation=async(caseId,itemKey,extra={})=>{
+ user=treasurer;
+ const {id}=await action('obligation_request',null,{caseId,itemKey,...extra});
+ await action('obligation_request',null,{caseId,itemKey,...extra},409);
+ user=manager;await action('approve',id);
+ if(by(id).data.direction==='out')await authorize(id);
+ user=treasurer;return id;
+};
+const movement=async(id,payment,day,reference)=>{
+ const fileId=await proof(id);
+ const execute=body('execute',id,{amount:payment,accountId:treasuryBank,day,reference,fileId});
+ await post(execute);assert.equal((await post(execute)).repeated,true);return execute.id+':movement';
+};
+const billRequest=await newObligation(bill,'bill');
+assert.equal(by(billRequest).data.destination,'UTILITY-BANK');
+assert.equal(by(billRequest).data.referenceDocument,'PAY-ID-10');
+const billMovement=await movement(billRequest,'120','2026-12-08','UTIL-120');
+const event=(source,kind,expenseKind)=>sql.prepare(`SELECT id FROM economic_events WHERE source_id=? AND kind=? AND json_extract(payload,'$.expenseKind')=? ORDER BY occurred_day,id`)
+ .all(source,kind,expenseKind).map(r=>r.id);
+const postedAccrual=event(bill,'obligation_accrual','bill')[0];
+const postedPayment=event(bill,'obligation_payment','bill')[0];
+assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM accounting_rules WHERE kind LIKE 'obligation_%'").get().n,0);
+for(const eventId of [postedAccrual,postedPayment]){
+ const journal=sql.prepare('SELECT rule_id,source FROM accounting_journals WHERE event_id=?').get(eventId);
+ assert.equal(journal?.rule_id,null);
+ assert.equal(JSON.parse(journal.source).postingTemplate,'treasury-bill-rent-v1');
+}
+assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM accounting_accounts WHERE code='2403'").get().n,0);
+await accounting.drainAccountingQueue(12,'treasury');
+assert.deepEqual(journalRows(postedAccrual),[['account:2401','0','120000000'],['account:5401','120000000','0']]);
+assert.deepEqual(journalRows(postedPayment),[['account:1101','0','120000000'],['account:2401','120000000','0']]);
+const bankStatement=(await action('statement',null,{accountId:treasuryBank,from:'2026-12-08',to:'2026-12-08',
+ opening:'1000',closing:'880',filename:'utility-reconciliation.xlsx',referenceDocument:'Statement',
+ rows:[{bankId:'BANK-UTIL-120',day:'2026-12-08',direction:'out',amount:'120',reference:'UTIL-120'}]})).id;
+user=accountant;
+const bankLine=(await get()).bankRows.find(row=>row.statementId===bankStatement);
+assert.equal(bankLine.candidates[0].id,billMovement);
+await action('match',bankStatement,{rowId:bankLine.id,movementId:billMovement});
+assert.equal((await get()).bankRows.find(row=>row.statementId===bankStatement).match.movementId,billMovement);
+const rentRequest=await newObligation(rent,rentItem.key);
+await movement(rentRequest,'60','2026-12-09','RENT-EARLY-60');
+assert.deepEqual(journalRows(event(rent,'obligation_payment','rent')[0]),[['account:1101','0','60000000'],['account:1204','60000000','0']]);
+assert.equal(event(rent,'obligation_accrual','rent').length,0);
+const rentDepositRequest=await newObligation(rent,'deposit');
+await movement(rentDepositRequest,'50','2026-12-04','RENT-DEPOSIT-50');
+assert.deepEqual(journalRows(event(rent,'obligation_payment','rent_deposit')[0]),[['account:1101','0','50000000'],['account:1801','50000000','0']]);
+scenarioClock='2026-12-29T12:00:00Z';
+const scanner=load('lib/treasury-obligations.ts');
+await scanner.scanObligationAccruals(domain.treasuryRows);
+await scanner.scanObligationAccruals(domain.treasuryRows);
+await accounting.drainAccountingQueue(12,'treasury');
+const rentAccrual=event(rent,'obligation_accrual','rent');
+assert.equal(rentAccrual.length,1);
+assert.deepEqual(journalRows(rentAccrual[0]),[['account:1204','0','60000000'],['account:2402','0','120000000'],['account:5402','180000000','0']]);
+const oldProof=await proof(rentRequest);
+await action('execute',rentRequest,{amount:'120',accountId:treasuryBank,day:'2026-12-12',reference:'INVALID-BACKDATE',fileId:oldProof},409);
+await movement(rentRequest,'120','2026-12-28','RENT-LATE-120');
+assert.deepEqual(journalRows(event(rent,'obligation_payment','rent')[1]),[['account:1101','0','120000000'],['account:2402','120000000','0']]);
+const rentReturn=await newObligation(rent,'return');
+await movement(rentReturn,'50','2026-12-28','RENT-RETURN-50');
+assert.deepEqual(journalRows(event(rent,'obligation_payment','rent_refund')[0]),[['account:1101','50000000','0'],['account:1801','0','50000000']]);
+const guarantees=load('lib/guarantees.ts');
+const guaranteeAction=(mode,id,extra={})=>guarantees.applyGuarantee(user,{id:crypto.randomUUID(),mode,guaranteeId:id,
+ revision:id?by(id).revision:0,confirmed:true,notes:'Documented guarantee action',...extra});
+const createGuarantee=async(direction,number,extra={})=>{
+ user=treasurer;
+ const {id}=await guaranteeAction('save',null,{direction,number,kind:'performance',bank:'Bank G',beneficiary:'Beneficiary',
+  issueDate:'2026-12-01',expiry:'2026-12-29',contract:'LEASE-40',amount:'5000',currency:'IRR',...extra});
+ const fileId=crypto.randomUUID();entity(fileId,'guarantee_file',{caseId:id});
+ await guaranteeAction('submit',id);
+ user=manager;await guaranteeAction('approve',id);
+ user=treasurer;await guaranteeAction('issue',id,{fileId});
+ return {id,fileId};
+};
+const output=load('app/api/accounting/route.ts');
+const readReport=(view,fields={})=>output.GET(new Request('https://test.local/api/accounting?'+new URLSearchParams({
+ view,from:'2026-11-01',to:'2026-12-29',...fields})));
+user=treasurer;assert.equal((await readReport('obligation-expenses')).status,403);
+user=admin;
+const expenses=await (await readReport('obligation-expenses',{group:'category',second:'center'})).json();
+assert.equal(expenses.total,'300');assert.equal(expenses.posted,'300');assert.equal(expenses.unposted,'0');
+assert.deepEqual(expenses.groups.map(row=>[row.labels.join(' · '),row.amount]),[['آب · انبار','120'],['اجاره · انبار','180']]);
+assert.equal(expenses.lines.find(row=>row.amount==='180').location,'انبار جنوبی');
+assert.equal((await (await readReport('obligation-expenses',{kind:'rent',group:'party'})).json()).count,1);
+const sameRange=await (await readReport('obligation-expenses',{from:'2026-12-01'})).json();
+assert.equal(sameRange.total,'180','قبض پرداخت‌شده در آذر از گزارش هزینه دوره قبلی منتقل نمی‌شود');
+const entries=await (await readReport('obligation-journal')).json();
+assert.equal(entries.debit,'700');assert.equal(entries.credit,'700');
+assert.equal(entries.rows.filter(row=>['5401','5402'].includes(row.accountCode)).reduce((sum,row)=>sum+Number(row.debit),0),Number(expenses.posted));
+const csvRes=await readReport('obligation-journal',{format:'csv'});
+assert.equal(csvRes.status,200);assert.match(csvRes.headers.get('content-type'),/text\/csv/);
+const journalCsv=Buffer.from(await csvRes.arrayBuffer());
+assert.match(journalCsv.toString('utf8'),/کد حساب کل.*مبلغ بستانکار/);
+assert.match(journalCsv.toString('utf8'),/هزینه قبوض/);
+assert.deepEqual([...journalCsv.subarray(0,3)],[239,187,191]);
+if(process.env.HAMNAFAS_OBLIGATION_SAMPLE_DIR){
+ const destination=path.resolve(process.env.HAMNAFAS_OBLIGATION_SAMPLE_DIR);
+ fs.mkdirSync(destination,{recursive:true});
+ fs.writeFileSync(path.join(destination,'obligation-journal-sample.csv'),journalCsv);
+ const outputLines=['نوع هزینه,مرکز هزینه,هزینه دوره (ریال),دارای سند قطعی (ریال)',
+  ...expenses.groups.map(row=>[...row.labels,row.amount,row.posted].join(',')),
+  ['جمع','',expenses.total,expenses.posted].join(',')];
+ fs.writeFileSync(path.join(destination,'obligation-expense-sample.csv'),'\uFEFF'+outputLines.join('\r\n')+'\r\n','utf8');
+}
+user=treasurer;
+await ledger('obligation_chart',{});
+await ledger('obligation_chart',{});
+for(const [code] of chart)assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM accounting_accounts WHERE code=?').get(code).n,1);
+const outgoing=await createGuarantee('outgoing','BG-OUT',{fees:'20',deposit:'80'});
+assert.ok((await get()).obligations.guarantees.some(g=>g.id===outgoing.id));
+await action('obligation_request',null,{caseId:outgoing.id,itemKey:'fee'},400);
+const fee=await newObligation(outgoing.id,'fee',{outstandingConfirmed:true});
+await movement(fee,'20','2026-12-01','GUARANTEE-FEE-20');
+const guaranteeFee=event(outgoing.id,'obligation_payment','guarantee_fee')[0];
+assert.equal(sql.prepare('SELECT state FROM economic_events WHERE id=?').get(guaranteeFee).state,'exception');
+await authorizeRule('obligation_payment',guaranteeFee);
+await accounting.drainAccountingQueue(12,'treasury');
+const security=await newObligation(outgoing.id,'deposit',{outstandingConfirmed:true});
+await movement(security,'80','2026-12-01','GUARANTEE-DEPOSIT-80');
+await guaranteeAction('terminate',outgoing.id,{fileId:outgoing.fileId});
+const release=await newObligation(outgoing.id,'return');
+await assert.rejects(guaranteeAction('release_collateral',outgoing.id,{amount:'80',fileId:outgoing.fileId}),{status:409});
+await movement(release,'80','2026-12-29','GUARANTEE-RETURN-80');
+assert.equal(by(outgoing.id).data.releasedDeposit,'80');
+assert.ok(by(outgoing.id).data.collateralReleases[0].movementId);
+assert.deepEqual(journalRows(event(outgoing.id,'obligation_payment','guarantee_fee')[0]),[['account:1101','0','20000000'],['account:5303','20000000','0']]);
+assert.deepEqual(journalRows(event(outgoing.id,'obligation_payment','guarantee_deposit')[0]),[['account:1101','0','80000000'],['account:1802','80000000','0']]);
+assert.deepEqual(journalRows(event(outgoing.id,'obligation_payment','guarantee_refund')[0]),[['account:1101','80000000','0'],['account:1802','0','80000000']]);
+const incomingGuarantee=await createGuarantee('incoming','BG-IN');
+await guaranteeAction('demand',incomingGuarantee.id,{amount:'100',reference:'DEMAND-100',day:'2026-12-06',fileId:incomingGuarantee.fileId});
+const demand=by(incomingGuarantee.id).data.demands[0];
+await guaranteeAction('collection',incomingGuarantee.id,{amount:'25',reference:'HISTORICAL-25',day:'2026-12-07',fileId:incomingGuarantee.fileId,demandId:demand.id});
+const collection=await newObligation(incomingGuarantee.id,'claim:'+demand.id);
+assert.equal(by(collection).data.amount,'75');
+await movement(collection,'75','2026-12-29','GUARANTEE-COLLECTION-75');
+assert.equal(by(incomingGuarantee.id).data.demands[0].collected,'100');
+assert.equal((await get()).obligations.guarantees.find(g=>g.id===incomingGuarantee.id).data.hasLegacyActivity,true);
+assert.deepEqual(journalRows(event(incomingGuarantee.id,'obligation_payment','guarantee_claim')[0]),[['account:1101','75000000','0'],['account:2403','0','75000000']]);
+assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM economic_events WHERE source_id IN (?,?)").get(outgoing.id,incomingGuarantee.id).n,4);
+const legacyDeposit=await createGuarantee('outgoing','BG-OLD-DEPOSIT',{deposit:'35'});
+await guaranteeAction('terminate',legacyDeposit.id,{fileId:legacyDeposit.fileId});
+const legacyRefund=(await action('obligation_request',null,{caseId:legacyDeposit.id,itemKey:'return'})).id;
+assert.equal(by(legacyRefund).data.obligation.openingDeposit,true);
+user=manager;await action('approve',legacyRefund,{},400);
+await action('approve',legacyRefund,{openingConfirmed:true});
+user=treasurer;await movement(legacyRefund,'35','2026-12-29','GUARANTEE-LEGACY-RETURN-35');
+assert.equal(by(legacyDeposit.id).data.releasedDeposit,'35');
+assert.equal(by(legacyRefund).data.obligation.openingConfirmedBy,manager.userId);
+assert.deepEqual(journalRows(event(legacyDeposit.id,'obligation_payment','guarantee_refund')[0]),[['account:1101','35000000','0'],['account:1802','0','35000000']]);
+user=ceo;const restricted=await get();
+assert.equal(restricted.obligations.records.length,0);assert.equal(restricted.obligations.guarantees.length,0);
+console.log('PASS treasury obligations: reuse of parties, subscription, contract, loan and guarantee; duplicate prevention, full bank reconciliation, accrual, partial advance, deposit return and balanced journals.');
 console.log('PASS treasury: position+grant access, independent approval and reconciliation, partial payments, duplicate/reference/retry, balanced statement and suggestions, check reservation/settlement, petty cash ceilings, live purchase allowance and atomic integration, private evidence, stale permission, maintenance freeze and FK-safe reset rollback.');
 })().catch(e=>{console.error(e);process.exit(1)});
