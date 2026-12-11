@@ -1,4 +1,5 @@
 import {advanceDirectCursor,changedDirectCursor,wakeDirectChat} from '@/lib/direct-chat-live';
+import {scheduleInboxRecipientNotification} from '@/lib/inbox-web-push';
 import {directAttachmentLimit} from '@/lib/inbox-contract';
 import {validateInboxMp3,validateInboxVoice} from '@/lib/inbox-voice';
 import {inboxVoiceLimit,inboxVoiceMaxDurationMs} from '@/lib/inbox-voice-format';
@@ -85,5 +86,6 @@ export async function POST(request:Request){let key='',id='';try{
  db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_state',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated").bind('inbox-state:'+thread+':'+mailbox.id,JSON.stringify({readRevision:sentRevision,snoozeUntil:''}),now,now),
  db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,thread,'inbox_file',JSON.stringify({fileId:id,purpose,...(mailbox.profileTitle?{profileMailbox:mailbox.id}:{})}),now)]);
  if(cursor)wakeDirectChat(cursor);
+ if(cursor&&!mailbox.profileTitle)await scheduleInboxRecipientNotification(data,mailbox.id);
  return Response.json({file:{id,...f,objectKey:undefined},threadId:thread},{status:201});
  }catch(e){if(key&&id)try{const linked:any=await storage().prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_file'").bind(id).first();if(linked&&JSON.parse(linked.data).objectKey===key)return Response.json({file:present(linked),threadId:JSON.parse(linked.data).thread},{status:201});await firmwareBucket().delete(key)}catch{}return accessResponse(e)||Response.json({error:'پیوست ذخیره نشد؛ صندوق را تازه کنید.'},{status:409})}}

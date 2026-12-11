@@ -6,6 +6,7 @@ import {taskRequired as required,taskText as text,validDay} from '@/lib/duties';
 import {requireInboxAccess,prepareInboxCreate,inboxCreateGuards,inboxAccess,inboxAssistantExecution,inboxClosed,inboxDecode,inboxDirectory,inboxContactAvatar,inboxMailbox,checkInboxMailbox,inboxLink,directInboxList,unreadDirectMessages,inboxList,inboxState,inboxView} from '@/lib/inbox';
 import {inboxReplyExcerpt,inboxQuotableThread,inboxModes,inboxStates,inboxHelp} from '@/lib/inbox-contract';
 import {inboxReplyGuards,prepareInboxReply} from '@/lib/inbox-reply';
+import {scheduleInboxRecipientNotification} from '@/lib/inbox-web-push';
 const json=(x:unknown)=>Response.json(x,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
 function due(v:any){const s=required(v,40);if(!/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d:00\+03:30$/.test(s)||!validDay(s.slice(0,10))||Date.parse(s)<=Date.now())fail('مهلت آینده با ساعت تهران انتخاب کنید.');return new Date(s).toISOString();}
@@ -37,6 +38,7 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
  }
  const mailbox=await inboxMailbox(u);
  if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,...await unreadDirectMessages(mailbox.id)});
+ if(u.inboxChannel==='direct'&&q.get('view')==='badge')return json({accountId:u.userId,count:(await unreadDirectMessages(mailbox.id)).count});
  const availability=u.inboxChannel==='history'&&q.get('view')==='availability';
  const direct=u.inboxChannel?await directInboxList(mailbox.id,u.inboxChannel,availability):null;
  if(availability)return json({available:direct!.available});
@@ -116,5 +118,6 @@ export async function POST(request:Request){try{checkOrigin(request);const u=awa
  if(cursor)statements.push(advanceDirectCursor(db,cursor,now));
  await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'inbox',?,?,?,1)").bind(id,signature,u.userId,now),...statements,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,target,'inbox_'+mode,JSON.stringify({mode,viaAssistant,...(mailbox.profileTitle?{profileMailbox:me}:{})}),now)]);
  if(cursor)wakeDirectChat(cursor);
+ if(cursor&&!mailbox.profileTitle&&(mode==='create'||mode==='reply'))await scheduleInboxRecipientNotification(d,me);
  return json({saved:true,threadId:target});
  }catch(e){return accessResponse(e)||Response.json({error:'ثبت نشد؛ احتمال تغییر هم‌زمان وجود دارد. صندوق را تازه کنید.'},{status:409})}}

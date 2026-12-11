@@ -3,6 +3,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Minus} from 'lucide-react';
 import {directInboxUrl} from '@/lib/cartable-url';
 import {DirectMessages} from './direct-messages';
+import {MessengerDeviceNotifications,syncMessengerBadge} from './messenger-device-notifications';
 
 type UnreadThread={id:string;peer:string;revision:number;unread:number};
 
@@ -12,9 +13,19 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
  const visiblePeer=useRef('');
  const rememberPeer=useCallback((peer:string)=>{visiblePeer.current=peer},[]);
  const [unreadThreads,setUnreadThreads]=useState<UnreadThread[]>([]);
+ const [hasUnreadSnapshot,setHasUnreadSnapshot]=useState(false);
  const unread=unreadThreads.reduce((count,thread)=>count+thread.unread,0);
  const markThreadRead=useCallback((threadId:string,revision:number)=>{
   setUnreadThreads(threads=>threads.filter(t=>t.id!==threadId||t.revision>revision));
+ },[]);
+ useEffect(()=>{if(hasUnreadSnapshot)void syncMessengerBadge(unread);},[unread,hasUnreadSnapshot]);
+ useEffect(()=>{
+  const url=new URL(window.location.href);
+  if(url.searchParams.get('messenger')==='1'){
+   setPanelState('open');
+   url.searchParams.delete('messenger');
+   window.history.replaceState(window.history.state,'',url);
+  }
  },[]);
  useEffect(()=>{
   let previous:Map<string,number>|null=null;
@@ -29,10 +40,11 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
     if(!response.ok)return;
     const value=await response.json() as {accountId:string;threads:UnreadThread[]};
     if(request.signal.aborted)return;
-    if(value.accountId!==accountId){previous=null;setUnreadThreads([]);return;}
+    if(value.accountId!==accountId){previous=null;setUnreadThreads([]);setHasUnreadSnapshot(false);return;}
     const threads=value.threads;
     if(!Array.isArray(threads))return;
     setUnreadThreads(threads);
+    setHasUnreadSnapshot(true);
     const heard=previous;
     previous=new Map(threads.map(t=>[t.id,t.revision]));
     if(heard&&threads.some(t=>t.revision>(heard.get(t.id)??0)&&(document.hidden||t.peer!==visiblePeer.current))&&performance.now()-lastSound>=5000){
@@ -65,7 +77,9 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
    const r=event.currentTarget.getBoundingClientRect();
    if(event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom)event.currentTarget.close();
   }} onClose={()=>{if(!dialog.current?.open){setPanelState('minimized');trigger.current?.focus({preventScroll:true});}}}>
-   <header><button type="button" autoFocus className="btn workspace-messenger-close" aria-label="کوچک‌سازی پیام‌رسان" title="کوچک‌سازی پیام‌رسان" onClick={()=>dialog.current?.close()}><Minus size={40} strokeWidth={2.2} aria-hidden="true"/></button></header>
+   <header><button type="button" autoFocus className="btn workspace-messenger-close" aria-label="کوچک‌سازی پیام‌رسان" title="کوچک‌سازی پیام‌رسان" onClick={()=>dialog.current?.close()}><Minus size={40} strokeWidth={2.2} aria-hidden="true"/></button>
+    <MessengerDeviceNotifications key={accountId} accountId={accountId} onEnabled={()=>void syncMessengerBadge(unread)}/>
+   </header>
    <div className="workspace-messenger-content"><DirectMessages workspace={workspace} visible={open} onVisiblePeer={rememberPeer} onRead={markThreadRead}/></div>
   </dialog>}
  </>;

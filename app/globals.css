@@ -803,7 +803,7 @@ button.hospital-network-option { cursor: pointer; }
 .workspace-messenger-dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(1140px,96vw);height:min(820px,94dvh);max-height:100dvh;max-width:100vw;border:1px solid #dce4ef;border-radius:18px;background:white;color:#233249}
 .workspace-messenger-dialog[open]{display:flex;flex-direction:column}
 .workspace-messenger-dialog::backdrop{background:#1d294d66}
-.workspace-messenger-dialog>header{flex:none;padding:8px 14px;border-bottom:1px solid #e2e9f1}
+.workspace-messenger-dialog>header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid #e2e9f1}
 .workspace-messenger-dialog .workspace-messenger-close{display:inline-grid;place-items:center;width:48px;height:48px;padding:0}
 .workspace-messenger-close>svg{width:40px;height:40px}
 .workspace-messenger-content{min-height:0;flex:1;overflow:auto;padding:8px 14px;overscroll-behavior:contain}

@@ -24,3 +24,30 @@ self.addEventListener('fetch', event => {
   (await (await caches.open(CACHE)).match(OFFLINE)) || new Response('اتصال اینترنت برقرار نیست. دوباره تلاش کنید.', {status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}})
  ));
 });
+
+const INBOX_TAG = 'hamnafas-inbox';
+async function updateInboxBadge(count) {
+ try { await self.navigator.setAppBadge?.(count); } catch { /* The platform controls icon badges. */ }
+ if (count === 0) {
+  for (const notification of await self.registration.getNotifications({tag: INBOX_TAG})) notification.close();
+ }
+}
+self.addEventListener('push', event => {
+ event.waitUntil((async () => {
+  const expected = event.data?.json()?.accountId;
+  if (typeof expected !== 'string') return;
+  const response = await fetch('/api/inbox?channel=direct&view=badge', {cache:'no-store', credentials:'same-origin'});
+  const current = response.ok ? await response.json() : null;
+  if (current?.accountId !== expected || !Number.isSafeInteger(current.count) || current.count < 0) return;
+  await updateInboxBadge(current.count);
+  if (!current.count) return;
+  await self.registration.showNotification('هم‌نفس', {
+   body:'پیام جدید در هم‌نفس', tag:INBOX_TAG, icon:'/brand/hamnafas-192.png'
+  });
+ })().catch(() => {}));
+});
+self.addEventListener('notificationclick', event => {
+ if (event.notification.tag !== INBOX_TAG) return;
+ event.notification.close();
+ event.waitUntil(self.clients.openWindow('/?messenger=1'));
+});
