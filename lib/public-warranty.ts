@@ -1,4 +1,5 @@
 import {rate} from './sms-rate';
+import {activationIdentityGuard,assertActivationIdentity} from './activation-customer-identity';
 import {env} from 'cloudflare:workers';
 import {generateActivationCode,normalizeActivationInput} from './activation-code';
 import {panelConfig,validLine,warrantyAccess,type PanelConfig} from './sms-panel';
@@ -204,6 +205,8 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
 
  if(pilotMobile)await preparePilotDevice(serial,pilotMobile);
  const {found,device,row:productRow,selected,reservation}=await candidate(serial,customer.nationalId);
+ await assertActivationIdentity(db,serial,customer);
+ const identity=activationIdentityGuard(serial,customer);
  await sendLimits();
  const now=new Date().toISOString(),day=dayAt(new Date(now)),op=crypto.randomUUID();
  const code=generateActivationCode(deviceCode);
@@ -213,6 +216,7 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
  try{
   await db.batch([
    db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'public_warranty_activation','{}',?,?,1)").bind(op,channel,now),
+   guard(identity.condition,...identity.args),
    guard("COALESCE((SELECT product_id FROM serial_reservations WHERE serial=?),'')=?",serial,reservation?.product_id||''),
    guard("(SELECT COUNT(*) FROM records WHERE kind='device' AND json_extract(payload,'$.code')=?)=?",serial,device?1:0),
    ...(device?[guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='device' AND payload=?)",device.id,device.payload),
@@ -234,7 +238,7 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   ]);
  }catch(error){
   const winner=await findIssuance();
-  if(!winner)throw error;
+  if(!winner){await assertActivationIdentity(db,serial,customer);throw error;}
   const saved=JSON.parse(winner.data) as Issuance;
   if(saved.fingerprint!==fingerprint)return contactSupport();
   return result(saved,mobile,code);

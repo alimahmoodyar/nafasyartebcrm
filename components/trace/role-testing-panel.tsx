@@ -115,7 +115,7 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
  if(snapshot?.profile.id==='driver'&&!choosing)return <DriverDashboard accountKey={snapshot.profile.id} onNavigate={onNavigate}/>;
  if(id==='driver'&&!snapshot&&!error&&!choosing)return <section className="panel inside" role="status">در حال دریافت پنل راننده…</section>;
  if(snapshot?.profile.id==='foreign'&&!choosing)return <ForeignCommerceHome profile={snapshot.profile} count={assigned?.count??snapshot.work.length} limited={assigned?.limited||snapshot.workHasMore} onNavigate={onNavigate}/>;
- if(snapshot?.profile.id==='booth-manager'&&!choosing)return <OperationalRoleHome profile={snapshot.profile} work={[]} onNavigate={onNavigate} onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}>
+ if(snapshot?.profile.id==='booth-manager'&&!choosing)return <OperationalRoleHome profile={snapshot.profile} work={[]} loading={assigned?.loading??loading} onNavigate={onNavigate} onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}>
   <section aria-label="رویدادهای مسئول غرفه">
    <h2>رویدادهای من</h2>
    <p>کدهای ورود و خروج و سرنخ‌های غرفه از رویدادی باز می‌شوند که مدیر فروش شما را مسئول آن تعیین کرده است.</p>

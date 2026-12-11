@@ -62,6 +62,7 @@ function load(file){
    if(name==='./solar-date')return {SolarDate:function SolarDate(){return null;}};
    if(name==='./activation-dossier')return {ActivationDossier:()=>null};
    if(name==='./activation-report-panel')return {ActivationReportPanel:reportPanel};
+   if(name==='./group-activation-form')return load('components/trace/group-activation-form.tsx');
    if(name.startsWith('@/'))return load(name.slice(2)+'.ts');
    if(name.startsWith('.'))return load(path.join(path.dirname(file),name)+'.ts');
    return require(name);
@@ -72,7 +73,9 @@ function load(file){
 const {PhoneActivationPanel}=load('components/trace/phone-activation-panel.tsx');
 function nodes(){
  cursor=0;
- const tree=PhoneActivationPanel({accountId});
+ const panel=PhoneActivationPanel({accountId});
+ const normal=panel.props.children[0].props.children;
+ const tree=normal.type(normal.props);
  for(const effect of effects.splice(0))effect();
  function walk(node){
   if(Array.isArray(node))return node.flatMap(walk);
@@ -170,6 +173,74 @@ const send=()=>nodes().find(node=>node.type==='form').props.onSubmit({preventDef
  assert.equal('customer' in posts[4],false);
  assert.equal(nodes().find(node=>node.type==='details').props.open,true);
  assert.equal(nodes().find(node=>node.props.showStoredStart).props.showStoredStart,'2026-11-03');
+ slots.length=0;
+ const {GroupActivationForm}=load('components/trace/group-activation-form.tsx');
+ const groupPosts=[],smsRequests=[];
+ const groupProps={
+  onBack(){},
+  lookup:async serial=>({device:{serial,devicesKnown:true,state:'new'},snapshot:'snapshot-'+serial,grouped:false,saleStatus:serial==='UNIT-A'?'invoiced':'missing'}),
+  issue:async body=>{groupPosts.push(body);return {activationCode:'08314',activatedDay:'2026-11-03'};},
+  sendSms:async devices=>{
+   smsRequests.push(devices);
+   return {sentIds:devices.map(device=>device.receiptId),unconfirmedIds:[],remaining:0,sentParts:1};
+  },
+ };
+ const groupNodes=()=>{
+  cursor=0;
+  const walk=node=>Array.isArray(node)?node.flatMap(walk):node?.props?[node,...walk(node.props.children)]:[];
+  const tree=GroupActivationForm(groupProps);
+  for(const effect of effects.splice(0))effect();
+  return walk(tree);
+ };
+ for(const [label,value]of [['نام خریدار','خیریه نمونه'],['شناسه ملی یا کد ملی','12345678901'],
+  ['شماره تماس','09125550123']]){
+  update(inputFrom(groupNodes(),label),value);
+ }
+ const groupInput=label=>groupNodes().find(node=>node.type==='input'&&node.props['aria-label']===label);
+ const addDevice=()=>groupNodes().find(node=>node.props.children==='افزودن دستگاه').props.onClick();
+ assert.equal(groupInput('سریال دستگاه ۲'),undefined);
+ assert.ok(groupNodes().some(node=>node.props.children==='کد پنج‌رقمی'));
+ assert.equal(groupNodes().find(node=>node.type==='button'&&node.props.children==='ارسال پیامک کدها').props.disabled,true);
+ update(groupInput('سریال دستگاه ۱'),'UNIT-A');
+ update(groupInput('کد ۱۰ رقمی دستگاه ۱'),'۱۲۳۰۱۲۳۴۵');
+ addDevice();
+ update(groupInput('سریال دستگاه ۲'),'UNIT-B');
+ update(groupInput('کد ۱۰ رقمی دستگاه ۲'),'123012345');
+ addDevice();
+ groupNodes().find(node=>node.props['aria-label']==='حذف دستگاه ۳').props.onClick();
+ assert.equal(groupInput('سریال دستگاه ۳'),undefined);
+ assert.equal(groupInput('سریال دستگاه ۲').props.value,'UNIT-B');
+ assert.equal(groupPosts.length,0);
+ update(groupInput('کد ۱۰ رقمی دستگاه ۱'),'۱۲۳۰۱۲۳۴۵۶');
+ groupNodes();
+ for(const timer of [...timers]){timers.delete(timer);void timer();}
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(groupPosts.length,1);
+ assert.equal(groupPosts[0].serial,'UNIT-A');
+ assert.equal(groupPosts[0].group,true);
+ assert.equal(groupNodes().some(node=>node.props.children==='فروش و فاکتور متصل'),true);
+ assert.equal(groupPosts[0].customer.nationalId,'12345678901');
+ assert.ok(groupNodes().some(node=>node.type==='code'&&node.props.children==='08314'));
+ assert.equal(groupInput('سریال دستگاه ۱').props.readOnly,true);
+ update(groupInput('کد ۱۰ رقمی دستگاه ۲'),'1230123456');
+ groupNodes();
+ for(const timer of [...timers]){timers.delete(timer);void timer();}
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(groupPosts.length,2);
+ assert.equal(groupPosts[1].serial,'UNIT-B');
+ assert.equal(groupNodes().some(node=>node.props.children==='سابقهٔ فروش پیدا نشد'),true);
+ assert.equal(groupNodes().filter(node=>node.type==='code').length,2);
+ assert.ok(groupNodes().every(node=>node.type!=='button'||node.props.children!=='بررسی سریال‌ها'));
+ const sendButton=()=>groupNodes().find(node=>node.type==='button'&&node.props.children==='ارسال پیامک کدها');
+ assert.equal(sendButton().props.disabled,false);
+ assert.equal(smsRequests.length,0);
+ sendButton().props.onClick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(smsRequests.length,1);
+ assert.equal(smsRequests[0].length,2);
+ assert.equal(sendButton().props.disabled,true);
+ console.log('PASS group form: add/remove, automatic inline issuance, and one send action for issued codes.');
+
  console.log('PASS correction form: Persian date component, missing/future date, exact submitted day and immediate dossier.');
  console.log('PASS phone form: code-first order, stale lookup ignored, retained code, no reference field, board and first activation with optional postcode.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

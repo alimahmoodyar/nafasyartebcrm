@@ -81,6 +81,11 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  const nationalBase='001234567';
  const weighted=[...nationalBase].reduce((n,d,i)=>n+Number(d)*(10-i),0)%11;
  const customer={name:'آزمون شناسنامه',mobile:'۰۹۱۲۱۲۳۴۵۶۷',nationalId:nationalBase+(weighted<2?weighted:11-weighted)};
+ const testBuyer=(index,mobile='09361'+String(index).padStart(6,'0'))=>{
+  const base='001240'+String(index).padStart(3,'0');
+  const checksum=[...base].reduce((sum,digit,position)=>sum+Number(digit)*(10-position),0)%11;
+  return {...customer,mobile,nationalId:base+(checksum<2?checksum:11-checksum)};
+ };
  const pseed=sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'product',?,?)");
  pseed.run('phone-oxygen',JSON.stringify({name:'محصول آزمایشی',model:'M-01',code:'T',status:'فعال',warrantyMonths:'24'}),now);
  assert.equal((await readPhone(manager,serial)).status,403,'legacy generator access does not grant customer file access');
@@ -288,7 +293,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  put('hospital-asset-1','hospital_asset',{serial:'HOSP-123'});
  assert.equal((await readPhone(actors[0],'HOSP-123')).status,403);
  const changedLookup=(await readPhone(actors[0],'00540099')).data;
- const newBody=draft(changedLookup,'activate',{productId:'phone-oxygen',customer});
+ const newBody=draft(changedLookup,'activate',{productId:'phone-oxygen',customer:testBuyer(15)});
  db.batch=async(stmts)=>{sql.prepare("UPDATE app_members SET status='disabled' WHERE id=?").run(actors[0].userId);return batch(stmts);};
  assert.equal((await writePhone(actors[0],newBody)).status,409,'revoked access rolls back the activation and its audit');
  db.batch=batch;
@@ -299,7 +304,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
 
  const publicApi=load('app/api/public-warranty/route.ts');
  const publicRequest=(body,headers)=>publicApi.POST(request('/api/public-warranty','POST',body,headers));
- const details={serial:'PUBLIC-DEVICE-1',deviceCode:'1230123456',name:customer.name,mobile:'09121234567',nationalId:customer.nationalId,referrer:'پزشک نمونه',address:'نشانی نمونه'};
+ const details={serial:'PUBLIC-DEVICE-1',deviceCode:'1230123456',...testBuyer(1,'09361234567'),referrer:'پزشک نمونه',address:'نشانی نمونه'};
  const startPublic={mode:'request',details};
  assert.equal((await publicRequest(startPublic)).status,503);
  env.PUBLIC_WARRANTY_ACTIVATION='1';env.PUBLIC_WARRANTY_TEST_MOBILE=details.mobile;env.SMSIR_API_KEY='fake-key';env.SMSIR_LINE_NUMBER='3000000000';
@@ -355,7 +360,8 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
 
  // A legacy chassis can receive a code without an invented inventory or warranty record.
  sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
- const oldDevice={mode:'request',details:{...details,serial:'00980001'}};
+ const oldDevice={mode:'request',details:{...details,...testBuyer(2),serial:'00980001'}};
+ env.PUBLIC_WARRANTY_TEST_MOBILE=oldDevice.details.mobile;
  assert.equal((await publicRequest({mode:'request',details:{...oldDevice.details,nationalId:''}})).status,400);
  const oldResponse=await context.run(actors[1],()=>publicRequest(oldDevice));
  assert.equal(oldResponse.status,200,await oldResponse.clone().text());
@@ -369,7 +375,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(sql.prepare('SELECT day FROM service_activations WHERE serial=?').get(oldDevice.details.serial),undefined);
  assert.ok(!sentSms[1].MessageText.includes('شروع گارانتی'));
  const event=sql.prepare("SELECT data FROM flow_entities WHERE type='phone_activation_event' AND json_extract(data,'$.serial')=?").get(oldDevice.details.serial);
- assert.equal(JSON.parse(event.data).customer.nationalId,details.nationalId);
+ assert.equal(JSON.parse(event.data).customer.nationalId,oldDevice.details.nationalId);
  assert.equal((await publicRequest(oldDevice)).status,200);
  assert.equal(sentSms.length,2);
  const publicCodeHistory=(await history(actors[1],{view:'history',q:oldDevice.details.serial,kind:'public-legacy-code'})).data.rows;
@@ -378,8 +384,9 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(publicCodeHistory[0].months,undefined);
  assert.equal((await history(actors[1],{view:'history',q:details.serial,kind:'first'})).data.rows[0].channel,'site');
  assert.equal((await history(actors[1],{view:'history',q:serial,kind:'first'})).data.rows[0].channel,'staff');
- const generatedSerial='T-14050911-0001';
- const requestGenerated=()=>publicRequest({mode:'request',details:{...details,serial:generatedSerial}});
+ const generatedSerial='T-14050911-0001',generatedBuyer=testBuyer(3);
+ env.PUBLIC_WARRANTY_TEST_MOBILE=generatedBuyer.mobile;
+ const requestGenerated=()=>publicRequest({mode:'request',details:{...details,...generatedBuyer,serial:generatedSerial}});
  sql.prepare("INSERT INTO serial_runs(id,product_id,actor,day,payload,created) VALUES('public-generated-run','phone-oxygen','owner','2026-12-02','{}',?)").run(now);
  sql.prepare("INSERT INTO serial_reservations(serial,run_id,product_id) VALUES(?,'public-generated-run','phone-oxygen')").run(generatedSerial);
  assert.equal((await requestGenerated()).status,409,'reserved chassis must exist in inventory');
@@ -396,6 +403,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal((await context.run(manager,()=>publicRequest(panel))).status,403);
  const settingsApi=load('app/api/admin/sms-panel/route.ts');
  assert.equal((await context.run(manager,()=>settingsApi.GET())).status,403);
+ env.PUBLIC_WARRANTY_TEST_MOBILE=details.mobile;
  const panelRead=await asAdmin(()=>settingsApi.GET());
  assert.deepEqual(await panelRead.json(),{hasKey:true,line:'3000000000',mobile:details.mobile,warrantyMode:'off'});
  const saved=await asAdmin(()=>settingsApi.PUT(request('/api/admin/sms-panel','PUT',panel)));
@@ -461,6 +469,17 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  ])legacyReportEntry.run(crypto.randomUUID(),JSON.stringify({purpose:'activate',actorId:'public-warranty',legacyCodeOnly:true,serial,day}),now,now);
  const fixed=await load('lib/warranty-activation-report.ts').warrantyActivationReport(db,'2026-03-23');
  const dayTotals=Object.fromEntries(fixed.daily.map(row=>[row.day,[row.site,row.staff]]));
+ assert.equal(fixed.monthDays.length,31);
+ assert.equal(fixed.monthDays[0].day,'2026-03-21');
+ assert.equal(fixed.monthDays.at(-1).site,null);
+ const detail=await load('lib/warranty-activation-report.ts').warrantyActivationDay(db,'2026-03-23','2026-03-21','site',1);
+ assert.equal(detail.rows.length,2);
+ assert.ok(detail.rows.some(row=>row.serial==='REPORT-LEGACY-SITE'));
+ const detailResponse=await context.run(actors[1],()=>phoneApi.GET(request('/api/phone-activation?view=report-day&day='+detailsDay()+'&source=site')));
+ assert.equal(detailResponse.status,200);
+ assert.ok((await detailResponse.json()).rows.some(row=>row.serial===details.serial&&row.customer.mobile===details.mobile));
+ function detailsDay(){return publicWarrantyRow().day;}
+
  assert.deepEqual(Array.from(dayTotals['2026-03-20']),[0,1]);
  assert.deepEqual(Array.from(dayTotals['2026-03-21']),[2,0]);
  assert.deepEqual(Array.from(dayTotals['2026-03-22']),[0,0]);
@@ -497,7 +516,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal((await changeMode('public')).status,200);
  assert.deepEqual(await readiness(),{ready:true});
  sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
- const customerRequest={mode:'request',details:{...details,serial:'LINK-CUSTOMER',mobile:'09350000000'}};
+ const customerRequest={mode:'request',details:{...details,...testBuyer(4,'09350000000'),serial:'LINK-CUSTOMER'}};
  sentSms.length=0;
  const customerResponse=await publicRequest(customerRequest);
  assert.equal(customerResponse.status,200,await customerResponse.clone().text());
@@ -522,7 +541,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(sentSms.length,2);
 
  const staffLookup=(await readPhone(actors[1],oldDevice.details.serial)).data;
- const staffRegistration=await writePhone(actors[1],draft(staffLookup,'activate',{productId:'phone-oxygen',customer}));
+ const staffRegistration=await writePhone(actors[1],draft(staffLookup,'activate',{productId:'phone-oxygen',customer:testBuyer(2)}));
  assert.equal(staffRegistration.status,200,JSON.stringify(staffRegistration));
  const combined=(await history(actors[1],{view:'history',q:oldDevice.details.serial})).data.rows;
  const publicCodeRow=combined.find(row=>row.kind==='public-legacy-code');
@@ -534,31 +553,32 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  const paritySerial='STAFF-SMS-PARITY-PUBLIC',parityStart=sentSms.length;
  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)")
   .run('device:'+paritySerial,JSON.stringify({code:paritySerial,product:'phone-oxygen',warrantyMonths:24}),now);
- assert.equal((await publicRequest({mode:'request',details:{...details,serial:paritySerial,mobile:'09351000000'}})).status,200);
+ assert.equal((await publicRequest({mode:'request',details:{...details,...testBuyer(5,'09351000000'),serial:paritySerial}})).status,200);
  const publicMessages=sentSms.slice(parityStart);
  assert.equal(publicMessages.length,2);
  sql.prepare("UPDATE app_members SET status='active' WHERE id=?").run(actors[0].userId);
  for(const [index,staff] of actors.entries()){
   const lookedUp=(await readPhone(staff,'STAFF-SMS-'+index)).data;
-  const optedIn=draft(lookedUp,'activate',{productId:'phone-oxygen',customer,sendSms:true});
+  const buyer=testBuyer(6+index);
+  const optedIn=draft(lookedUp,'activate',{productId:'phone-oxygen',customer:buyer,sendSms:true});
   const sentBefore=sentSms.length;
   const issued=await writePhone(staff,optedIn);
   assert.equal(issued.status,200,JSON.stringify(issued));
   assert.deepEqual(issued.data.sms,{code:'sent',welcome:'sent'});
-  assert.deepEqual(sentSms.slice(sentBefore),publicMessages.map(message=>({...message,Mobiles:['09121234567']})));
+  assert.deepEqual(sentSms.slice(sentBefore),publicMessages.map(message=>({...message,Mobiles:[buyer.mobile]})));
   assert.deepEqual((await writePhone(staff,optedIn)).data.sms,issued.data.sms);
   assert.equal(sentSms.length,sentBefore+2,'retry cannot send customer SMS again');
   assert.equal((await writePhone(staff,{...optedIn,sendSms:false})).status,409);
  }
  const optedOut=(await readPhone(actors[1],'STAFF-SMS-OFF')).data;
  const beforeOff=sentSms.length;
- assert.equal((await writePhone(actors[1],draft(optedOut,'activate',{productId:'phone-oxygen',customer,sendSms:false}))).data.sms,undefined);
+ assert.equal((await writePhone(actors[1],draft(optedOut,'activate',{productId:'phone-oxygen',customer:testBuyer(8),sendSms:false}))).data.sms,undefined);
  assert.equal(sentSms.length,beforeOff);
  const reissue=(await readPhone(actors[1],optedOut.device.serial)).data;
  assert.equal((await writePhone(actors[1],draft(reissue,'activate',{sendSms:true}))).status,400);
  const rejected=(await readPhone(actors[1],'STAFF-SMS-PROVIDER-FAILURE')).data;
  smsAccepted=false;
- const rejectedSms=await writePhone(actors[1],draft(rejected,'activate',{productId:'phone-oxygen',customer,sendSms:true}));
+ const rejectedSms=await writePhone(actors[1],draft(rejected,'activate',{productId:'phone-oxygen',customer:testBuyer(9),sendSms:true}));
  smsAccepted=true;
  assert.equal(rejectedSms.status,200);
  assert.deepEqual(rejectedSms.data.sms,{code:'unconfirmed',welcome:'skipped'});
@@ -598,7 +618,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(sentSms.length,afterWarning,'An empty SMS panel is never asked to send the recharge alert');
  assert.equal(smsAlerts().filter(alert=>alert.lastMessage==='هشدار نفس‌یار\nاعتبار پیامک تمام شد. لطفاً پنل را شارژ کنید.').length,2);
  sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
- const fallbackInput={mode:'request',details:{...details,serial:'TEST-OLD-BALANCE',deviceCode:'0000000000'}};
+ const fallbackInput={mode:'request',details:{...details,...testBuyer(10),serial:'TEST-OLD-BALANCE',deviceCode:'0000000000'}};
  smsAccepted=false;providerFailureCode=102;
  const fallback=await publicRequest(fallbackInput);
  assert.equal(fallback.status,200,await fallback.clone().text());
@@ -615,7 +635,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(changedMobile.status,409);
  assert.equal((await changedMobile.json()).activationCode,undefined);
  providerFailureCode=12;
- const unrelatedFailure=await publicRequest({mode:'request',details:{...details,serial:'TEST-OLD-PANEL-FAILURE'}});
+ const unrelatedFailure=await publicRequest({mode:'request',details:{...details,...testBuyer(11),serial:'TEST-OLD-PANEL-FAILURE'}});
  assert.equal((await unrelatedFailure.json()).activationCode,publicCode);
  assert.equal(smsAlerts().length,4,'Non-credit SMS errors do not send a recharge alert');
  const unread=load('lib/inbox.ts').unreadDirectMessages;
@@ -636,5 +656,114 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
 
  console.log('PASS public warranty: gate, origin, known device, pilot number, single submission, warranty before SMS, normal SMS path, retry, two SMS and replay.');
 
+ const newDevice=serial=>seedPublic.run('device:'+serial,JSON.stringify({code:serial,product:'phone-oxygen',warrantyMonths:24}),now);
+ const ordinarySerial='BUYER-ORDINARY-2';
+ newDevice(ordinarySerial);
+ await changeMode('public');
+ const differentId=testBuyer(12),differentPhone=testBuyer(13);
+ for(const buyer of [{...differentId,mobile:details.mobile},{...differentPhone,nationalId:details.nationalId}]){
+  const blocked=await publicRequest({mode:'request',details:{...details,...buyer,serial:ordinarySerial}},{'cf-connecting-ip':'192.0.2.10'});
+  assert.equal(blocked.status,409);
+  assert.match((await blocked.json()).error,/فعال‌سازی گروهی/);
+ }
+ const staffOrdinary=(await readPhone(actors[1],ordinarySerial)).data;
+ const staffBlocked=await writePhone(actors[1],draft(staffOrdinary,'activate',{customer:{...differentId,mobile:details.mobile}}));
+ assert.equal(staffBlocked.status,409);
+ assert.match(staffBlocked.data.error,/فعال‌سازی گروهی/);
+ assert.equal(sql.prepare('SELECT day FROM service_activations WHERE serial=?').get(ordinarySerial),undefined);
+ const org={name:'مؤسسه آزمایشی',nationalId:'12345678901',mobile:'02145715000'};
+ const readGroup=async serial=>{
+  const query=new URLSearchParams({serial,purpose:'activate',view:'group-device'});
+  const response=await context.run(actors[1],()=>phoneApi.GET(request('/api/phone-activation?'+query)));
+  assert.equal(response.status,200);
+  return response.json();
+ };
+ const group=true,dispatchId='test-group-dispatch',invoiceId='test-group-invoice';
+ const firstGroupDevice='GROUP-BUYER-1';
+ put('device:'+firstGroupDevice,'build',{saleId:dispatchId});
+ put(dispatchId,'sale',{deviceIds:['device:'+firstGroupDevice],dispatchedAt:now,salesOrderId:'test-group-order'});
+ put('test-group-order','sales_order',{invoiceId});
+ put(invoiceId,'sales_invoice',{reference:'INTERNAL-281',amount:'215000000'});
+ for(const [index,serial]of [firstGroupDevice,'GROUP-BUYER-2'].entries()){
+  newDevice(serial);
+  const review=await readGroup(serial);
+  assert.equal(review.saleStatus,index?'missing':'invoiced');
+  assert.equal(review.device.dealer,undefined);
+  assert.equal(review.device.customer,undefined);
+  assert.equal(JSON.stringify(review).includes('INTERNAL-281'),false);
+  const forged=await writePhone(actors[1],draft(review,'activate',{customer:org,group:{source:'agent',reference:'fake'}}));
+  assert.equal(forged.status,400);
+  const operation=draft(review,'activate',{customer:org,group});
+  const issued=await writePhone(actors[1],operation);
+  assert.equal(issued.status,200,JSON.stringify(issued));
+  assert.equal(issued.data.activationCode,publicCode);
+  assert.equal(issued.data.first,true);
+  assert.deepEqual((await writePhone(actors[1],operation)).data,issued.data);
+  const activated=(await readPhone(actors[1],serial)).data;
+  assert.equal(activated.device.customer.nationalId,org.nationalId);
+  assert.equal((await readGroup(serial)).grouped,true);
+  assert.equal((await writePhone(actors[1],draft(activated,'activate',{customer:{...org,nationalId:'12345678902'},group}))).status,409);
+  assert.equal((await writePhone(actors[1],draft(activated,'activate',{customer:{...org,mobile:'09123456789'},group}))).status,409);
+  assert.equal((await writePhone(actors[1],draft(activated,'activate',{customer:org,group}))).data.activatedDay,issued.data.activatedDay);
+ }
+ assert.equal(JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id=?").get(invoiceId).data).amount,'215000000');
+ const raceBuyer=testBuyer(14),raceIds=['GROUP-POLICY-RACE-A','GROUP-POLICY-RACE-B'];
+ raceIds.forEach(newDevice);
+ const raced=await Promise.all(raceIds.map(serial=>publicRequest({mode:'request',details:{...details,...raceBuyer,serial}},{'cf-connecting-ip':'192.0.2.11'})));
+ assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+ const groupSms=load('lib/group-warranty-sms.ts');
+ const maxPack=groupSms.packGroupWarrantySms(Array.from({length:30},(_,index)=>
+  ({receiptId:String(index),serial:'G'.repeat(140)+index,code:'08314'})));
+ assert.equal(maxPack.flatMap(part=>part.entries).length,30);
+ assert.ok(maxPack.every((part,index)=>part.text.length<=70&&part.text.endsWith('\nلغو11')&&part.text.includes((index+1)+'/'+maxPack.length)));
+ const mobileGroup={...org,nationalId:'12345678909',mobile:'09129999999'},receipts=[];
+ for(const suffix of ['0001','0002','0003','0004']){
+  const serial='GROUP-SMS-LONG-'+suffix;
+  newDevice(serial);
+  const review=await readGroup(serial);
+  const operation=draft(review,'activate',{customer:mobileGroup,group:true});
+  assert.equal((await writePhone(actors[1],operation)).status,200);
+  receipts.push({receiptId:operation.id,deviceCode:operation.deviceCode});
+ }
+ const smsDraft={mode:'group-sms',confirmed:true,devices:receipts};
+ const beforeGroupSms=sentSms.length;
+ assert.equal((await writePhone(actors[0],smsDraft)).status,403);
+ assert.equal((await writePhone(actors[1],{...smsDraft,devices:[{...receipts[0],deviceCode:'1230123457'}]})).status,409);
+ assert.equal(sentSms.length,beforeGroupSms);
+ smsAccepted=false;providerFailureCode=12;
+ const deniedSms=await writePhone(actors[1],smsDraft);
+ smsAccepted=true;providerFailureCode=0;
+ assert.equal(deniedSms.data.remaining,receipts.length);
+ assert.ok(deniedSms.data.error);
+ const afterRejection=sentSms.length;
+ let groupSmsResult;
+ for(let index=0;index<receipts.length;index++){
+  groupSmsResult=await writePhone(actors[1],smsDraft);
+  assert.equal(groupSmsResult.status,200,JSON.stringify(groupSmsResult));
+  if(!groupSmsResult.data.remaining)break;
+ }
+ assert.equal(groupSmsResult.data.sentIds.length,receipts.length);
+ const newTexts=sentSms.slice(afterRejection);
+ assert.equal(newTexts.length,groupSmsResult.data.sentParts);
+ assert.ok(newTexts.length>1);
+ assert.ok(newTexts.every(sms=>sms.MessageText.length<=70&&sms.Mobiles.length===1&&sms.Mobiles[0]===mobileGroup.mobile));
+ for(const suffix of ['0001','0002','0003','0004'])assert.ok(newTexts.some(sms=>sms.MessageText.includes('GROUP-SMS-LONG-'+suffix+': 08314')));
+ assert.deepEqual((await writePhone(actors[1],smsDraft)).data,groupSmsResult.data);
+ assert.equal(sentSms.length,afterRejection+newTexts.length);
+ const uncertainSerial='GROUP-SMS-UNCERTAIN';
+ newDevice(uncertainSerial);
+ const uncertainActivation=draft(await readGroup(uncertainSerial),'activate',{customer:mobileGroup,group:true});
+ assert.equal((await writePhone(actors[1],uncertainActivation)).status,200);
+ const uncertainSms={...smsDraft,devices:[{receiptId:uncertainActivation.id,deviceCode:uncertainActivation.deviceCode}]};
+ beforeSms=async()=>{throw Error('ETIMEDOUT');};
+ const noAck=await writePhone(actors[1],uncertainSms);
+ beforeSms=undefined;
+ assert.equal(noAck.status,200);
+ assert.deepEqual(noAck.data.unconfirmedIds,[uncertainActivation.id]);
+ const beforeUnconfirmedReplay=sentSms.length;
+ assert.deepEqual((await writePhone(actors[1],uncertainSms)).data.unconfirmedIds,noAck.data.unconfirmedIds);
+ assert.equal(sentSms.length,beforeUnconfirmedReplay);
+ console.log('PASS grouped SMS: bounded parts, verified recipient, rejection recovery, and no duplicates after failure or replay.');
+ console.log('PASS buyer identity: independent phone/national ID restrictions, an atomic race, organization codes for multiple devices, and safe retries.');
  console.log('PASS activation: 10,000 VB-compatible vectors; normalization, leading zeros, roles, account/origin, fresh permissions, rollback, reset freeze/backup contract, retry audit, isolated history and MCP scopes.');
 })().catch(e=>{console.error(e);process.exit(1)});

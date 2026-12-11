@@ -6,7 +6,7 @@ let user,training=false;class AccessError extends Error{constructor(m,s){super(m
 const auth={AccessError,requireAccess:async()=>user,session:async()=>user,checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>e instanceof AccessError?Response.json({error:e.message},{status:e.status}):null};
 const objects=new Map(),bucket={async put(k,v){objects.set(k,new Uint8Array(v))},async get(k){const v=objects.get(k);return v?{arrayBuffer:async()=>v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength)}:null},async delete(k){objects.delete(k)}};
 let smsFetch;
-const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/sms-panel.ts'))return {panelConfig:async()=>({apiKey:'test'})};if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},Response,Request,URL,URLSearchParams,Date,Intl,Set,Map,Error,AbortSignal,fetch:(...args)=>smsFetch(...args),TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
+const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{if(n==='cloudflare:workers')return {env:{}};const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/sms-panel.ts'))return {panelConfig:async()=>({apiKey:'test'})};if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},Response,Request,URL,URLSearchParams,Date,Intl,Set,Map,Error,AbortSignal,fetch:(...args)=>smsFetch(...args),TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
 
 const domain=load('lib/accounting.ts'),contract=load('lib/accounting-contract.ts'),events=load('lib/economic-events.ts');
 const admin={userId:'owner',name:'Owner',isAdmin:true,permissions:{}},clerk={userId:'clerk',name:'Accountant',isAdmin:false,permissions:{read:[],write:[],eventStages:[],roleAssignment:{roles:['finance']}}};
@@ -74,6 +74,29 @@ await domain.processEconomicEvent(admin,saleEvent);
 assert.deepEqual(rowsFor(saleEvent),[['account:1901','2500000000','0'],['account:4101','0','2500000000']]);
 assert.equal(journal(saleEvent).state,'draft');
 await domain.accountingApply(admin,body('post_journal',{journalId:journal(saleEvent).id}));
+sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('serial-a','device',?,?)").run(JSON.stringify({code:'UNIT-A'}),now);
+sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('serial-b','device',?,?)").run(JSON.stringify({code:'UNIT-B'}),now);
+await db.batch(await sales.saleDeliveryAccounting(db,shipment,'serial-b','2026-11-02','seller'));
+const secondSaleEvent='sale_revenue:sale-invoice:serial-b';
+await domain.processEconomicEvent(admin,secondSaleEvent);
+await domain.accountingApply(admin,body('post_journal',{journalId:journal(secondSaleEvent).id}));
+const ledgerFor=accountId=>domain.accountingLedger(admin,new URLSearchParams({from:'2026-11-02',to:'2026-11-02',accountId}));
+const revenueParent=sql.prepare("SELECT parent_id FROM accounting_accounts WHERE id='account:4101'").get().parent_id;
+for(const account of ['account:4101',revenueParent]){
+ const row=(await ledgerFor(account)).rows.find(row=>row.serial==='UNIT-A');
+ assert.deepEqual(JSON.parse(JSON.stringify(row.buyer)),{name:'Customer',basis:'recorded-sale'});
+}
+const originalSalesJournal=journal(saleEvent),originalSalesRows=rowsFor(saleEvent);
+insertEntity('phone-activation-device:test-sale','phone_activation_device',{serial:'UNIT-A',customer:{name:'Final buyer'}});
+for(const account of ['account:4101',revenueParent]){
+ const {rows}=await ledgerFor(account);
+ const final=rows.find(row=>row.serial==='UNIT-A'),pending=rows.find(row=>row.serial==='UNIT-B');
+ assert.deepEqual(JSON.parse(JSON.stringify(final.buyer)),{name:'Final buyer',basis:'activation'});
+ assert.deepEqual(JSON.parse(JSON.stringify(pending.buyer)),{name:'Customer',basis:'recorded-sale'});
+}
+assert.deepEqual(journal(saleEvent),originalSalesJournal);
+assert.deepEqual(rowsFor(saleEvent),originalSalesRows);
+
 await db.batch(await sales.saleReturnAccounting(db,{id:'returned',revision:1,data:{invoiceId:'sale-invoice',deviceIds:['serial-a'],amount:'2500',agentId:'customer-sales'}},{offset:'1000',payable:'1500'},'seller','2026-11-03'));
 const saleCredit='sale_credit:returned:sale-invoice';
 await domain.processEconomicEvent(admin,saleCredit);

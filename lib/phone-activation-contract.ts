@@ -26,6 +26,11 @@ export type PhoneActivationPurpose = typeof phoneActivationPurposes[number];
 export function isPhoneActivationPurpose(value:unknown):value is PhoneActivationPurpose{
  return phoneActivationPurposes.some(purpose=>purpose===value);
 }
+export function isActivationPersonalId(value:string){
+ if(!/^\d{10}$/.test(value)||/^(\d)\1{9}$/.test(value))return false;
+ const sum=[...value.slice(0,9)].reduce((total,digit,index)=>total+Number(digit)*(10-index),0)%11;
+ return Number(value[9])===(sum<2?sum:11-sum);
+}
 export type PhoneActivationCustomer = {
  name:string;
  mobile:string;
@@ -77,6 +82,13 @@ export type PhoneActivationHistoryGroup={
  siteCount:number;
  staffCount:number;
  legacyCount:number;
+};
+export type GroupActivationSmsResult={
+ sentIds:string[];
+ unconfirmedIds:string[];
+ remaining:number;
+ sentParts:number;
+ error?:string;
 };
 export type PhoneActivationSms={code:'pending'|'sent'|'unconfirmed';welcome:'pending'|'sent'|'unconfirmed'|'skipped'};
 export type PhoneActivationResult = {

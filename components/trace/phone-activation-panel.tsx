@@ -6,8 +6,9 @@ import {ChartNoAxesCombined,KeyRound} from 'lucide-react';
 import {formatDateTime,formatDate,isIsoDay,latinDigits} from '@/lib/persian-date';
 import {legacyCorrectionMonths,phoneCustomerFields,type PhoneActivationCustomer,type PhoneActivationDevice,type PhoneActivationProduct,type PhoneActivationPurpose,type PhoneActivationResult} from '@/lib/phone-activation-contract';
 import {ActivationReportPanel} from './activation-report-panel';
-import type {ActivationReport} from '@/lib/warranty-activation-report';
+import type {ActivationDayDetails,ActivationReport} from '@/lib/warranty-activation-report';
 import {ActivationDossier} from './activation-dossier';
+import {GroupActivationForm} from './group-activation-form';
 import {SolarDate} from './solar-date';
 
 type Lookup={accountId:string;device:PhoneActivationDevice;snapshot:string;today:string;linkedProductId:string};
@@ -33,15 +34,31 @@ function useActivationReport(accountId:string){
  return useCallback((signal:AbortSignal)=>request<ActivationReport>(accountId,'?view=report',{signal}),[accountId]);
 }
 
+function useActivationDay(accountId:string){
+ return useCallback((day:string,source:string,page:number,signal:AbortSignal)=>
+  request<ActivationDayDetails>(accountId,'?'+new URLSearchParams({view:'report-day',day,source,page:String(page)}),{signal}),[accountId]);
+}
+
 export function ActivationCenterReport({accountId,onBack}:{accountId:string;onBack:()=>void}){
- const load=useActivationReport(accountId);
- return <ActivationReportPanel active load={load} onBack={onBack}/>;
+ const load=useActivationReport(accountId),loadDay=useActivationDay(accountId);
+ return <ActivationReportPanel active load={load} loadDay={loadDay} onBack={onBack}/>;
 }
 
 export function PhoneActivationPanel({accountId}:{accountId:string}){
+ const [group,setGroup]=useState(false);
+ return <>
+  <div hidden={group}><IndividualActivationPanel key={accountId} accountId={accountId} onGroup={()=>setGroup(true)}/></div>
+  {group&&<GroupActivationForm key={accountId} onBack={()=>setGroup(false)}
+   lookup={serial=>request(accountId,'?'+new URLSearchParams({serial,purpose:'activate',view:'group-device'}))}
+   issue={body=>request(accountId,'',{method:'POST',body:JSON.stringify(body)})}
+   sendSms={devices=>request(accountId,'',{method:'POST',body:JSON.stringify({mode:'group-sms',confirmed:true,devices})})}/>}
+ </>;
+}
+
+function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup:()=>void}){
  const [reportOpen,setReportOpen]=useState(false);
  const reportButton=useRef<HTMLButtonElement>(null);
- const loadReport=useActivationReport(accountId);
+ const loadReport=useActivationReport(accountId),loadDay=useActivationDay(accountId);
  function closeReport(){
   setReportOpen(false);
   requestAnimationFrame(()=>reportButton.current?.focus());
@@ -157,6 +174,7 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
   <header className="phone-activation-heading">
    <span className="phone-activation-icon"><KeyRound size={22} aria-hidden="true"/></span>
    <h2>صدور کد فعال‌سازی</h2>
+   <button type="button" className="btn" onClick={onGroup}>فعال‌سازی گروهی</button>
    <button ref={reportButton} type="button" className="btn phone-activation-report-button" onClick={()=>setReportOpen(true)}>
     <ChartNoAxesCombined size={18} aria-hidden="true"/>گزارش فعال‌سازی
    </button>
@@ -287,6 +305,6 @@ export function PhoneActivationPanel({accountId}:{accountId:string}){
    </section>}
   </details>}
  </section>
- <ActivationReportPanel active={reportOpen} load={loadReport} onBack={closeReport}/>
+ <ActivationReportPanel active={reportOpen} load={loadReport} loadDay={loadDay} onBack={closeReport}/>
  </>;
 }

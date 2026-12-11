@@ -78,7 +78,63 @@ async function reversalPreview(event:any,s:any){
 export async function processEconomicEvent(u:Session,id:string){if(!accountingRoles(u).write||trainingContext.getStore())accountFail('دسترسی پردازش حسابداری ندارید.',403);const db=storage(),raw:any=await db.prepare('SELECT * FROM economic_events WHERE id=?').bind(id).first();if(!raw)accountFail('رویداد پیدا نشد.',404);if(['posted','no_effect'].includes(raw.state))return {repeated:true};if(!['pending','exception'].includes(raw.state))accountFail('این رویداد با مبنای اصلاح‌شده یا لغوشده جایگزین شده است.',409);const currentAccess=await accountingAccessGuard(db,u);let snapshot=await accountingSnapshot();const op=crypto.randomUUID(),now=new Date().toISOString();let preview:any;try{snapshot=await prepareStandardChart(u,raw,snapshot);if(raw.kind==='reversal')preview=await reversalPreview(raw,snapshot);else{const prepared=await preparedEvent(raw);if((raw.kind==='inventory_reclassification'||raw.kind==='purchase_variance')&&Array.isArray(prepared.event.payload.changes)&&!prepared.event.payload.changes.length){const noOp=crypto.randomUUID();await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'accounting_no_effect',?,?,?,1)").bind(noOp,JSON.stringify({eventId:raw.id}),u.userId,now),...currentAccess.map(r=>guard(db,noOp,r.condition,...r.args)),guard(db,noOp,"EXISTS(SELECT 1 FROM economic_events WHERE id=? AND payload=? AND state IN ('pending','exception'))",raw.id,raw.payload),...prepared.plan.map(p=>guard(db,noOp,'EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',p.id,p.revision)),...(prepared.event.payload.marker?[positionMarkerGuard(db,noOp,prepared.event.payload.marker)]:[]),db.prepare("UPDATE economic_events SET state='pending',issue=NULL WHERE kind='inventory_reclassification' AND state='exception' AND source_id=? AND id<>?").bind(raw.source_id,raw.id),db.prepare("UPDATE economic_events SET state='no_effect',issue=NULL,attempts=attempts+1 WHERE id=? AND state IN ('pending','exception')").bind(raw.id)]);return {noEffect:true};}preview={...accountingEventPreview(prepared.event,snapshot),plan:prepared.plan,normalized:prepared.event.payload};}await validateDetailReferences(db,preview.lines,snapshot.accounts);}catch(e){const exceptionOp=crypto.randomUUID();await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'accounting_exception',?,?,?,1)").bind(exceptionOp,JSON.stringify({eventId:id}),u.userId,now),...currentAccess.map(r=>guard(db,exceptionOp,r.condition,...r.args)),db.prepare("UPDATE economic_events SET state='exception',issue=?,attempts=attempts+1 WHERE id=? AND state IN ('pending','exception')").bind((e as Error).message.slice(0,1000),id)]);return {exception:(e as Error).message};}
  try{await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(op,'accounting_process',JSON.stringify({eventId:id}),u.userId,now),...await writeJournal(u,op,raw,snapshot,preview),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(op,u.userId,id,'accounting_process',JSON.stringify({journalId:'journal:'+id,rule:preview.rule.id,template:preview.rule.template}),now)]);}catch(e){if(await db.prepare('SELECT id FROM accounting_journals WHERE effect_key=?').bind(id).first())return {repeated:true};throw e;}return {saved:true,journalId:'journal:'+id};}
 export async function accountingChoices(u:Session,kind:string,query=''){if(!accountingRoles(u).read||trainingContext.getStore())accountFail('دسترسی تفصیل ندارید.',403);await accountingAccessGuard(storage(),u,'read');return {choices:await accountingDetailChoices(storage(),kind,query)};}
-export async function accountingLedger(u:Session,q:URLSearchParams){if(!accountingRoles(u).read||trainingContext.getStore())accountFail('دسترسی گردش حساب ندارید.',403);await accountingAccessGuard(storage(),u,'read');const from=date(q.get('from')),to=date(q.get('to'));if(from>to)accountFail('بازه تاریخ معتبر نیست.');const accountId=text(q.get('accountId'),300),after=q.get('after')||'',detail=q.get('detail')||'';const rows=(await storage().prepare("SELECT l.*,j.day,j.description journalDescription,j.source FROM accounting_lines l JOIN accounting_journals j ON j.id=l.journal_id WHERE j.state='posted' AND j.day BETWEEN ? AND ? AND l.account_id=? AND l.id>? AND (?='' OR EXISTS(SELECT 1 FROM json_each(l.details) WHERE value=?)) ORDER BY l.id LIMIT 101").bind(from,to,accountId,after,detail,detail).all()).results as any[];return {rows:rows.slice(0,100).map(l=>({...l,debit:accountingText(BigInt(l.debit)),credit:accountingText(BigInt(l.credit)),details:JSON.parse(l.details),dimensions:JSON.parse(l.dimensions),source:JSON.parse(l.source)})),after:rows.length>100?rows[99].id:null};}
+type AccountingLedgerRow={
+ id:string;debit:string;credit:string;details:string;dimensions:string;source:string;
+ serial:string|null;activatedBuyer:string|null;importedBuyer:string|null;salesBuyer:string|null;
+};
+
+export async function accountingLedger(u:Session,q:URLSearchParams){
+ if(!accountingRoles(u).read||trainingContext.getStore())accountFail('دسترسی گردش حساب ندارید.',403);
+ const db=storage();
+ await accountingAccessGuard(db,u,'read');
+ const from=date(q.get('from')),to=date(q.get('to'));
+ if(from>to)accountFail('بازه تاریخ معتبر نیست.');
+ const accountId=text(q.get('accountId'),300),after=q.get('after')||'',detail=q.get('detail')||'';
+ const {results}=await db.prepare(`WITH page AS (
+  SELECT l.*,j.day,j.description journalDescription,j.source,e.kind eventKind,e.payload eventPayload
+  FROM accounting_lines l JOIN accounting_journals j ON j.id=l.journal_id
+  JOIN accounting_accounts a ON a.id=l.account_id LEFT JOIN economic_events e ON e.id=j.event_id
+  WHERE j.state='posted' AND j.day BETWEEN ? AND ? AND (a.id=? OR a.parent_id=?) AND l.id>?
+   AND (?='' OR EXISTS(SELECT 1 FROM json_each(l.details) WHERE value=?))
+  ORDER BY l.id LIMIT 101
+ ), sold AS (
+  SELECT page.*,d.id deviceId,json_extract(d.payload,'$.code') serial
+  FROM page LEFT JOIN records d ON d.id=json_extract(page.dimensions,'$.device') AND d.kind='device'
+   AND page.eventKind IN ('sale_revenue','sale_credit')
+ )
+ SELECT sold.id,sold.journal_id,sold.account_id,sold.debit,sold.credit,sold.details,sold.dimensions,
+  sold.description,sold.day,sold.journalDescription,sold.source,sold.serial,
+  NULLIF(TRIM(json_extract(activation.data,'$.customer.name')),'') activatedBuyer,
+  CASE WHEN activation.id IS NULL THEN (
+   SELECT CASE WHEN COUNT(DISTINCT NULLIF(json_extract(data,'$.event.details.nationalId'),''))<=1
+    AND COUNT(DISTINCT NULLIF(json_extract(data,'$.event.details.profileId'),''))<=1
+    THEN MAX(NULLIF(TRIM(COALESCE(json_extract(data,'$.event.details.firstName'),'')||' '||
+      COALESCE(json_extract(data,'$.event.details.lastName'),'')),'')) END
+   FROM flow_entities WHERE type='legacy_activation_event' AND id IN (
+    SELECT id FROM flow_entities WHERE type='legacy_activation_event' AND json_extract(data,'$.event.deviceSetSerial')=sold.serial
+    UNION ALL SELECT id FROM flow_entities WHERE type='legacy_activation_event' AND json_extract(data,'$.event.setSerial')=sold.serial
+    UNION ALL SELECT id FROM flow_entities WHERE type='legacy_activation_event' AND json_extract(data,'$.event.serial')=sold.serial
+   ) AND json_extract(data,'$.event.status')='0' AND json_extract(data,'$.event.activeDate')>'1900-12-31'
+  ) END importedBuyer,
+  COALESCE(NULLIF(TRIM(json_extract(distribution.payload,'$.dealerName')),''),
+    NULLIF(TRIM(json_extract(agent.data,'$.name')),'')) salesBuyer
+ FROM sold
+ LEFT JOIN flow_entities activation ON activation.type='phone_activation_device' AND json_extract(activation.data,'$.serial')=sold.serial
+ LEFT JOIN records distribution ON distribution.id='distribution:'||sold.deviceId AND distribution.kind='distribution'
+ LEFT JOIN flow_entities agent ON sold.serial IS NOT NULL AND agent.type='sales_agent' AND agent.id=json_extract(sold.eventPayload,'$.partyId')
+ ORDER BY sold.id`).bind(from,to,accountId,accountId,after,detail,detail).all<AccountingLedgerRow>();
+ return {
+  rows:results.slice(0,100).map(row=>{
+   const {activatedBuyer,importedBuyer,salesBuyer,...line}=row;
+   const name=activatedBuyer||importedBuyer||salesBuyer;
+   return {...line,debit:accountingText(BigInt(line.debit)),credit:accountingText(BigInt(line.credit)),
+    details:JSON.parse(line.details),dimensions:JSON.parse(line.dimensions),source:JSON.parse(line.source),
+    buyer:name?{name,basis:activatedBuyer||importedBuyer?'activation':'recorded-sale'}:null};
+  }),
+  after:results.length>100?results[99].id:null,
+ };
+}
+
 export async function accountingWorkspace(u:Session,q=new URLSearchParams()){
  const roles=accountingRoles(u);if(!roles.read||trainingContext.getStore())accountFail('دسترسی دفتر حسابداری ندارید.',403);await accountingAccessGuard(storage(),u,'read');await drainAccountingQueue();const db=storage(),s=await accountingSnapshot(),limit=50,offset=Number(q.get('offset')||0);if(!Number.isSafeInteger(offset)||offset<0||offset>10000000)accountFail('صفحه معتبر نیست.');const state=q.get('state')||'',source=q.get('source')||'';if(state&&!['pending','exception','posted','superseded','cancelled','no_effect'].includes(state))accountFail('وضعیت معتبر نیست.');const events=(await db.prepare("SELECT * FROM economic_events WHERE (?='' OR state=?) AND (?='' OR source_id=?) ORDER BY created DESC,id DESC LIMIT ? OFFSET ?").bind(state,state,source,source,limit+1,offset).all()).results as any[];const journals=(await db.prepare("SELECT * FROM accounting_journals WHERE (?='' OR json_extract(source,'$.sourceId')=?) ORDER BY day DESC,id DESC LIMIT ? OFFSET ?").bind(source,source,limit+1,offset).all()).results as any[];
  const selected=q.get('journalId');let journal=null,lines:any[]=[];if(selected){journal=await db.prepare('SELECT * FROM accounting_journals WHERE id=?').bind(selected).first();if(!journal)accountFail('سند پیدا نشد.',404);lines=(await db.prepare('SELECT * FROM accounting_lines WHERE journal_id=? ORDER BY id LIMIT 101').bind(selected).all()).results as any[];}
@@ -118,7 +174,7 @@ export async function drainAccountingQueue(limit=4,scope?:'treasury'){
 
 export async function accountingTrialBalance(u:Session,from:string,to:string,accountId='',detail=''){
  if(!accountingRoles(u).read||trainingContext.getStore())accountFail('دسترسی گزارش حسابداری ندارید.',403);await accountingAccessGuard(storage(),u,'read');date(from);date(to);if(from>to)accountFail('ترتیب تاریخ گزارش صحیح نیست.');const db=storage(),totals=new Map<string,{opening:bigint;debit:bigint;credit:bigint}>();let after='';let scanned=0;
- for(;;){const page=(await db.prepare("SELECT l.id,l.account_id,l.debit,l.credit,l.details,j.day FROM accounting_lines l JOIN accounting_journals j ON j.id=l.journal_id WHERE j.state='posted' AND j.day<=? AND l.id>? AND (?='' OR l.account_id=?) AND (?='' OR EXISTS(SELECT 1 FROM json_each(l.details) WHERE value=?)) ORDER BY l.id LIMIT 500").bind(to,after,accountId,accountId,detail,detail).all()).results as any[];for(const r of page){const a=totals.get(r.account_id)||{opening:BigInt(0),debit:BigInt(0),credit:BigInt(0)},d=BigInt(r.debit),c=BigInt(r.credit);if(r.day<from)a.opening+=d-c;else{a.debit+=d;a.credit+=c;}totals.set(r.account_id,a);after=r.id;}scanned+=page.length;if(scanned>100000)accountFail('حجم گزارش زیاد است؛ بازه یا حساب را محدود کنید.',413);if(page.length<500)break;}
+ for(;;){const page=(await db.prepare("SELECT l.id,l.account_id,l.debit,l.credit,l.details,j.day FROM accounting_lines l JOIN accounting_journals j ON j.id=l.journal_id WHERE j.state='posted' AND j.day<=? AND l.id>? AND (?='' OR l.account_id=? OR l.account_id IN (SELECT id FROM accounting_accounts WHERE parent_id=?)) AND (?='' OR EXISTS(SELECT 1 FROM json_each(l.details) WHERE value=?)) ORDER BY l.id LIMIT 500").bind(to,after,accountId,accountId,accountId,detail,detail).all()).results as any[];for(const r of page){const a=totals.get(r.account_id)||{opening:BigInt(0),debit:BigInt(0),credit:BigInt(0)},d=BigInt(r.debit),c=BigInt(r.credit);if(r.day<from)a.opening+=d-c;else{a.debit+=d;a.credit+=c;}totals.set(r.account_id,a);after=r.id;}scanned+=page.length;if(scanned>100000)accountFail('حجم گزارش زیاد است؛ بازه یا حساب را محدود کنید.',413);if(page.length<500)break;}
  return {from,to,currency:'IRR',detail,rows:Array.from(totals,([id,v])=>({accountId:id,opening:accountingText(v.opening),debit:accountingText(v.debit),credit:accountingText(v.credit),closing:accountingText(v.opening+v.debit-v.credit)}))};
 }
 export async function accountingApply(u:Session,b:any){

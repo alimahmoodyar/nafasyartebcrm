@@ -10,6 +10,7 @@ const purposes={
  admin_test:'تست پیامک',
  warranty_link_test:'تست لینک فرم گارانتی',
  warranty_activation:'کد فعال‌سازی گارانتی',
+ warranty_group_activation:'کدهای فعال‌سازی گروهی',
  warranty_welcome:'خوش‌آمدگویی گارانتی',
  asset_otp:'کد تأیید اموال',
  repair_followup:'پیگیری تعمیر خدمات خانگی',

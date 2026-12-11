@@ -6,6 +6,7 @@ import {smsPanelNetworkFailure,smsPanelTimeoutMs} from './sms-panel-network';
 // SMS.ir official API: https://github.com/IPeCompany/SmsPanelV2.nodejs (SendBulk).
 // Fixed destination: credentials can never be redirected to a client-supplied host.
 export async function assetSmsReady(){const config=await panelConfig();return !!config.apiKey&&validLine(config.line);}
+export const smsOptOutSuffix='\nلغو11';
 export class SmsCreditExhausted extends AccessError {}
 export function sendSmsCreditWarning(mobile:string,text:string,config:PanelConfig){
  return withSmsReport('sms_credit_warning',update=>send(mobile,text,config,undefined,update,false));
@@ -20,7 +21,7 @@ async function send(mobile:string,message:string,config:PanelConfig|undefined,ot
  if(!apiKey||!validLine(line))throw new AccessError('تنظیمات پنل پیامک را در خانهٔ مدیر تکمیل کنید.',503);
  if(!/^09\d{9}$/.test(mobile)){report('invalid_mobile');throw new AccessError('شماره موبایل معتبر نیست.',400);}
  const body=message.trimEnd();
- const messageText=body.endsWith('\nلغو11')?body:body+'\nلغو11';
+ const messageText=body.endsWith(smsOptOutSuffix)?body:body+smsOptOutSuffix;
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),smsPanelTimeoutMs);
  type SendReply={status?:unknown;data?:{messageIds?:unknown}};

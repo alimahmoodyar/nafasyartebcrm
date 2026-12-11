@@ -32,6 +32,7 @@ const {ActivationReportPanel}=load('components/trace/activation-report-panel.tsx
  if(name==='react')return hooks;
  if(name==='recharts')return chart;
  if(name==='lucide-react')return {ArrowRight:()=>null,RefreshCw:()=>null};
+ if(name==='./activation-dossier')return {ActivationDossier:()=>null};
  if(name==='@/lib/persian-date')return calendar;
  return require(name);
 });
@@ -40,6 +41,7 @@ const text=node=>Array.isArray(node)?node.map(text).join(''):React.isValidElemen
 const fixture={
  today:'2026-03-23',
  daily:[{day:'2026-03-20',site:0,staff:0},{day:'2026-03-21',site:2,staff:0},{day:'2026-03-22',site:0,staff:3},{day:'2026-03-23',site:0,staff:0}],
+ monthDays:Array.from({length:31},(_,index)=>({day:new Date(Date.UTC(2026,2,21+index)).toISOString().slice(0,10),site:index===0?2:index<3?0:null,staff:index===1?3:index<3?0:null})),
  monthly:[
   {start:'2026-02-20',end:'2026-03-20',site:0,staff:0,total:0,partial:false},
   {start:'2026-03-21',end:'2026-04-20',site:2,staff:3,total:5,partial:true},
@@ -47,7 +49,10 @@ const fixture={
 };
 
 (async()=>{
- const props={active:true,load:async()=>fixture,onBack(){}};
+ const requested=[];
+ const props={active:true,load:async()=>fixture,loadDay:async(day,source)=>{
+  requested.push({day,source});return {rows:[{id:'one',serial:'SERIAL-1',customer:{name:'مشتری آزمون',mobile:'09000000001'}}],more:false};
+ },onBack(){}};
  const render=()=>{cursor=0;effects=[];return elements(ActivationReportPanel(props));};
  render();effects.forEach(effect=>effect());
  await new Promise(resolve=>setImmediate(resolve));
@@ -72,5 +77,14 @@ const fixture={
  check(nodes,2,['site']);
  nodes.find(node=>node.type==='select'&&node.props.value==='site').props.onChange({target:{value:'staff'}});
  check(render(),3,['staff']);
+ const current=render().find(node=>node.type===chart.BarChart);
+ assert.equal(current.props.data.length,31);
+ assert.equal(current.props.data.at(-1).site,null);
+ current.props.onClick({activeLabel:'2026-03-22'});
+ render();effects.forEach(effect=>effect());
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(requested.at(-1),{day:'2026-03-22',source:'staff'});
+ assert.ok(render().some(node=>node.props.record?.customer.mobile==='09000000001'));
+
  console.log('PASS activation report UI: current Jalali month with a zero previous month and the same channel filter on both charts.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

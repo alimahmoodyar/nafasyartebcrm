@@ -1,8 +1,9 @@
 import {AccessError,accessResponse,checkOrigin,realSession,requireAccess} from '@/lib/authorization';
-import {generateActivationCode} from '@/lib/activation-code';
+import {generateActivationCode,normalizeActivationInput} from '@/lib/activation-code';
+import {sendGroupWarrantySms,smsChallengeProof} from './group-warranty-sms';
 import {normalizeSerial} from '@/lib/distribution';
 import {dayAt} from '@/lib/duties';
-import {warrantyActivationReport} from '@/lib/warranty-activation-report';
+import {warrantyActivationDay,warrantyActivationReport} from '@/lib/warranty-activation-report';
 import {boundedBody} from '@/lib/firmware-storage';
 import {legacyActivationType,legacyCustomerName,type LegacyActivation} from '@/lib/legacy-activation-import';
 import {phoneActivationHistory} from '@/lib/phone-activation-history';
@@ -16,7 +17,8 @@ import {agreedWarrantyMonths} from '@/lib/warranty-basis';
 import {firstWarrantyCodeIssuedAt,WARRANTY_CODE_ISSUED} from '@/lib/warranty';
 import {panelConfig} from '@/lib/sms-panel';
 import {sendWarrantyCodeSms,sendWarrantyWelcomeSms} from '@/lib/warranty-sms';
-import type {PhoneActivationSms} from '@/lib/phone-activation-contract';
+import {isActivationPersonalId,type PhoneActivationSms} from '@/lib/phone-activation-contract';
+import {activationIdentityGuard,assertActivationIdentity} from './activation-customer-identity';
 
 const failure=(message:string,status=400):never=>{throw new AccessError(message,status);};
 const json=(data:unknown)=>Response.json(data,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
@@ -129,10 +131,10 @@ export async function lookup(serial:string){
  const correctionCustomer=details?{...result.customer,name:legacyCustomerName(details)||result.customer.name,
   mobile:details.mobile||result.customer.mobile,nationalId:details.nationalId||result.customer.nationalId,
   postalCode:details.postalCode||result.customer.postalCode,referrer:details.doctor||result.customer.referrer}:result.customer;
- return {result,snapshot,profileId,historyPrefix,device,dist,activation,issued,legacyEvents,caseRow,legacyRows:legacy.results,correctionCustomer,productId:data?.product||''};
+ return {result,snapshot,profileId,historyPrefix,device,dist,activation,issued,legacyEvents,caseRow,legacyRows:legacy.results,correctionCustomer,productId:data?.product||'',activationGroup:registered?.activationGroup};
 }
 
-export function customerInput(raw:unknown,existing:Partial<PhoneActivationCustomer>):PhoneActivationCustomer{
+export function customerInput(raw:unknown,existing:Partial<PhoneActivationCustomer>,group=false):PhoneActivationCustomer{
  const value=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Record<string,unknown>:{};
  if(Object.keys(value).some(key=>!phoneCustomerFields.some(([field])=>field===key)))failure('اطلاعات مشتری معتبر نیست.');
  const name=text(value.name??existing.name,100);
@@ -141,16 +143,38 @@ export function customerInput(raw:unknown,existing:Partial<PhoneActivationCustom
  const suppliedPostalCode=value.postalCode??existing.postalCode??'';
  const postalCode=typeof suppliedPostalCode==='string'?normalizeSerial(suppliedPostalCode):failure('کد پستی واردشده باید ۱۰ رقم باشد.');
  const referrer=text(value.referrer??existing.referrer,120);
- if(!name||!/^09\d{9}$/.test(mobile))failure('نام کامل و شماره همراه معتبر مشتری لازم است.');
- const sum=[...nationalId.slice(0,9)].reduce((n,d,i)=>n+Number(d)*(10-i),0)%11;
- if(!/^\d{10}$/.test(nationalId)||/^(\d)\1{9}$/.test(nationalId)||Number(nationalId[9])!==(sum<2?sum:11-sum))failure('کد ملی مشتری معتبر نیست.');
+ if(!name||!(group?/^0[1-9]\d{9}$/:/^09\d{9}$/).test(mobile))failure(group?'نام خریدار و شماره تماس معتبر لازم است.':'نام کامل و شماره همراه معتبر مشتری لازم است.');
+ if(!isActivationPersonalId(nationalId)&&!(group&&/^[1-9]\d{10}$/.test(nationalId)))failure(group?'کد ملی یا شناسه ملی خریدار معتبر نیست.':'کد ملی مشتری معتبر نیست.');
  if(postalCode&&!/^\d{10}$/.test(postalCode))failure('کد پستی واردشده باید ۱۰ رقم باشد.');
  return {name,mobile,nationalId,postalCode,referrer};
+}
+
+async function groupSaleStatus(db:D1Database,found:Awaited<ReturnType<typeof lookup>>){
+ if(!found.device)return 'missing';
+ const distribution=found.dist?JSON.parse(found.dist.payload):null;
+ const dispatch=await db.prepare(`SELECT invoice.id invoiceId FROM flow_entities build
+  JOIN flow_entities sale ON sale.id=json_extract(build.data,'$.saleId') AND sale.type='sale'
+  LEFT JOIN flow_entities orders ON orders.id=json_extract(sale.data,'$.salesOrderId') AND orders.type='sales_order'
+  LEFT JOIN flow_entities invoice ON invoice.type='sales_invoice' AND invoice.id=COALESCE(
+   NULLIF(json_extract(orders.data,'$.invoiceId'),''),NULLIF(json_extract(sale.data,'$.invoiceId'),''))
+  WHERE build.id=? AND build.type='build' AND json_extract(sale.data,'$.dispatchedAt') IS NOT NULL
+   AND EXISTS(SELECT 1 FROM json_each(sale.data,'$.deviceIds') WHERE value=build.id)`)
+  .bind(found.device.id).first<{invoiceId:string|null}>();
+ if(dispatch?.invoiceId)return 'invoiced';
+ if(typeof distribution?.invoice==='string'&&distribution.invoice.trim()
+   &&await db.prepare("SELECT 1 FROM flow_entities WHERE id=? AND type='sales_invoice'").bind(distribution.invoice.trim()).first())return 'invoiced';
+ return dispatch||distribution?'recorded':'missing';
 }
 
 export async function GET(request:Request){
  try{
   const {user,db}=await actor(request),q=new URL(request.url).searchParams;
+  if(q.get('view')==='report-day'){
+   const day=q.get('day')||'',source=q.get('source')||'all',page=Number(q.get('page')||1),today=dayAt();
+   if(!isIsoDay(day)||day>today||!['all','site','staff'].includes(source)||!Number.isSafeInteger(page)||page<1||page>10000)
+    failure('روز یا فیلتر گزارش معتبر نیست.');
+   return json({accountId:user.userId,...await warrantyActivationDay(db,today,day,source,page)});
+  }
   if(q.get('view')==='report')return json({accountId:user.userId,...await warrantyActivationReport(db,dayAt())});
   if(q.get('view')==='history'||q.get('view')==='history-agencies')return json({accountId:user.userId,...await phoneActivationHistory(q)});
   if(q.get('view')==='products'){
@@ -164,7 +188,12 @@ export async function GET(request:Request){
   }
   const purpose=q.get('purpose');
   if(!isPhoneActivationPurpose(purpose))failure('نوع درخواست را انتخاب کنید.');
-  const {result,snapshot,productId,correctionCustomer}=await lookup(deviceSerial(q.get('serial')));
+  const found=await lookup(deviceSerial(q.get('serial')));
+  const {result,snapshot,productId,correctionCustomer,activationGroup}=found;
+  if(purpose==='activate'&&q.get('view')==='group-device'){
+   return json({accountId:user.userId,snapshot,grouped:!!activationGroup,saleStatus:await groupSaleStatus(db,found),
+    device:{serial:result.serial,state:result.state,devicesKnown:!!found.device}});
+  }
   const legacy=result.legacy;
   const boardLegacy=legacy&&{...legacy,details:{issuedCode:legacy.details?.issuedCode,agencyActive:legacy.details?.agencyActive,agencyCity:legacy.details?.agencyCity}};
   const device=purpose==='board'?{...result,customer:{},legacy:boardLegacy}
@@ -180,20 +209,28 @@ export async function POST(request:Request){
   checkOrigin(request);
   const {user,db,member}=await actor(request);
   let body:Record<string,unknown>;
-  try{body=JSON.parse(new TextDecoder().decode(await boundedBody(request,6000)));}catch{failure('درخواست معتبر نیست.');}
-  if(!body!||Array.isArray(body!)||typeof body!=='object'||Object.keys(body!).some(key=>!['id','serial','snapshot','purpose','deviceCode','customer','productId','reference','confirmed','warrantyStartDay','sendSms'].includes(key)))failure('درخواست معتبر نیست.');
+  try{body=JSON.parse(new TextDecoder().decode(await boundedBody(request,6000)));}catch{return failure('درخواست معتبر نیست.');}
+  if(body?.mode==='group-sms'){
+   if(body.confirmed!==true||Object.keys(body).some(key=>key!=='mode'&&key!=='confirmed'&&key!=='devices'))failure('درخواست پیامک گروهی معتبر نیست.');
+   return json({accountId:user.userId,...await sendGroupWarrantySms(db,user.userId,body.devices)});
+  }
+  if(!body!||Array.isArray(body!)||typeof body!=='object'||Object.keys(body!).some(key=>!['id','serial','snapshot','purpose','deviceCode','customer','productId','reference','confirmed','warrantyStartDay','sendSms','group'].includes(key)))failure('درخواست معتبر نیست.');
   const {id,purpose,confirmed,snapshot,deviceCode,productId,customer,reference,warrantyStartDay,sendSms}=body!;
+  if(body!.group!==undefined&&body!.group!==true)failure('نوع فعال‌سازی گروهی معتبر نیست.');
+  const activationGroup=body!.group===true;
+  if(activationGroup&&(purpose!=='activate'||sendSms===true||reference!==undefined))failure('این گزینه‌ها در فعال‌سازی گروهی قابل استفاده نیست.');
+  const groupCustomer=activationGroup?customerInput(customer,{},true):undefined;
   if(sendSms!==undefined&&typeof sendSms!=='boolean')failure('انتخاب ارسال پیامک معتبر نیست.');
-  if(!isPhoneActivationPurpose(purpose)||confirmed!==true||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))failure('انتخاب نوع عملیات و تأیید لازم است.');
+  if(!isPhoneActivationPurpose(purpose)||confirmed!==true||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return failure('انتخاب نوع عملیات و تأیید لازم است.');
   const serial=deviceSerial(body!.serial);
-  let code:string;
-  try{code=generateActivationCode(deviceCode);}catch(error){failure((error as Error).message);}
+  let code:string,normalizedDeviceCode:string;
+  try{normalizedDeviceCode=normalizeActivationInput(deviceCode);code=generateActivationCode(normalizedDeviceCode);}catch(error){return failure((error as Error).message);}
   const legacyCorrection=purpose==='legacy-correction';
   const suppliedDay=warrantyStartDay!==undefined;
   if(!legacyCorrection&&suppliedDay)failure('تاریخ انتخابی فقط برای اصلاح سامانه قدیم ثبت می‌شود.');
   const chosenDay=suppliedDay?parseCalendarDay(warrantyStartDay):'';
   if(suppliedDay&&(!chosenDay||chosenDay<='1900-01-01'||chosenDay>dayAt()))failure('تاریخ معتبر شروع گارانتی را انتخاب کنید. تاریخ نباید در آینده باشد.');
-  const requestData=[serial,purpose,deviceCode,productId,customer,reference,...(sendSms===true?['send-warranty-sms']:[])];
+  const requestData=[serial,purpose,deviceCode,productId,customer,reference,...(sendSms===true?['send-warranty-sms']:[]),...(activationGroup?[activationGroup]:[])];
   const requestKey=await digest(JSON.stringify(suppliedDay?[...requestData,chosenDay]:requestData));
   const previous=await db.prepare("SELECT actor,payload FROM inventory_operations WHERE id=? AND kind='phone_activation'").bind(id).first<{actor:string;payload:string}>();
   const reply=(payload:{requestKey:string;actorName:string;at:string;activatedDay:string;first:boolean;corrected?:boolean;sms?:PhoneActivationSms})=>{
@@ -207,6 +244,11 @@ export async function POST(request:Request){
   }
   const found=await lookup(serial),known=found.result;
   if(snapshot!==found.snapshot)failure('شناسنامه تغییر کرده است. سریال را دوباره بررسی کنید.',409);
+  if(activationGroup&&!found.device)failure('برای ثبت گروهی باید سریال در شناسنامهٔ دستگاه موجود باشد.',409);
+  if(groupCustomer&&known.state==='activated'&&(!found.activationGroup||known.customer.nationalId!==groupCustomer.nationalId))
+   failure('این سریال سابقهٔ فعال‌سازی دارد و برای انتساب به خریدار دیگری باید بررسی شود.',409);
+  if(groupCustomer&&known.state==='activated'&&known.customer.mobile!==groupCustomer.mobile)
+   failure('شمارهٔ تماس با شمارهٔ ثبت‌شده برای این سریال همخوانی ندارد.',409);
   const corrected=legacyCorrection&&known.canCorrectLegacy===true;
   if(legacyCorrection&&!corrected){
    if(known.state!=='activated'||!isIsoDay(known.activatedDay))failure('سابقهٔ این سریال نیاز به بررسی دارد. صدور کد برای این شناسنامه متوقف است.',409);
@@ -217,11 +259,12 @@ export async function POST(request:Request){
   const first=purpose==='activate'&&known.state==='new';
   if(sendSms===true&&!first)failure('ارسال پیامک فقط هنگام فعال‌سازی اولیه در دسترس است.');
   const saveActivation=first||corrected;
-  if(!saveActivation&&(customer!==undefined||productId!==undefined))failure('اطلاعات مشتری و محصول فقط برای ثبت فعال‌سازی ذخیره می‌شوند.');
+  if(!saveActivation&&!activationGroup&&(customer!==undefined||productId!==undefined))failure('اطلاعات مشتری و محصول فقط برای ثبت فعال‌سازی ذخیره می‌شوند.');
   if(purpose==='board'&&!known.devicesKnown)failure('دستگاهی با این سریال در شناسنامه یا سوابق خدمات پیدا نشد.',404);
   const at=new Date().toISOString(),activatedDay=corrected?chosenDay:first?dayAt(new Date(at)):known.activatedDay;
   const sms:PhoneActivationSms|undefined=sendSms===true?{code:'pending',welcome:'pending'}:undefined;
-  const details={requestKey,actorName:user.name,at,activatedDay,first,...(corrected?{corrected}: {}),sms};
+  const groupSms=activationGroup?{profileId:found.profileId,proof:await smsChallengeProof(id,normalizedDeviceCode)}:undefined;
+  const details={requestKey,actorName:user.name,at,activatedDay,first,...(corrected?{corrected}: {}),sms,...(groupSms?{groupSms}:{})};
   let smsMobile='';
   const legacyAgencyId=known.legacy?.agencyId||'';
   const distribution=found.dist?JSON.parse(found.dist.payload):null;
@@ -229,6 +272,7 @@ export async function POST(request:Request){
    .bind(distribution.dealerCode).all<{id:string}>()).results:[];
   const event={purpose,serial,first,...(corrected?{warrantyStartDay:activatedDay}:{}),at,day:dayAt(new Date(at)),
    actorName:user.name,actorId:user.userId,reference:text(reference,180),dealer:known.dealer,
+   ...(activationGroup?{activationGroup}:{}),
    legacyAgencyId,legacyActivationId:known.legacy?.activeId||'',salesAgencyId:salesAgencies.length===1?salesAgencies[0].id:'',
   };
   const ops=[db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'phone_activation',?,?,?,1)").bind(id,JSON.stringify(details),user.userId,at)];
@@ -250,8 +294,15 @@ export async function POST(request:Request){
    if(found.issued&&found.device&&!found.activation)guard(
     '(SELECT MIN(at) FROM access_audit WHERE target=? AND action=?)=?','warranty:'+found.device.id,WARRANTY_CODE_ISSUED,found.issued);
   }
+  let ordinaryCustomer:PhoneActivationCustomer|undefined;
   if(saveActivation){
-   const person=customerInput(customer,corrected?found.correctionCustomer:known.customer);
+   const person=groupCustomer||customerInput(customer,corrected?found.correctionCustomer:known.customer);
+   if(first&&!activationGroup){
+    ordinaryCustomer=person;
+    await assertActivationIdentity(db,serial,person);
+    const identity=activationIdentityGuard(serial,person);
+    guard(identity.condition,...identity.args);
+   }
    if(sms)smsMobile=person.mobile;
    let selection:PhoneActivationProduct|null=null,months=known.months;
    if(months===null){
@@ -269,13 +320,14 @@ export async function POST(request:Request){
    if(corrected)months=legacyCorrectionMonths;
    else guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+legacyMatch+')',serial,serial,serial);
    ops.push(db.prepare("INSERT INTO service_activations(serial,day,months,source,created,actor) VALUES(?,?,?,?,?,?)").bind(serial,activatedDay,months,corrected?'legacy-correction':'phone-activation',at,user.userId));
-   ops.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_device',?,1,?,?)").bind(found.profileId,JSON.stringify({serial,customer:person,product:selection?{...selection,months}:{id:found.productId,name:known.productName,model:known.model,months},...(corrected?{warrantyStartDay:activatedDay}:{}),actorId:user.userId,actorName:user.name,at}),at,at));
+   ops.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_device',?,1,?,?)").bind(found.profileId,JSON.stringify({serial,customer:person,...(activationGroup?{activationGroup}:{}),product:selection?{...selection,months}:{id:found.productId,name:known.productName,model:known.model,months},...(corrected?{warrantyStartDay:activatedDay}:{}),actorId:user.userId,actorName:user.name,at}),at,at));
    if(first&&found.device)ops.push(db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),user.userId,'warranty:'+found.device.id,WARRANTY_CODE_ISSUED,JSON.stringify({operationId:id}),at));
   }
   ops.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+id,JSON.stringify(event),at,at));
   try{await db.batch(ops);}catch(error){
    const retry=await db.prepare("SELECT actor,payload FROM inventory_operations WHERE id=? AND kind='phone_activation'").bind(id).first<{actor:string;payload:string}>();
    if(retry?.actor===user.userId)return reply(JSON.parse(retry.payload));
+   if(ordinaryCustomer)await assertActivationIdentity(db,serial,ordinaryCustomer);
    throw error;
   }
   if(sms){
