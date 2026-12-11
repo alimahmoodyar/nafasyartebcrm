@@ -29,8 +29,14 @@ export function MessengerDeviceNotifications({accountId,onEnabled}:{accountId:st
   setActive(false);
   if(allowed&&Notification.permission==='granted'&&localStorage.getItem(preference)===accountId){
    let live=true;
+   setBusy(true);
    void navigator.serviceWorker.getRegistration('/').then(worker=>worker?.pushManager.getSubscription())
-    .then(subscription=>{if(live)setActive(!!subscription);}).catch(()=>{});
+    .then(async subscription=>{
+     if(!live||!subscription)return;
+     await post(accountId,{enabled:true,subscription:subscription.toJSON()});
+     if(live){setActive(true);setStatus('');}
+    }).catch(error=>{if(live)setStatus((error as Error).message);})
+    .finally(()=>{if(live)setBusy(false);});
    return()=>{live=false;};
   }
  },[accountId]);
@@ -50,7 +56,7 @@ export function MessengerDeviceNotifications({accountId,onEnabled}:{accountId:st
     return;
    }
    const permission=await Notification.requestPermission();
-   if(permission!=='granted')throw Error('برای دریافت اعلان، مجوز آن را در تنظیمات مرورگر یا دستگاه فعال کنید.');
+   if(permission!=='granted')throw Error('برای اعلان هم‌نفس در زمان بسته‌بودن پنجره، اعلان این سایت را در تنظیمات مرورگر مجاز کنید.');
    const response=await fetch('/api/inbox/push',{cache:'no-store'});
    const config=await response.json() as {key?:string;accountId?:string;error?:string};
    if(!response.ok)throw Error(config.error||'تنظیمات اعلان در دسترس نیست.');
@@ -67,7 +73,7 @@ export function MessengerDeviceNotifications({accountId,onEnabled}:{accountId:st
     await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:config.key});
    await post(accountId,{enabled:true,subscription:subscription.toJSON()});
    localStorage.setItem(preference,accountId);
-   setActive(true);onEnabled();setStatus('اعلان این دستگاه فعال شد.');
+   setActive(true);onEnabled();setStatus('اعلان این دستگاه فعال شد. صدای اعلان از تنظیمات اعلان سیستم پخش می‌شود.');
   }catch(error){setStatus((error as Error).message);}
   finally{setBusy(false);}
  }

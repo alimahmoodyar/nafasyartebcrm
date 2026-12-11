@@ -2,7 +2,7 @@ import {drainAccountingQueue} from '@/lib/accounting';
 import {scanTreasuryLoanCosts,treasuryLoanCostStatuses} from '@/lib/treasury-loan-accrual';
 import {requireAccess,checkOrigin,accessResponse} from '@/lib/authorization';
 import {boundedBody} from '@/lib/firmware-storage';
-import {treasuryRows,scopedTreasuryRows,treasuryRoles,treasuryView,treasuryHelp,applyTreasury,treasuryProfileTest,tFail} from '@/lib/treasury';
+import {treasuryRows,scopedTreasuryRows,treasuryRoles,treasuryView,treasuryHelp,applyTreasury,confirmImportedRentPayments,treasuryProfileTest,tFail} from '@/lib/treasury';
 import {syncPurchaseTreasury} from '@/lib/purchase-treasury';
 import {syncTreasuryTasks} from '@/lib/treasury-tasks';
 import {obligationFormOptions,obligationStatuses,scanObligationAccruals} from '@/lib/treasury-obligations';
@@ -32,6 +32,7 @@ export async function GET(request?:Request){try{
      (data.demands||[]).some((d:any)=>(d.receipts||[]).some((entry:any)=>!entry.movementId))}})):[];
   const visible=new Set([...obligationRecords,...guarantees].map(record=>record.id));
   const matches=new Set(rows.filter(r=>r.type==='treasury_statement').flatMap(r=>r.data.rows.filter((line:any)=>line.match).map((line:any)=>line.match.movementId)));
+  for(const row of rows.filter(r=>r.type==='treasury_request'))for(const payment of row.data.bankConfirmedPayments||[])matches.add(payment.movementId);
   const obligationItemsView=rows.filter(record=>visible.has(record.id)).flatMap(record=>obligationItems(record,rows).map(item=>{
    const movements=obligationMovements(rows,item);
    return {...obligationProgress(rows,item),movementCount:movements.length,reconciled:movements.filter(m=>matches.has(m.id)).length};
@@ -45,6 +46,7 @@ export async function POST(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,800000)));
  if(b.roleTest===true)return json(await treasuryProfileTest(u,()=>applyTreasury(u,b)));
  const result=await applyTreasury(u,b);
+ if(b.mode==='statement'||b.mode==='execute')await confirmImportedRentPayments(u).catch(()=>{});
  if(b.mode.startsWith('loan_')||b.mode==='execute')await scanTreasuryLoanCosts().catch(()=>{});
  if(b.mode.startsWith('obligation_')||b.mode==='execute')await scanObligationAccruals(treasuryRows).catch(()=>{});
  await drainAccountingQueue().catch(()=>{});let tasksPending=false;

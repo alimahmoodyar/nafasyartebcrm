@@ -102,7 +102,7 @@ export function taskRoles(data:any,roles:RoleProfile[],bindings:{profileId:strin
   const match=ids.find(id=>roles.some(p=>p.id===id)&&(domain!=='hospital'||!id.startsWith('home-')));
   if(match)return [match];
  }
- if(data.treasuryWorkflow){
+ if(data.treasuryWorkflow||data.guaranteeWorkflow){
   const treasury:Record<string,string>={treasury:'treasurer',manager:'finance-director',ceo:'ceo'};
   if(treasury[data.workflowRole])return [treasury[data.workflowRole]];
  }

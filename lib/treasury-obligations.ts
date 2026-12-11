@@ -99,7 +99,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
    extra.push(db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=?')
     .bind(JSON.stringify({...d,treasuryManaged:{...d.treasuryManaged,[item.key]:true}}),now,source.id));
   }
-  return {type:'treasury_request',d:{title:item.title,party:d.party||d.bank,destination,
+  return {type:'treasury_request',d:{title:item.title,party:d.party||d.bank,destination,...(d.destinationHolder?{destinationHolder:d.destinationHolder}:{}),
    currency:'IRR',direction:item.direction,category:'obligation',amount:progress.remaining,due:item.due,
    obligation:{caseId:source.id,key:item.key,kind:item.kind,...(item.openingDeposit?{openingDeposit:true}:{})},referenceDocument:d.reference||d.number,
    createdBy:u.userId,state:'review',source:null}};
@@ -179,7 +179,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
  const depositDue=deposit!=='0'?day(b.depositDue):'',refundDue=deposit!=='0'?day(b.refundDue):'';
  if(deposit!=='0'&&(depositDue>to||refundDue<to))fail('تاریخ پرداخت و استرداد ودیعه را بررسی کنید.');
  return {type,d:{...common,contractId:contract?.id||'',reference,party:named(party),partyId:party.id,center:property.data.center,propertyId:property.id,
-  location:property.data.location||property.data.title,destination:text(b.destination),deposit,depositDue,refundDue}};
+  location:property.data.location||property.data.title,destination:text(b.destination),destinationHolder:blank(b.destinationHolder),deposit,depositDue,refundDue}};
 }
 
 function eventFields(source:any,item:ObligationItem){
@@ -254,8 +254,11 @@ export async function scanObligationAccruals(read:()=>Promise<any[]>,today=local
  if(!await db.prepare("SELECT id FROM flow_entities WHERE type IN ('treasury_bill','treasury_rent') AND json_extract(data,'$.state')='active' LIMIT 1").first())return;
  const rows=await read(),actor='system:treasury-obligations',now=new Date().toISOString();
  const existing=new Set((await db.prepare("SELECT id FROM economic_events WHERE kind='obligation_accrual'").all<{id:string}>()).results.map(r=>r.id));
+ const pendingAdvances=new Map(rows.filter(r=>r.type==='treasury_request'&&r.data.state==='bank_pending'&&r.data.pendingBankPayment)
+  .map(r=>[obligationAccrualId(r.data.obligation),r.data.pendingBankPayment.day]));
  const due=rows.filter(r=>['treasury_bill','treasury_rent'].includes(r.type)).flatMap(source=>obligationItems(source,rows)
-  .filter(item=>item.accrualDay&&item.accrualDay<=today&&!existing.has(obligationAccrualId(item))).map(item=>({source,item})));
+  .filter(item=>item.accrualDay&&item.accrualDay<=today&&!existing.has(obligationAccrualId(item))&&
+   (pendingAdvances.get(obligationAccrualId(item))||item.accrualDay)>=item.accrualDay).map(item=>({source,item})));
  due.sort((a,b)=>a.item.accrualDay!.localeCompare(b.item.accrualDay!));
  for(const {source,item} of due.slice(0,20)){
   const eventId=obligationAccrualId(item),op=crypto.randomUUID();

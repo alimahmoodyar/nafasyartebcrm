@@ -10,7 +10,7 @@ import {salesManagerProfileId} from '@/lib/sales-manager-navigation';
 import {ServiceExpertDashboard} from './service-expert-dashboard';
 import {DriverDashboard} from './driver-dashboard';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeftRight,Boxes,CarFront,ChevronLeft,ClipboardList,Search,UserRound} from 'lucide-react';
+import {ArrowLeftRight,Boxes,CalendarClock,CarFront,ChevronLeft,ClipboardList,Landmark,Search,UserRound} from 'lucide-react';
 import {batchScanCode} from '@/lib/batch-qr';
 import type {CartableRow} from '@/lib/cartable-view';
 import {DomesticSupplyHome} from './domestic-supply-home';
@@ -19,7 +19,8 @@ import {LineManagerHome,LineWarehouseHome,OperationalRoleHome} from './line-mana
 import {HospitalSpecialistHome} from './hospital-specialist-home';
 import {hospitalTaskTarget,isHospitalServiceProfile} from '@/lib/hospital-role-home';
 import './technical-role.css';
-import type {RoleProfile,ProfileWork} from '@/lib/role-profiles';
+import {salesBankTestTarget,treasuryObligationsTarget,treasuryTestTarget,type RoleProfile,type ProfileWork} from '@/lib/role-profiles';
+import {formatDate} from '@/lib/persian-date';
 
 const roleSearchText=(s:string)=>s.normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u0640\u200c\u200d\s]/g,'').toLocaleLowerCase();
 type Snapshot={activeProfile?:string;profile:RoleProfile;work:ProfileWork[];workHasMore?:boolean;unverified:string[];personalPreview:boolean;buyerId?:string;buyerChoices?:{id:string;name:string}[];sample?:boolean};
@@ -128,17 +129,37 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   firstTask={assigned?.tasks?.[0]?.title??snapshot.work[0]?.title}
   loading={assigned?!!assigned.loading:loading} error={assigned?assigned.error:error}/>;
  const hospitalProfile=isHospitalServiceProfile(id);
- if((hospitalProfile||['line-manager','central-store','line-store','office-manager'].includes(id))&&snapshot?.profile.id===id&&!choosing){
-  const work=assigned?(assigned.tasks||[]).map(row=>({
-   id:row.id,title:row.title,context:row.context,reference:row.subtitle,
-   section:row.kind==='position'?row.source.section:
-    hospitalProfile&&row.source.data?.hospitalWorkflow?'hospital':'tasks',
-   target:row.kind==='position'?row.source.target:
-    hospitalProfile&&row.source.data?.hospitalWorkflow?hospitalTaskTarget(row.source):row.id,
-  })):snapshot.work.filter(row=>row.state!=='awaiting_other_reviewer').map(row=>({...row,reference:row.sourceId}));
+ if((hospitalProfile||['line-manager','central-store','line-store','office-manager','treasurer'].includes(id))&&snapshot?.profile.id===id&&!choosing){
+  const treasuryProfile=id==='treasurer';
+  const work=assigned?(assigned.tasks||[]).map(row=>{
+   const task=row.source.data;
+   const treasuryTask=treasuryProfile&&(task?.treasuryWorkflow||task?.guaranteeWorkflow)&&task.sourceSection&&task.sourceId;
+   const hospitalTask=hospitalProfile&&task?.hospitalWorkflow;
+   return {id:row.id,title:row.title,context:row.context,
+    reference:treasuryProfile&&row.due?formatDate(row.due.slice(0,10)):row.subtitle,
+    section:row.kind==='position'?row.source.section:hospitalTask?'hospital':treasuryTask?task.sourceSection:'tasks',
+    target:row.kind==='position'?row.source.target:hospitalTask?hospitalTaskTarget(row.source):treasuryTask?task.sourceId:row.id};
+  }):snapshot.work.filter(row=>row.state!=='awaiting_other_reviewer').map(row=>({...row,reference:treasuryProfile&&row.due?formatDate(row.due.slice(0,10)):row.sourceId}));
   const selectedWarehouseTitle=!assigned&&id==='central-store'&&user.profileReview?.warehouseId?user.profileReview.title:null;
   const home={profile:selectedWarehouseTitle?{...snapshot.profile,title:selectedWarehouseTitle}:snapshot.profile,work,loading:assigned?!!assigned.loading:loading,error:assigned?assigned.error:error,
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};
+  if(treasuryProfile){
+   const links=home.profile.links;
+   const obligations=links.find(link=>link.section==='treasury'&&link.target===treasuryObligationsTarget);
+   const operations=links.find(link=>link.section==='treasury'&&!link.target)||links.find(link=>link.section==='sales-bank'&&!link.target);
+   const tests=assigned?[]:links.filter(link=>link.target===treasuryTestTarget||link.target===salesBankTestTarget);
+   return <OperationalRoleHome {...home} queueTitle="کارهای فرایندی باز" onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}>
+    <section aria-label="ابزارهای خزانه‌دار">
+     <h2>ابزارهای نقش</h2>
+     <div className="line-manager-grid">
+      <button type="button" className="line-manager-tile" onClick={()=>onNavigate('tasks')}><span className="line-manager-icon"><ClipboardList size={20} aria-hidden="true"/></span><strong>کارتابل</strong><small>اقدام‌های امروز و کارهای منتظر تأیید</small></button>
+      {obligations&&<button type="button" className="line-manager-tile" onClick={()=>onNavigate(obligations.section,obligations.target)}><span className="line-manager-icon"><CalendarClock size={20} aria-hidden="true"/></span><strong>{obligations.title}</strong><small>قبوض، اجاره، تسهیلات، ضمانت‌نامه و اعتبار پیامک</small></button>}
+      {operations&&<button type="button" className="line-manager-tile" onClick={()=>onNavigate(operations.section,operations.target)}><span className="line-manager-icon"><Landmark size={20} aria-hidden="true"/></span><strong>عملیات خزانه و بانک</strong><small>{operations.section==='treasury'?'دریافت و پرداخت، اکسل بانک، حساب‌ها، چک و تنخواه':'ثبت اکسل و تطبیق گردش حساب'}</small></button>}
+     </div>
+     {!!tests.length&&<details><summary>ابزارهای آزمایشی</summary>{tests.map(link=><button type="button" className="btn" key={link.target} onClick={()=>onNavigate(link.section,link.target)}>{link.title}</button>)}</details>}
+    </section>
+   </OperationalRoleHome>;
+  }
   if(hospitalProfile)return <HospitalSpecialistHome {...home} onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}/>;
   if(id==='office-manager')return <OperationalRoleHome {...home} onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}>
    <section aria-label="ابزارهای نقش">

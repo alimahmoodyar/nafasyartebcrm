@@ -22,6 +22,7 @@ async function navigate(path='/',method='GET',mode='navigate'){let response;hand
  await lifecycle('activate');assert.deepEqual(deleted,['hamnafas-public-offline-v0']);assert.equal(claimed,true);
  await lifecycle('push',{data:{json:()=>({accountId:'alice'})}});
  assert.equal(iconBadge,3);assert.equal(notice[1].body,'پیام جدید در هم‌نفس');
+ assert.equal(notice[1].silent,false);assert.equal(notice[1].renotify,true);
  await lifecycle('notificationclick',{notification:{tag:notice[1].tag,close(){}}});
  assert.equal(opened,'/?messenger=1');
  sessionBadge={accountId:'bob',count:10};notice=undefined;

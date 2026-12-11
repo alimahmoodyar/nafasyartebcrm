@@ -57,7 +57,7 @@ export function LineWarehouseHome(props:Props){
   </OperationalRoleHome>;
 }
 
-export function OperationalRoleHome({profile,work,loading,error,limited,onExit,exitLabel='بازگشت به خانهٔ من',onNavigate,children,headerActions,groupLabel=profile.group}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string}){
+export function OperationalRoleHome({profile,work,loading,error,limited,onExit,exitLabel='بازگشت به خانهٔ من',onNavigate,children,headerActions,groupLabel=profile.group,queueTitle}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string;queueTitle?:string}){
   const titleId=useId(),cartableId=useId();
   const cartable=useRef<HTMLElement>(null),navigation=useHospitalCartableNavigation();
   const hospital=profile.id===hospitalManagerProfileId?navigation:null;
@@ -74,11 +74,11 @@ export function OperationalRoleHome({profile,work,loading,error,limited,onExit,e
     {children}
     <section ref={cartable} aria-labelledby={cartableId}>
       <div className="line-manager-heading">
-        <h2 id={cartableId}>کارتابل نقش</h2>
+        <h2 id={cartableId}>{queueTitle||'کارتابل نقش'}</h2>
         <button type="button" className="btn" data-hospital-return-fallback={hospital?'':undefined} onClick={()=>onNavigate('tasks')}>مشاهده همهٔ کارها</button>
       </div>
       <div className="line-manager-queue">
-        <h3>کارهای منتظر اقدام</h3>
+        {!queueTitle&&<h3>کارهای منتظر اقدام</h3>}
         {loading&&<p role="status">در حال دریافت کارتابل…</p>}
         {error&&<p role="alert">{error}</p>}
         {!loading&&!error&&!work.length&&<p>کاری در انتظار اقدام نیست.</p>}
@@ -89,7 +89,7 @@ export function OperationalRoleHome({profile,work,loading,error,limited,onExit,e
            onNavigate(item.section||'tasks',item.target);
           }} aria-label={'باز کردن کار: '+item.title}>باز کردن کار</button>
         </div>)}
-        {limited&&<p className="subtle">بقیهٔ کارها در کارتابل نقش در دسترس‌اند.</p>}
+        {(limited||queueTitle&&work.length>3)&&<p className="subtle">بقیهٔ کارها در کارتابل نقش در دسترس‌اند.</p>}
       </div>
     </section>
   </section>;

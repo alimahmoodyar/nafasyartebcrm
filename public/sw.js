@@ -42,7 +42,8 @@ self.addEventListener('push', event => {
   await updateInboxBadge(current.count);
   if (!current.count) return;
   await self.registration.showNotification('هم‌نفس', {
-   body:'پیام جدید در هم‌نفس', tag:INBOX_TAG, icon:'/brand/hamnafas-192.png'
+   body:'پیام جدید در هم‌نفس', tag:INBOX_TAG, icon:'/brand/hamnafas-192.png',
+   silent:false, renotify:true
   });
  })().catch(() => {}));
 });

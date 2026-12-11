@@ -36,7 +36,7 @@ export function obligationMovements(rows:any[],link:ObligationLink){
 function total(rows:any[]){return rows.reduce((amount,r)=>amount+moneyMicro(r.data.amount),BigInt(0));}
 export function obligationProgress(rows:any[],item:ObligationItem){
  const movements=obligationMovements(rows,item),paid=total(movements),remaining=moneyMicro(item.amount)-paid;
- const requests=obligationRequests(rows,item),request=requests.find(r=>['review','ceo_review','approved','partial'].includes(r.data.state))||
+ const requests=obligationRequests(rows,item),request=requests.find(r=>['review','ceo_review','approved','partial','bank_pending'].includes(r.data.state))||
   (remaining<=BigInt(0)?requests.find(r=>r.data.state==='paid'):undefined);
  return {...item,requestId:request?.id||'',requestState:request?.data.state||'',paid:moneyText(paid),remaining:moneyText(remaining>BigInt(0)?remaining:BigInt(0))};
 }

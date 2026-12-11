@@ -22,7 +22,49 @@ async function get(){const r=await api.GET();assert.equal(r.status,200);return r
 async function proof(id){const fid=crypto.randomUUID(),r=await files.POST(new Request('https://test.local/api/treasury/files?'+new URLSearchParams({id:fid,caseId:id,filename:'receipt.pdf'}),{method:'POST',headers:{origin:'https://test.local'},body:'%PDF real proof'}));assert.equal(r.status,200,await r.text());return fid;}
 async function authorize(id){const original=user;user=ceo;await action('ceo_approve',id);user=original;}
 const request=(extra={})=>({title:'Approved supplier expense',party:'Party',destination:'approved-bank-account',direction:'out',category:'expense',currency:'IRR',amount:'100',due:'2026-10-01',referenceDocument:'INV evidence',...extra});
+function verifyRentEntry(){
+ const slots=[];let index=0;
+ const jsx=(type,props)=>({type,props});
+ const dependencies={
+  react:{useEffect(){},useState(initial){const i=index++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];}},
+  'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
+  '@/components/ui/dialog':Object.fromEntries(['Dialog','DialogContent','DialogDescription','DialogTitle'].map(name=>[name,name])),
+  '@/lib/daily-form-request':{},'@/lib/persian-date':load('lib/persian-date.ts'),
+  '@/lib/treasury-obligations-contract':load('lib/treasury-obligations-contract.ts'),
+  './treasury-sms-accounting':{TreasurySmsAccounting:'TreasurySmsAccounting'},'./guarantees-panel':{GuaranteesPanel:'GuaranteesPanel'},
+  './number-input':{NumberInput:'NumberInput'},'./solar-calendar-date':{SolarCalendarDate:'SolarCalendarDate'},
+ };
+ const source=ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/treasury-obligations-panel.tsx'),'utf8'),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+ const exports={};
+ vm.runInNewContext(source,{exports,require:name=>dependencies[name],crypto:globalThis.crypto});
+ const workspace={roles:{treasury:true},obligations:{records:[],items:[],guarantees:[],statuses:[]},loans:[],files:[]};
+ const render=()=>{index=0;return exports.TreasuryObligationsPanel({workspace,targetId:''});};
+ const walk=node=>Array.isArray(node)?node.flatMap(walk):node?.props&&(node.type!=='Dialog'||node.props.open)?[node,...walk(node.props.children)]:[];
+ const button=(tree,label)=>walk(tree).find(n=>n.type==='button'&&n.props.children===label);
+ button(render(),'اجاره‌ها').props.onClick();
+ button(render(),'ثبت اجاره‌نامه جدید').props.onClick();
+ assert.match(walk(render()).find(n=>n.type==='DialogDescription').props.children,/اموال‌دار.*اجاره‌ای/);
+ const submit=()=>walk(render()).find(n=>n.type==='button'&&n.props.type==='submit');
+ assert.equal(submit().props.disabled,true);
+ const dateFields=()=>walk(render()).filter(n=>n.type==='SolarCalendarDate').map(n=>n.props.label);
+ assert.ok(dateFields().includes('تاریخ شروع قرارداد'));
+ assert.ok(dateFields().includes('تاریخ پایان قرارداد'));
+ const field=key=>walk(render()).find(n=>n.type==='NumberInput'&&n.props.fieldKey===key);
+ assert.equal(field('reference').props.required,false);
+ assert.equal(field('deposit').props.required,false);
+ assert.ok(!dateFields().includes('موعد پرداخت ودیعه'));
+ field('deposit').props.onChange({target:{value:'۱۰۰۰'}});
+ assert.ok(dateFields().includes('موعد پرداخت ودیعه'));
+ assert.ok(dateFields().includes('موعد استرداد ودیعه'));
+ workspace.obligations.records=[{id:'leased-site',type:'treasury_property',data:{registry:1,state:'active',ownership:'leased',title:'ملک اجاره‌ای نمونه'}}];
+ assert.ok(walk(render()).some(n=>n.type==='option'&&n.props.value==='leased-site'));
+ assert.equal(submit().props.disabled,false);
+ workspace.roles.treasury=false;
+ assert.equal(button(render(),'ثبت اجاره‌نامه جدید'),undefined);
+}
 (async()=>{
+verifyRentEntry();
 for(const p of [clerk,manager,treasurer,accountant,ceo,reader])sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES(?,?,?,?, 'active',?,?,?)").run(p.userId,p.userId+'@test',p.name,'finance',JSON.stringify(p.permissions),'2026-10-01','2026-10-01');
 for(const [id,name,member] of [['tm','خزانه دار','treasurer'],['fm','مدیر مالی','manager'],['ac','مدیر حسابداری','accountant'],['ceo-position','مدیر عامل','ceo']])entity(id,'position',{name,active:true,members:[member]});
 user=clerk;await action('account',null,{title:'Bank',number:'A1',kind:'bank',currency:'IRR',opening:'1000',day:'2026-10-01'},403);
@@ -372,7 +414,22 @@ assert.equal(bankLine.candidates[0].id,billMovement);
 await action('match',bankStatement,{rowId:bankLine.id,movementId:billMovement});
 assert.equal((await get()).bankRows.find(row=>row.statementId===bankStatement).match.movementId,billMovement);
 const rentRequest=await newObligation(rent,rentItem.key);
+const rentBankStatement=async(amount,day,reference,bankId)=>action('statement',null,{accountId:treasuryBank,
+ from:day,to:day,opening:'1000',closing:String(1000-Number(amount)),filename:'rent-reconciliation.xlsx',referenceDocument:'Statement',
+ rows:[{bankId,day,direction:'out',amount,reference}]});
+const rentTask=()=>sql.prepare('SELECT state,data FROM duty_runs WHERE id=?').get('treasury:'+rentRequest+':execute:treasurer');
 await movement(rentRequest,'60','2026-12-09','RENT-EARLY-60');
+assert.equal(by(rentRequest).data.state,'bank_pending');
+assert.equal((await get()).obligations.items.find(row=>row.caseId===rent&&row.key===rentItem.key).requestState,'bank_pending');
+assert.equal(rentTask().state,'open');
+assert.match(JSON.parse(rentTask().data).title,/منتظر تأیید بانک/);
+assert.equal(event(rent,'obligation_payment','rent').length,0);
+await action('rent_confirm_bank',rentRequest,{},409);
+await rentBankStatement('60','2026-12-09','OTHER-TRANSFER','BANK-OTHER');
+assert.equal(by(rentRequest).data.state,'bank_pending');
+const advanceStatement=(await rentBankStatement('60','2026-12-09','RENT-EARLY-60','BANK-RENT-EARLY')).id;
+assert.equal(by(rentRequest).data.state,'partial');
+assert.equal(by(advanceStatement).data.rows[0].match.rent,true);
 assert.deepEqual(journalRows(event(rent,'obligation_payment','rent')[0]),[['account:1101','0','60000000'],['account:1204','60000000','0']]);
 assert.equal(event(rent,'obligation_accrual','rent').length,0);
 const rentDepositRequest=await newObligation(rent,'deposit');
@@ -388,7 +445,16 @@ assert.equal(rentAccrual.length,1);
 assert.deepEqual(journalRows(rentAccrual[0]),[['account:1204','0','60000000'],['account:2402','0','120000000'],['account:5402','180000000','0']]);
 const oldProof=await proof(rentRequest);
 await action('execute',rentRequest,{amount:'120',accountId:treasuryBank,day:'2026-12-12',reference:'INVALID-BACKDATE',fileId:oldProof},409);
+entity('standard-bank-rent-final','sales_bank_row',{accountId:treasuryBank,statementId:'standard-bank-rent',bankId:'BANK-RENT-FINAL',
+ day:'2026-12-28',direction:'out',amount:'120',reference:'RENT-LATE-120',status:'ignored'});
+const finalStatement=(await rentBankStatement('120','2026-12-28','RENT-LATE-120','BANK-RENT-FINAL')).id;
 await movement(rentRequest,'120','2026-12-28','RENT-LATE-120');
+assert.equal(by(rentRequest).data.state,'paid');
+assert.equal(rentTask().state,'completed');
+assert.equal(by(finalStatement).data.rows[0].match.rent,true);
+assert.equal(by('standard-bank-rent-final').data.rentMatch.requestId,rentRequest);
+assert.equal((await get()).obligations.items.find(row=>row.caseId===rent&&row.key===rentItem.key).reconciled,2);
+await action('rent_confirm_bank',rentRequest,{},409);
 assert.deepEqual(journalRows(event(rent,'obligation_payment','rent')[1]),[['account:1101','0','120000000'],['account:2402','120000000','0']]);
 const rentReturn=await newObligation(rent,'return');
 await movement(rentReturn,'50','2026-12-28','RENT-RETURN-50');
