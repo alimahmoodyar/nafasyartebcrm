@@ -3,6 +3,7 @@
 import {Fragment,useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {Search} from 'lucide-react';
 import {formatActivationTime,type PhoneActivationHistoryGroup,type PhoneActivationHistoryRow} from '@/lib/phone-activation-contract';
+import {ActivationResend} from './activation-resend';
 import {ActivationDossier} from './activation-dossier';
 
 type Filters={q:string;from:string;to:string;agency:string;kind:string};
@@ -98,6 +99,7 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
     <td>{latest.customer.name||'—'}</td><td>{formatActivationTime(latest.at,latest.kind==='legacy')}</td>
     <td>{count(total)} نوبت{siteCount>0&&' · '+count(siteCount)+' سایت'}{staffCount>0&&' · '+count(staffCount)+' کارشناس'}{legacyCount>0&&' · '+count(legacyCount)+' سامانهٔ قبلی'}</td>
    </tr>{key===selected&&<tr><td colSpan={4}>
+    {latest.serial&&<ActivationResend key={key} serial={latest.serial} accountId={accountId}/>}
     {attemptBusy&&<p role="status">در حال دریافت نوبت‌های صدور…</p>}
     {attemptError&&<p role="alert">{attemptError}</p>}
     {!!attempts.length&&<table aria-label="نوبت‌های صدور کد">

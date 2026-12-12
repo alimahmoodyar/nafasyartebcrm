@@ -15,7 +15,7 @@ const forms:Record<string,string>={obligation_subscription:'تعریف اشتر�
  obligation_property:'تعریف ملک و مرکز هزینه',obligation_rent:'ثبت قرارداد اجاره',obligation_renew_rent:'تمدید اجاره',obligation_submit:'ارسال تعهد برای تأیید مالی',obligation_approve:'تأیید تعهد',
  obligation_return:'بازگشت برای تکمیل',obligation_request:'ایجاد درخواست خزانه'};
 Object.assign(forms,{rent_receipt:'ثبت واریز ودیعه',rent_cancel_receipt:'لغو واریز در انتظار',rent_deduction:'ارسال گزارش کسورات',rent_accept:'تأیید کسورات و صدور سند',rent_return:'برگشت گزارش برای اصلاح'});
-const states:Record<string,string>={draft:'پیش‌نویس',review:'در انتظار تأیید مالی',active:'فعال',approved:'مصوب',
+const states:Record<string,string>={inactive:'غیرفعال',draft:'پیش‌نویس',review:'در انتظار تأیید مالی',active:'فعال',approved:'مصوب',
  ceo_review:'در انتظار مجوز مدیرعامل',partial:'اجرای جزئی',bank_pending:'منتظر تأیید بانک',paid:'تسویه‌شده',terminated:'خاتمه‌یافته',
  closed:'بسته',rejected:'ردشده',cancelled:'متوقف'};
 const cash=(value:string,currency='IRR')=>Number(value).toLocaleString('fa-IR',{maximumFractionDigits:6})+' '+(currency==='IRR'?'ریال':currency);
@@ -40,7 +40,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
   id:String(property.id),name:String(property.data.caption||property.data.title||property.data.location),
  })):[];
  const renewalBlocked=renewing&&!form.renewedFrom;
- const eligibleSubscriptions=subscriptions.filter((r:any)=>premises.some((site:any)=>site.id===premisesId(r.data.locationId)));
+ const eligibleSubscriptions=subscriptions.filter((r:any)=>r.data.state!=='inactive'&&premises.some((site:any)=>site.id===premisesId(r.data.locationId)));
  const chosenSite=premises.find((r:any)=>r.id===form.locationId);
  const rentPlaces=Object.fromEntries(records.filter((r:any)=>r.type==='treasury_rent'&&r.data.propertyId)
   .map((r:any)=>[String(r.data.propertyId),String(r.data.location||r.data.title)])) as Record<string,string>;
@@ -280,6 +280,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
 
      {mode==='obligation_property'&&input('title','عنوان')}
      {mode==='obligation_subscription'&&<>
+      {form.entityId&&select('state','وضعیت اشتراک',{active:'فعال',inactive:'غیرفعال'})}
       {select('utilityKind','نوع قبض',utilityKinds)}
       {select('locationId','محل مصرف',Object.fromEntries(premises.map((site:any)=>[site.id,site.data.location||site.data.title])))}
       {chosenSite&&<p role="status">{billSubscriptionTitle(form.utilityKind,chosenSite.data.caption||chosenSite.data.title)}</p>}

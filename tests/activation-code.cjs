@@ -612,6 +612,39 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.ok(sql.prepare('SELECT 1 FROM service_activations WHERE serial=?').get(rejected.device.serial));
  console.log('PASS staff warranty SMS: both specialist profiles use the public messages, opt-out suppresses SMS, duplicate request sends once and provider failure preserves activation.');
 
+ const resendInfo=async(user,serial)=>{
+  const response=await context.run(user,()=>phoneApi.GET(request('/api/phone-activation?view=resend&serial='+serial)));
+  return {status:response.status,...await response.json()};
+ };
+ assert.equal((await resendInfo(manager,paritySerial)).status,403);
+ for(const [index,serial] of [paritySerial,optedOut.device.serial,rejected.device.serial].entries()){
+  const staff=actors[index%2],start=sentSms.length;
+  const snapshot=()=>sql.prepare('SELECT * FROM service_activations WHERE serial=?').get(serial);
+  const eventCount=()=>sql.prepare("SELECT count(*) n FROM flow_entities WHERE type='phone_activation_event'").get().n;
+  const previous=snapshot(),events=eventCount();
+  if(index===2)sql.prepare("UPDATE flow_entities SET data=json_remove(data,'$.protectedCode') WHERE type='phone_activation_event' AND json_extract(data,'$.serial')=?").run(serial);
+  const info=await resendInfo(staff,serial);
+  assert.equal(info.needsCode,index===2,JSON.stringify(info));
+  const resend={mode:'resend',id:crypto.randomUUID(),serial,confirmed:true,token:info.token};
+  assert.equal((await writePhone(staff,{...resend,mobile:'09111111111'})).status,400);
+  assert.equal((await writePhone(staff,{...resend,token:'stale'})).status,409);
+  if(index===2){
+   assert.equal((await writePhone(staff,resend)).status,400);
+   resend.deviceCode='۱۲۳۰۱۲۳۴۵۶';smsAccepted=false;
+  }
+  const reply=await writePhone(staff,resend);
+  smsAccepted=true;
+  assert.equal(reply.status,200,JSON.stringify(reply));
+  assert.equal(reply.data.status,index===2?'unconfirmed':'sent');
+  assert.equal((await writePhone(staff,resend)).status,409);
+  assert.equal((await writePhone(staff,{...resend,id:crypto.randomUUID()})).status,409);
+  assert.equal(sentSms.length,start+1);
+  assert.deepEqual(sentSms.at(-1).Mobiles,[index===0?'09351000000':testBuyer(7+index).mobile]);
+  assert.ok(sentSms.at(-1).MessageText.includes(publicCode));
+  assert.equal((await resendInfo(staff,serial)).attempts[0].status,reply.data.status);
+  assert.deepEqual(snapshot(),previous);assert.equal(eventCount(),events);
+ }
+ console.log('PASS resend: site, staff, old challenge, account, destination, history, cooldown and unchanged warranty.');
  const notifier=load('lib/sms-credit.ts');
  const creditApi=load('app/api/admin/sms-report/route.ts');
  const creditRequest=()=>creditApi.GET(request('/api/admin/sms-report?view=credit'));

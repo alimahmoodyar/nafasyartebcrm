@@ -39,12 +39,16 @@ self.addEventListener('push', event => {
   const response = await fetch('/api/inbox?channel=direct&view=badge', {cache:'no-store', credentials:'same-origin'});
   const current = response.ok ? await response.json() : null;
   if (current?.accountId !== expected || !Number.isSafeInteger(current.count) || current.count < 0) return;
+  const wakeOpenWindows = (async () => {
+   const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+   for (const window of windows) window.postMessage({type:'hamnafas-inbox-push',accountId:expected});
+  })().catch(() => {});
   await updateInboxBadge(current.count);
-  if (!current.count) return;
-  await self.registration.showNotification('هم‌نفس', {
+  const notification = current.count ? self.registration.showNotification('هم‌نفس', {
    body:'پیام جدید در هم‌نفس', tag:INBOX_TAG, icon:'/brand/hamnafas-192.png',
    silent:false, renotify:true
-  });
+  }) : undefined;
+  await Promise.all([wakeOpenWindows,notification]);
  })().catch(() => {}));
 });
 self.addEventListener('notificationclick', event => {

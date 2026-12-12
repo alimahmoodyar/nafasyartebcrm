@@ -5,6 +5,8 @@ const react={...React,useState:init=>{const i=cursor++;if(!(i in slots))slots[i]
 const user={userId:'real-user',name:'Company user',username:'user',isAdmin:true,authType:'password',permissions:{read:['product','batch'],write:['product'],eventStages:[]}};
 const nav=[{key:'product',title:'Products'},{key:'warehouse',title:'Warehouse'},{key:'device',title:'Devices'}];
 const modules={
+ '@/components/trace/activation-center':{ActivationCenter:leaf('ActivationCenter'),activationEntries:['activation-code','phone-activation','activation-history','activation-report','analytics'].map(id=>({id}))},
+ '@/lib/hospital-import-review':{hospitalImportEnabled:true,hospitalImportTarget:'hospital-legacy-review'},
  '@/lib/daily-work-contract':{dailyWorkTitle:'کارکرد روزانه'},
  '@/lib/release-number':{releaseNumber:136},
  '@/lib/accounting-contract':{accountingRoles:()=>({})},

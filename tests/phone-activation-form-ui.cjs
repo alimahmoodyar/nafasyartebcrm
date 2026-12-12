@@ -39,10 +39,12 @@ async function fetchFixture(url,options){
  if(options.method==='POST'){
   const body=JSON.parse(options.body);
   posts.push(body);
+  if(body.mode==='resend')return Response.json({accountId,status:'sent',attempts:[]});
   return Response.json({accountId,activationCode:'04726',actorName:'کارشناس نمونه',at:'2026-11-24T08:00:00Z',first:body.serial!=='55060108',activatedDay:body.warrantyStartDay||'2026-11-24',corrected:body.purpose==='legacy-correction'&&!!body.warrantyStartDay});
  }
  const query=new URL(url,'https://test.local').searchParams;
  const serial=query.get('serial'),purpose=query.get('purpose');
+ if(query.get('view')==='resend')return Response.json({accountId,last4:'1234',token:'test-token',needsCode:false,attempts:[]});
  if(serial==='55060000'){
   slowSignal=options.signal;
   return new Promise(resolve=>{resolveSlow=()=>resolve(Response.json(lookup(serial,purpose)));});
@@ -60,6 +62,7 @@ function load(file){
   require(name){
    if(name==='react')return hooks;
    if(name==='./solar-date')return {SolarDate:function SolarDate(){return null;}};
+   if(name==='./activation-resend')return load('components/trace/activation-resend.tsx');
    if(name==='./activation-dossier')return {ActivationDossier:()=>null};
    if(name==='./activation-report-panel')return {ActivationReportPanel:reportPanel};
    if(name==='./group-activation-form')return load('components/trace/group-activation-form.tsx');
@@ -254,6 +257,24 @@ const send=()=>nodes().find(node=>node.type==='form').props.onSubmit({preventDef
  assert.equal(sendButton().props.disabled,true);
  console.log('PASS group form: add/remove, automatic inline issuance, and one send action for issued codes.');
 
+ slots.length=0;
+ const {ActivationResend}=load('components/trace/activation-resend.tsx');
+ const resendNodes=()=>{
+  cursor=0;
+  function walk(n){return Array.isArray(n)?n.flatMap(walk):n?.props?[n,...walk(n.props.children)]:[];}
+  return walk(ActivationResend({accountId,serial:'55060108'}));
+ };
+ const before=posts.length;
+ resendNodes().find(n=>n.type==='button').props.onClick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(posts.length,before);
+ assert.ok(resendNodes().some(n=>n.type==='bdi'&&n.props.children==='1234'));
+ resendNodes().find(n=>n.type==='button'&&n.props.children==='تأیید و ارسال پیامک').props.onClick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(posts.at(-1).token,'test-token');
+ assert.equal(posts.at(-1).mobile,undefined);
+ assert.ok(resendNodes().some(n=>n.props.children==='پذیرفته‌شده در پنل'));
+ console.log('PASS resend form: masked recipient, explicit confirmation and provider acceptance.');
  console.log('PASS correction form: Persian date component, missing/future date, exact submitted day and immediate dossier.');
  console.log('PASS phone form: code-first order, stale lookup ignored, retained code, no reference field, board and first activation with optional postcode.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

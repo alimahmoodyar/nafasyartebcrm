@@ -1,3 +1,4 @@
+import {activationResend,protectActivationCode} from './activation-resend';
 import {activationDiagnosticResponse,type ActivationDiagnostics} from './activation-diagnostics';
 import {AccessError,accessResponse,checkOrigin,realSession,requireAccess} from '@/lib/authorization';
 import {generateActivationCode,normalizeActivationInput} from '@/lib/activation-code';
@@ -132,7 +133,7 @@ export async function lookup(serial:string){
  const correctionCustomer=details?{...result.customer,name:legacyCustomerName(details)||result.customer.name,
   mobile:details.mobile||result.customer.mobile,nationalId:details.nationalId||result.customer.nationalId,
   postalCode:details.postalCode||result.customer.postalCode,referrer:details.doctor||result.customer.referrer}:result.customer;
- return {result,snapshot,profileId,historyPrefix,device,dist,activation,issued,legacyEvents,caseRow,legacyRows:legacy.results,correctionCustomer,productId:data?.product||'',activationGroup:registered?.activationGroup};
+ return {registeredMobile:registered?.customer?.mobile,result,snapshot,profileId,historyPrefix,device,dist,activation,issued,legacyEvents,caseRow,legacyRows:legacy.results,correctionCustomer,productId:data?.product||'',activationGroup:registered?.activationGroup};
 }
 
 export function customerInput(raw:unknown,existing:Partial<PhoneActivationCustomer>,group=false):PhoneActivationCustomer{
@@ -172,6 +173,10 @@ export async function GET(request:Request){
  try{
   const {user,db}=await actor(request),q=new URL(request.url).searchParams;
   diagnostic.stage=q.get('view')?.startsWith('report')?'report':'lookup';
+  if(q.get('view')==='resend'){
+   const found=await lookup(deviceSerial(q.get('serial')));
+   return json({accountId:user.userId,...await activationResend(db,found,user)});
+  }
   if(q.get('view')==='report-day'){
    const day=q.get('day')||'',source=q.get('source')||'all',page=Number(q.get('page')||1),today=dayAt();
    if(!isIsoDay(day)||day>today||!['all','site','staff'].includes(source)||!Number.isSafeInteger(page)||page<1||page>10000)
@@ -213,6 +218,14 @@ export async function POST(request:Request){
   diagnostic.stage='request';
   let body:Record<string,unknown>;
   try{body=JSON.parse(new TextDecoder().decode(await boundedBody(request,6000)));}catch{return failure('درخواست معتبر نیست.');}
+  if(body?.mode==='resend'){
+   if(body.confirmed!==true||typeof body.id!=='string'||!/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(body.id)||
+    Object.keys(body).some(k=>!['mode','id','serial','token','deviceCode','confirmed'].includes(k)))failure('درخواست ارسال مجدد معتبر نیست.');
+   diagnostic.stage='lookup';
+   const found=await lookup(deviceSerial(body.serial));
+   diagnostic.stage='sms';
+   return json({accountId:user.userId,...await activationResend(db,found,user,body)});
+  }
   if(body?.mode==='group-sms'){
    if(body.confirmed!==true||Object.keys(body).some(key=>key!=='mode'&&key!=='confirmed'&&key!=='devices'))failure('درخواست پیامک گروهی معتبر نیست.');
    diagnostic.stage='sms';
@@ -276,7 +289,7 @@ export async function POST(request:Request){
   const distribution=found.dist?JSON.parse(found.dist.payload):null;
   const salesAgencies=distribution?.dealerCode?(await db.prepare("SELECT id FROM flow_entities WHERE type='sales_agent' AND json_extract(data,'$.code')=? AND json_extract(data,'$.kind') IN ('representative','reseller') ORDER BY id LIMIT 2")
    .bind(distribution.dealerCode).all<{id:string}>()).results:[];
-  const event={purpose,serial,first,...(corrected?{warrantyStartDay:activatedDay}:{}),at,day:dayAt(new Date(at)),
+  const event={purpose,serial,protectedCode:await protectActivationCode(serial,code!),first,...(corrected?{warrantyStartDay:activatedDay}:{}),at,day:dayAt(new Date(at)),
    actorName:user.name,actorId:user.userId,reference:text(reference,180),dealer:known.dealer,
    ...(activationGroup?{activationGroup}:{}),
    legacyAgencyId,legacyActivationId:known.legacy?.activeId||'',salesAgencyId:salesAgencies.length===1?salesAgencies[0].id:'',

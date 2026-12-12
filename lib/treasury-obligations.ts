@@ -130,7 +130,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.utilityKind===b.utilityKind&&
    (number?identity(r.data.number||'')===identity(number):premisesId(r.data.locationId||'')===registeredId&&!r.data.number)))
    fail('این اشتراک قبلاً ثبت شده است.',409);
-  const subscription={number,utilityKind:b.utilityKind,createdBy,state:'active'};
+  const subscription={number,utilityKind:b.utilityKind,createdBy,state:old&&b.state==='inactive'?'inactive':'active'};
   if(site){
    remember(site);
    return {type,d:{...subscription,title:billSubscriptionTitle(b.utilityKind,site.data.caption||site.data.title),locationId:site.id,

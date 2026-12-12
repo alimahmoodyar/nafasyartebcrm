@@ -14,6 +14,7 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
  const visiblePeer=useRef('');
  const rememberPeer=useCallback((peer:string)=>{visiblePeer.current=peer},[]);
  const [unreadThreads,setUnreadThreads]=useState<UnreadThread[]>([]);
+ const [incomingVersion,setIncomingVersion]=useState(0);
  const [hasUnreadSnapshot,setHasUnreadSnapshot]=useState(false);
  const unread=unreadThreads.reduce((count,thread)=>count+thread.unread,0);
  const markThreadRead=useCallback((threadId:string,revision:number)=>{
@@ -47,7 +48,9 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
     setHasUnreadSnapshot(true);
     const heard=previous;
     previous=new Map(threads.map(t=>[t.id,t.revision]));
-    if(heard&&threads.some(t=>t.revision>(heard.get(t.id)??0)&&(document.hidden||t.peer!==visiblePeer.current))&&performance.now()-lastSound>=5000){
+    const incoming=heard?threads.filter(t=>t.revision>(heard.get(t.id)??0)):[];
+    if(incoming.length)setIncomingVersion(version=>version+1);
+    if(incoming.some(t=>document.hidden||t.peer!==visiblePeer.current)&&performance.now()-lastSound>=5000){
      lastSound=performance.now();
      audio??=new Audio('/audio/hamnafas-message-chime.wav');
      void audio.play().catch(()=>{});
@@ -60,11 +63,17 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
   }
   void refresh();
   const timer=setInterval(refresh,15000);
+  const onPush=(event:MessageEvent)=>{
+   if(event.data?.type!=='hamnafas-inbox-push'||event.data.accountId!==accountId)return;
+   setIncomingVersion(version=>version+1);
+   void refresh();
+  };
+  navigator.serviceWorker?.addEventListener('message',onPush);
   document.addEventListener('visibilitychange',refresh);
   window.addEventListener('nafasyar-tasks-changed',refresh);
   window.addEventListener('hamnafas-messenger-changed',refresh);
   window.addEventListener('online',refresh);
-  return ()=>{queued=false;audio?.pause();controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);window.removeEventListener('hamnafas-messenger-changed',refresh);window.removeEventListener('online',refresh);};
+  return ()=>{queued=false;audio?.pause();controller?.abort();clearInterval(timer);navigator.serviceWorker?.removeEventListener('message',onPush);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);window.removeEventListener('hamnafas-messenger-changed',refresh);window.removeEventListener('online',refresh);};
  },[accountId,workspace]);
  const trigger=useRef<HTMLButtonElement>(null);
  const dialog=useRef<HTMLDialogElement>(null);
@@ -86,7 +95,7 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
    <header><button type="button" autoFocus className="btn workspace-messenger-close" aria-label="کوچک‌سازی پیام‌رسان" title="کوچک‌سازی پیام‌رسان" onClick={()=>dialog.current?.close()}><Minus size={40} strokeWidth={2.2} aria-hidden="true"/></button>
     <MessengerDeviceNotifications key={accountId} accountId={accountId} onEnabled={()=>void syncMessengerBadge(unread)}/>
    </header>
-   <div className="workspace-messenger-content"><DirectMessages workspace={workspace} visible={open} onVisiblePeer={rememberPeer} onRead={markThreadRead}/></div>
+   <div className="workspace-messenger-content"><DirectMessages workspace={workspace} visible={open} onVisiblePeer={rememberPeer} onRead={markThreadRead} incomingVersion={incomingVersion}/></div>
   </dialog>}
  </>;
 }

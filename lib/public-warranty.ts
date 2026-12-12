@@ -9,6 +9,7 @@ import {readSmsDelivery} from './sms-delivery';
 import {AccessError} from './authorization';
 import {normalizeSerial} from './distribution';
 import {dayAt} from './duties';
+import {protectActivationCode} from './activation-resend';
 import {customerInput,hospitalMatch,legacyMatch,lookup,product} from './phone-activation-service';
 import {storage} from './storage';
 import {WARRANTY_CODE_ISSUED} from './warranty';
@@ -246,7 +247,7 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
     db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_device',?,1,?,?)").bind(found.profileId,JSON.stringify(profile),now,now),
     db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),channel,'warranty:'+device.id,WARRANTY_CODE_ISSUED,JSON.stringify({operationId:op}),now),
    ]:[]),
-   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+op,JSON.stringify({purpose:'activate',serial,day,first:!!selected,...(!selected?{customer,legacyCodeOnly:true}: {}),at:now,actorName:label,actorId:channel,dealer:found.result.dealer}),now,now),
+   db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+op,JSON.stringify({purpose:'activate',serial,protectedCode:await protectActivationCode(serial,code),day,first:!!selected,...(!selected?{customer,legacyCodeOnly:true}: {}),at:now,actorName:label,actorId:channel,dealer:found.result.dealer}),now,now),
    db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(id,issuanceType,JSON.stringify(issuance),now,now),
   ]);
  }catch(error){

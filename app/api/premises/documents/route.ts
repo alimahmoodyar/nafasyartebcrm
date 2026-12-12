@@ -3,7 +3,7 @@ import {assetMemberGuard} from '@/lib/assets';
 import {MAX_BATCH_FILE_BYTES,validateBatchFile} from '@/lib/batch-files';
 import {sha256} from '@/lib/firmware';
 import {boundedBody,firmwareBucket} from '@/lib/firmware-storage';
-import {premisesAccess} from '@/lib/premises';
+import {premisesAccess,premisesReadAccess} from '@/lib/premises';
 import {storage} from '@/lib/storage';
 
 const headers={'Cache-Control':'private, no-store'};
@@ -12,7 +12,7 @@ type DocumentData={placeId:string;filename:string;objectKey:string;byteSize:numb
 
 export async function GET(request:Request){
  try{
-  await premisesAccess(await requireAccess());
+  await premisesReadAccess(await requireAccess());
   const id=new URL(request.url).searchParams.get('id');
   const row=await storage().prepare('SELECT data FROM flow_entities WHERE id=? AND type=?').bind(id,uploadType).first<{data:string}>();
   if(!row)throw new AccessError('مدرک مالکیت پیدا نشد.',404);

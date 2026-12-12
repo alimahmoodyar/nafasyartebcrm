@@ -49,7 +49,7 @@ function ContactIdentity({contact,onPhoto,unread=0}:{contact:Contact;onPhoto:(co
  </span>;
 }
 type OnRead=(threadId:string,revision:number)=>void;
-export function DirectMessages({workspace='',visible=true,onVisiblePeer,onRead}:{workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead}={}){
+export function DirectMessages({workspace='',visible=true,onVisiblePeer,onRead,incomingVersion=0}:{workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead;incomingVersion?:number}={}){
  const [history,setHistory]=useState(false),[available,setAvailable]=useState(false);
  useEffect(()=>{
   const abort=new AbortController();
@@ -60,7 +60,7 @@ export function DirectMessages({workspace='',visible=true,onVisiblePeer,onRead}:
   return()=>abort.abort();
  },[workspace]);
  return <>{available&&<div className="tools"><button type="button" className="btn" onClick={()=>setHistory(value=>!value)}>{history?'بازگشت به پیام‌های مستقیم':'سوابق پیام‌های صندوق نقش'}</button></div>}
- <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history} panelVisible={visible} onVisiblePeer={onVisiblePeer} onRead={history?undefined:onRead}/></>;
+ <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history} panelVisible={visible} onVisiblePeer={onVisiblePeer} onRead={history?undefined:onRead} incomingVersion={incomingVersion}/></>;
 }
 type ChatPhoto={src:string;title:string};
 function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
@@ -71,7 +71,7 @@ function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
   <img src={photo.src} alt={photo.title}/>
  </dialog>;
 }
-function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead}:{workspace:string;history:boolean;panelVisible:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead}){
+function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomingVersion}:{workspace:string;history:boolean;panelVisible:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead;incomingVersion:number}){
  const [photo,setPhoto]=useState<ChatPhoto|null>(null);
  function showProfilePhoto(contact:Contact){
   if(contact.avatarUrl)setPhoto({src:contact.avatarUrl,title:'عکس پروفایل '+contact.name});
@@ -104,6 +104,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead}:{work
  const detailCache=useRef<Conversation[]>([]);
  const refreshPending=useRef<{version:number;result:Promise<void>;controller:AbortController}|null>(null);
  const listFailures=useRef(0),hasMailbox=useRef(false),recoverDetails=useRef(false),liveHealthy=useRef(false);
+ const seenIncomingVersion=useRef(incomingVersion);
  detailCache.current=details;
  const conversations=(box?.threads||[]).filter(direct);
  const contacts=new Map(directory.map(contact=>[contact.id,contact]));
@@ -186,6 +187,19 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead}:{work
   const fallback=setInterval(()=>{if(!history&&!liveHealthy.current)wake();},4000);
   return()=>{refreshVersion.current++;refreshPending.current?.controller.abort();clearInterval(safety);clearInterval(fallback);window.removeEventListener('focus',wake);window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake)};
  },[retryVersion,panelVisible,history]);
+ useEffect(()=>{
+  if(seenIncomingVersion.current===incomingVersion)return;
+  seenIncomingVersion.current=incomingVersion;
+  if(!panelVisible||history)return;
+  let active=true;
+  async function refreshAfterSignal(){
+   // A list response already in flight can predate the push. Read again once it settles.
+   await refreshPending.current?.result.catch(()=>{});
+   if(active)void refresh().catch(()=>{});
+  }
+  void refreshAfterSignal();
+  return()=>{active=false;};
+ },[incomingVersion,panelVisible,history]);
  // One live request covers the whole mailbox, even when no conversation is open.
  useEffect(()=>{
   if(!panelVisible||history||!box?.me)return;

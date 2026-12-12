@@ -212,6 +212,20 @@ async function updateBadge(peer:string,revision:number,count:number){
  await updateBadge('bob',thread.revision+1,4);
  check(chimes===0,'open conversation stays silent');
  await checkPhoto(dialog.querySelector<HTMLButtonElement>('header .chat-avatar-trigger')!);
+ // The installed app may receive a Service Worker message while visibility-based polling is suspended.
+ Object.defineProperty(document,'hidden',{configurable:true,value:true});
+ document.dispatchEvent(new Event('visibilitychange'));
+ await sleep(120);
+ thread.revision++;
+ messages.push({id:'desktop-push-message',author:'bob',created:new Date().toISOString(),body:'پیام تازه بدون بستن پنجره',mode:'reply',sentRevision:thread.revision});
+ const push=(accountId:string)=>navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{type:'hamnafas-inbox-push',accountId}}));
+ push('other-account');await sleep(150);
+ check(!dialog.textContent.includes('پیام تازه بدون بستن پنجره'),'other account must not wake this mailbox');
+ push('alice');
+ await wait(()=>dialog.textContent.includes('پیام تازه بدون بستن پنجره'));
+ check(dialog.open,'push updates the existing conversation in place');
+ delete (document as any).hidden;
+ document.dispatchEvent(new Event('visibilitychange'));
  const archiveToggle=dialog.querySelector('[aria-label="پیوست‌های گفت‌وگو"]') as HTMLButtonElement;
  archiveToggle.click();const library=await wait(()=>dialog.querySelector('.conversation-files[open]'));
  const doc=await wait(()=>library.querySelector('[data-file-id="doc"]'));check(!library.querySelector('[data-file-id="img"]'),'mixed file categories');

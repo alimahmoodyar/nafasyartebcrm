@@ -7,6 +7,7 @@ import {formatDateTime,formatDate,isIsoDay,latinDigits} from '@/lib/persian-date
 import {legacyCorrectionMonths,phoneCustomerFields,type PhoneActivationCustomer,type PhoneActivationDevice,type PhoneActivationProduct,type PhoneActivationPurpose,type PhoneActivationResult} from '@/lib/phone-activation-contract';
 import {ActivationReportPanel} from './activation-report-panel';
 import type {ActivationDayDetails,ActivationReport} from '@/lib/warranty-activation-report';
+import {ActivationResend} from './activation-resend';
 import {ActivationDossier} from './activation-dossier';
 import {GroupActivationForm} from './group-activation-form';
 import {SolarDate} from './solar-date';
@@ -297,8 +298,9 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
    }}>{copied?'کپی شد':'کپی کد'}</button>
   </div>}
 
-  {device&&(showDossier||device.history.length>0)&&<details className="phone-activation-dossier" open={existingCorrectionDossier||undefined} key={device.serial+':'+purpose}>
+  {device&&(showDossier||device.history.length>0||result)&&<details className="phone-activation-dossier" open={existingCorrectionDossier||undefined} key={device.serial+':'+purpose}>
    <summary>شناسنامه و سوابق دستگاه</summary>
+   {purpose!=='board'&&(device.state==='activated'||result)&&<ActivationResend key={device.serial+':'+(result?.at||'')} accountId={accountId} serial={device.serial}/>}
    {(showDossier||result?.corrected)&&<ActivationDossier showCustomer={purpose!=='board'} today={lookup?.today} showStoredStart={reissue?device.activatedDay:undefined}
     legacyDateConfirmed={device.state==='activated'&&device.activatedDay===device.legacy?.activeDate.slice(0,10)} record={{
     serial:device.serial,at:device.legacy?.activeDate||device.activatedDay,legacy:device.legacy,
