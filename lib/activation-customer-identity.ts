@@ -13,6 +13,8 @@ function otherDevice(serial:string,{mobile,nationalId}:Identity){
  const legacyOtherSerial=`COALESCE(json_extract(data,'$.event.deviceSetSerial'),'')<>?
   AND COALESCE(json_extract(data,'$.event.setSerial'),'')<>?
   AND COALESCE(json_extract(data,'$.event.serial'),'')<>?`;
+ // Use equality lookups so SQLite can use the legacy mobile expression index.
+ // An IN list let the planner select the generic type index and scan the legacy records.
  return {
   condition:`EXISTS(
    SELECT 1 FROM flow_entities WHERE ${profile} AND json_extract(data,'$.customer.mobile')=? AND ${otherSerial}
@@ -20,7 +22,10 @@ function otherDevice(serial:string,{mobile,nationalId}:Identity){
    UNION ALL SELECT 1 FROM flow_entities WHERE ${codeOnly} AND json_extract(data,'$.customer.mobile')=? AND ${otherSerial}
    UNION ALL SELECT 1 FROM flow_entities WHERE ${codeOnly} AND json_extract(data,'$.customer.nationalId')=? AND ${otherSerial}
    UNION ALL SELECT 1 FROM flow_entities WHERE ${legacy} AND json_extract(data,'$.event.details.nationalId')=? AND ${legacyOtherSerial}
-   UNION ALL SELECT 1 FROM flow_entities WHERE ${legacy} AND ${legacyMobile} IN (?,?,?,?,?) AND ${legacyOtherSerial}
+   UNION ALL SELECT 1
+   FROM (VALUES (?),(?),(?),(?),(?)) AS mobile_variants
+   CROSS JOIN flow_entities
+   WHERE ${legacy} AND ${legacyMobile}=mobile_variants.column1 AND ${legacyOtherSerial}
   )`,
   args:[mobile,serial,nationalId,serial,mobile,serial,nationalId,serial,nationalId,serial,serial,serial,
    mobile,mobile.slice(1),'98'+mobile.slice(1),'+98'+mobile.slice(1),'0098'+mobile.slice(1),serial,serial,serial],

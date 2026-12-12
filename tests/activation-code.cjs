@@ -698,6 +698,20 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(staffBlocked.status,409);
  assert.match(staffBlocked.data.error,/فعال‌سازی گروهی/);
  assert.equal(sql.prepare('SELECT day FROM service_activations WHERE serial=?').get(ordinarySerial),undefined);
+ const identityService=load('lib/activation-customer-identity.ts');
+ const legacyBuyer=testBuyer(44);
+ const legacyIdentityRow=sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'legacy_activation_event',?,1,?,?)");
+ for(const mobile of [legacyBuyer.mobile,legacyBuyer.mobile.slice(1),'98'+legacyBuyer.mobile.slice(1),'+98'+legacyBuyer.mobile.slice(1),'0098'+legacyBuyer.mobile.slice(1)]){
+  legacyIdentityRow.run('identity-lookup-legacy',JSON.stringify({event:{status:'0',activeDate:'2025-01-01',deviceSetSerial:'LEGACY-PRIMARY',setSerial:'LEGACY-ALT',serial:'LEGACY-BOARD',details:{mobile,nationalId:legacyBuyer.nationalId}}}),now,now);
+  await assert.rejects(identityService.assertActivationIdentity(db,'UNRELATED-DEVICE',{...differentId,mobile:legacyBuyer.mobile}),/فعال‌سازی گروهی/);
+  await assert.rejects(identityService.assertActivationIdentity(db,'UNRELATED-DEVICE',{...differentId,nationalId:legacyBuyer.nationalId}),/فعال‌سازی گروهی/);
+  for(const serial of ['LEGACY-PRIMARY','LEGACY-ALT','LEGACY-BOARD']){
+   await identityService.assertActivationIdentity(db,serial,legacyBuyer);
+   const guard=identityService.activationIdentityGuard(serial,legacyBuyer);
+   assert.ok(await db.prepare('SELECT 1 WHERE '+guard.condition).bind(...guard.args).first());
+  }
+  sql.prepare("DELETE FROM flow_entities WHERE id='identity-lookup-legacy'").run();
+ }
  const org={name:'مؤسسه آزمایشی',nationalId:'12345678901',mobile:'02145715000'};
  const readGroup=async serial=>{
   const query=new URLSearchParams({serial,purpose:'activate',view:'group-device'});
