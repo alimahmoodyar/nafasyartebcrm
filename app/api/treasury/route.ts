@@ -1,3 +1,5 @@
+import {readFin} from '@/lib/finnotech-config';
+import {finStatus,pollHistory,pollBill,pendingBill,testFinnotech} from '@/lib/finnotech';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {scanTreasuryLoanCosts,treasuryLoanCostStatuses} from '@/lib/treasury-loan-accrual';
 import {requireAccess,checkOrigin,accessResponse} from '@/lib/authorization';
@@ -38,13 +40,25 @@ export async function GET(request?:Request){try{
    return {...obligationProgress(rows,item),movementCount:movements.length,reconciled:movements.filter(m=>matches.has(m.id)).length};
   }));
   const statuses=visible.size?(await obligationStatuses(storage())).filter((status:any)=>visible.has(status.caseId)):[];
-  return json({obligations:{records:obligationRecords,items:obligationItemsView,guarantees,allowGuarantees,statuses},loanCosts,...view,sources:r.write?treasuryView(rows).sources:[],roles:{read:r.read,write:r.write,treasury:r.treasury,manager:r.manager,accountant:r.accountant,ceo:r.ceo},files:scoped.filter(r=>r.type==='treasury_file').map(r=>({id:r.id,caseId:r.data.caseId,filename:r.data.filename})),help:treasuryHelp,...(test?{roleTest:true}:{})});
+  const config=r.treasury?await readFin().catch(()=>null):null;
+  const polls=config?await pollHistory(obligationRecords,config):{};
+  const pending=Object.fromEntries(obligationRecords.filter(r=>polls[r.id]).map(r=>[r.id,pendingBill(r,polls[r.id],obligationRecords)]));
+  return json({obligations:{polls,pending,fin:config?finStatus(config):r.treasury?{ready:false}:undefined,records:obligationRecords,items:obligationItemsView,guarantees,allowGuarantees,statuses},loanCosts,...view,sources:r.write?treasuryView(rows).sources:[],roles:{read:r.read,write:r.write,treasury:r.treasury,manager:r.manager,accountant:r.accountant,ceo:r.ceo},files:scoped.filter(r=>r.type==='treasury_file').map(r=>({id:r.id,caseId:r.data.caseId,filename:r.data.filename})),help:treasuryHelp,...(test?{roleTest:true}:{})});
  };
  return await (test?treasuryProfileTest(u,read):read());
 }catch(e){return accessResponse(e)||Response.json({error:'دریافت خزانه ممکن نشد.'},{status:503});}}
 export async function POST(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,800000)));
  if(b.roleTest===true)return json(await treasuryProfileTest(u,()=>applyTreasury(u,b)));
+ if(b.mode==='bill_inquiry'||b.mode==='bill_test'){
+  const rows=await treasuryRows(),roles=await treasuryRoles(u,rows);
+  if(!roles.treasury||u.profileReview)tFail('دسترسی خزانه‌دار لازم است.',403);
+  if(b.mode==='bill_test')return json({verified:await testFinnotech()});
+  const sub=rows.find(r=>r.type==='treasury_subscription'&&r.id===b.subscriptionId&&r.revision===b.revision);
+  if(!await pollBill(sub,rows,b.detail===true,u.userId))tFail('اشتراک و تنظیمات را بررسی کنید و پس از ۳۰ ثانیه دوباره تلاش کنید.',409);
+  await syncTreasuryTasks().catch(()=>{});
+  return json({checked:true});
+ }
  const result=await applyTreasury(u,b);
  if(['statement','execute','rent_receipt'].includes(b.mode))await confirmImportedRentPayments(u).catch(()=>{});
  if(b.mode.startsWith('loan_')||b.mode==='execute')await scanTreasuryLoanCosts().catch(()=>{});

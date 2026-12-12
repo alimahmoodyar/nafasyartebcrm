@@ -1,6 +1,18 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),{DatabaseSync}=require('node:sqlite'),root=path.resolve(__dirname,'..');
 const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 let beforeBatch;
+const finEnv={},calls=[];
+let ipResponses=[];
+let billReply={Amount:50000,BillId:'00123',PayId:'00345'};
+async function mockFetch(url,opts){
+ if(url==='https://api.ipify.org'||url==='https://checkip.amazonaws.com/'){
+  assert.equal(opts.headers,undefined);
+  return new Response(ipResponses.shift());
+ }
+ calls.push({url,opts});
+ if(url.endsWith('/oauth2/token'))return Response.json({status:'DONE',result:{value:'temporary',lifeTime:86400000}});
+ return Response.json({status:'DONE',result:billReply});
+}
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(ss){if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook();}sql.exec('BEGIN');try{for(const s of ss)await s.run();sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}}};
 let user,training=false;class AccessError extends Error{constructor(m,s){super(m);this.status=s;}}
 const auth={AccessError,requireAccess:async()=>user,session:async()=>user,checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>e instanceof AccessError?Response.json({error:e.message},{status:e.status}):null};
@@ -10,7 +22,7 @@ class ScenarioDate extends Date {
  constructor(...args){super(...(args.length?args:scenarioClock?[scenarioClock]:[]));}
  static now(){return scenarioClock?Date.parse(scenarioClock):Date.now();}
 }
-const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{if(n==='cloudflare:workers')return {env:{}};const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},Response,Request,URL,URLSearchParams,AbortSignal,Date:ScenarioDate,Intl,Set,Map,Error,TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
+const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>{if(n==='cloudflare:workers')return {env:finEnv};const p=n.startsWith('@/')?path.resolve(root,n.slice(2)+'.ts'):n.startsWith('.')?path.resolve(path.dirname(file),n+'.ts'):'';if(p.replaceAll('\\','/').endsWith('/lib/storage.ts'))return {storage:()=>db};if(p.replaceAll('\\','/').endsWith('/lib/authorization.ts'))return auth;if(p.replaceAll('\\','/').endsWith('/lib/training-context.ts'))return {trainingContext:{getStore:()=>training?{}:undefined}};if(p.replaceAll('\\','/').endsWith('/lib/firmware-storage.ts'))return {firmwareBucket:()=>bucket,boundedBody:async(r,max)=>{const v=new Uint8Array(await r.arrayBuffer());if(v.length>max)throw new AccessError('large',413);return v}};if(p.replaceAll('\\','/').endsWith('/lib/firmware.ts'))return {sha256:async v=>require('node:crypto').createHash('sha256').update(new Uint8Array(v)).digest('hex')};if(p)return load(p);return require(n)},fetch:mockFetch,btoa,atob,Response,Request,URL,URLSearchParams,AbortSignal,Date:ScenarioDate,Intl,Set,Map,Error,TextDecoder,TextEncoder,Uint8Array,crypto:globalThis.crypto,structuredClone,console},{filename:file});return exports;}
 const api=load('app/api/treasury/route.ts'),files=load('app/api/treasury/files/route.ts'),domain=load('lib/treasury.ts');
 const person=(id,finance='write')=>({userId:id,name:id,isAdmin:false,permissions:{finance,treasuryWorkflowRoles:({manager:['manager'],treasurer:['treasury'],accountant:['accountant'],ceo:['ceo'],reader:['accountant']})[id]||[],supplyRoles:id==='clerk'?['finance']:[]}}),clerk=person('clerk'),manager=person('manager'),treasurer=person('treasurer'),accountant=person('accountant'),ceo=person('ceo'),reader=person('reader','read');
 const entity=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),'2026-10-01','2026-10-01');
@@ -680,6 +692,77 @@ await assert.rejects(premises.readPremises(accountant),/اموال‌دار/);
 await assert.rejects(premises.readPremises({...treasurer,permissions:manager.permissions}),/اموال‌دار/);
 user=treasurer;
 assert.equal((await download()).status,403);
+const fin=load('lib/finnotech.ts');
+const autoSub={utilityKind:'gas',locationId:par,autoDays:7,number:'00123'};
+await action('obligation_subscription',null,autoSub,400);
+const gasId=(await action('obligation_subscription',null,{...autoSub,inquiryKey:'۰۰۱۲۳'})).id;
+assert.equal(by(gasId).data.inquiryKey,'00123');
+await fin.runBillSchedule(await domain.treasuryRows());assert.equal(calls.length,0);
+Object.assign(finEnv,{FINNOTECH_CLIENT_ID:'example',FINNOTECH_CLIENT_SECRET:'hidden',FINNOTECH_NID:'0123456789',FINNOTECH_UNIT:'IRR',FINNOTECH_ENV:'production'});
+user=accountant;await action('bill_test',null,{},403);user=treasurer;
+assert.equal((await action('bill_test')).verified,true);
+assert.equal(calls[0].opts.headers.Authorization,'Basic '+btoa('example:hidden'));
+assert.equal(JSON.parse(calls[0].opts.body).scopes,'billing:cc-inquiry:get');
+await fin.runBillSchedule(await domain.treasuryRows());
+await fin.runBillSchedule(await domain.treasuryRows());
+assert.equal(calls.length,2);
+await action('bill_inquiry',gasId,{subscriptionId:gasId},409);
+assert.match(calls[1].url,/type=Gas&parameter=00123/);
+const pollView=(await get()).obligations;
+assert.ok(!JSON.stringify(pollView).includes('hidden'));
+assert.equal(pollView.pending[gasId].paymentId,'00345');
+const gasBill={subscriptionId:gasId,amount:'50000',statementId:'00123',paymentId:'00345',from:'2026-03-01',to:'2026-03-31'};
+await action('obligation_bill',null,gasBill);
+assert.equal((await get()).obligations.pending[gasId],undefined);
+const nextGas={...gasBill,from:'2026-04-01',to:'2026-04-30'};
+await action('obligation_bill',null,nextGas,409);
+await action('obligation_bill',null,{...nextGas,paymentId:'00346'});
+assert.throws(()=>fin.normalizeBill({Amount:null}));
+assert.equal(fin.normalizeBill({Amount:'0'}).amount,'0');
+const runGas=async()=>{
+ sql.prepare("UPDATE flow_entities SET created='2000-01-01' WHERE type='finnotech_poll'").run();
+ await action('bill_inquiry',gasId,{subscriptionId:gasId,detail:true});
+ return (await get()).obligations.polls[gasId][0];
+};
+billReply={Amount:'0'};assert.equal((await runGas()).amount,'0');
+billReply={};assert.ok((await runGas()).error);
+assert.ok(calls.at(-1).url.includes('/detailBillingInquiry'));
+finEnv.FINNOTECH_ENV='sandbox';
+billReply={Amount:98000,BillId:'00123',PayId:'00678'};
+assert.equal((await runGas()).amount,'98000');
+assert.equal((await get()).obligations.pending[gasId],undefined);
+finEnv.FINNOTECH_ENV='production';
+auth.requireAdmin=async()=>{if(!user.isAdmin)throw new AccessError('admin',403);return user;};
+const settings=load('app/api/admin/finnotech/route.ts');
+const adminRequest=(method,values)=>settings[method](new Request('https://test.local/api/admin/finnotech',{method,headers:{origin:'https://test.local'},body:values&&JSON.stringify(values)}));
+assert.equal((await adminRequest('GET')).status,403);
+user={isAdmin:true,rolePreview:true};
+assert.equal((await adminRequest('PUT',{})).status,403);
+user={isAdmin:true};
+const checkIp=async(...values)=>{
+ ipResponses=values;
+ const response=await settings.POST(new Request('https://test.local/api/admin/finnotech?registration=1',{method:'POST',headers:{origin:'https://test.local'}}));
+ return response.json();
+};
+assert.deepEqual(await checkIp('8.8.8.8','8.8.8.8'),{ips:['8.8.8.8'],checks:2});
+assert.equal((await checkIp('8.8.8.8','1.1.1.1')).ips.length,2);
+assert.equal((await checkIp('10.0.0.2','<html>')).checks,0);
+Object.assign(finEnv,{BUCKET:bucket,LLM_CONFIG_ENCRYPTION_KEY:btoa('x'.repeat(32))});
+const adminFields={version:'host',mode:'sandbox',unit:'TOMAN',clientId:'testing',secret:'private-key',nid:'۰۱۲۳۴۵۶۷۸۹'};
+const savedSettings=await (await adminRequest('PUT',adminFields)).json();
+assert.equal(savedSettings.hasSecret,true);
+assert.ok(!new TextDecoder().decode(objects.get('private-settings/finnotech.v1')).includes('private-key'));
+assert.doesNotMatch(JSON.stringify(await (await adminRequest('GET')).json()),/private-key|0123456789/);
+assert.equal((await adminRequest('PUT',{...savedSettings,mode:'production'})).status,400);
+assert.equal((await adminRequest('PUT',savedSettings)).status,200);
+assert.equal((await (await adminRequest('POST')).json()).verified,true);
+assert.equal(calls.at(-1).opts.headers.Authorization,'Basic '+btoa('testing:private-key'));
+assert.ok(calls.at(-1).url.startsWith('https://sandboxapi.finnotech.ir/'));
+assert.equal((await runAdminRead()).FINNOTECH_NID,'0123456789');
+async function runAdminRead(){return load('lib/finnotech-config.ts').readFin();}
+objects.delete('private-settings/finnotech.v1');
+user=treasurer;
+console.log('PASS Finnotech access, scheduler, token, IDs, periods, zero and failure.');
 const sharedSubscription={utilityKind:'electricity',locationId:par};
 await action('obligation_subscription',null,{...sharedSubscription,locationId:'unknown'},400);
 const sharedId=(await action('obligation_subscription',null,sharedSubscription)).id;
@@ -730,7 +813,7 @@ assert.equal(by(unitRent).data.location,'دفتر جدید');
 assert.equal(by(unitRent).data.reference,'');
 const financePlaces=(await premises.premisesWorkspace(manager)).rows;
 assert.deepEqual(Array.from(financePlaces.find(r=>r.id===unit).links,l=>l.type).sort(),['treasury_rent','treasury_subscription']);
-assert.equal(financePlaces.find(r=>r.id===par).links.length,1);
+assert.equal(financePlaces.find(r=>r.id===par).links.length,2);
 await action('obligation_rent',null,{...unitRental,reference:'ANOTHER-NUMBER'},409);
 await action('obligation_rent',unitRent,unitRental);
 const nextRent=(await action('obligation_rent',null,{...unitRental,from:'2026-12-26',to:'2027-01-25',due:'2026-12-28',deposit:'0'})).id;

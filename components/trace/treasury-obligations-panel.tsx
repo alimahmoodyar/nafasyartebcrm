@@ -45,6 +45,21 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const rentPlaces=Object.fromEntries(records.filter((r:any)=>r.type==='treasury_rent'&&r.data.propertyId)
   .map((r:any)=>[String(r.data.propertyId),String(r.data.location||r.data.title)])) as Record<string,string>;
  const record=records.find((r:any)=>r.id===selected);
+ const {fin,polls={},pending={}}=workspace.obligations;
+ const history=polls[selected]||[],draft=pending[selected];
+ async function inquire(test=false,detail=false){
+  setWorking(true);setSaved('');setError('');
+  try{
+   const res=await dailyFormFetch('/api/treasury',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(test?{mode:'bill_test'}:{mode:'bill_inquiry',subscriptionId:record.id,revision:record.revision,detail})});
+   const result=await res.json() as any;
+   if(!res.ok)throw Error(result.error||'استعلام انجام نشد.');
+   if(test){
+    if(!result.verified)throw Error('دریافت توکن ممکن نشد. اطلاعات اتصال و مجوز استعلام را بررسی کنید.');
+    setSaved('توکن استعلام فینوتک با موفقیت دریافت شد.');
+   }else{await refresh();window.dispatchEvent(new Event('nafasyar-tasks-changed'));}
+  }catch(err){setError((err as Error).message);}finally{setWorking(false);}
+ }
  useEffect(()=>{
   const r=records.find((r:any)=>r.id===targetId);
   if(!r)return;
@@ -74,7 +89,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
    party,destination,destinationHolder,reference,notice,deposit,notes:rentNote||history?.findLast((entry:any)=>entry.mode==='obligation_rent')?.notes||'',
    ...rentRenewalDates(previous.data),amount:''});
  };
- const change=(key:string,value:any)=>setForm((f:any)=>({...f,[key]:value}));
+ const change=(key:string,value:any)=>setForm((f:any)=>({...f,...(key==='utilityKind'?{inquiryKey:'',operator:'',autoDays:0}:{}),[key]:value}));
  async function save(){
   setWorking(true);setError('');
   try{
@@ -199,13 +214,17 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
   </>}
   {['bills','rents'].includes(section)&&<>
    {canWrite&&section==='bills'&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-    {premises.length>0&&button('obligation_subscription')}{eligibleSubscriptions.length>0&&button('obligation_bill')}
+    {fin&&<div style={{width:'100%'}} role="status">فینوتک · {!fin.ready?'تنظیمات اتصال سرور تکمیل نشده':fin.sandbox?'آزمایشی · ثبت مالی غیرفعال است':'تنظیمات وارد شده'}
+     {fin.ready&&<button type="button" className="btn" disabled={working} onClick={()=>void inquire(true)}>آزمون دریافت توکن</button>}</div>}
+   {premises.length>0&&button('obligation_subscription')}{eligibleSubscriptions.length>0&&button('obligation_bill')}
    </div>}
    {section==='bills'&&premises.length>0&&!eligibleSubscriptions.length&&<p>برای ثبت قبض، اشتراک را به یکی از محل‌های فعال وصل کنید.</p>}
    {section==='bills'&&!premises.length&&<p>اموال‌دار می‌تواند محل مصرف را در شناسنامهٔ محل‌ها ثبت کند.</p>}
    {section==='rents'&&!invalidRentRange&&!visibleRecords.length&&<p>قرارداد اجاره‌ای با این شرایط پیدا نشد.</p>}
    <div className="grid">{visibleRecords.map((r:any)=>
-    <article key={r.id} className="card"><strong>{r.data.title}</strong><p>{r.data.party} · {r.type==='treasury_bill'?formatDate(r.data.from)+' تا '+formatDate(r.data.to):r.data.reference||r.data.number} · {states[r.data.state]}</p>
+    <article key={r.id} className="card"><strong>{r.data.title}</strong>
+     {pending[r.id]&&<p>نیازمند بررسی · {Number(pending[r.id].amount).toLocaleString('fa-IR')} ریال</p>}
+     {polls[r.id]?.[0]?.error&&<p className="error">استعلام ناموفق</p>}<p>{r.data.party} · {r.type==='treasury_bill'?formatDate(r.data.from)+' تا '+formatDate(r.data.to):r.data.reference||r.data.number} · {states[r.data.state]}</p>
      <button type="button" className="btn" aria-expanded={r.id===selected} onClick={()=>setSelected(r.id)}>مشاهدهٔ پرونده</button></article>)}</div>
    {record&&(section!=='rents'||visibleRecords.includes(record))&&<section className="card" aria-label="جزئیات پرونده">
     <h4>{record.data.title}</h4>
@@ -214,6 +233,16 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     {record.type==='treasury_rent'&&record.data.reference&&<p>شماره قرارداد {record.data.reference}</p>}
     {record.type==='treasury_rent'&&<p>حساب مقصد {record.data.destination}{record.data.destinationHolder&&' · '+record.data.destinationHolder} <button type="button" className="btn" onClick={()=>void copyRent(record.data.destination)}>کپی حساب یا شبا</button> <button type="button" className="btn" onClick={()=>void copyRent(record.data.amount)}>کپی اجاره ماهانه</button><small role="status">{copyStatus}</small></p>}
     {record.type==='treasury_bill'&&record.data.paymentId&&<p>شناسه پرداخت {record.data.paymentId}</p>}
+    {section==='bills'&&canWrite&&eligibleSubscriptions.includes(record)&&record.data.inquiryKey&&<>
+     <p>{record.data.autoDays?'استعلام هر '+record.data.autoDays+' روز':'استعلام دستی'} · {record.data.inquiryKey}</p>
+     <button type="button" className="btn" disabled={!fin?.ready||working} onClick={()=>void inquire()}>استعلام الآن</button>
+     {['gas','electricity','water'].includes(record.data.utilityKind)&&<button type="button" className="btn" disabled={!fin?.ready||working} onClick={()=>void inquire(false,true)}>استعلام با جزئیات</button>}
+     {history.slice(0,1).map((p:any)=><p role="status" key={p.trackId}>{new Date(p.at).toLocaleString('fa-IR')} · {p.error||(!p.amount?'نتیجه دریافت نشده':p.amount==='0'?'بدون بدهی':Number(p.amount).toLocaleString('fa-IR')+' ریال')} {p.info}</p>)}
+     {draft&&<div><p>آخرین بدهی استعلام‌شده · {Number(draft.amount).toLocaleString('fa-IR')} ریال · شناسه پرداخت {draft.paymentId}</p>
+      <p>دوره و سررسید را بررسی کنید. {draft.review&&'بدهی قبلی و پرداخت‌های اخیر را از هزینه دوره جدا کنید.'}</p>
+      <button type="button" className="btn primary" disabled={working} onClick={()=>begin('obligation_bill',undefined,{subscriptionId:selected,statementId:draft.statementId,paymentId:draft.paymentId,amount:draft.amount,reference:'فینوتک '+draft.trackId})}>تکمیل و ثبت قبض دوره</button></div>}
+     {!!history.length&&<details><summary>سوابق استعلام</summary>{history.map((p:any)=><p key={p.trackId}>{new Date(p.at).toLocaleString('fa-IR')} · {p.error||(p.amount?Number(p.amount).toLocaleString('fa-IR')+' ریال':'نامشخص')} · {p.statementId} {p.paymentId} · پیگیری {p.trackId}</p>)}</details>}
+    </>}
     {canWrite&&record.type==='treasury_subscription'&&button('obligation_subscription',record)}
     {canWrite&&record.type==='treasury_property'&&button('obligation_property',record)}
     {canWrite&&record.data.state==='draft'&&<>
@@ -284,7 +313,16 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       {select('utilityKind','نوع قبض',utilityKinds)}
       {select('locationId','محل مصرف',Object.fromEntries(premises.map((site:any)=>[site.id,site.data.location||site.data.title])))}
       {chosenSite&&<p role="status">{billSubscriptionTitle(form.utilityKind,chosenSite.data.caption||chosenSite.data.title)}</p>}
-      {input('number','شماره اشتراک (اختیاری)',false)}
+      {['water','gas','electricity','phone','mobile'].includes(form.utilityKind)&&<fieldset>
+       <legend>استعلام فینوتک</legend>
+       <label className="field">{['phone','mobile'].includes(form.utilityKind)?'شماره تلفن با پیش‌شماره':'شناسه استعلام قبض'}
+        <input inputMode="numeric" dir="ltr" maxLength={32} required={!!Number(form.autoDays)} value={form.inquiryKey||''} onChange={ev=>change('inquiryKey',latinDigits(ev.target.value))} placeholder="اختیاری برای ثبت دستی"/></label>
+       {form.utilityKind==='mobile'&&form.inquiryKey&&select('operator','اپراتور',{MCI:'همراه اول',MTN:'ایرانسل',RIGHTEL:'رایتل'})}
+       <label className="field">زمان‌بندی<select value={form.autoDays||0} onChange={ev=>change('autoDays',Number(ev.target.value))}>
+        <option value="0">فقط دستی</option>{[1,3,7,14,30].map(n=><option key={n} value={n}>هر {n} روز</option>)}</select></label>
+       <small>استعلام دوره‌ای به تنظیمات سرور و زمان‌بند نیاز دارد و ممکن است هزینه داشته باشد.</small>
+      </fieldset>}
+      <details><summary>اطلاعات تکمیلی اشتراک</summary>{input('number','شماره اشتراک (اختیاری)',false)}</details>
       <details><summary>تنظیمات درخواست پرداخت</summary>{input('destination','شبا یا مرجع پرداخت',false)}</details>
      </>}
      {mode==='obligation_bill'&&<>

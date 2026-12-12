@@ -1,3 +1,4 @@
+import {pollHistory,pendingBill} from './finnotech';
 import {syncPurchaseTreasury,purchaseGate} from './purchase-treasury';
 import {storedAccessPermissions} from './permissions';
 import {financialWorkflowRole, type FinancialWorkflowRole} from './financial-workflow-roles';
@@ -24,6 +25,12 @@ export async function syncTreasuryTasks(date=new Date()){
   else if(!['open','blocked'].includes(old.state)||old.due!==deadline||old.supervisor!==(roles.manager[0]||'@admin')||rentAmount&&old.data!==JSON.stringify(data))statements.push(db.prepare("UPDATE duty_runs SET state='open',due=?,data=?,supervisor=?,revision=revision+1,updated=? WHERE id=?").bind(deadline,JSON.stringify(data),roles.manager[0]||'@admin',now,id));
   if(reminderDay<=today){for(const recipient of new Set([assignee,...(due<today&&!bankDay?roles.manager:[])]))statements.push(db.prepare('INSERT OR IGNORE INTO duty_notices(id,task_id,recipient,phase,message,created) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,recipient,'treasury:'+today,(due<today?'معوق: ':due===today?'موعد اقدام: ':'یادآوری سررسید: ')+data.title,now));}
  }};
+ const polls=await pollHistory(rows);
+ for(const r of rows.filter(r=>r.type==='treasury_subscription')){
+  const history=polls[r.id],last=history?.[0],pending=pendingBill(r,history,rows);
+  if(last?.error&&last.environment==='production')job(r,'poll-error','treasury','بررسی خطای استعلام قبض',today);
+  if(pending)job(r,'bill-'+pending.statementId+'-'+pending.paymentId+'-'+pending.amount,'treasury','بررسی قبض '+Number(pending.amount).toLocaleString('fa-IR')+' ریال',today);
+ }
  const confirmedRent=rows.filter(r=>r.type==='treasury_request'&&r.data.bankConfirmedPayments?.length);
  const unpostedRent=(confirmedRent.length||rows.some(r=>r.type==='treasury_rent'&&r.data.refundCut))?(await obligationStatuses(db)).filter(status=>status.kind==='obligation_payment'&&
   (!status.journalId||status.eventState!=='posted')):[];

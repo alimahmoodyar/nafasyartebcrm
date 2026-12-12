@@ -3,7 +3,7 @@ import {solarMonthDays,solarParts,solarToIso} from './persian-date';
 
 export const obligationTypes=['treasury_subscription','treasury_property','treasury_bill','treasury_rent'];
 export const obligationCenters={office:'اداری',production:'تولید',warehouse:'انبار'} as const;
-export const utilityKinds={electricity:'برق',water:'آب',gas:'گاز',phone:'تلفن',internet:'اینترنت',other:'سایر قبوض'} as const;
+export const utilityKinds={electricity:'برق',water:'آب',gas:'گاز',phone:'تلفن ثابت',mobile:'تلفن همراه',internet:'اینترنت',other:'سایر قبوض'} as const;
 export function rentMatchesFilters(rental:{propertyId:string;state:string;from:string;to:string},filters:{propertyId:string;state:string;from:string;to:string}){
  return (!filters.propertyId||rental.propertyId===filters.propertyId)&&(!filters.state||rental.state===filters.state)&&
   (!filters.from||rental.to>=filters.from)&&(!filters.to||rental.from<=filters.to);

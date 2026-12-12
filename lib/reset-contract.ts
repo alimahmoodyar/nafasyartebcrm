@@ -1,3 +1,4 @@
+// finnotech_poll uses operational flow_entities with existing freeze, backup and reset. Encrypted provider settings stay in private-settings like the SMS panel.
 // Daily system work uses operational day/account summaries in flow_entities. Both reset scopes, existing backups and the generic maintenance freeze cover them.
 // SMS attempt reports and repair follow-up send claims are operational flow_entities JSON; existing reset backup, deletion and maintenance freeze apply.
 // Opening-inventory asset_declaration, review history and asset-declarations duty_runs are operational in both reset scopes; declaration_photo is existing asset_file/BUCKET. Generic 0016 freeze, file manifest and full backups apply. Automatically provisioned app_members/password_accounts retain existing account-reset semantics (operations/full reset preserve accounts); no new reset authority or tables.

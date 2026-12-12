@@ -130,7 +130,13 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.utilityKind===b.utilityKind&&
    (number?identity(r.data.number||'')===identity(number):premisesId(r.data.locationId||'')===registeredId&&!r.data.number)))
    fail('این اشتراک قبلاً ثبت شده است.',409);
-  const subscription={number,utilityKind:b.utilityKind,createdBy,state:old&&b.state==='inactive'?'inactive':'active'};
+  const inquiryKey=identity(blank(b.inquiryKey,40)),autoDays=Number(b.autoDays||0);
+  if(![0,1,3,7,14,30].includes(autoDays)||autoDays&&!inquiryKey)fail('شناسه استعلام و فاصله بررسی را مشخص کنید.');
+  if(inquiryKey&&(!site||!['electricity','water','gas','phone','mobile'].includes(b.utilityKind)||!/^\d{1,32}$/.test(inquiryKey)))fail('شناسه عددی استعلام و محل معتبر لازم است.');
+  const operator=inquiryKey&&b.utilityKind==='mobile'?b.operator:'';
+  if(inquiryKey&&b.utilityKind==='mobile'&&!['MTN','MCI','RIGHTEL'].includes(operator))fail('اپراتور را انتخاب کنید.');
+  if(inquiryKey&&rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.utilityKind===b.utilityKind&&r.data.inquiryKey===inquiryKey))fail('این شناسه استعلام قبلاً ثبت شده است.',409);
+  const subscription={inquiryKey,operator,autoDays,number,utilityKind:b.utilityKind,createdBy,state:old&&b.state==='inactive'?'inactive':'active'};
   if(site){
    remember(site);
    return {type,d:{...subscription,title:billSubscriptionTitle(b.utilityKind,site.data.caption||site.data.title),locationId:site.id,
@@ -153,7 +159,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
    remember(site);
   }
   if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.subscriptionId===subscription.id&&
-   (statementId&&r.data.statementId&&identity(r.data.statementId)===identity(statementId)||paymentId&&r.data.paymentId&&identity(r.data.paymentId)===identity(paymentId)||
+   (paymentId&&r.data.paymentId&&identity(r.data.paymentId)===identity(paymentId)&&(!statementId||!r.data.statementId||identity(r.data.statementId)===identity(statementId))||
     r.data.from<=to&&from<=r.data.to)))fail('قبض همین شناسه، پرداخت یا دوره قبلاً ثبت شده است.',409);
   const snapshot=sameSubscription?old.data:subscription.data;
   const {party,partyId,center,location,locationId,usage,usageLabel,destination,utilityKind,number}=snapshot;

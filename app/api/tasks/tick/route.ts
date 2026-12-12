@@ -1,6 +1,7 @@
 import {syncPurchaseOrderClosures} from '@/lib/purchase-order-closures';
 import {syncInventoryCounts} from '@/lib/inventory-counts';
 import {syncReminders} from '@/lib/reminders';
+import {runBillSchedule} from '@/lib/finnotech';
 import {syncTreasuryTasks} from '@/lib/treasury-tasks';
 import {syncPurchaseInvoiceTasks} from '@/lib/purchase-invoice-tasks';
 import {syncAssetWorkflowTasks} from '@/lib/asset-workflow-tasks';
@@ -39,6 +40,7 @@ export async function POST(request:Request){try{
  const last:any=await storage().prepare("SELECT updated FROM flow_entities WHERE id='duty_scheduler'").first();if(source!=='background'&&last&&Date.now()-Date.parse(last.updated)<60000)return Response.json({skipped:true,at:last.updated},{headers:{'Cache-Control':'no-store'}});
  await scanSmsCredit();
  if(source==='background'){
+  await treasuryRows().then(runBillSchedule).catch(()=>console.warn('Bill inquiry failed.'));
   await closeSmsAccounting().catch(()=>{});
   await scanTreasuryLoanCosts().catch(()=>console.warn('Treasury loan cost scan failed.'));
   await scanObligationAccruals(treasuryRows).catch(()=>console.warn('Treasury obligation accrual scan failed.'));
