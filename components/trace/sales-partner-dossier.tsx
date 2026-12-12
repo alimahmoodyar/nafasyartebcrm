@@ -1,7 +1,7 @@
 'use client';
 import {useState,type ReactNode} from 'react';
 export type AgencySections={identity:ReactNode;contract:ReactNode;guarantees:ReactNode;credit:ReactNode;sales:ReactNode;payments:ReactNode};
-const agencyTabs={identity:'شناسنامه و حساب ورود',contract:'قرارداد نمایندگی',guarantees:'ضمانت‌ها',credit:'اعتبار خرید',sales:'فروش و مرجوعی',payments:'حساب و پرداخت‌ها',contacts:'تماس و پیگیری',history:'سابقه پرونده'};
+const agencyTabs={identity:'شناسنامه و حساب ورود',contract:'قرارداد نمایندگی',guarantees:'ضمانت‌ها',credit:'اعتبار خرید',sales:'فروش و مرجوعی',payments:'شناسنامه مالی',contacts:'تماس و پیگیری',history:'سابقه پرونده'};
 import {PhoneCall,MessagesSquare,Settings2,FileText} from 'lucide-react';
 import {formatDate} from '@/lib/persian-date';
 import {partnerKinds} from '@/lib/sales-network-contract';

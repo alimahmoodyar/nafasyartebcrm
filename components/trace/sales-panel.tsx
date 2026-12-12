@@ -42,7 +42,7 @@ import {SalesRewards} from './sales-rewards';
 import {usesAssignedSalesAccounts} from '@/lib/sales-contract';
 import {RepresentativeResources,SalesResources} from './sales-resources';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
-import {SalesCutover} from './sales-cutover';
+import {SalesCutover,BuyerFinancialProfile} from './sales-cutover';
 import {SolarDate} from './solar-date';
 import {formatDate,localDay} from '@/lib/persian-date';
 import {salesActions,salesStates,salesMilestones,salesRequestChannels,salesProxyModes,salesPipelineStages,salesCheckPosition,rial,total} from '@/lib/sales-contract';
@@ -403,7 +403,8 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  const due=unpaidInstallment(invoice);
  const dueTerm=due?Math.max(1,Math.round((Date.parse(due.due)-Date.parse(due.dispatchDay||invoice.data.day))/86400000)||1):1;
  const dueElapsed=due?Math.max(0,Math.min(dueTerm,dueTerm-due.days)):0;
- const financeSummary=o.data.deliveryOnly?'انتقال مانده ارسال':invoice
+ const batches=(representativeAccount||acs.find((a:any)=>a.agentId===o.data.agentId))?.invoices.filter((i:any)=>o.data.invoiceIds?.includes(i.id))||[];
+ const financeSummary=o.data.invoiceOnDispatch?<span>مانده ارسال {n(o.data.lines[0].quantity-o.data.invoicedQuantity)} دستگاه · مانده فاکتورها {money(batches.reduce((v:bigint,i:any)=>v+rial(i.remaining),BigInt(0)))}</span>:o.data.deliveryOnly?'انتقال مانده ارسال':invoice
   ?rial(invoice.remaining)>BigInt(0)?<><span>ماندهٔ فاکتور {money(invoice.remaining)}</span>{due&&<span className="sales-reward-progress representative-order-due" data-overdue={due.days<0}>
    <small>سررسید {date(due.due)} · {dueLabel(due)}</small>
    <progress max={dueTerm} value={dueElapsed} aria-label="مهلت پرداخت قسط" aria-valuetext={dueLabel(due)}/>
@@ -419,9 +420,10 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
    {progress&&<> · {n(progress.daysSinceRequest)} روز از ثبت درخواست</>}
    {progress?.late&&<> · موعد تحویل گذشته است</>}
   </p>
-  {o.data.deliveryOnly?<p>مانده ارسال از سیستم قبلی · شرایط تسویه {o.data.notes}</p>:<p>تاریخ ثبت {date(o.created)} · جمع خرید {money(o.data.amount)} · تخفیف {money(o.data.discount)}</p>}
-  <p>مهلت توافق‌شدهٔ پرداخت {n(o.data.termDays)} روز{o.data.dispatchPaymentDays!==undefined&&' از خروج هر محموله'}</p>
-  <p>تاریخ اعلام‌شده برای تحویل {o.data.promisedDay?date(o.data.promisedDay):'هنوز اعلام نشده'}</p>{staff&&!o.data.productionTerms&&!orderStopped&&o.data.deliveryMode!=='consignment'&&<WordProformaPreview key={o.id+':'+o.revision} orderId={o.id}/>}
+  {o.data.invoiceOnDispatch?<><p>تعهد انتقالی · قیمت توافقی هر دستگاه {money(o.data.lines[0].unitPrice)} · ارسال‌شده {n(o.data.invoicedQuantity)} از {n(o.data.lines[0].quantity)} · {o.data.notes}</p>
+  {batches.map((i:any)=><p key={i.id}>فاکتور {i.data.reference} · {date(i.data.day)} · {money(i.data.amount)} · مانده {money(i.remaining)} · سررسید {date(i.installments[0].due)}</p>)}</>:o.data.deliveryOnly?<p>مانده ارسال از سیستم قبلی · شرایط تسویه {o.data.notes}</p>:<p>تاریخ ثبت {date(o.created)} · جمع خرید {money(o.data.amount)} · تخفیف {money(o.data.discount)}</p>}
+  <p>مهلت توافق‌شدهٔ پرداخت {n(o.data.termDays)} روز{(o.data.invoiceOnDispatch||o.data.dispatchPaymentDays!==undefined)&&' از خروج هر محموله'}</p>
+  <p>تاریخ اعلام‌شده برای تحویل {o.data.promisedDay?date(o.data.promisedDay):'هنوز اعلام نشده'}</p>{staff&&!o.data.invoiceOnDispatch&&!o.data.productionTerms&&!orderStopped&&o.data.deliveryMode!=='consignment'&&<WordProformaPreview key={o.id+':'+o.revision} orderId={o.id}/>}
   {invoice?.data.dispatchPaymentDays!==undefined&&<div className="sales-table">
    <table><caption>سررسید پرداخت به تفکیک ارسال</caption>
     <thead><tr><th>خروج کالا</th><th>سررسید</th><th>مبلغ</th><th>مانده</th></tr></thead>
@@ -451,6 +453,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  {s.transport.waybillFileId&&<a className="btn" href={'/api/transport/files?mission='+encodeURIComponent(s.transport.id)+'&id='+encodeURIComponent(s.transport.waybillFileId)}>بارنامه</a>}
  <button data-pair-open="sales-panel:3bf3db9e8c5a" type="button" className="btn" onClick={()=>onNavigate('transport',s.transport.id)}>جزئیات ارسال</button>
  </div>}{s.transport?.receipt&&<p>نتیجه دریافت: {s.transport.receipt.result==='complete'?'کامل':s.transport.receipt.result==='shortage'?'کسری':'آسیب‌دیدگی'} · {s.transport.receipt.byName||s.transport.receipt.by}{submission(s.transport.receipt.submission)}{s.transport.receipt.fileId&&<a className="link" href={'/api/transport/files?mission='+encodeURIComponent(s.transport.id)+'&id='+encodeURIComponent(s.transport.receipt.fileId)}> · مستند دریافت</a>}</p>}</div>)}{representativeDashboard&&<div className="representative-order-links">
+ {batches.filter((i:any)=>ds.some((x:any)=>x.invoiceId===i.id&&x.state==='delivered')).map((i:any)=><span key={i.id}>{action('return_request','مرجوعی فاکتور '+i.data.reference,{agentId:o.data.agentId,invoiceId:i.id})}</span>)}
  {o.data.invoiceId&&ds.some((shipment:any)=>shipment.state==='delivered'||shipment.transport?.receivedDeviceIds?.length)&&action('return_request','درخواست مرجوعی',{agentId:o.data.agentId,invoiceId:o.data.invoiceId})}
  {linkedReturns.map(row=><button data-pair-open="sales-panel:52dfe13ecbbf" data-pair-item={JSON.stringify([row.id])} key={row.id} type="button" className="btn" onClick={()=>onNavigate('sales-returns',row.id)}>مرجوعی {row.serial} · {row.status}</button>)}
  {returnsUnavailable&&<small role="status">مرجوعی‌های مرتبط فعلاً در دسترس نیستند.</small>}
@@ -530,7 +533,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
     {!orders.length&&<p>سفارشی ثبت نشده است.</p>}<button className="btn" onClick={()=>openBuyerOrders(a.id)}>پیگیری سفارش‌ها</button>
     {(staff||rep)&&action('return_request','درخواست مرجوعی',{agentId:a.id})}{agencyReturns.map((row:any)=><button key={row.id} className="btn" onClick={()=>onNavigate('sales-returns',row.id)}>مرجوعی · {date(row.created)}</button>)}{!agencyReturns.length&&<p>مرجوعی ثبت نشده است.</p>}
     {staff&&<details><summary>پاداش فصلی و سالانه</summary><SalesRewards buyerId={a.id}/></details>}</section>,
-   payments:<div className="tools">{(rep||staff||finance)&&action('payment','اعلام پرداخت یا چک',{agentId:a.id})}<button type="button" className="btn" onClick={()=>onNavigate('sales','account:'+a.id)}>حساب و وضعیت چک‌ها</button></div>
+   payments:<><BuyerFinancialProfile account={account} orders={orders} today={data.today} productName={productName} record={data.cutovers?.find((x:any)=>x.data.agentId===a.id)?.data}/><div className="tools">{(rep||staff||finance)&&action('payment','اعلام پرداخت یا چک',{agentId:a.id})}<button type="button" className="btn" onClick={()=>onNavigate('sales','account:'+a.id)}>حساب و وضعیت چک‌ها</button></div></>
   };
  }
  return <ProgramWorkspace programId="sales" direct={!!targetId} title="فروش" status={<>{roleBankTest&&<p className="notice">واریز آزمایشی · دادهٔ جداگانه از حساب شرکت</p>}{error&&!draft&&<p className="notice error" role="alert">{error}</p>}{!data.warehouseOnly&&(staff||finance)&&!writableAgents.length&&<p className="notice" role="status">نقش فروش شما فعال است؛ برای ثبت فروش، مدیر فروش باید از مسیر «فروش ← تنظیمات فروش ← تخصیص خریدار به کارشناس» خریدار موجود را به شما تخصیص دهد. مجوز مشاهده گزارش به‌تنهایی اختیار ثبت در پرونده همکاران را نمی‌دهد.</p>}</>}><section className={representativeDashboard?'panel sales-portal representative-dashboard':'panel sales-portal'} dir="rtl">{representativeDashboard&&rep?<div className="rep-home-header"><div><span>{data.agents[0]?.data.name}</span><h2>{data.agents[0]?.data.kind==='reseller'?'پنل عامل فروش':'پنل نماینده فروش'}</h2></div><RepresentativeIdentityPanel key={salesApi+':'+data.agents[0]?.id} kind="sales" agentId={data.agents[0]?.id||''}/></div>:<div className="panelhead"><h2>{representativeDashboard?'پنل نماینده فروش':openOrderList?'پیگیری سفارش‌ها':view==='orders'?'سفارش‌ها':representativeEntry?.view==='account'?'حساب و اعتبار نماینده':representativeEntry?.view==='returns'?'مرجوعی دستگاه':rep?'پرتال نماینده فروش':'فروش و نمایندگان'}</h2></div>}<div className="inside">

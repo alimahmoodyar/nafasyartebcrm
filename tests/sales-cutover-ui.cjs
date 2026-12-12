@@ -18,7 +18,7 @@ const click=label=>render().find(n=>n.type==='button'&&text(n)===label).props.on
 const change=(key,value)=>{const label=render().find(n=>n.type==='label'&&text(n).startsWith(key));assert.ok(label,key);nodes(label).find(n=>['input','select','textarea'].includes(n.type)).props.onChange({target:{value}})};
 const fields=render().filter(n=>n.type==='label').map(text).join(' ');
 assert.doesNotMatch(fields,/شماره سفارش|شماره فاکتور|تخفیف|ماه خرید|برگشتی|بانک صادرکننده/);
-change('محصول و مدل','p');change('تعداد تحویل‌نشده','۴');change('شرایط تسویه','60 days');
+change('محصول و مدل','p');change('تعداد تحویل‌نشده','۴');change('قیمت نهایی','۵۰۰');change('مهلت از ارسال','۶۰');
 change('مانده (ریال)','۵٬۰۰۰');
 change('مدل، تعداد خالص','SA5\t85\t25000');
 click('افزودن ردیف‌ها');click('ذخیره پیش‌نویس');
@@ -26,5 +26,12 @@ assert.equal(submitted.orders[0].quantity,4);assert.equal(submitted.balances[0].
 data.cutovers=[{revision:2,data:{...submitted,state:'buyer'}}];data.roles={agent:true};slots=[];
 click('تأیید و ارسال به مالی');assert.equal(submitted.decision,'agree');
 data.cutovers[0].data.state='finance';data.roles={finance:true};slots=[];
-assert.ok(render().find(n=>n.type==='button'&&text(n)==='تأیید مالی و انتقال قطعی').props.disabled);
+assert.ok(render().find(n=>n.type==='button'&&text(n)==='تأیید مانده و انتقال سوابق').props.disabled);
+assert.ok(!render().some(n=>n.props?.type==='checkbox'));
+change('مانده در سیستم قبلی','۵۰۰۰');
+click('تأیید مانده و انتقال سوابق');assert.equal(submitted.decision,'approve');
 console.log('PASS simplified sales entry, Excel, review and finance gate');
+
+const {BuyerFinancialProfile}=load('components/trace/sales-cutover.tsx');
+const profile=text(BuyerFinancialProfile({today:data.today,productName:()=>'SA5',record:{state:'approved',start:'2026-03-21',asOf:data.today,verifiedNet:'4800',purchases:[{amount:'25000'}]},account:{balance:'5800',invoices:[{data:{day:data.today,openingId:'old',amount:'5000'}},{data:{day:data.today,amount:'1000'}}],returns:[],payments:[]},orders:[{data:{state:'approved',invoiceOnDispatch:true,invoicedQuantity:2,lines:[{quantity:4,unitPrice:'500'}]}}]}));
+assert.ok(profile.includes('۲۶٬۰۰۰ ریال')&&profile.includes('۵٬۸۰۰ ریال')&&profile.includes('۲ دستگاه')&&profile.includes('۱٬۰۰۰ ریال'),profile);

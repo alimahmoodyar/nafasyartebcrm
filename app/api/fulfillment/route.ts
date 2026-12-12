@@ -1,3 +1,4 @@
+import {addPaymentDays} from '@/lib/sales-payment-terms';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {productionStageStatements} from '@/lib/production-payment-stage';
 import {customSource} from '@/lib/custom-production';
@@ -162,8 +163,11 @@ async function post(request:Request){try{
  put(sale.id,'sale',{...sale.data,shippingPackages:packages,packageOrderCode:order?.data.code||sale.data.salesOrderId||'',packageSender:sender,packageRecipient:recipient,packedAt:now,packedBy:u.userId},sale);
  }else if(mode==='dispatch'){
  const primary=await get(needed(b.saleId),'sale');if(primary.data.state!=='reserved'||primary.data.replacementReturnId&&!primary.data.replacementReady)fail('این حواله قبلاً خارج یا لغو شده است.',409);
+ let dispatchInvoice='';
  if(primary.data.salesOrderId){
   const order=await get(primary.data.salesOrderId,'sales_order');
+  if(order.data.deliveryOnly)fail('این تعهد قدیمی فاقد قیمت توافقی است. پیش از ارسال با حسابداری فروش تطبیق دهید.',409);
+  if(order.data.invoiceOnDispatch)dispatchInvoice='shipment:'+id;
   if(order.data.securedPolicy&&(order.data.state!=='approved'||!order.data.invoiceId))fail('ابتدا مالی فاکتور سفارش را صادر کند.',409);
   if(order.data.productionTerms){const source=await customSource(order.id),progress=customPaymentProgress(order,source.rows);if(!progress.stages.find(p=>p.stage==='dispatch')?.ready)fail('شرط مالی پیش از ارسال کامل نشده است؛ وصول بانکی تخصیص‌یافته به همین سفارش لازم است.',409);for(const r of source.rows.filter(r=>r.data.agentId===order.data.agentId))guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',r.id,r.revision);}
  }
@@ -192,12 +196,23 @@ async function post(request:Request){try{
  if(build.data.warehouseId){const w=(await warehouseDirectory()).find(w=>w.id===build.data.warehouseId&&w.data.active);if(!w||!warehouseMember(u,w,'inventory'))fail('خروج این محصول در مسئولیت انبار شما نیست.',403);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',w.id,w.revision);if(!sourceWarehouses.some(v=>v.id===w.id))sourceWarehouses.push({id:w.id,name:w.data.name});}
  entry(did,'finished',-1000);entry(did,'in_transit',1000);put(did,'build',{...build.data,state:'in_transit',saleId:sale.id,dispatchedAt:now,carrierId:carrier.id,recipient:sale.data.recipient},build);event(did,'خروج انبار ـ تحویل تدارکات',{notes:'مقصد: '+sale.data.recipient.name+' · تحویل‌گیرنده: '+carrier.name,recipient:sale.data.recipient.name,carrier:carrier.name});}
  if(!sale.data.replacementReturnId)shipped.push({productId:sale.data.productId,deviceIds:selected});
- put(sale.id,'sale',{...sale.data,originalDeviceIds:sale.data.deviceIds,dispatchBatchId:id,sourceWarehouses,deviceIds:selected,state:'in_transit',carrierId:carrier.id,carrierSubject:carrier.subject||'',carrierName:carrier.name,dispatchedBy:u.name,dispatchedActor:u.userId,dispatchedAt:now,reason,receiptReference:text(b.receiptReference||'',300)},sale);
+ put(sale.id,'sale',{...sale.data,...(dispatchInvoice&&!sale.data.replacementReturnId?{invoiceId:dispatchInvoice}:{}),originalDeviceIds:sale.data.deviceIds,dispatchBatchId:id,sourceWarehouses,deviceIds:selected,state:'in_transit',carrierId:carrier.id,carrierSubject:carrier.subject||'',carrierName:carrier.name,dispatchedBy:u.name,dispatchedActor:u.userId,dispatchedAt:now,reason,receiptReference:text(b.receiptReference||'',300)},sale);
  }
  if(primary.data.salesOrderId&&shipped.length){
   const order=await get(primary.data.salesOrderId,'sales_order');
   statements.push(...await productionStageStatements(db,id,order.id,'dispatch',now));
-  if(order.data.dispatchPaymentDays!==undefined){
+  if(dispatchInvoice){
+   const d=order.data,line=d.lines[0],quantity=shipped.reduce((sum,p)=>sum+p.deviceIds.length,0);
+   if(d.state!=='approved'||d.lines.length!==1||!line.unitPrice||BigInt(line.unitPrice)<=BigInt(0)||!Number.isInteger(d.termDays)||d.termDays<0||
+      shipped.some(p=>p.productId!==line.productId)||quantity+d.invoicedQuantity>line.quantity)fail('تعداد یا شرایط تعهد انتقالی معتبر نیست.',409);
+   const buyer=await get(d.agentId,'sales_agent'),day=tehranDay(new Date(now)),amount=String(BigInt(line.unitPrice)*BigInt(quantity));
+   const reference='MID-SH-'+id;
+   guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='sales_invoice' AND json_extract(data,'$.reference')=?)",reference);
+   put(dispatchInvoice,'sales_invoice',{agentId:d.agentId,orderId:order.id,reference,day,openingId:'',dispatchBatchId:id,province:buyer.data.province,
+    lines:[{...line,quantity,gross:amount,net:amount}],amount,discount:'0',terms:d.notes,termDays:d.termDays,
+    installments:[{id:'1',amount,due:addPaymentDays(day,d.termDays),dispatchDay:day,shipments:shipped}]});
+   put(order.id,'sales_order',{...d,invoicedQuantity:d.invoicedQuantity+quantity,invoiceIds:[...d.invoiceIds,dispatchInvoice]},order);
+  }else if(order.data.dispatchPaymentDays!==undefined){
    const invoice=await get(needed(order.data.invoiceId),'sales_invoice');
    if(invoice.data.orderId!==order.id)fail('فاکتور به سفارش ارسال مرتبط نیست.',409);
    const installments=dispatchInstallments(invoice.data,id,tehranDay(new Date(now)),shipped);

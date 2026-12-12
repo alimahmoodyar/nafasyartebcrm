@@ -1,6 +1,6 @@
 import {rial} from './sales-contract';
 
-type Order = {id:string;data:{agentId:string;state:string;invoiceId?:string;deliveryMode?:string;deliveryOnly?:boolean;lines:{productId:string;quantity:number}[]}};
+type Order = {id:string;data:{agentId:string;state:string;invoiceId?:string;invoiceIds?:string[];deliveryMode?:string;deliveryOnly?:boolean;lines:{productId:string;quantity:number}[]}};
 type Invoice = {id:string;data:{amount:string;day:string};remaining:string;installments:{remaining:string;due?:string;dispatchDay?:string;days:number}[]};
 type Shipment = {orderId:string;productId:string;state:string;count:number;deviceIds?:string[];transport?:{receivedDeviceIds?:string[]}|null};
 
@@ -20,7 +20,12 @@ export function representativeOrders(orders:Order[],accounts:{agentId:string;inv
  }
  const byId=new Map<string,ReturnType<typeof summarize>>();
  function summarize(o:Order){
-  const d=o.data,invoice=invoices.get(d.agentId)?.get(d.invoiceId||'');
+  const d=o.data,index=invoices.get(d.agentId);
+  const parts=(d.invoiceIds||[]).map(id=>index?.get(id)).filter((v):v is Invoice=>!!v);
+  const invoice=parts.length&&parts.length===d.invoiceIds?.length?{
+   ...parts[0],data:{...parts[0].data,amount:String(parts.reduce((v,p)=>v+rial(p.data.amount),BigInt(0)))},
+   remaining:String(parts.reduce((v,p)=>v+rial(p.remaining),BigInt(0))),installments:parts.flatMap(p=>p.installments)
+  }:index?.get(d.invoiceId||'');
   const stopped=['cancelled','rejected'].includes(d.state);
   const lines=d.lines.map(l=>({...l,delivered:Math.min(l.quantity,received.get(o.id)?.get(l.productId)||0)}));
   const quantity=lines.reduce((s,l)=>s+l.quantity,0),delivered=lines.reduce((s,l)=>s+l.delivered,0);

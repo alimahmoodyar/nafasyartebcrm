@@ -56,7 +56,7 @@ async function run(){
  reset('staff',true);
  const sections=Object.fromEntries(['identity','contract','guarantees','credit','sales','payments'].map(key=>[key,jsx('div',{children:'PANEL_'+key})]));
  const unified=()=>render('representative',false,{embedded:true,sections});
- for(const [label,content] of [['شناسنامه و حساب ورود','PANEL_identity'],['قرارداد نمایندگی','PANEL_contract'],['ضمانت‌ها','PANEL_guarantees'],['اعتبار خرید','PANEL_credit'],['فروش و مرجوعی','PANEL_sales'],['حساب و پرداخت‌ها','PANEL_payments'],['تماس و پیگیری','ثبت تماس یا بازدید'],['سابقه پرونده','ارتباط قبلی با نماینده']]){
+ for(const [label,content] of [['شناسنامه و حساب ورود','PANEL_identity'],['قرارداد نمایندگی','PANEL_contract'],['ضمانت‌ها','PANEL_guarantees'],['اعتبار خرید','PANEL_credit'],['فروش و مرجوعی','PANEL_sales'],['شناسنامه مالی','PANEL_payments'],['تماس و پیگیری','ثبت تماس یا بازدید'],['سابقه پرونده','ارتباط قبلی با نماینده']]){
   button(unified(),label).props.onClick();assert.ok(text(unified()).includes(content));assert.equal(button(unified(),label).props['aria-pressed'],true);
  }
  assert.equal(requests.filter(r=>r.method==='POST').length,0);

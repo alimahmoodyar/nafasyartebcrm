@@ -20,15 +20,16 @@ export async function cutoverOperation(ctx:{
   const value=(v:any)=>draft&&!v?'':money(v,true);
   const date=(v:any)=>draft&&!v?'':sday(v);
   const choice=(v:any,opts:string[])=>{if(!opts.includes(v)&&!(draft&&v===''))fail('نوع ردیف معتبر نیست.');return v as string};
-  const orders=list(b.orders).map(x=>({productId:text(x.productId),quantity:qty(x.quantity),terms:text(x.terms)}));
+  const orders=list(b.orders).map(x=>({productId:text(x.productId),quantity:qty(x.quantity),unitPrice:value(x.unitPrice),termDays:draft&&x.termDays==null?null:integer(x.termDays,0,3650),terms:stxt(x.terms||'',200)}));
   const purchases=list(b.purchases).map(x=>({productId:text(x.productId),quantity:qty(x.quantity),amount:value(x.amount)}));
   const balances=list(b.balances).map(x=>({kind:choice(x.kind,['debt','credit','check']),amount:value(x.amount),due:x.kind==='credit'&&!x.due?'':date(x.due)}));
   const guarantees=list(b.guarantees).map(x=>({kind:choice(x.kind,['bank','check','note']),reference:text(x.reference),amount:value(x.amount),until:date(x.until)}));
   if(!draft){
    if(!orders.length&&!balances.length&&!purchases.length&&!guarantees.length)fail('حداقل یک ردیف ثبت کنید.');
+   for(const x of orders)money(String(BigInt(x.quantity!)*BigInt(x.unitPrice)),true);
    const products=new Set((await db.prepare("SELECT id FROM records WHERE kind='product'").all()).results.map(x=>x.id));
    for(const x of [...orders,...purchases])if(!products.has(x.productId))fail('محصول پیدا نشد.');
-   for(const keys of [orders.map(x=>JSON.stringify([x.productId,x.terms])),purchases.map(x=>x.productId),guarantees.map(x=>JSON.stringify([x.kind,x.reference])),balances.map(x=>JSON.stringify(x))])
+   for(const keys of [orders.map(x=>JSON.stringify([x.productId,x.unitPrice,x.termDays,x.terms])),purchases.map(x=>x.productId),guarantees.map(x=>JSON.stringify([x.kind,x.reference])),balances.map(x=>JSON.stringify(x))])
     if(new Set(keys).size!==keys.length)fail('ردیف تکراری است. داده‌های مشابه را تجمیع کنید.',409);
   }
   put(key,'sales_cutover',{agentId,asOf,start,orders,purchases,balances,guarantees,comment:stxt(b.comment||'',1000),state:draft?'draft':'buyer',preparedBy:actor,reason:draft?prior?.reason||'':''},old);
@@ -39,12 +40,12 @@ export async function cutoverOperation(ctx:{
   put(key,old.type,{...prior,state:'returned',reason:sreq(b.notes,1000),returnedBy:actor},old);
   return key;
  }
+ if(prior.orders.some((x:any)=>!x.unitPrice||x.termDays==null))fail('برای تکمیل قیمت توافقی و مهلت تسویه، پرونده را به فروش برگردانید.',409);
  if(role==='buyer'&&action==='agree'){
   put(key,old.type,{...prior,state:'finance',acceptedBy:actor,acceptedAt:now},old);
   return key;
  }
  if(role!=='finance'||action!=='approve'||[prior.preparedBy,prior.acceptedBy].includes(actor))fail('تطبیق مستقل مالی لازم است.',403);
- if(prior.orders.length&&b.deliveryOnly!==true)fail('تعیین تکلیف مالی سفارش‌های قبلی را تأیید کنید.');
  const net=prior.balances.reduce((v:bigint,x:any)=>v+(x.kind==='check'?BigInt(0):x.kind==='credit'?-BigInt(x.amount):BigInt(x.amount)),BigInt(0));
  if(!['debt','credit'].includes(b.side)||net!==(b.side==='credit'?-BigInt(money(b.amount)):BigInt(money(b.amount))))fail('مانده سیستم قبلی با جمع ردیف‌ها تطبیق ندارد.',409);
  if(rows.some(x=>x.data.agentId===agentId&&(
@@ -57,11 +58,11 @@ export async function cutoverOperation(ctx:{
   if(x.kind==='debt')put(id,'sales_invoice',{...base,orderId:'',lines:[],discount:'0',installments:[{id:'1',due:x.due,amount:x.amount}],province:buyer.data.province});
   else put(id,'sales_payment',{...base,method:x.kind==='check'?'check':'opening',state:x.kind==='check'?'received':'cleared',checkDue:x.due,bank:'',normalizedReference:reference.toLowerCase(),reviewedBy:actor});
  });
- prior.orders.forEach((x:any,i:number)=>put(key+':order:'+i,'sales_order',{
-  ...common,code:'MID-'+agentId.slice(0,8)+'-'+(i+1),state:'approved',deliveryMode:'sale',deliveryOnly:true,invoiceId:'',createdBy:prior.preparedBy,approvedBy:actor,approvedAt:now,
-  lines:[{productId:x.productId,quantity:x.quantity,unitPrice:'0',discountBps:0,gross:'0',discount:'0',net:'0',productionMode:'routine'}],
-  amount:'0',gross:'0',discount:'0',termDays:0,notes:x.terms,milestone:'waiting_stock',promisedDay:''
- }));
- put(key,old.type,{...prior,state:'approved',approvedBy:actor,approvedAt:now,verifiedNet:String(net),deliveryOnly:b.deliveryOnly===true},old);
+ prior.orders.forEach((x:any,i:number)=>{const amount=String(BigInt(x.quantity)*BigInt(x.unitPrice));put(key+':order:'+i,'sales_order',{
+  ...common,code:'MID-'+agentId.slice(0,8)+'-'+(i+1),state:'approved',deliveryMode:'sale',invoiceOnDispatch:true,invoicedQuantity:0,invoiceIds:[],invoiceId:'',createdBy:prior.preparedBy,approvedBy:actor,approvedAt:now,
+  lines:[{productId:x.productId,quantity:x.quantity,unitPrice:x.unitPrice,unitNet:x.unitPrice,discountBps:0,gross:amount,discount:'0',net:amount,productionMode:'routine'}],
+  amount,gross:amount,discount:'0',termDays:x.termDays,notes:x.terms,milestone:'waiting_stock',promisedDay:''
+ });});
+ put(key,old.type,{...prior,state:'approved',approvedBy:actor,approvedAt:now,verifiedNet:String(net)},old);
  return key;
 }

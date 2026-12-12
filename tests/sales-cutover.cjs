@@ -34,9 +34,12 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  await op('terms',{revision:version(a),creditLimit:'100000',termDays:20},manager,403);await op('terms',{revision:version(a),creditLimit:'100000',termDays:20});
  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('product','product',?,?)").run(JSON.stringify({name:'Device',model:'N1',code:'P1',status:'فعال'}),now);
  const call=(user,decision,fields={},status=200)=>op('cutover',{decision,revision:entity('cutover:'+a)?.revision||0,...fields},user,status);
- const input={asOf:today,orders:[{productId:'product',quantity:4,terms:'60 days'}],purchases:[{productId:'product',quantity:85,amount:'25000'}],balances:[{kind:'debt',amount:'5000',due:past},{kind:'credit',amount:'200',due:''},{kind:'check',amount:'600',due:future}],guarantees:[{kind:'bank',reference:'ABC',amount:'9000',until:future}]};
+ const input={asOf:today,orders:[{productId:'product',quantity:4,terms:'60 days',termDays:60,unitPrice:'500'}],purchases:[{productId:'product',quantity:85,amount:'25000'}],balances:[{kind:'debt',amount:'5000',due:past},{kind:'credit',amount:'200',due:''},{kind:'check',amount:'600',due:future}],guarantees:[{kind:'bank',reference:'ABC',amount:'9000',until:future}]};
  await call(rep,'submit',input,403);
  await call(staff,'draft',input);
+ await call(staff,'submit',{...input,orders:[{...input.orders[0],unitPrice:'0'}]},400);
+ await call(staff,'submit',{...input,orders:[input.orders[0],{...input.orders[0],unitPrice:'800'}]});
+ await call(rep,'return',{notes:'test'});
  assert.equal((await get(rep)).cutovers.length,0);
  await call(staff,'submit',{...input,purchases:[...input.purchases,...input.purchases]},409);
  await call(staff,'submit',input);
@@ -49,9 +52,9 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  assert.ok((await get(finance)).tasks.some(x=>x.title.includes('تطبیق سوابق')&&x.agentId===a));
  assert.equal((await get(rep)).cutovers[0].data.state,'finance');
  assert.equal((await balance()).debt,'0');
- await call(finance,'approve',{amount:'5000',side:'debt',deliveryOnly:true},409);
+ await call(finance,'approve',{amount:'5000',side:'debt'},409);
  assert.equal(all('sales_invoice').length,0);
- await call(finance,'approve',{amount:'4800',side:'debt',deliveryOnly:true});
+ await call(finance,'approve',{amount:'4800',side:'debt'});
  assert.equal((await balance()).debt,'4800');
  assert.equal((await balance()).overdue,'4800');
  assert.equal((await get(rep)).orders[0].data.lines[0].quantity,4);
@@ -60,7 +63,35 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  const target=load('lib/sales-contract.ts').salesTargetProgress;
  const progress=start=>target({data:{agentId:a,start,end:future,productIds:[],basis:'units',tiers:[]}},[...all('sales_cutover'),...all('sales_invoice')],today).progress;
  assert.equal(progress('2000-01-01'),'85');assert.equal(progress(future),'0');
- await call(finance,'approve',{amount:'4800',side:'debt',deliveryOnly:true},409);
+ await call(finance,'approve',{amount:'4800',side:'debt'},409);
  assert.equal(all('sales_invoice').length,1);
- console.log('PASS cutover');
+
+ const order=all('sales_order')[0];
+ assert.equal(order.data.amount,'2000');
+ for(let i=1;i<=4;i++){sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run('device'+i,JSON.stringify({code:'SN'+i,product:'product'}),now);seed('device'+i,'build',{state:'finished',receivedAt:now});sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run('device'+i+'@finished','device'+i);}
+ const move=(mode,args,user=warehouse,status=200)=>post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode,...args},user,status);
+ for(let i=0;i<2;i++){
+  const deviceIds=['device'+(2*i+1),'device'+(2*i+2)];
+  const saleId=(await move('reserve',{salesOrderId:order.id,productId:'product',count:2,deviceIds},staff)).body.id;
+  await move('pack',{saleId,deviceIds,confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'});
+  assert.equal((await balance()).debt,String(4800+i*1000));
+  const args={saleId,deviceIds,carrierId:'driver',handedOver:true};
+  const sent=await move('dispatch',args);
+  await move('dispatch',sent.body);
+  const invoice=entity(entity(saleId).data.invoiceId).data;
+  assert.equal(invoice.amount,'1000');assert.equal(invoice.lines[0].quantity,2);
+  assert.equal(invoice.installments[0].due,load('lib/duties.ts').addDay(invoice.day,60));
+  assert.equal(all('sales_invoice').length,i+2);
+  assert.equal((await balance()).debt,String(5800+i*1000));
+  assert.equal(entity(order.id).data.invoicedQuantity,(i+1)*2);
+ }
+ const tracking=load('lib/representative-orders.ts').representativeOrders;
+ const current=entity(order.id),acct=await balance(),delivered=[{state:'delivered',orderId:order.id,productId:'product',count:4}];
+ const summary=tracking([current],[acct],delivered,'');
+ assert.equal(summary.open.length,1);assert.equal(String(summary.balance),'2000');
+ for(const inv of acct.invoices)if(inv.data.orderId===order.id)inv.remaining='0';
+ assert.equal(tracking([current],[acct],delivered,'').history.length,1);
+ assert.equal(progress('2000-01-01'),'89');
+ assert.equal((await get(rep)).reports.netSales,'2000');
+ console.log('PASS cutover, partial dispatch, retry and payment terms');
 })().catch(e=>{console.error(e);process.exitCode=1});

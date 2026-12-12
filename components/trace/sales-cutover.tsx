@@ -10,7 +10,7 @@ const labels:Record<string,string>={draft:'پیش‌نویس',buyer:'منتظر 
 const kinds:Record<string,string>={debt:'بدهی',credit:'بستانکاری',check:'چک در جریان وصول'};
 const security:Record<string,string>={bank:'ضمانت‌نامه بانکی',check:'چک تضمین',note:'سفته'};
 const sections=[
- {key:'orders',title:'سفارش‌های تحویل‌نشده',icon:Package,empty:{productId:'',quantity:null,terms:''}},
+ {key:'orders',title:'سفارش‌های تحویل‌نشده',icon:Package,empty:{productId:'',quantity:null,unitPrice:'',termDays:null,terms:''}},
  {key:'balances',title:'مانده حساب و چک‌های باز',icon:Wallet,empty:{kind:'debt',amount:'',due:''}},
  {key:'purchases',title:'سابقه خرید امسال',icon:ShoppingBag,empty:{productId:'',quantity:null,amount:''}},
  {key:'guarantees',title:'تضامین نزد شرکت',icon:ShieldCheck,empty:{kind:'',reference:'',amount:'',until:''}}
@@ -39,12 +39,15 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  const edit=!role.agent&&role.staff&&(!saved||['draft','returned'].includes(saved.state));
  const finance=!role.agent&&role.finance&&saved?.state==='finance',review=role.agent&&saved?.state==='buyer';
  const [form,set]=useState<any>(()=>Object.fromEntries([['asOf',saved?.asOf||data.today],['comment',saved?.comment||''],...sections.map(s=>[s.key,saved?.[s.key]?.length?saved[s.key]:edit?[s.empty]:[]])]));
- const [error,warn]=useState(''),[busy,wait]=useState(false),[notes,note]=useState(''),[amount,amountSet]=useState(''),[side,sideSet]=useState('debt'),[checked,check]=useState(false),[sheet,paste]=useState('');
+ const [error,warn]=useState(''),[busy,wait]=useState(false),[notes,note]=useState(''),[amount,amountSet]=useState(''),[side,sideSet]=useState('debt'),[sheet,paste]=useState('');
  if(!saved&&!edit)return <p className="notice">هنوز سوابقی برای تطبیق ارسال نشده است.</p>;
  const change=(k:string,v:any)=>{dirty(true);set({...form,[k]:v});warn('')};
  const rows=(key:string)=>form[key].filter((r:any)=>Object.entries(r).some(([k,v])=>!(k==='kind'&&key==='balances')&&v!==''&&v!=null));
  const balances=rows('balances'),amountOf=(kind:string)=>sum(balances.filter((r:any)=>r.kind===kind),'amount');
  const net=amountOf('debt')-amountOf('credit'),gap=net-(side==='credit'?-BigInt(1):BigInt(1))*BigInt(amount||0);
+ const commitments=rows('orders');
+ const missing=commitments.some((x:any)=>!BigInt(x.unitPrice||0)||x.termDays==null||x.termDays>3650);
+ const totalValue=commitments.reduce((v:bigint,x:any)=>v+BigInt(x.quantity||0)*BigInt(x.unitPrice||0),BigInt(0));
  const start=form.asOf?solarToIso(solarParts(form.asOf).year,1,1):'';
  const targets=(data.targets||[]).filter((t:any)=>start&&t.data.agentId===buyer.id&&t.data.state==='active'&&t.data.start<=start&&t.data.end>=form.asOf);
  const submit=async(decision:string)=>{
@@ -52,7 +55,8 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
   warn('');
   if(decision==='return'&&!notes.trim()){warn('شرح مغایرت را بنویسید.');return}
   if(edit&&sheet.trim()){warn('ابتدا ردیف‌های اکسل را اضافه یا پاک کنید.');return}
-  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount,deliveryOnly:checked}:decision==='return'?{notes}:{};
+  if(decision==='submit'&&missing){warn('برای هر تعهد قیمت توافقی و مهلت تسویه از صفر تا ۳۶۵۰ روز وارد کنید.');return}
+  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount}:decision==='return'?{notes}:{};
   wait(true);
   try{await run({id:crypto.randomUUID(),mode:'cutover',agentId:buyer.id,revision:record?.revision||0,decision,confirmed:true,...payload});dirty(false)}
   catch(e:any){warn(e.message)}finally{wait(false)}
@@ -90,13 +94,18 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
   };
   return <div key={i} className="sc-row">
    {['orders','purchases'].includes(key)&&field('productId','محصول و مدل','select',Object.fromEntries(data.products.map((p:any)=>[p.id,[...new Set([p.name,p.model].filter(Boolean))].join(' · ')])))}
-   {key==='orders'&&<>{field('quantity','تعداد تحویل‌نشده','count')}{field('terms','شرایط تسویه')}</>}
+   {key==='orders'&&<>{field('quantity','تعداد تحویل‌نشده','count')}{field('unitPrice','قیمت نهایی هر دستگاه (ریال)','money')}{field('termDays','مهلت از ارسال (روز، صفر برای نقدی)','count')}{(edit||r.terms)&&field('terms','توضیحات تسویه (اختیاری)')}<div className="field">ارزش تعهد (ریال)<strong>{r.unitPrice&&r.quantity?fmt(BigInt(r.unitPrice)*BigInt(r.quantity)):'—'}</strong></div></>}
    {key==='balances'&&<>{field('kind','نوع مانده','select',kinds)}{field('amount',r.kind==='check'?'مبلغ چک (ریال)':'مانده (ریال)','money')}{field('due',r.kind==='credit'?'سررسید (اختیاری)':'سررسید','date')}</>}
    {key==='purchases'&&<>{field('quantity','تعداد خالص خرید امسال','count')}{field('amount','مبلغ خالص خرید امسال (ریال)','money')}</>}
    {key==='guarantees'&&<>{field('kind','نوع تضمین','select',security)}{field('reference','شماره سند')}{field('amount','مبلغ تضمین (ریال)','money')}{field('until','پایان اعتبار','date')}</>}
    {edit&&<button className="btn" type="button" aria-label={'حذف ردیف '+(i+1)+' '+title} onClick={()=>change(key,form[key].filter((_:any,j:number)=>i!==j))}><Trash2 size={16}/></button>}
   </div>
  })}
+ {key==='orders'&&commitments.length>0&&<div className="notice" aria-live="polite">
+ {missing?'قیمت یا مهلت تسویه کامل نیست.' : <>ارزش کل تعهدات ارسال ‌ {fmt(totalValue)} ریال · جدا از مانده حساب</>}
+ {!edit&&missing&&saved?.state!=='approved'&&' برای تکمیل به فروش برگردانید.'}
+ {!missing&&<p>با خروج هر محموله فقط برای تعداد ارسال‌شده با قیمت توافقی فاکتور صادر می‌شود.</p>}
+ </div>}
  {edit&&key==='purchases'&&<details><summary>چسباندن از اکسل</summary><label className="field">مدل، تعداد خالص، مبلغ خالص به ریال (سه ستون بدون سربرگ)<textarea value={sheet} onChange={e=>paste(e.target.value)}/></label><button type="button" disabled={!sheet.trim()} className="btn" onClick={importRows}>افزودن ردیف‌ها</button></details>}
  </section>)}
  {edit?<label className="field">توضیحات کارشناس (اختیاری)<textarea value={form.comment} onChange={e=>change('comment',e.target.value)}/></label>:<p>{form.comment}</p>}
@@ -114,15 +123,51 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  <label className="field">ماهیت مانده<select value={side} onChange={e=>sideSet(e.target.value)}><option value="debt">بدهکار</option><option value="credit">بستانکار</option></select></label>
  <label className="field">مانده در سیستم قبلی (ریال)<input dir="ltr" inputMode="numeric" value={fmt(amount)} onChange={e=>{const v=numeric(e.target.value);if(/^\d{0,18}$/.test(v))amountSet(v)}}/></label>
  {amount&&<p>{gap===BigInt(0)?'مانده تطبیق دارد':'اختلاف مانده '+fmt(gap<BigInt(0)?-gap:gap)+' ریال'}</p>}
- {!!form.orders.length&&<label><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/> وضعیت مالی سفارش‌های قبلی تعیین تکلیف شده و فقط مانده ارسال منتقل شود.</label>}
  </div>}
  {(review||finance)&&<label className="field">شرح مغایرت در صورت برگشت<textarea value={notes} onChange={e=>note(e.target.value)}/></label>}
  {error&&<p className="error" role="alert">{error}</p>}
  <div className="sc-actions">
  {edit&&<><button type="button" className="btn" disabled={busy} onClick={()=>submit('draft')}>ذخیره پیش‌نویس</button><button type="button" className="btn primary" disabled={busy} onClick={()=>submit('submit')}>ارسال برای تطبیق با خریدار</button></>}
  {(review||finance)&&<button type="button" className="btn" disabled={busy} onClick={()=>submit('return')}>برگشت برای اصلاح</button>}
- {review&&<button type="button" className="btn primary" disabled={busy} onClick={()=>submit('agree')}>تأیید و ارسال به مالی</button>}
- {finance&&<button type="button" className="btn primary" disabled={busy||!amount||gap!==BigInt(0)||!!form.orders.length&&!checked} onClick={()=>submit('approve')}>تأیید مالی و انتقال قطعی</button>}
+ {review&&<button type="button" className="btn primary" disabled={busy||missing} onClick={()=>submit('agree')}>تأیید و ارسال به مالی</button>}
+ {finance&&<button type="button" className="btn primary" disabled={busy||!amount||gap!==BigInt(0)||missing} onClick={()=>submit('approve')}>تأیید مانده و انتقال سوابق</button>}
  </div>
  </div>
+}
+
+export function BuyerFinancialProfile({account,orders,record,today,productName}:any){
+ if(!account)return null;
+ const approved=record?.state==='approved'?record:null;
+ const period=solarParts(today),start=solarToIso(period.year,1,1);
+ const opening=approved?.start===start?sum(approved.purchases,'amount'):BigInt(0);
+ const invoices=account.invoices.filter((r:any)=>!r.data.openingId&&r.data.day>=start&&r.data.day<=today);
+ const credits=account.returns.filter((r:any)=>r.data.state==='credited'&&invoices.some((i:any)=>i.id===r.data.invoiceId));
+ const net=(list:any[])=>list.reduce((v:bigint,r:any)=>v+BigInt(r.data.amount)-sum(credits.filter((c:any)=>c.data.invoiceId===r.id).map((c:any)=>c.data),'amount'),BigInt(0));
+ const pending=orders.filter((o:any)=>o.data.invoiceOnDispatch&&o.data.state==='approved'&&o.data.lines[0].quantity>o.data.invoicedQuantity).map((o:any)=>{
+  const l=o.data.lines[0],qty=l.quantity-o.data.invoicedQuantity;
+  return {id:o.id,productId:l.productId,qty,price:l.unitPrice,amount:BigInt(qty)*BigInt(l.unitPrice),days:o.data.termDays};
+ });
+ const balance=BigInt(account.balance),cash=(x:any)=>fmt(x)+' ریال';
+ const payments=account.payments.filter((r:any)=>r.data.state==='cleared'&&!r.data.openingId&&r.data.day>=start&&r.data.day<=today);
+ const months=Array.from({length:period.month},(_,i)=>{
+  const month=i+1,inMonth=(r:any)=>solarParts(r.data.day).month===month;
+  return {day:solarToIso(period.year,month,1),sales:net(invoices.filter(inMonth)),paid:sum(payments.filter(inMonth).map((r:any)=>r.data),'amount')};
+ });
+ const peak=months.reduce((v,m)=>[m.sales,m.paid].reduce((a,b)=>a>b?a:b,v),BigInt(1));
+ return <section className="sales-partner-section">
+ <h4>شناسنامه مالی · {formatDate(today)}</h4>
+ <dl className="sales-partner-metrics">{[
+  [balance<0?'بستانکاری فعلی':'بدهی فعلی',balance<0?-balance:balance],['خرید خالص امسال',opening+net(invoices)],
+  ['ارزش تعهدات انتقالی ارسال‌نشده',sum(pending,'amount')],['معوق',account.overdue],['چک وصول‌نشده',account.uncollectedChecks],['اعتبار قابل استفاده',account.securedCredit?.available]
+ ].map(([label,v])=><div key={label}><dt>{label}</dt><dd>{v==null?'—':cash(v)}</dd></div>)}</dl>
+ {approved&&<p>تطبیق تا {formatDate(approved.asOf)} · مانده تأییدشده {cash(BigInt(approved.verifiedNet)<0?-BigInt(approved.verifiedNet):approved.verifiedNet)} {BigInt(approved.verifiedNet)<0?'بستانکار':'بدهکار'}</p>}
+ {pending.map((r:any)=><p key={r.id}>{productName(r.productId)} · {fmt(r.qty)} دستگاه × {cash(r.price)} · {r.days?fmt(r.days)+' روز پس از ارسال':'نقدی'} · {cash(r.amount)}</p>)}
+ {orders.some((o:any)=>o.data.deliveryOnly)&&<p>تعهدات قدیمی بدون قیمت در جمع ارزش تعهدات منظور نشده‌اند.</p>}
+ <details><summary>خرید و پرداخت ماهانه در هم‌نفس</summary>
+ {opening>0&&<p>خرید تجمیعی پیش از انتقال {cash(opening)} · بدون تفکیک ماهانه</p>}
+ {months.filter(m=>m.sales||m.paid).map(m=><div key={m.day}><strong>{formatDate(m.day).slice(0,7)}</strong>
+ <div>خرید خالص {cash(m.sales)} <progress aria-label="خرید خالص" max={10000} value={Number(m.sales*BigInt(10000)/peak)}/></div>
+ <div>پرداخت قطعی {cash(m.paid)} <progress aria-label="پرداخت قطعی" max={10000} value={Number(m.paid*BigInt(10000)/peak)}/></div></div>)}
+ {!invoices.length&&!payments.length&&<p>گردش جدیدی ثبت نشده است.</p>}</details>
+ </section>
 }
