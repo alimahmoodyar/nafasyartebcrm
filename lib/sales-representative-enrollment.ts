@@ -7,6 +7,9 @@ import {homeSalesAdminReview,homeSalesStaff,salesManager,salesStaff} from './sal
 import {salesDecode,salesScope,salesFail,sreq,stxt} from './sales';
 import {automaticRepresentativeAccount,otherRepresentativeDossier,representativeParty,representativeIdentity} from './representative-account';
 import type {ProfileWork} from './role-profiles';
+import {leadEligible,leadMembers} from './sales-leads';
+import {advanceDirectCursor,directCursorId,directMailboxCursorId} from './direct-chat-live';
+import {trainingContext} from './training-context';
 
 export const enrollmentActions={rep_application_create:'ایجاد پیش‌نویس نماینده فروش',rep_enrollment_save:'ذخیره پیش‌نویس پرونده',rep_enrollment_submit:'ارسال پرونده نماینده برای ساخت حساب',rep_enrollment_approve:'تأیید و ساخت حساب نماینده',rep_enrollment_return:'برگشت پرونده نماینده برای اصلاح'};
 export const salesAccountScope="status!='deleted' AND (json_extract(permissions,'$.salesAgentId')=? OR json_extract(permissions,'$.roleAssignment.salesAgentId')=?)";
@@ -87,8 +90,45 @@ async function enrollmentSnapshot(db:D1Database,u:Session,a:any){
  const counterpart=await otherRepresentativeDossier(db,view.fields,'sales');
  return {view:{...view,hasServiceDossier:!!counterpart},linked};
 }
+function correctionMember(a:any,members:any[]){
+ const author=a.type==='sales_rep_application'?salesApplicationAuthor(a):a.data.ownerId;
+ return members.find(m=>m.id===author||'local:'+m.id===author||m.subject&&m.subject===author)
+  ||members.find(m=>m.id===a.data.profileEnrollment?.submitterMember);
+}
+async function reviewChecks(db:D1Database,a:any,view:any,linked?:PreviousMember){
+ const f=view.fields,flow=a.data.profileEnrollment;
+ const errors:string[]=[];
+ if(!f.name||!f.contact||!view.detailsOnly&&(!f.nationalId||!f.mobile))errors.push('مشخصات مسئول کامل نیست.');
+ if((flow.replaces||null)!==(linked?.id||null))errors.push('حساب متصل پس از ارسال تغییر کرده است.');
+ if(!view.detailsOnly&&f.nationalId&&f.mobile){
+  const [account,party,other,duplicate]=await Promise.all([
+   db.prepare('SELECT member_id FROM password_accounts WHERE username=?').bind(f.nationalId).first<{member_id:string}>(),
+   f.partyNumber&&db.prepare("SELECT id FROM flow_entities WHERE type='representative_party_scope' AND id=?").bind('representative-party:'+f.partyType+':'+f.partyNumber+':sales').first(),
+   otherRepresentativeDossier(db,f,'sales'),
+   ['representative','reseller'].includes(f.kind)&&(a.type==='sales_rep_application'||a.data.mobile!==f.mobile)&&
+    db.prepare(`SELECT id FROM flow_entities WHERE type='sales_agent' AND id<>?
+     AND json_extract(data,'$.active')=1 AND json_extract(data,'$.mobile')=? LIMIT 1`).bind(a.id,f.mobile).first(),
+  ]);
+  if(party)errors.push('برای این شخص یا شرکت پروندهٔ فروش ثبت شده است.');
+  if(account&&account.member_id!==linked?.id&&other?.responsible!==f.nationalId)errors.push('کد ملی مسئول قبلاً حساب ورود دارد.');
+  if(duplicate)errors.push('شمارهٔ موبایل در پروندهٔ فروش فعال دیگری ثبت شده است.');
+ }
+ return errors;
+}
 export async function readSalesEnrollment(db:D1Database,u:Session,a:any){
- return (await enrollmentSnapshot(db,u,a)).view;
+ const {view,linked}=await enrollmentSnapshot(db,u,a);
+ if(!salesManager(u)||!u.isAdmin&&a.data.managerId&&a.data.managerId!==await memberId(u))return view;
+ const {results:creditNotes}=await db.prepare(`SELECT json_extract(data,'$.note') AS note,json_extract(data,'$.name') AS name,created AS at
+  FROM flow_entities WHERE type='rep_credit_review' AND json_extract(data,'$.agentId')=? ORDER BY created DESC`).bind(a.id).all();
+ if(!view.canReview)return {...view,creditNotes};
+ const flow=a.data.profileEnrollment;
+ const [members,errors,queue]=await Promise.all([leadMembers(),reviewChecks(db,a,view,linked),pendingSalesEnrollments(db,u,await memberId(u))]);
+ const experts=members.filter(leadEligible).map(({id,name})=>({id,name}));
+ const author=correctionMember(a,members);
+ const submitter=members.find(m=>m.id===flow.submitterMember);
+ const ownerId=[a.data.ownerId,author?.id,submitter?.id].find(id=>experts.some(m=>m.id===id))||'';
+ return {...view,creditNotes,review:{submittedAt:flow.submittedAt,submittedBy:submitter?.name||'کارشناس فروش',returnTo:author?.name||'کارشناس فروش',
+  phone:a.data.phone||'',experts,ownerId,errors,queue:queue.map(w=>w.sourceId)}};
 }
 function retireSalesLogin(db:D1Database,old:PreviousMember,agentId:string,newId:string,actor:string,now:string){
  const subjects=['local:'+old.id,old.id,old.subject||old.id];
@@ -136,7 +176,12 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
   const approved=b.mode==='rep_enrollment_approve';
   let accountId='';
   if(approved){
-   if((previous.replaces||null)!==(linked?.id||null))salesFail('حساب متصل از زمان ارسال تغییر کرده است. پرونده را برای بررسی دوباره برگردانید.',409);
+   if(b.ownerId!==undefined){
+    if(!leadEligible(members.find(m=>m.id===b.ownerId)))salesFail('کارشناس فروش فعال انتخاب کنید.',400);
+    next.ownerId=b.ownerId;
+   }
+   const errors=await reviewChecks(db,a,view,linked);
+   if(errors.length)salesFail(errors.join(' '),409);
    const fields=await pendingFields(db,a.id);
    if(!fields)salesFail('اطلاعات ارسالی پیدا نشد.',409);
    if(view.detailsOnly){accountId=linked!.id;}else{
@@ -146,6 +191,20 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
    statements.push(...account.statements);
    }
    Object.assign(next,fields,{active:true});
+   // Keep the manager's private assessment outside the buyer's shared history and notification.
+   const note=stxt(b.creditNote??'',1000);
+   if(note)statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'rep_credit_review',?,1,?,?)")
+    .bind('rep-credit-review:'+b.id,JSON.stringify({agentId:a.id,note,actor:u.userId,name:u.name,revision:a.revision}),now,now));
+   const recipient=members.find(m=>m.id===previous.submitterMember&&leadEligible(m)) as {id:string;name?:string}|undefined;
+   if(recipient&&!trainingContext.getStore()&&!u.profileReview&&!a.data.profileTestOwner){
+    const sender='@system:sales-review',senderName='هم‌نفس · مدیر فروش',thread='sales-review:'+b.id;
+    const body='مدیر فروش پروندهٔ «'+fields.name+'» را تأیید کرد و مرحلهٔ بررسی پایان یافت.';
+    const data={sender,senderName,recipientType:'person',recipientId:recipient.id,recipientName:recipient.name,kind:'message',title:'تأیید پروندهٔ فروش',lastMessage:body,state:'open',priority:'normal'};
+    const insert="INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)";
+    statements.push(db.prepare(insert).bind(thread,'inbox_thread',JSON.stringify(data),now,now),
+     db.prepare(insert).bind('inbox-msg:'+thread,'inbox_message',JSON.stringify({thread,body,mode:'create',author:sender,authorName:senderName,sentRevision:1}),now,now),
+     advanceDirectCursor(db,directCursorId(recipient.id,sender),now),advanceDirectCursor(db,directMailboxCursorId(recipient.id),now));
+   }
    statements.push(db.prepare("DELETE FROM flow_entities WHERE id=? AND type='rep_sales_enrollment'").bind(draftKey(a.id)));
   }
   next.profileEnrollment={...previous,state:approved?'approved':'returned',...(approved?{accountId}:{}),reviewedBy:u.userId,reviewedAt:now,reason:approved?'':sreq(b.notes,1000)};

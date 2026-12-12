@@ -37,7 +37,7 @@ import {boundedBody} from '@/lib/firmware-storage';
 import {dayAt,addDay,memberId} from '@/lib/duties';
 import {salesRoles,salesActions,salesHelp,salesAccounts,salesCheckPosition,salesSecuredCredit,salesTargetProgress,salesMilestones,salesProxyModes,salesOrderProgress,rial,total} from '@/lib/sales-contract';
 import {salesFail as fail,salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead,salesScope,salesLock,salesRows,salesEntity,salesQuote,salesSubmission,salesPaymentSubmission,salesDelivery,publicSalesFile,sreq as req,stxt as txt,money,integer,arr,sday} from '@/lib/sales';
-import {canAccessSalesApplication,enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope} from '@/lib/sales-representative-enrollment';
+import {canAccessSalesApplication,enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope,pendingSalesEnrollments} from '@/lib/sales-representative-enrollment';
 
 import {syncSalesTasks} from '@/lib/sales-tasks';
 
@@ -50,6 +50,12 @@ async function dbReceivingAccounts(){
  return (await statement.all()).results.map((a:any)=>{const d=JSON.parse(a.data);return {id:a.id,revision:a.revision,title:d.title,number:d.number,iban:d.iban,cardNumber:d.cardNumber,currency:d.currency};});
 }
 async function get(request:Request){try{
+ if(new URL(request.url).searchParams.has('reviewQueue')){
+  const actor=await liveSalesUser(await requireAccess());
+  if(!salesManager(actor))fail('بررسی پرونده‌ها با مدیر فروش است.',403);
+  const pending=await pendingSalesEnrollments(storage(),actor,await memberId(actor));
+  return json({queue:pending.map(w=>w.sourceId)});
+ }
  const u=await liveSalesUser(await requireAccess());if(!salesRead(u)&&!salesWarehouse(u))fail('دسترسی فروش ندارید.',403);const q=new URL(request.url).searchParams;if(q.has('enrollment'))return json(await readSalesEnrollment(storage(),u,await enrollmentRecord(storage(),u,req(q.get('enrollment')))));if(q.get('locations')==='1'){if(!salesManager(u))fail('مجوز تعریف نماینده لازم است.',403);return json({provinces:iranProvinces,localities:q.has('province')?iranLocalities(q.get('province')):[]});}const all=await salesRows(),selected=new URL(request.url).searchParams.get('agent')||'',own=salesRep(u)?u.permissions.salesAgentId!:selected;if(salesRep(u)&&selected&&selected!==own)fail('پرونده پیدا نشد یا دسترسی ندارید.',404);if(own)await salesScope(u,own,'read');
  const candidates=all.filter(r=>r.type==='sales_agent'&&(!own||r.id===own)),visible=await Promise.all(candidates.map(a=>salesVisible(u,a,'read'))),agents=candidates.filter((_,i)=>visible[i]),ids=agents.map(a=>a.id),rows=all.filter(r=>ids.includes(r.data.agentId)||r.type==='sales_price'&&r.data.agentId==='');const today=dayAt();
  const warehouseOnly=!salesRead(u);if(warehouseOnly)return json({warehouseOnly:true,roles:{warehouse:true},agents:agents.map(a=>({id:a.id,data:{name:a.data.name}})),returns:rows.filter(r=>r.type==='sales_return'&&!r.data.workflowVersion).map(r=>({...r,data:{agentId:r.data.agentId,state:r.data.state,deviceIds:r.data.deviceIds,serials:r.data.serials,reason:r.data.reason,receipt:r.data.receipt}})),help:salesHelp});

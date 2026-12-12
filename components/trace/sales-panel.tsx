@@ -24,6 +24,7 @@ import {IconSections} from "./program-workspace";
 import {ProgramWorkspace,SubprogramNavigation} from "./program-workspace";
 import {SalesCallsPanel} from './sales-calls-panel';
 import {SalesRepresentativeEnrollment} from './sales-representative-enrollment';
+import {SalesEnrollmentReview} from './sales-enrollment-review';
 import {SalesNetworkPanel} from './sales-network-panel';
 import {SalesBuyerDirectory} from './sales-buyer-directory';
 import {SalesBankPanel} from './sales-bank-panel';
@@ -188,6 +189,13 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
 
  if(demo)return <section className="panel"><div className="inside"><h2>فروش و نمایندگان</h2><p>برای تعریف نماینده و ثبت سفارش، به «اطلاعات شرکت» بروید. این بخش داده آزمایشی ساختگی ایجاد نمی‌کند.</p></div></section>;
  if(!data)return <section className="panel"><div className="inside"><p role={error?'alert':'status'}>{error||'در حال دریافت پرتال فروش…'}</p><RefreshButton retry={!!error} className="btn" onRefresh={()=>load().catch(e=>setError(e.message))} /></div></section>;
+ if(data.roles.manager&&targetId.startsWith('sales-view:profiles:')){
+  const id=targetId.slice('sales-view:profiles:'.length);
+  const record=[...(data.applications||[]),...data.agents].find(a=>a.id===id);
+  if(record?.data.profileEnrollment?.state==='pending'){
+   return <SalesEnrollmentReview key={id} initialId={id} onBack={()=>onNavigate('tasks')}/>;
+  }
+ }
  const reportsInvoices=acs.flatMap((a:any)=>a.invoices).filter((i:any)=>!i.data.openingId&&(!from||i.data.day>=from)&&(!to||i.data.day<=to));const reportsReturns=acs.flatMap((a:any)=>a.returns).filter((r:any)=>r.data.state==='credited'&&(!from||r.data.reviewedAt.slice(0,10)>=from)&&(!to||r.data.reviewedAt.slice(0,10)<=to));const reportsPayments=acs.flatMap((a:any)=>a.payments).filter((p:any)=>!p.data.openingId).flatMap((p:any)=>(p.data.financialEvents||[]).map((e:any)=>({...e,agentId:p.data.agentId}))).filter((e:any)=>(!from||e.day>=from)&&(!to||e.day<=to));
  const pipeline=(data.pipeline||[]).filter((p:any)=>agentIds.has(p.agentId)),tasks=(data.tasks||[]).filter((t:any)=>agentIds.has(t.agentId));
  const navigation=salesNavigation(data),group=salesViewGroup(view,reportOnly);

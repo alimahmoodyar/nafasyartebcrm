@@ -1,8 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),React=require('react');
 const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,posted,navigation;
 const react={...React,useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useEffect:fn=>effects.push(fn)};
+async function sandboxFetch(_,options){if(options?.method==='POST')posted=JSON.parse(options.body);return reply}
 function leaf(key){return leaves[key]||(leaves[key]=function Leaf(){return null})}
-function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react'||n.includes('components/')||n.startsWith('./')&&file.endsWith('sales-panel.tsx'))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'))},fetch:async(_,options)=>{if(options?.method==='POST')posted=JSON.parse(options.body);return reply},window:{dispatchEvent(){}},Event,crypto:globalThis.crypto,Date,Intl,JSON,Map,Set,BigInt,console},{filename:file});return exports;}
+function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react'||n.includes('components/')||n.startsWith('./')&&file.endsWith('sales-panel.tsx'))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'))},fetch:sandboxFetch,window:{dispatchEvent(){},fetch:sandboxFetch},Event,crypto:globalThis.crypto,Date,Intl,JSON,Map,Set,BigInt,console},{filename:file});return exports;}
 const {SalesPanel}=load('components/trace/sales-panel.tsx');
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[];
 const text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
@@ -65,6 +66,15 @@ async function mount(d){slots=[];effects=[];reply={ok:true,json:async()=>d};tree
  assert.equal(posted.submitForReview,false);
  assert.ok(posted.id);
  assert.deepEqual(navigation,['sales','sales-view:profiles:'+posted.id],'Saving an incomplete draft opens that exact dossier');
+ const desk=data({manager:true,staff:true},[]);
+ desk.applications=[{id:'review-id',data:{name:'New buyer',profileEnrollment:{state:'pending'}}}];
+ await mount(desk);
+ cursor=0;
+ const opened=SalesPanel({demo:false,targetId:'sales-view:profiles:review-id',onNavigate:(...args)=>{navigation=args}});
+ assert.equal(opened.type,leaves.SalesEnrollmentReview);
+ assert.equal(opened.props.initialId,'review-id');
+ opened.props.onBack();
+ assert.deepEqual(navigation,['tasks']);
  console.log('PASS: expert registration opens the complete buyer form directly with five types and both submission options.');
  console.log('PASS main sales product terms: products before conditions, buyer/category and exact product policy, missing/incompatible states, clear negotiation on basket/buyer edits, quantity preservation, branch consignment, per-line discount summary.');
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -1,5 +1,6 @@
 'use client';
 import {dailyWorkFormKey} from '@/lib/daily-work-contract';
+import {formatDateTime} from '@/lib/persian-date';
 import {partnerKinds} from '@/lib/sales-network-contract';
 import {RepresentativePartyFields} from './representative-party-fields';
 import {ProvinceCityFields} from './province-city-fields';
@@ -12,7 +13,7 @@ const keys=Object.keys(captions) as (keyof typeof captions)[];
 const empty:Fields={kind:'representative',name:'',contact:'',nationalId:'',mobile:'',address:''};
 
 export function SalesRepresentativeEnrollment({agentId,onSaved}:{agentId:string;onSaved:()=>Promise<void>}){
- const [view,setView]=useState<View|null>(null),[fields,setFields]=useState<Fields>(empty),[editing,setEditing]=useState(false),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[hidden,setHidden]=useState(false);
+ const [view,setView]=useState<(View&{creditNotes?:{name:string;at:string;note:string}[]})|null>(null),[fields,setFields]=useState<Fields>(empty),[editing,setEditing]=useState(false),[reason,setReason]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0),[hidden,setHidden]=useState(false);
  useEffect(()=>{
   const controller=new AbortController();setView(null);setHidden(false);setError('');setEditing(false);setReason('');
   async function read(){
@@ -36,6 +37,7 @@ export function SalesRepresentativeEnrollment({agentId,onSaved}:{agentId:string;
  return <section className="flow-card" aria-label="حساب ورود نماینده فروش"><h4>حساب ورود نماینده فروش</h4>
   {error&&<p role="alert" className="notice error">{error} <button type="button" className="btn" onClick={()=>setReload(r=>r+1)}>تازه‌سازی پرونده</button></p>}
   {!view&&!error&&<p role="status">در حال دریافت وضعیت حساب…</p>}
+  {!!view?.creditNotes?.length&&<details><summary>سوابق اعتبارسنجی مدیر فروش</summary>{view.creditNotes.map(d=><p key={d.at}>{d.name} · {formatDateTime(d.at)} · {d.note}</p>)}</details>}
   {view?.hasServiceDossier&&<p>این نمایندگی پروندهٔ خدمات هم دارد.</p>}{view?.previousAccount?<p>حساب قبلی «{view.previousAccount}» به همین نمایندگی متصل است. با تأیید مدیر، حساب قبلی غیرفعال و حساب تازه جایگزین می‌شود.</p>:view?.state==='linked'&&<p>{view.accountStatus==='active'?'حساب نماینده به همین پرونده متصل است.':'حساب نماینده غیرفعال است.'}</p>}
   {view?.state==='pending'&&<p>در انتظار تأیید مدیر فروش{!view.canReview&&' · پس از برگشت پرونده برای اصلاح، ویرایش دوباره در دسترس است.'}</p>}
   {view?.state==='returned'&&<p>برای اصلاح برگشت داده شد · {view.reason}</p>}
