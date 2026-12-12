@@ -126,7 +126,14 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   const site=rows.find(row=>row.id===registeredId&&isSelectablePremises(row));
   if(locationId&&!site)fail('محل قبض را از فهرست انتخاب کنید.');
   if(!site&&(old?.data.locationId||!known(obligationCenters,b.center)))fail('محل قبض را مشخص کنید.');
-  const number=site?blank(b.number,80):text(b.number,80);
+  const charge=b.utilityKind==='buildingCharge';
+  if(old&&(old.data.utilityKind==='buildingCharge')!==charge)fail('نوع اشتراک شارژ را نمی‌توان تغییر داد.');
+  if(charge&&(!site||old&&old.data.locationId!==registeredId))fail('برای هر ملک برنامه شارژ جداگانه تعریف کنید.');
+  const intervalMonths=Number(b.intervalMonths||1),notice=Number(b.notice??7);
+  if(charge&&(![1,2,3,6,12].includes(intervalMonths)||!Number.isInteger(notice)||notice<0||notice>90))
+   fail('دوره شارژ یا تعداد روزهای یادآوری معتبر نیست.');
+  const schedule=charge?{firstDue:day(b.firstDue),intervalMonths,notice,defaultAmount:b.defaultAmount?amount(b.defaultAmount):''}:{};
+  const number=charge?'':site?blank(b.number,80):text(b.number,80);
   if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.utilityKind===b.utilityKind&&
    (number?identity(r.data.number||'')===identity(number):premisesId(r.data.locationId||'')===registeredId&&!r.data.number)))
    fail('این اشتراک قبلاً ثبت شده است.',409);
@@ -136,7 +143,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   const operator=inquiryKey&&b.utilityKind==='mobile'?b.operator:'';
   if(inquiryKey&&b.utilityKind==='mobile'&&!['MTN','MCI','RIGHTEL'].includes(operator))fail('اپراتور را انتخاب کنید.');
   if(inquiryKey&&rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.utilityKind===b.utilityKind&&r.data.inquiryKey===inquiryKey))fail('این شناسه استعلام قبلاً ثبت شده است.',409);
-  const subscription={inquiryKey,operator,autoDays,number,utilityKind:b.utilityKind,createdBy,state:old&&b.state==='inactive'?'inactive':'active'};
+  const subscription={...schedule,inquiryKey,operator,autoDays,number,utilityKind:b.utilityKind,createdBy,state:old&&b.state==='inactive'?'inactive':'active'};
   if(site){
    remember(site);
    return {type,d:{...subscription,title:billSubscriptionTitle(b.utilityKind,site.data.caption||site.data.title),locationId:site.id,
@@ -153,6 +160,8 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
  if(type==='treasury_bill'){
   const subscription=master(rows,b.subscriptionId,['treasury_subscription']),statementId=blank(b.statementId,100),paymentId=blank(b.paymentId,100),reference=blank(b.reference,200);
   const sameSubscription=old?.data.subscriptionId===subscription.id;
+  if(!sameSubscription&&subscription.data.state==='inactive')fail('اشتراک غیرفعال است.',409);
+  if(old&&!sameSubscription&&[old.data.utilityKind,subscription.data.utilityKind].includes('buildingCharge'))fail('ملک شارژ ثبت‌شده قابل تغییر نیست.');
   const site=rows.find(row=>row.id===premisesId(subscription.data.locationId||'')&&isSelectablePremises(row));
   if(subscription.data.locationId&&!sameSubscription){
    if(!site)return fail('محل این اشتراک غیرفعال است.',409);

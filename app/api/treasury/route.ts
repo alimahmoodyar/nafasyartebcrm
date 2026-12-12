@@ -60,7 +60,7 @@ export async function POST(request:Request){try{
   return json({checked:true});
  }
  const result=await applyTreasury(u,b);
- if(['statement','execute','rent_receipt'].includes(b.mode))await confirmImportedRentPayments(u).catch(()=>{});
+ if(['statement','execute','rent_receipt','charge_payment'].includes(b.mode))await confirmImportedRentPayments(u).catch(()=>{});
  if(b.mode.startsWith('loan_')||b.mode==='execute')await scanTreasuryLoanCosts().catch(()=>{});
  if(b.mode.startsWith('obligation_')||b.mode==='execute')await scanObligationAccruals(treasuryRows).catch(()=>{});
  await drainAccountingQueue().catch(()=>{});let tasksPending=false;

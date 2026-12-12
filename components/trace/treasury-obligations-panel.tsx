@@ -4,17 +4,17 @@ import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/u
 import {Combobox,ComboboxContent,ComboboxEmpty,ComboboxInput,ComboboxItem,ComboboxList} from '@/components/ui/combobox';
 import {dailyFormFetch} from '@/lib/daily-form-request';
 import {formatDate,latinDigits,localDay} from '@/lib/persian-date';
-import {billSubscriptionTitle,isSelectablePremises,latestRentals,obligationCenters,obligationLabels,premisesId,rentMatchesFilters,rentRenewalDates,utilityKinds} from '@/lib/treasury-obligations-contract';
+import {nextBuildingCharge,billSubscriptionTitle,isSelectablePremises,latestRentals,obligationCenters,obligationLabels,premisesId,rentMatchesFilters,rentRenewalDates,utilityKinds} from '@/lib/treasury-obligations-contract';
 import {TreasurySmsAccounting} from './treasury-sms-accounting';
 import {GuaranteesPanel} from './guarantees-panel';
 import {NumberInput} from './number-input';
 import {SolarCalendarDate} from './solar-calendar-date';
 
-const sections={agenda:'سررسیدها',bills:'قبوض',rents:'اجاره‌ها',loans:'تسهیلات بانکی',guarantees:'ضمانت‌نامه‌ها',sms:'اعتبار پیامک'} as const;
+const sections={agenda:'سررسیدها',bills:'قبوض و شارژ',rents:'اجاره‌ها',loans:'تسهیلات بانکی',guarantees:'ضمانت‌نامه‌ها',sms:'اعتبار پیامک'} as const;
 const forms:Record<string,string>={obligation_subscription:'تعریف اشتراک قبض',obligation_bill:'ثبت قبض دوره',bill_record_payment:'ثبت پرداخت انجام‌شده',
  obligation_property:'تعریف ملک و مرکز هزینه',obligation_rent:'ثبت قرارداد اجاره',obligation_renew_rent:'تمدید اجاره',obligation_submit:'ارسال تعهد برای تأیید مالی',obligation_approve:'تأیید تعهد',
  obligation_return:'بازگشت برای تکمیل',obligation_request:'ایجاد درخواست خزانه'};
-Object.assign(forms,{rent_receipt:'ثبت واریز ودیعه',rent_cancel_receipt:'لغو واریز در انتظار',rent_deduction:'ارسال گزارش کسورات',rent_accept:'تأیید کسورات و صدور سند',rent_return:'برگشت گزارش برای اصلاح'});
+Object.assign(forms,{charge_payment:'ثبت پرداخت شارژ',charge_cancel:'لغو اعلام پرداخت',rent_receipt:'ثبت واریز ودیعه',rent_cancel_receipt:'لغو واریز در انتظار',rent_deduction:'ارسال گزارش کسورات',rent_accept:'تأیید کسورات و صدور سند',rent_return:'برگشت گزارش برای اصلاح'});
 const states:Record<string,string>={inactive:'غیرفعال',draft:'پیش‌نویس',review:'در انتظار تأیید مالی',active:'فعال',approved:'مصوب',
  ceo_review:'در انتظار مجوز مدیرعامل',partial:'اجرای جزئی',bank_pending:'منتظر تأیید بانک',paid:'تسویه‌شده',terminated:'خاتمه‌یافته',
  closed:'بسته',rejected:'ردشده',cancelled:'متوقف'};
@@ -45,6 +45,10 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const rentPlaces=Object.fromEntries(records.filter((r:any)=>r.type==='treasury_rent'&&r.data.propertyId)
   .map((r:any)=>[String(r.data.propertyId),String(r.data.location||r.data.title)])) as Record<string,string>;
  const record=records.find((r:any)=>r.id===selected);
+ const nextCharge=nextBuildingCharge(record,records);
+ const chargeForm=mode==='obligation_subscription'&&form.utilityKind==='buildingCharge';
+ const chargeBill=mode==='obligation_bill'&&chosenSubscription?.data.utilityKind==='buildingCharge';
+ const formTitle=chargeForm?'برنامه شارژ ساختمان':chargeBill?'ثبت شارژ دوره':forms[mode];
  const {fin,polls={},pending={}}=workspace.obligations;
  const history=polls[selected]||[],draft=pending[selected];
  async function inquire(test=false,detail=false){
@@ -121,6 +125,8 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const caseFiles=workspace.files.filter((file:any)=>file.caseId===record?.id);
  const caseItems=items.filter((item:any)=>item.caseId===record?.id);
  const refund=caseItems.find((item:any)=>item.kind==='rent_refund');
+ const bankName=(a:any)=>[a.data.title||a.data.name,a.data.number].filter(Boolean).join(' · ');
+ const chargePayments=(workspace.requests||[]).filter((r:any)=>r.data.directCharge&&r.data.obligation?.caseId===record?.id);
  const refundRequests=(workspace.requests||[]).filter((r:any)=>r.data.obligation?.caseId===record?.id&&r.data.obligation?.kind==='rent_refund');
  const refundPending=refundRequests.filter((r:any)=>r.data.pendingBankPayment);
  const cut=record?.data.refundCut;
@@ -216,7 +222,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
    {canWrite&&section==='bills'&&<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
     {fin&&<div style={{width:'100%'}} role="status">فینوتک · {!fin.ready?'تنظیمات اتصال سرور تکمیل نشده':fin.sandbox?'آزمایشی · ثبت مالی غیرفعال است':'تنظیمات وارد شده'}
      {fin.ready&&<button type="button" className="btn" disabled={working} onClick={()=>void inquire(true)}>آزمون دریافت توکن</button>}</div>}
-   {premises.length>0&&button('obligation_subscription')}{eligibleSubscriptions.length>0&&button('obligation_bill')}
+   {premises.length>0&&<><button type="button" className="btn primary" disabled={working} onClick={()=>begin('obligation_subscription',undefined,{utilityKind:'buildingCharge',intervalMonths:'1'})}>تعریف شارژ ساختمان</button>{button('obligation_subscription')}</>}{eligibleSubscriptions.length>0&&button('obligation_bill')}
    </div>}
    {section==='bills'&&premises.length>0&&!eligibleSubscriptions.length&&<p>برای ثبت قبض، اشتراک را به یکی از محل‌های فعال وصل کنید.</p>}
    {section==='bills'&&!premises.length&&<p>اموال‌دار می‌تواند محل مصرف را در شناسنامهٔ محل‌ها ثبت کند.</p>}
@@ -233,6 +239,11 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     {record.type==='treasury_rent'&&record.data.reference&&<p>شماره قرارداد {record.data.reference}</p>}
     {record.type==='treasury_rent'&&<p>حساب مقصد {record.data.destination}{record.data.destinationHolder&&' · '+record.data.destinationHolder} <button type="button" className="btn" onClick={()=>void copyRent(record.data.destination)}>کپی حساب یا شبا</button> <button type="button" className="btn" onClick={()=>void copyRent(record.data.amount)}>کپی اجاره ماهانه</button><small role="status">{copyStatus}</small></p>}
     {record.type==='treasury_bill'&&record.data.paymentId&&<p>شناسه پرداخت {record.data.paymentId}</p>}
+    {section==='bills'&&canWrite&&nextCharge&&<div className="card">
+     <strong>شارژ دوره {formatDate(nextCharge.from)} تا {formatDate(nextCharge.to)}</strong>
+     <p>سررسید {formatDate(nextCharge.due)} · یادآوری {nextCharge.notice} روز قبل · {nextCharge.amount?cash(nextCharge.amount):'مبلغ متغیر'}</p>
+     <button type="button" className="btn primary" disabled={working} onClick={()=>begin('obligation_bill',undefined,nextCharge)}>ثبت شارژ دوره</button>
+    </div>}
     {section==='bills'&&canWrite&&eligibleSubscriptions.includes(record)&&record.data.inquiryKey&&<>
      <p>{record.data.autoDays?'استعلام هر '+record.data.autoDays+' روز':'استعلام دستی'} · {record.data.inquiryKey}</p>
      <button type="button" className="btn" disabled={!fin?.ready||working} onClick={()=>void inquire()}>استعلام الآن</button>
@@ -243,7 +254,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       <button type="button" className="btn primary" disabled={working} onClick={()=>begin('obligation_bill',undefined,{subscriptionId:selected,statementId:draft.statementId,paymentId:draft.paymentId,amount:draft.amount,reference:'فینوتک '+draft.trackId})}>تکمیل و ثبت قبض دوره</button></div>}
      {!!history.length&&<details><summary>سوابق استعلام</summary>{history.map((p:any)=><p key={p.trackId}>{new Date(p.at).toLocaleString('fa-IR')} · {p.error||(p.amount?Number(p.amount).toLocaleString('fa-IR')+' ریال':'نامشخص')} · {p.statementId} {p.paymentId} · پیگیری {p.trackId}</p>)}</details>}
     </>}
-    {canWrite&&record.type==='treasury_subscription'&&button('obligation_subscription',record)}
+    {canWrite&&record.type==='treasury_subscription'&&(record.data.utilityKind==='buildingCharge'?<button className="btn" type="button" onClick={()=>begin('obligation_subscription',record)}>ویرایش برنامه شارژ</button>:button('obligation_subscription',record))}
     {canWrite&&record.type==='treasury_property'&&button('obligation_property',record)}
     {canWrite&&record.data.state==='draft'&&<>
      {button(record.type==='treasury_bill'?'obligation_bill':'obligation_rent',record)}{' '}
@@ -273,9 +284,20 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       {!refundPending.length&&button('rent_deduction',record,{amount:refund.remaining})}
      </>}
     </section>}
+    {record.data.utilityKind==='buildingCharge'&&chargePayments.map((r:any)=>{
+     const p=r.data.pendingBankPayment||r.data.bankConfirmedPayments?.[0]||r.data.cancelledPayment;
+     const account=workspace.accounts.find((a:any)=>a.id===p?.accountId);
+     return p?<div className="notice" key={r.id}>
+      <strong>{states[r.data.state]} · {cash(p.amount)}</strong>
+      <p>{account?bankName(account):'حساب بانکی'} · {formatDate(p.day)} · پیگیری {p.reference}</p>
+      {canWrite&&r.data.pendingBankPayment&&button('charge_cancel',record,{requestId:r.id})}
+     </div>:null;
+    })}
     <div className="grid">{caseItems.map((item:any)=>itemRow(item))}
     {canWrite&&record.type==='treasury_bill'&&caseItems.some((item:any)=>item.remaining!=='0'&&!item.requestId)&&
-     button('bill_record_payment',undefined,{caseId:record.id,remaining:caseItems[0].remaining})}
+     (record.data.utilityKind==='buildingCharge'
+      ?button('charge_payment',record,{amount:caseItems[0].remaining,day:today,accountId:'',reference:''})
+      :button('bill_record_payment',undefined,{caseId:record.id,remaining:caseItems[0].remaining}))}
     </div>
    </section>}
   </>}
@@ -290,12 +312,19 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
   </>}
   <Dialog open={!!mode} onOpenChange={open=>{if(!open&&!working){setMode('');setError('');}}}>
    <DialogContent className="max-h-[90vh] overflow-y-auto" dir="rtl">
-    <DialogTitle>{forms[mode]}</DialogTitle>
+    <DialogTitle>{formTitle}</DialogTitle>
     <DialogDescription>{rentNeedsProperty
      ?'برای ثبت اجاره‌نامه، اموال‌دار باید ابتدا شناسنامهٔ ملک را در بخش «املاک» با مالکیت «اجاره‌ای» ثبت و فعال کند. سپس می‌توانید ملک را در همین فرم انتخاب کنید.'
      :renewing?'ملک را انتخاب کنید تا اطلاعات آخرین قرارداد آن برای تمدید آماده شود.'
       :mode==='obligation_request'?'درخواست از روی اطلاعات همین سررسید آماده می‌شود.':'اطلاعات و مدارک این مرحله را بررسی کنید.'}</DialogDescription>
     <form onSubmit={e=>{e.preventDefault();if(!rentNeedsProperty&&!renewalBlocked)void save();}}>
+     {mode==='charge_payment'&&<>
+      <strong>{form.title} · مانده {cash(caseItems[0]?.remaining||'0')}</strong>
+      {select('accountId','حساب بانکی پرداخت‌کننده',Object.fromEntries(workspace.accounts.filter((a:any)=>a.data.kind==='bank'&&a.data.currency==='IRR'&&a.data.state==='active').map((a:any)=>[a.id,bankName(a)])))}
+      {input('amount','مبلغ پرداخت‌شده (ریال)')}{input('reference','شماره پیگیری بانک')}{date('day','تاریخ پرداخت')}
+      <p>پس از تطبیق حساب، مبلغ، تاریخ و شماره پیگیری با یک برداشت در اکسل بانک، سند پرداخت ثبت می‌شود.</p>
+     </>}
+     {mode==='charge_cancel'&&<p>فقط اعلام پرداخت در انتظار بانک لغو می‌شود. دلیل لغو را بنویسید.</p>}
      {mode==='bill_record_payment'&&<label className="field">ردیف برداشت در صورتحساب بانک
       <select value={form.rowId||''} required onChange={event=>{
        const row=workspace.bankRows.find((r:any)=>r.id===event.target.value);
@@ -310,8 +339,15 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
      {mode==='obligation_property'&&input('title','عنوان')}
      {mode==='obligation_subscription'&&<>
       {form.entityId&&select('state','وضعیت اشتراک',{active:'فعال',inactive:'غیرفعال'})}
-      {select('utilityKind','نوع قبض',utilityKinds)}
-      {select('locationId','محل مصرف',Object.fromEntries(premises.map((site:any)=>[site.id,site.data.location||site.data.title])))}
+      {!chargeForm&&select('utilityKind','نوع قبض',Object.fromEntries(Object.entries(utilityKinds).filter(([key])=>key!=='buildingCharge')))}
+      {chargeForm&&<>
+       {date('firstDue','اولین سررسید شارژ')}
+       {select('intervalMonths','دوره پرداخت',{'1':'ماهانه','2':'هر دو ماه','3':'هر سه ماه','6':'هر شش ماه','12':'سالانه'})}
+       {input('notice','یادآوری چند روز قبل از سررسید')}
+       {input('defaultAmount','مبلغ هر دوره (ریال، اختیاری)',false)}
+       <small>دوره از اول ماه شمسی سررسید شروع می‌شود. مبلغ هنگام ثبت هر دوره قابل تغییر است.</small>
+      </>}
+      {select('locationId','محل مصرف',Object.fromEntries(premises.filter((site:any)=>!chargeForm||!form.entityId||site.id===form.locationId).map((site:any)=>[site.id,site.data.location||site.data.title])))}
       {chosenSite&&<p role="status">{billSubscriptionTitle(form.utilityKind,chosenSite.data.caption||chosenSite.data.title)}</p>}
       {['water','gas','electricity','phone','mobile'].includes(form.utilityKind)&&<fieldset>
        <legend>استعلام فینوتک</legend>
@@ -322,14 +358,14 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
         <option value="0">فقط دستی</option>{[1,3,7,14,30].map(n=><option key={n} value={n}>هر {n} روز</option>)}</select></label>
        <small>استعلام دوره‌ای به تنظیمات سرور و زمان‌بند نیاز دارد و ممکن است هزینه داشته باشد.</small>
       </fieldset>}
-      <details><summary>اطلاعات تکمیلی اشتراک</summary>{input('number','شماره اشتراک (اختیاری)',false)}</details>
+      {!chargeForm&&<details><summary>اطلاعات تکمیلی اشتراک</summary>{input('number','شماره اشتراک (اختیاری)',false)}</details>}
       <details><summary>تنظیمات درخواست پرداخت</summary>{input('destination','شبا یا مرجع پرداخت',false)}</details>
      </>}
      {mode==='obligation_bill'&&<>
-      {select('subscriptionId','اشتراک',Object.fromEntries(subscriptions.filter((r:any)=>eligibleSubscriptions.includes(r)||r.id===form.subscriptionId).map((r:any)=>[r.id,[r.data.title,r.data.number].filter(Boolean).join(' · ')])))}
+      {chargeBill?<strong>{chosenSubscription.data.title}</strong>:select('subscriptionId','اشتراک',Object.fromEntries(subscriptions.filter((r:any)=>r.data.utilityKind!=='buildingCharge'&&(eligibleSubscriptions.includes(r)||r.id===form.subscriptionId)).map((r:any)=>[r.id,[r.data.title,r.data.number].filter(Boolean).join(' · ')])))}
       {chosenSubscription&&<p>{[chosenSubscription.data.location,usage(chosenSubscription)].filter(Boolean).join(' · ')}</p>}
       {input('reference','مرجع مستند',false)}
-      <details><summary>شناسه‌های قبض برای استعلام و پرداخت</summary>{input('statementId','شناسه قبض یا شماره صورت‌حساب',false)}{input('paymentId','شناسه پرداخت',false)}</details>
+      {!chargeBill&&<details><summary>شناسه‌های قبض برای استعلام و پرداخت</summary>{input('statementId','شناسه قبض یا شماره صورت‌حساب',false)}{input('paymentId','شناسه پرداخت',false)}</details>}
      </>}
      {mode==='obligation_property'&&<>{input('location','نشانی یا محل ملک')}{select('center','مرکز هزینه',obligationCenters)}</>}
      {renewing&&<div className="field">
@@ -351,10 +387,10 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       {input('destinationHolder','نام صاحب حساب (اختیاری)',false)}
      </>}
      {(mode==='obligation_bill'||rentEditor&&!renewalBlocked)&&<>
-      {input('amount',rentEditor?'اجاره ماهانه (ریال)':'مبلغ قبض (ریال)')}
+      {input('amount',rentEditor?'اجاره ماهانه (ریال)':chargeBill?'مبلغ شارژ (ریال)':'مبلغ قبض (ریال)')}
       {date('from',rentEditor?'تاریخ شروع قرارداد':'شروع دوره')}
       {date('to',rentEditor?'تاریخ پایان قرارداد':'پایان دوره')}
-      {mode==='obligation_bill'?<details><summary>سررسید و یادآوری</summary>{date('due','سررسید پرداخت',false)}{input('notice','چند روز پیش از سررسید',false)}</details>:<>
+      {mode==='obligation_bill'?<details open={chargeBill||undefined}><summary>سررسید و یادآوری</summary>{date('due','سررسید پرداخت',false)}{input('notice','چند روز پیش از سررسید',false)}</details>:<>
        {date('due','اولین سررسید')}{input('notice','یادآوری چند روز پیش از سررسید')}</>}
      </>}
      {rentEditor&&!renewalBlocked&&<>
@@ -375,9 +411,9 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
        از روی مدرک بانک بررسی کردم که مبلغ قبلاً ثبت یا پرداخت نشده است.
       </label>}
      </>}
-     {!renewalBlocked&&<label className="field">{mode==='rent_deduction'?'شرح و علت کسورات':'یادداشت ثبت'}<textarea required={!['obligation_bill','bill_record_payment','rent_receipt'].includes(mode)} maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>}
+     {!renewalBlocked&&<label className="field">{mode==='rent_deduction'?'شرح و علت کسورات':'یادداشت ثبت'}<textarea required={!['obligation_bill','bill_record_payment','charge_payment','rent_receipt'].includes(mode)} maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>}
      {error&&<p className="error" role="alert">{error}</p>}
-     <button className="btn primary" type="submit" disabled={working||rentNeedsProperty||renewalBlocked}>{working?'در حال ثبت…':forms[mode]}</button>
+     <button className="btn primary" type="submit" disabled={working||rentNeedsProperty||renewalBlocked}>{working?'در حال ثبت…':formTitle}</button>
     </form>
    </DialogContent>
   </Dialog>

@@ -3,7 +3,7 @@ import {solarMonthDays,solarParts,solarToIso} from './persian-date';
 
 export const obligationTypes=['treasury_subscription','treasury_property','treasury_bill','treasury_rent'];
 export const obligationCenters={office:'اداری',production:'تولید',warehouse:'انبار'} as const;
-export const utilityKinds={electricity:'برق',water:'آب',gas:'گاز',phone:'تلفن ثابت',mobile:'تلفن همراه',internet:'اینترنت',other:'سایر قبوض'} as const;
+export const utilityKinds={electricity:'برق',water:'آب',gas:'گاز',phone:'تلفن ثابت',mobile:'تلفن همراه',internet:'اینترنت',buildingCharge:'شارژ ساختمان',other:'سایر قبوض'} as const;
 export function rentMatchesFilters(rental:{propertyId:string;state:string;from:string;to:string},filters:{propertyId:string;state:string;from:string;to:string}){
  return (!filters.propertyId||rental.propertyId===filters.propertyId)&&(!filters.state||rental.state===filters.state)&&
   (!filters.from||rental.to>=filters.from)&&(!filters.to||rental.from<=filters.to);
@@ -11,6 +11,22 @@ export function rentMatchesFilters(rental:{propertyId:string;state:string;from:s
 export function premisesId(id:string){return id&&!id.startsWith('premises:')?'premises:'+id:id;}
 export function isSelectablePremises(record:any){
  return record.type==='treasury_property'&&record.data.registry===1&&record.data.kind!=='group'&&record.data.state==='active';
+}
+// The due day stays anchored to the original Persian date even after a short month.
+export function nextBuildingCharge(sub:any,rows:any[]){
+ const d=sub?.data;
+ if(sub?.type!=='treasury_subscription'||d.utilityKind!=='buildingCharge'||d.state!=='active'||!d.firstDue||
+    !rows.some(r=>r.id===premisesId(d.locationId)&&isSelectablePremises(r)))return;
+ const registered=rows.filter(r=>r.type==='treasury_bill'&&r.data.subscriptionId===sub.id);
+ for(let i=0;i<=registered.length;i++){
+  const due=monthOffset(d.firstDue,i*d.intervalMonths);
+  const {year,month}=solarParts(due);
+  const from=solarToIso(year,month,1);
+  const end=solarParts(monthOffset(d.firstDue,(i+1)*d.intervalMonths-1));
+  const to=solarToIso(end.year,end.month,solarMonthDays(end.year,end.month));
+  if(!registered.some(r=>r.data.from<=to&&r.data.to>=from))
+   return {subscriptionId:sub.id,from,to,due,notice:d.notice,amount:d.defaultAmount||''};
+ }
 }
 export function latestRentals(records:any[]){
  const latest=new Map<string,any>();
