@@ -1,3 +1,6 @@
+import {buyerCredit,quotaFor,monthKey,liveOffer,isPartnerBuyer,publicTerms,remainder,requestView,type Demand} from '@/lib/partner-allocation';
+import {readyItems,availableDevices} from '@/lib/partner-queue';
+import {salesPaymentDays,salesPaymentMaxDays} from '@/lib/sales-payment-terms';
 import {currentCustomPrice} from '@/lib/custom-cost-analysis';
 import {recordDailyForm} from '@/lib/daily-work';
 import {dailyWorkFormKey} from '@/lib/daily-work-contract';
@@ -36,6 +39,7 @@ import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
 import {dayAt,addDay,memberId} from '@/lib/duties';
 import {salesRoles,salesActions,salesHelp,salesAccounts,salesCheckPosition,salesSecuredCredit,salesTargetProgress,salesMilestones,salesProxyModes,salesOrderProgress,rial,total} from '@/lib/sales-contract';
+import {cutoverOperation} from '@/lib/sales-cutover';
 import {salesFail as fail,salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead,salesScope,salesLock,salesRows,salesEntity,salesQuote,salesSubmission,salesPaymentSubmission,salesDelivery,publicSalesFile,sreq as req,stxt as txt,money,integer,arr,sday} from '@/lib/sales';
 import {canAccessSalesApplication,enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope,pendingSalesEnrollments} from '@/lib/sales-representative-enrollment';
 
@@ -85,17 +89,20 @@ async function get(request:Request){try{
  const invoices=accounts.flatMap(a=>a.invoices),returns=rows.filter(r=>r.type==='sales_return'&&r.data.state==='credited');
  const reportProducts=products.map(p=>{const lines=invoices.filter(i=>!i.data.openingId).flatMap(i=>i.data.lines||[]).filter((l:any)=>l.productId===p.id),back=returns.flatMap(r=>r.data.lines).filter(l=>l.productId===p.id);return {...p,quantity:lines.reduce((n:number,l:any)=>n+l.quantity,0)-back.reduce((n:number,l:any)=>n+l.quantity,0),net:String(total(lines,l=>l.net)-total(back,l=>l.net))};}).filter(p=>p.quantity||p.net!=='0');
  const visibleBuyerIds=new Set([...ids,...applications.map(a=>a.id)]);
- const registrationDirectory=homeExpert&&!own&&!u.profileReview?.buyerId?all.filter(a=>(a.type==='sales_agent'||a.type==='sales_rep_application')&&!visibleBuyerIds.has(a.id)&&a.data.origin!=='direct_consumer').map(a=>({id:a.id,name:a.data.name,kind:a.data.kind||'representative',active:!!a.data.active,pending:a.type==='sales_rep_application',assigned:!!a.data.ownerId})):[];
- return json({registrationDirectory,applications,canLinkServiceDomains:links.canLinkServiceDomains,serviceAgentChoices:links.serviceAgentChoices,receivingAccounts,custody:publicSalesCustody(all,ids,bankTitles),custodyRecalls:agents.filter(a=>a.data.custodyRecall).map(a=>({agentId:a.id,...a.data.custodyRecall,revision:a.revision})),templates:all.filter(r=>r.type==='sales_template'),allocationPlans:accounts.flatMap(a=>a.credits.map(c=>({agentId:a.agentId,creditId:c.id,...allocationPlan(all,a.agentId,c.id,today)}))),today,me:u.userId,meName:u.name,roles:{homeSales:homeExpert,createConsumer:homeExpert&&!own&&!u.profileReview?.buyerId,buildIntake:buildIntakeRoles(u).sales,leads:!trainingContext.getStore()&&!u.permissions.serviceAgentId&&!u.permissions.hospitalCenterId&&salesStaff(u),agent:salesRep(u),manager:salesManager(u),staff:salesStaff(u),viewer:salesViewer(u),reportRead:salesReportRead(u),finance:salesFinance(u),warehouse:salesWarehouse(u)},agents:links.agents.map((a,i)=>({...representativePublic(a,salesManager(u)),canOperate:(salesStaff(u)||salesFinance(u)||salesRep(u))&&canOperate[i]})),products,members,goals:rows.filter(r=>r.type==='sales_goal'&&r.data.state==='active').map(g=>({...g,progress:goalProgress(g,rows,today)})),prices:rows.filter(r=>r.type==='sales_price'),targets:rows.filter(r=>r.type==='sales_target').map(t=>({...t,progress:salesTargetProgress(t,rows,today)})),orders:rows.filter(r=>r.type==='sales_order'),accounts,openings:rows.filter(r=>r.type==='sales_opening'),files:rows.filter(r=>r.type==='sales_file').map(publicSalesFile),deliveries,pipeline,tasks,reports:{products:reportProducts,netSales:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.amount)-total(returns,r=>r.data.amount)),collections:String(total(rows.filter(r=>r.type==='sales_payment'&&!r.data.openingId).flatMap(r=>r.data.financialEvents||[]),e=>e.delta)),discounts:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.discount)),returns:String(total(returns,r=>r.data.amount))},help:salesHelp});
+ const registrationDirectory=homeExpert&&!own&&!u.profileReview?.buyerId?all.filter(a=>(a.type==='sales_agent'&&!a.data.ownerId||a.type==='sales_rep_application')&&!visibleBuyerIds.has(a.id)&&a.data.origin!=='direct_consumer').map(a=>({id:a.id,name:a.data.name,kind:a.data.kind||'representative',active:!!a.data.active,pending:a.type==='sales_rep_application',assigned:!!a.data.ownerId})):[];
+ const partnerRequests=rows.filter(x=>x.type==='sales_request').map(x=>requestView(x,salesRep(u),new Date().toISOString())).filter(Boolean);
+ const quotaPolicies=salesManager(u)&&!salesRep(u)?all.filter(x=>x.type==='sales_quota').map(x=>({...x,data:{...x.data,usage:agents.filter(isPartnerBuyer).map(a=>({agentId:a.id,...quotaFor(all,a,x.data.productId,new Date().toISOString())}))}})):[];
+ const cutovers=rows.filter(x=>x.type==='sales_cutover'&&(salesRep(u)?['buyer','finance','approved'].includes(x.data.state):salesFinance(u)||salesStaff(u))).map(x=>salesRep(u)?{...x,data:{...x.data,history:undefined,reason:undefined}}:x);
+ return json({cutovers,partnerRequests,quotaPolicies,quotaPeriod:monthKey(new Date().toISOString()),registrationDirectory,applications,canLinkServiceDomains:links.canLinkServiceDomains,serviceAgentChoices:links.serviceAgentChoices,receivingAccounts,custody:publicSalesCustody(all,ids,bankTitles),custodyRecalls:agents.filter(a=>a.data.custodyRecall).map(a=>({agentId:a.id,...a.data.custodyRecall,revision:a.revision})),templates:all.filter(r=>r.type==='sales_template').map(t=>salesRep(u)?{...t,data:publicTerms(t.data)}:t),allocationPlans:accounts.flatMap(a=>a.credits.map(c=>({agentId:a.agentId,creditId:c.id,...allocationPlan(all,a.agentId,c.id,today)}))),today,me:u.userId,meName:u.name,roles:{homeSales:homeExpert,createConsumer:homeExpert&&!own&&!u.profileReview?.buyerId,buildIntake:buildIntakeRoles(u).sales,leads:!trainingContext.getStore()&&!u.permissions.serviceAgentId&&!u.permissions.hospitalCenterId&&salesStaff(u),agent:salesRep(u),manager:salesManager(u),staff:salesStaff(u),viewer:salesViewer(u),reportRead:salesReportRead(u),finance:salesFinance(u),warehouse:salesWarehouse(u)},agents:links.agents.map((a,i)=>({...representativePublic(a,salesManager(u)),canOperate:(salesStaff(u)||salesFinance(u)||salesRep(u))&&canOperate[i]})),products,members,goals:rows.filter(r=>r.type==='sales_goal'&&r.data.state==='active').map(g=>({...g,progress:goalProgress(g,rows,today)})),prices:rows.filter(r=>r.type==='sales_price'),targets:rows.filter(r=>r.type==='sales_target').map(t=>({...t,progress:salesTargetProgress(t,rows,today)})),orders:rows.filter(r=>r.type==='sales_order').map(o=>salesRep(u)?{...o,data:{...o.data,salesTerms:publicTerms(o.data.salesTerms)}}:o),accounts,openings:rows.filter(r=>r.type==='sales_opening'),files:rows.filter(r=>r.type==='sales_file').map(publicSalesFile),deliveries,pipeline,tasks,reports:{products:reportProducts,netSales:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.amount)-total(returns,r=>r.data.amount)),collections:String(total(rows.filter(r=>r.type==='sales_payment'&&!r.data.openingId).flatMap(r=>r.data.financialEvents||[]),e=>e.delta)),discounts:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.discount)),returns:String(total(returns,r=>r.data.amount))},help:salesHelp});
  }catch(e){return accessResponse(e)||json({error:'دریافت فروش انجام نشد.'},503)}}
 async function post(request:Request,retry=true):Promise<Response>{try{
  checkOrigin(request);const u=await liveSalesUser(await requireAccess()),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128000))),db=storage(),id=req(b.id,80),mode=req(b.mode),now=new Date().toISOString(),today=dayAt();
  if(!/^[0-9a-f-]{36}$/i.test(id)||b.confirmed!==true||!(Object.hasOwn(salesActions,mode)||Object.hasOwn(enrollmentActions,mode)))fail('شناسه عملیات و تأیید صریح لازم است.');
  if(trainingContext.getStore()?.salesBankTest&&(mode!=='payment'||b.method!=='bank'||b.fileId||b.cashOrderId||b.checkInvoiceId))fail('در این آزمون فقط اعلام واریز بانکی مجاز است.',403);
  const enrollment=Object.hasOwn(enrollmentActions,mode);
- const allowed=mode==='consumer_create'?!salesRep(u)&&!u.profileReview?.buyerId&&await enrollmentExpert(db,u):enrollment?(['rep_enrollment_submit','rep_enrollment_save','rep_application_create'].includes(mode)?await enrollmentExpert(db,u):salesManager(u)):mode==='custody_return'?salesManager(u)||salesFinance(u):mode.startsWith('custody_')?salesManager(u):mode==='check_disposition_request'?salesRep(u):['check_disposition_review','order_finance_review'].includes(mode)?salesFinance(u):['agent','price','target'].includes(mode)?salesManager(u):['terms','invoice','payment_review','check_status','allocate','payment_reverse','return_review','opening_review'].includes(mode)?salesFinance(u):mode==='branch_release'?salesManager(u)||salesFinance(u):mode==='return_receive'?salesWarehouse(u):['order_review','order_progress','opening'].includes(mode)?salesStaff(u)||mode==='opening'&&salesFinance(u):salesRep(u)||salesStaff(u)||salesFinance(u);
+ const allowed=mode==='partner_quota'?salesManager(u)&&!salesRep(u):mode==='consumer_create'?!salesRep(u)&&!u.profileReview?.buyerId&&await enrollmentExpert(db,u):enrollment?(['rep_enrollment_submit','rep_enrollment_save','rep_application_create'].includes(mode)?await enrollmentExpert(db,u):salesManager(u)):mode==='custody_return'?salesManager(u)||salesFinance(u):mode.startsWith('custody_')?salesManager(u):mode==='check_disposition_request'?salesRep(u):['check_disposition_review','order_finance_review'].includes(mode)?salesFinance(u):['agent','price','target'].includes(mode)?salesManager(u):['terms','invoice','payment_review','check_status','allocate','payment_reverse','return_review','opening_review'].includes(mode)?salesFinance(u):mode==='branch_release'?salesManager(u)||salesFinance(u):mode==='return_receive'?salesWarehouse(u):['order_review','order_progress','opening'].includes(mode)?salesStaff(u)||mode==='opening'&&salesFinance(u):salesRep(u)||salesStaff(u)||salesFinance(u);
  if(!allowed||mode==='return_request'&&!salesRep(u)&&!salesStaff(u))fail('مجوز این مرحله فروش را ندارید.',403);
- const agent=['rep_application_create','consumer_create'].includes(mode)?null:enrollment?await enrollmentRecord(db,u,req(b.agentId)):mode==='price'&&!b.agentId?null:mode==='agent'&&!b.agentId?null:await salesScope(u,req(b.agentId));
+ const agent=['rep_application_create','consumer_create','partner_quota'].includes(mode)?null:enrollment?await enrollmentRecord(db,u,req(b.agentId)):mode==='price'&&!b.agentId?null:mode==='agent'&&!b.agentId?null:await salesScope(u,req(b.agentId));
  if(agent?.data.kind==='referrer'&&['payment','opening','invoice','order'].includes(mode))fail('عامل معرف حساب پورسانت دارد؛ ثبت خرید یا دریافت وجه خرید مجاز نیست.');
  const signature=enrollment||mode==='consumer_create'||mode==='agent'&&!b.agentId?'sha256:'+await digest(JSON.stringify(b)):JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه برای درخواست دیگری استفاده شده است.',409);return json({saved:true,repeated:true,id:prior.target||(enrollment?b.agentId||id:mode==='custody_return'?b.custodyId:['custody_recall','custody_cancel_recall'].includes(mode)?b.agentId:id),automaticAccount:mode==='agent'&&!b.agentId?await initialRepresentativeAccount(db,id,'sales'):null});}
  const checks=await salesLock(db,id),stmts:D1PreparedStatement[]=[],rows=await salesRows(),membersSnapshot=await leadMembers();checks.push(leadMemberGuard(db,id,membersSnapshot));if(!u.isAdmin&&!u.profileReview&&!trainingContext.getStore()){const m=membersSnapshot.find(m=>m.status==='active'&&(m.subject===u.userId||'local:'+m.id===u.userId));if(!m||JSON.stringify(storedAccessPermissions(m.permissions))!==JSON.stringify(u.permissions))fail('دسترسی تغییر کرده است.',403);}
@@ -116,7 +123,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  async function reserveOrder(orderId:string,order:any){
   const reservations:{line:any;devices:any[];qualityChecks:D1PreparedStatement[]}[]=[];
   for(const line of order.lines){
-   const devices=(await db.prepare("SELECT f.id,f.revision,f.data FROM flow_entities f JOIN records r ON r.id=f.id JOIN inventory_balances b ON b.item_id=f.id AND b.warehouse='finished' AND b.quantity=1000 WHERE f.type='build' AND json_extract(f.data,'$.state')='finished' AND json_extract(r.payload,'$.product')=? ORDER BY json_extract(f.data,'$.receivedAt'),f.id LIMIT ?").bind(line.productId,line.quantity).all()).results;
+   const devices=await availableDevices(db,line.productId,line.quantity,id);
    if(devices.length!==line.quantity)return false;
    const qualityChecks:D1PreparedStatement[]=[];
    try{
@@ -141,7 +148,96 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   return true;
  }
  let automaticAccount:any=null,bankPaymentState:string|undefined;let target=id;
- if(mode==='consumer_create'){
+ async function outsideTerms(quote:any,items:Demand[],options:any){
+  const standard=await salesQuote(own(),items,rows,{referrerId:options.referrerId});
+  const t=quote.salesTerms;
+  return !!(t&&(t.cashBps<t.minCashBps||quote.termDays>salesPaymentMaxDays(t,today)))||quote.lines.some((l:any,i:number)=>l.discountBps!==standard.lines[i].discountBps);
+ }
+ const partner=isPartnerBuyer(agent);
+ function requireCurrentAccount(){
+  if(!own().data.active)fail('حساب خریدار غیرفعال است.',409);
+  if(rial(account().overdue)>BigInt(0))fail('به علت بدهی معوق، ثبت سفارش تا تأیید تسویه مسدود است.',409);
+ }
+ function checkFunds(amount:string,exclude=''){
+  requireCurrentAccount();
+  const gap=rial(amount)-rial(buyerCredit(rows,own(),today,exclude).net);
+  if(gap>BigInt(0))fail('کسری اعتبار '+gap.toLocaleString('fa-IR')+' ریال است. پرداخت یا ضمانت تکمیلی لازم است.',409);
+ }
+ function salesOptions(body:any){
+  return {salesTerms:body.salesTerms?{cashBps:body.salesTerms.cashBps,...(body.salesTerms.days!==undefined?{days:body.salesTerms.days}:{months:body.salesTerms.months})}:undefined,discountBps:body.discountBps??undefined,referrerId:body.referrerId||undefined};
+ }
+ async function allocatePart(key:string,data:any,items:Demand[],quote:any){
+  checkFunds(quote.amount);
+  const ready=await readyItems(db,rows,items,now,id,key);
+  if(remainder(items,ready).length||!await reserveOrder(id,quote))fail('موجودی قابل تحویل تغییر کرد. سفارش را دوباره بررسی کنید.',409);
+  put(id,'sales_order',{...quote,code:data.code,requestId:key,partNumber:data.parts.length+1,allocatedAt:now,partnerAllocation:true,securedPolicy:own().data.kind==='representative',securedHold:quote.amount,state:'sales_approved',createdBy:data.createdBy,submission:data.submission,customerReference:data.customerReference,notes:data.notes,leadId:data.leadId,promisedDay:'',milestone:'waiting_stock'});
+  const rest=remainder(data.items,items);
+  return {...data,parts:[...data.parts,id],items:rest,state:rest.length?'waiting':'allocated',offer:[],until:null,options:{referrerId:data.options.referrerId},proposal:null};
+ }
+ async function routeDemand(key:string,d:any,quote:any){
+  requireCurrentAccount();
+  const limited=d.items.some((l:Demand)=>quotaFor(rows,own(),l.productId,now));
+  const queued=rows.some(x=>x.type==='sales_request'&&x.id!==key&&x.data.state==='waiting'&&x.data.items.some((l:Demand)=>d.items.some((i:Demand)=>i.productId===l.productId)));
+  const offer=limited||queued?[]:await readyItems(db,rows,d.items,now,id,key);
+  if(!offer.length)return {...d,offer:[],state:'waiting',proposal:null,options:{referrerId:d.options.referrerId}};
+  if(remainder(d.items,offer).length)return {...d,state:'choice',offer,until:new Date(Date.parse(now)+86400000).toISOString()};
+  return allocatePart(key,d,d.items,quote);
+ }
+ if(mode==='cutover'){
+  const role=salesRep(u)?'buyer':salesFinance(u)&&(!salesStaff(u)||['approve','return'].includes(b.decision))?'finance':'staff';
+  target=await cutoverOperation({db,rows,buyer:own(),actor:u.userId,role,body:b,today,now,put});
+ }else if(mode==='partner_quota'){
+  if(!salesManager(u)||salesRep(u))fail('فقط مدیر فروش می‌تواند سهمیه را تعیین کند.',403);
+  const productId=req(b.productId),key='quota:'+productId;
+  if(!await db.prepare("SELECT id FROM records WHERE kind='product' AND id=?").bind(productId).first())fail('محصول پیدا نشد.');
+  const old=rows.find(x=>x.type==='sales_quota'&&x.id===key);
+  if((old?.revision||0)!==b.revision)fail('سهمیه تغییر کرده است. تازه‌سازی کنید.',409);
+  const buyers=[...(old?.data.buyers||[])];
+  if(b.buyerId){
+   const buyer=await salesScope(u,req(b.buyerId));
+   if(!isPartnerBuyer(buyer))fail('خریدار معتبر نیست.');
+   const extra=integer(b.extra??0,0,10000),entry={agentId:buyer.id,limit:b.limit==null?null:integer(b.limit,0,10000),extra,month:monthKey(now),reason:extra?req(b.notes,500):''};
+   const idx=buyers.findIndex(x=>x.agentId===buyer.id);
+   if(idx<0)buyers.push(entry);else buyers[idx]=entry;
+  }
+  if(typeof b.enabled!=='boolean')fail('وضعیت سهمیه الزامی است.');
+  target=key;put(key,'sales_quota',{productId,enabled:b.enabled,representative:integer(b.representative,0,10000),reseller:integer(b.reseller,0,10000),buyers},old);
+ }else if(mode==='partner_decide'){
+  if(!partner)fail('نوع خریدار معتبر نیست.',403);
+  const x=await get(req(b.requestId),'sales_request');revision(x);target=x.id;
+  const d=x.data,action=req(b.decision);
+  if(action==='cancel'){
+   if(!salesRep(u)&&!salesStaff(u))fail('مجوز لغو ندارید.',403);
+   state(x,['waiting','choice','ready','proposal','returned','manager']);
+   put(x.id,x.type,{...d,state:'cancelled',offer:[]},x);
+  }else if(action==='approve'||action==='return'){
+   if(!salesManager(u)||salesRep(u)||d.createdBy===u.userId)fail('بررسی مستقل مدیر فروش الزامی است.',403);
+   state(x,['manager']);
+   if(action==='approve')requireCurrentAccount();
+   put(x.id,x.type,{...d,state:action==='approve'?'proposal':'returned',decisionBy:u.userId,reason:action==='return'?notes():''},x);
+  }else if(action==='revise'){
+   if(!salesStaff(u)||salesRep(u))fail('مجوز اصلاح ندارید.',403);
+   state(x,['returned']);requireCurrentAccount();
+   const options=salesOptions({...b,referrerId:d.options.referrerId}),proposal=await salesQuote(own(),d.items,rows,options,true);
+   const outside=await outsideTerms(proposal,d.items,options);
+   put(x.id,x.type,{...d,options,proposal,createdBy:u.userId,state:outside?'manager':'proposal'},x);
+  }else{
+   if(!salesRep(u)||u.permissions.salesAgentId!==own().id)fail('تأیید خریدار لازم است.',403);
+   requireCurrentAccount();state(x,['choice','ready','proposal']);
+   if(d.state!=='proposal'&&!liveOffer(d,now))fail('مهلت تأیید سفارش پایان یافته است.',409);
+   if(action==='together'){
+    state(x,['choice']);put(x.id,x.type,{...d,together:true,state:'waiting',offer:[],until:null,options:{referrerId:d.options.referrerId}},x);
+   }else{
+    const items=d.state==='proposal'?d.items:d.offer;
+    const quote=await salesQuote(own(),items,rows,d.options,true);
+    if(d.state==='proposal'&&d.proposal.quoteHash!==quote.quoteHash&&JSON.stringify([quote.lines,quote.salesTerms])!==JSON.stringify([d.proposal.lines,d.proposal.salesTerms]))fail('قیمت یا الگوی فروش تغییر کرده است. پیشنهاد جدید لازم است.',409);
+    if(action==='preview')return json({...quote,salesTerms:publicTerms(quote.salesTerms)});
+    if(action!=='accept'||quote.quoteHash!==b.quoteHash)fail('قیمت یا شرایط تغییر کرد. دوباره بررسی کنید.',409);
+    const updated=d.state==='proposal'?await routeDemand(x.id,d,quote):await allocatePart(x.id,d,items,quote);
+    put(x.id,x.type,updated,x);
+   }
+  }
+ }else if(mode==='consumer_create'){
   const ownerId=await memberId(u);
   if(!ownerId&&!homeSalesAdminReview(u))fail('ثبت مصرف‌کننده به حساب فعال کارشناس نیاز دارد.',403);
   const normalizeMobile=(value:string)=>asciiDigits(value).replace(/[\s()-]/g,'').replace(/^(\+98|0098)/,'0');
@@ -219,12 +315,27 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   const previous=b.previousId?await get(req(b.previousId),'sales_target'):null;if(previous){revision(previous);state(previous,['active']);put(previous.id,'sales_target',{...previous.data,state:'retired',replacementId:id},previous);}if(rows.some(r=>r.type==='sales_target'&&r.id!==previous?.id&&r.data.agentId===own().id&&r.data.state==='active'&&r.data.start<=end&&r.data.end>=start))fail('بازه با تارگت فعال دیگر همپوشانی دارد.');
   put(id,'sales_target',{agentId:own().id,start,end,basis:b.basis,productIds,tiers,title:req(b.title),state:'active',previousId:previous?.id||'',version:(previous?.data.version||0)+1,policy:'net-invoiced-next-order-v1',notes:notes()});
  }else if(mode==='order'){
-  if(b.referrerId)await salesScope(u,req(b.referrerId));const quote=await salesQuote(own(),b.items,rows,b);for(const l of quote.lines){const p:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(l.productId).first();if(!p||JSON.parse(p.payload).status!=='فعال')fail('محصول فعال نیست.');guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product' AND payload=?)",l.productId,p.payload);}if(quote.quoteHash!==b.quoteHash)fail('پیش‌فاکتور تغییر کرده؛ قیمت تازه را ببینید و تأیید کنید.',409);if(b.leadId){const conversion=await leadConvert(u,req(b.leadId),b.leadRevision,id,own().id,b.items,id);stmts.push(...conversion.statements);}const secured=own().data.kind==='representative'&&quote.deliveryMode!=='consignment';
+  if(b.referrerId)await salesScope(u,req(b.referrerId));const negotiate=partner&&salesStaff(u)&&!salesRep(u);
+  if(partner&&!negotiate&&(b.salesTerms||b.discountBps!=null))fail('فقط شرایط مصوب قابل انتخاب است.',403);
+  const quote=await salesQuote(own(),b.items,rows,b,negotiate);for(const l of quote.lines){const p:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(l.productId).first();if(!p||JSON.parse(p.payload).status!=='فعال')fail('محصول فعال نیست.');guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product' AND payload=?)",l.productId,p.payload);}if(quote.quoteHash!==b.quoteHash)fail('پیش‌فاکتور تغییر کرده؛ قیمت تازه را ببینید و تأیید کنید.',409);if(b.leadId){const conversion=await leadConvert(u,req(b.leadId),b.leadRevision,id,own().id,b.items,id);stmts.push(...conversion.statements);}const secured=own().data.kind==='representative'&&quote.deliveryMode!=='consignment';
+  if(partner)requireCurrentAccount();
+  if(partner&&quote.lines.every(l=>l.productionMode!=='project')){
+   const items=quote.lines.map(({productId,quantity})=>({productId,quantity})),options=salesOptions(b);
+   const outside=await outsideTerms(quote,items,options);
+   const t=quote.salesTerms;
+   const changed=outside||!!(t&&(t.cashBps!==t.standardCashBps||quote.termDays!==salesPaymentDays({days:'standardDays' in t?t.standardDays:undefined,months:'standardMonths' in t?t.standardMonths:undefined},today)));
+   const key='request:'+id,base={agentId:own().id,items,original:items,parts:[],code:'SO-'+id.slice(0,8).toUpperCase(),createdBy:u.userId,customerReference:txt(b.customerReference||'',200),notes:txt(b.notes||'',4000),leadId:b.leadId||'',options,submission};
+   if(!changed&&!items.some(l=>quotaFor(rows,own(),l.productId,now)))checkFunds(quote.amount);
+   const demand=changed?{...base,state:outside?'manager':'proposal',proposal:quote}:await routeDemand(key,base,quote);
+   if(demand.state!=='allocated')put(key,'sales_request',demand);
+  }else{
   const overdue=rial(account().overdue)>BigInt(0), within=secured&&canHold(quote), staffOrder=salesStaff(u)&&!salesRep(u);
   const auto=within&&!overdue&&staffOrder&&await reserveOrder(id,quote);
   let reviewedCustomPricing=false;for(const line of quote.lines.filter((l:any)=>l.productionMode==='project')){const config:any=await db.prepare("SELECT id,revision FROM flow_entities WHERE type='custom_product_config' AND json_extract(data,'$.productId')=? AND json_extract(data,'$.published')=1 ORDER BY CAST(json_extract(data,'$.version') AS INTEGER) DESC LIMIT 1").bind(line.productId).first();if(config){reviewedCustomPricing=true;guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',config.id,config.revision);}}put(id,'sales_order',{...quote,reviewedCustomPricing,...(secured?{securedPolicy:true,securedHold:auto?quote.amount:'0',salesBlock:overdue?'overdue':!within?'credit':auto?'':'review'}:{}),...(b.leadId?{leadId:b.leadId}:{}),code:'SO-'+id.slice(0,8).toUpperCase(),state:auto?'sales_approved':'submitted',createdBy:u.userId,customerReference:txt(b.customerReference||'',200),notes:txt(b.notes||'',4000),promisedDay:'',milestone:'waiting_stock'});
+  }
  }else if(['order_review','order_finance_review','order_progress','order_cancel','invoice','branch_release'].includes(mode)){
   const order=await get(req(b.orderId),'sales_order');revision(order);target=order.id;
+  if(partner&&(mode==='invoice'||(['order_review','order_finance_review'].includes(mode)&&b.approved)))checkFunds(order.data.amount,order.id);
   if(order.data.securedPolicy&&['order_review','order_finance_review'].includes(mode)){
    if(typeof b.approved!=='boolean')fail('نتیجه بررسی لازم است.');
    const financial=mode==='order_finance_review';
@@ -242,7 +353,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
     put(order.id,'sales_order',{...order.data,state:'sales_approved',securedHold:order.data.amount,salesBlock:'',salesReview:reason,...(financial?{overdueApprovedBy:u.userId,overdueApprovedAt:now}:{})},order);
    }
   }else if(mode==='order_review'){if(order.data.salesTerms&&!salesManager(u))fail('تأیید پیش‌فاکتور فقط با مدیر فروش است.',403);if(order.data.salesTerms&&order.data.createdBy===u.userId)fail('پیشنهاد خود را مدیر دیگری تأیید کند.',403);state(order,['submitted']);if(typeof b.approved!=='boolean')fail('نتیجه بررسی لازم است.');put(order.id,'sales_order',{...order.data,state:b.approved?'sales_approved':'rejected',salesReview:notes()},order);
-  }else if(mode==='order_cancel'){state(order,['submitted','sales_approved','credit_review']);if(order.data.securedPolicy&&order.data.state==='sales_approved'){
+  }else if(mode==='order_cancel'){state(order,['submitted','sales_approved','credit_review']);if((order.data.securedPolicy||order.data.partnerAllocation)&&order.data.state==='sales_approved'){
    const openSales=(await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesOrderId')=? AND json_extract(data,'$.state')='reserved'").bind(order.id).all()).results;
    for(const sale of openSales){
     const d=JSON.parse(String(sale.data));
@@ -270,7 +381,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
     :installments(b.installments,order.data.amount);
    if((order.data.productionTerms||order.data.salesTerms||dispatchPaymentDays!==undefined)&&b.installments&&JSON.stringify(b.installments.map((p:any)=>({due:p.due,amount:p.amount})))!==JSON.stringify(plan.map(p=>({due:p.due,amount:p.amount}))))fail('اقساط باید عین شرایط مصوب مدیر باشد.');if(plan.some(i=>i.due&&i.due<today))fail('سررسید فاکتور جدید در گذشته نباشد.');
    put(id,'sales_invoice',{agentId:own().id,orderId:order.id,reference,day:today,salesTerms:order.data.salesTerms||null,referral:order.data.referral||null,lines:order.data.lines,amount:order.data.amount,discount:order.data.discount,installments:order.data.productionTerms?plan:dispatchPaymentDays===undefined?plan:deferDispatchBalance(plan),productionTerms:order.data.productionTerms||null,dispatchPaymentDays:order.data.productionTerms?undefined:dispatchPaymentDays,openingId:'',creditReview:{exposure:String(exposure),limit:String(limit),overdue:a.overdue,exception,reason:exception?(order.data.securedPolicy?order.data.salesReview:req(b.exceptionReason,2000)):'',by:u.userId},province:own().data.province});
-   if(order.data.securedPolicy){
+   if(order.data.securedPolicy||order.data.partnerAllocation){
     const held=(await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesOrderId')=? AND json_extract(data,'$.state')='reserved'").bind(order.id).all()).results;
     for(const line of order.data.lines){
      if(dispatchPaymentDays===undefined&&held.filter(row=>JSON.parse(String(row.data)).productId===line.productId).reduce((count,row)=>count+Number(JSON.parse(String(row.data)).count),0)!==line.quantity)fail('رزرو کامل سفارش لازم است.',409);
@@ -396,6 +507,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  }else if(mode==='return_review'){
   const r=await get(req(b.returnId),'sales_return');if(r.data.workflowVersion)fail('این پرونده را در کارتابل مرجوعی دنبال کنید.',409);revision(r);if(typeof b.approved!=='boolean')fail('نتیجه بررسی لازم است.');state(r,b.approved?['returned']:['requested']);put(r.id,'sales_return',{...r.data,state:b.approved?'credited':'rejected',reviewedBy:u.userId,reviewedAt:now,reviewNotes:notes()},r);target=r.id;
  }else if(mode==='opening'){
+  if(rows.some(x=>x.type==='sales_cutover'&&x.data.agentId===own().id&&x.data.state==='approved'))fail('مانده قبلاً از انتقال میان‌سال ثبت شده است.',409);
   const source=req(b.source,200),asOf=sday(b.asOf),reference=req(b.reference,300);if(asOf>today)fail('تاریخ مبنا در آینده نیست.');const items=arr(b.items,100).map((i,index)=>{if(!['invoice','credit','check'].includes(i.kind))fail('نوع ردیف افتتاحیه معتبر نیست.');const day=sday(i.day);if(day>asOf)fail('تاریخ ردیف پس از تاریخ مبنا نیست.');return {index,kind:i.kind,legacyId:req(i.legacyId,200),reference:req(i.reference,300),amount:money(i.amount,true),day,due:i.kind==='credit'?'':sday(i.due),bank:i.kind==='check'?req(i.bank,200):'',key:JSON.stringify([source,req(i.legacyId,200)])};});
   if(new Set(items.map(i=>i.key)).size!==items.length)fail('شناسه قدیمی در فایل تکرار شده است.');const debt=String(total(items.filter(i=>i.kind==='invoice'),i=>i.amount)),credit=String(total(items.filter(i=>i.kind==='credit'),i=>i.amount));if(money(b.expectedDebt)!==debt||money(b.expectedCredit)!==credit)fail('جمع اعلامی منبع با ردیف‌ها تطبیق ندارد.');
   put(id,'sales_opening',{agentId:own().id,source,asOf,reference,items,debt,credit,state:'pending',preparedBy:u.userId,notes:notes()});
@@ -404,7 +516,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   put(o.id,'sales_opening',{...o.data,state:b.approved?'approved':'rejected',reconciledBy:u.userId,reconciledAt:now,reconciliation:notes()},o);target=o.id;
  }else fail('عملیات ناشناخته است.');
  // Allocate newly confirmed credit and free balances atomically with the financial event.
- if(agent&&['invoice','payment_review','check_status','return_review','opening_review'].includes(mode)){
+ if(agent&&(mode==='cutover'&&b.decision==='approve'||['invoice','payment_review','check_status','return_review','opening_review'].includes(mode))){
   const credits=salesAccounts(rows,agent.id,today).credits.sort((a,b)=>a.created.localeCompare(b.created)||a.id.localeCompare(b.id));
   for(const [ci,c] of credits.entries()){const plan=allocationPlan(rows,agent.id,c.id,today);plan.allocations.forEach((l,i)=>put(id+':auto:'+ci+':'+i,'sales_allocation',{agentId:agent.id,creditId:c.id,...l,policy:plan.policy,by:u.userId}));plan.recoveries.forEach((r,i)=>put(id+':recovery:'+ci+':'+i,'sales_check_recovery',{agentId:agent.id,creditId:c.id,...r,by:u.userId}));}
  }

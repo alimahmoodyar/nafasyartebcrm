@@ -640,6 +640,13 @@ button.hospital-network-option { cursor: pointer; }
 .rep-order-bars .representative-order-due[data-overdue=false]{--rep-accent:#bb6b19}
 .rep-order-bars progress{display:block;margin:7px 0}
 .rep-expand{display:flex;align-items:center;justify-content:flex-end;gap:10px;color:#394ab4;font-size:14px}
+.partner-flow:not(:empty){display:grid;gap:12px;margin-block:14px}
+.partner-flow>article,.partner-flow>details{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px;display:grid;gap:10px}
+.partner-flow>details{display:block}
+.partner-flow summary{cursor:pointer;font-weight:600}
+.partner-flow fieldset{border:0;padding:0;min-width:0;margin-block:12px}
+.partner-flow input:not([type=checkbox]),.partner-flow select{max-width:100%;min-height:44px}
+.partner-flow .tools{flex-wrap:wrap}
 .rep-purchase{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start;overflow-wrap:anywhere}
 .rep-purchase-row{display:grid;grid-template-columns:minmax(0,1fr) 145px;gap:10px;border-top:1px solid #dbe2ee;padding:12px 0}
 .rep-purchase-row .wide{grid-column:1/-1}

@@ -61,6 +61,14 @@ export async function syncSalesTasks(){
    const referral=call.data.referral;
    task(a,'call-referral:'+call.id,'رسیدگی به ارجاع تماس',referral.day,'manager',referral.request,'sales-view:calls:referral:'+call.id,'',referral.managerId);
   }
+  for(const x of own.filter(r=>r.type==='sales_cutover')){
+   const role=x.data.state==='buyer'?'agent':x.data.state==='finance'?'finance':x.data.state==='returned'?'staff':'';
+   if(role)task(a,'cutover:'+x.id+':'+x.revision,'تطبیق سوابق '+a.data.name,today,role,'مانده حساب و تعهدات قبلی را بررسی کنید.','sales-view:cutover:'+x.data.agentId);
+  }
+  for(const x of own.filter(r=>r.type==='sales_request')){
+   const d=x.data,role=d.state==='manager'?'manager':d.state==='returned'?'staff':['choice','ready','proposal'].includes(d.state)?'agent':'';
+   if(role&&(!d.until||d.until>now))task(a,'partner:'+x.id+':'+x.revision,'بررسی شرایط سفارش '+d.code,d.until?dayAt(new Date(d.until)):today,role,role==='agent'?'شرایط روز و نحوه ارسال را بررسی کنید.':'شرایط پیشنهادی فروش را بررسی کنید.','order:'+x.id);
+  }
   for(const o of own.filter(r=>r.type==='sales_order'))if(['submitted','credit_review','sales_approved'].includes(o.data.state))task(a,'order:'+o.id+':'+o.data.state,o.data.state==='submitted'?'بررسی سفارش '+o.data.code:'تأیید مالی سفارش '+o.data.code,addDay(o.created.slice(0,10),1),o.data.state==='submitted'?(o.data.securedPolicy||o.data.salesTerms?'manager':'staff'):'finance','قیمت، مهلت پرداخت و موجودی قابل تحویل را بررسی کنید.','order:'+o.id);else if(o.data.state==='approved'){
    const sales=(await db.prepare("SELECT data FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesOrderId')=?").bind(o.id).all()).results.map((s:any)=>JSON.parse(s.data));const complete=o.data.lines.every((l:any)=>sales.filter(s=>!s.replacementReturnId&&s.productId===l.productId&&s.state==='delivered').reduce((n,s)=>n+s.count,0)>=l.quantity);if(!complete)task(a,'delivery:'+o.id,'پیگیری تحویل '+o.data.code,o.data.promisedDay||addDay(o.created.slice(0,10),2),'staff','رزرو سریال، ارسال و تأیید دریافت هر محموله را پیگیری کنید. اگر نماینده از سامانه استفاده نمی‌کند، مستند دریافت را بگیرید و از حساب خودتان ثبت کنید. مانع یا موعد جدید را ثبت کنید.','order:'+o.id);
   }

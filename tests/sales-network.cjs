@@ -148,22 +148,30 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  await op('terms',{revision:version(a),creditLimit:'100000',termDays:30});
  const items=[{productId:'product',quantity:1}],terms={cashBps:4000,months:2},source={channel:'phone',contactName:'Buyer',day:today,reference:'Actual negotiation'};
  for(const months of [0,1,3]){const args={agentId:a,items,salesTerms:{cashBps:4000,months}},early=await post(quoteApi,'/api/sales/quote',args,staff),mcpEarly=await catalog.executeTool('preview_sales_order',args,base,{user:staff,scope:'read',tokenId:null});assert.equal(early.salesTerms.months,months);assert.equal(early.salesTerms.minMonths,0);assert.equal(mcpEarly.quoteHash,early.quoteHash);if(!months)assert.ok(early.installments.every(p=>p.due===today),'zero-month settlement is due today');}
- for(const months of [-1,0.5,4])await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:{cashBps:4000,months}},staff,400);
+ for(const months of [-1,0.5,13])await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:{cashBps:4000,months}},staff,400);
  for(const cashBps of [7000,8000,10000]){const args={agentId:a,items,salesTerms:{cashBps,months:1}},higher=await post(quoteApi,'/api/sales/quote',args,staff),mcpHigher=await catalog.executeTool('preview_sales_order',args,base,{user:staff,scope:'read',tokenId:null});assert.equal(higher.salesTerms.cashBps,cashBps);assert.equal(higher.salesTerms.maxCashBps,10000);assert.equal(mcpHigher.quoteHash,higher.quoteHash);if(cashBps===10000){assert.equal(higher.installments.length,1);assert.equal(higher.installments[0].kind,'cash');assert.equal(higher.installments[0].amount,higher.amount);}}
- for(const cashBps of [-1,2000,10001,8000.5])await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:{cashBps,months:1}},staff,400);
- await assert.rejects(()=>catalog.executeTool('preview_sales_order',{agentId:a,items,salesTerms:{cashBps:2000,months:1}},base,{user:staff,scope:'read',tokenId:null}));
+ for(const cashBps of [-1,10001,8000.5])await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:{cashBps,months:1}},staff,400);
+ const exception=await catalog.executeTool('preview_sales_order',{agentId:a,items,salesTerms:{cashBps:2000,months:1}},base,{user:staff,scope:'read',tokenId:null});
+ const outside=await op('order',{items,salesTerms:{cashBps:2000,months:1},quoteHash:exception.quoteHash,requestSource:source},staff);
+ assert.equal(entity('request:'+outside.id).data.state,'manager');
+ await op('partner_decide',{requestId:'request:'+outside.id,decision:'cancel',revision:1},staff);
  assert.equal(entity(t.body.id).data.maxCashBps,7000,'Preview must not rewrite historical template data');
- const fullCashTerms={cashBps:10000,months:0},fullCashQuote=await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:fullCashTerms},staff),fullCashOrder=await op('order',{items,salesTerms:fullCashTerms,quoteHash:fullCashQuote.quoteHash,requestSource:source},staff);assert.equal(entity(fullCashOrder.id).data.salesTerms.cashBps,10000);await op('order_cancel',{orderId:fullCashOrder.id,revision:version(fullCashOrder.id),requestSource:source},staff);
- const earlyTerms={cashBps:4000,months:0},earlyQuote=await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:earlyTerms},staff),earlyOrder=await op('order',{items,salesTerms:earlyTerms,quoteHash:earlyQuote.quoteHash,requestSource:source},staff);assert.equal(entity(earlyOrder.id).data.salesTerms.months,0);await op('order_cancel',{orderId:earlyOrder.id,revision:version(earlyOrder.id),requestSource:source},staff);
- const q=await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:terms,referrerId:ref},staff);assert.equal(q.salesTerms.cashBps,4000);assert.equal(q.salesTerms.standardCashBps,5000);assert.equal(q.salesTerms.minCashBps,3000);assert.equal(q.installments[0].amount,'400');await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:{cashBps:2000,months:1}},staff,400);
- const o=await op('order',{items,salesTerms:terms,referrerId:ref,quoteHash:q.quoteHash,requestSource:source},staff);
- await op('order_review',{orderId:o.id,revision:1,approved:true},staff,403);
- await op('order_review',{orderId:o.id,revision:1,approved:true},manager,409);
+ const fullCashTerms={cashBps:10000,months:0},fullCashQuote=await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:fullCashTerms},staff),fullCashOrder=await op('order',{items,salesTerms:fullCashTerms,quoteHash:fullCashQuote.quoteHash,requestSource:source},staff);assert.equal(entity('request:'+fullCashOrder.id).data.proposal.salesTerms.cashBps,10000);await op('partner_decide',{decision:'cancel',requestId:'request:'+fullCashOrder.id,revision:1},staff);
+ const earlyTerms={cashBps:4000,months:0},earlyQuote=await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:earlyTerms},staff),earlyOrder=await op('order',{items,salesTerms:earlyTerms,quoteHash:earlyQuote.quoteHash,requestSource:source},staff);assert.equal(entity('request:'+earlyOrder.id).data.proposal.salesTerms.months,0);await op('partner_decide',{decision:'cancel',requestId:'request:'+earlyOrder.id,revision:1},staff);
+ const q=await post(quoteApi,'/api/sales/quote',{agentId:a,items,salesTerms:terms,referrerId:ref},staff);assert.equal(q.salesTerms.cashBps,4000);assert.equal(q.salesTerms.standardCashBps,5000);assert.equal(q.salesTerms.minCashBps,3000);assert.equal(q.installments[0].amount,'400');
+ const supply=(from,to)=>{ for(let i=from;i<=to;i++){sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run('device'+i,JSON.stringify({code:'SN'+i,product:'product'}),now);seed('device'+i,'build',{state:'finished',receivedAt:now});sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run('device'+i+'@finished','device'+i);}};
+ supply(1,1);
+ const requested=await op('order',{items,salesTerms:terms,referrerId:ref,quoteHash:q.quoteHash,requestSource:source},staff);
+ const decision={requestId:'request:'+requested.id,revision:1,decision:'accept',quoteHash:q.quoteHash};
+ assert.equal(entity(decision.requestId).data.state,'proposal');
+ await op('partner_decide',decision,staff,403);
+ await op('partner_decide',decision,rep,409);
  const collateralFile=await upload(rep);
  const collateral=await op('payment',{method:'check',checkPurpose:'collateral',day:today,checkDue:future,amount:q.amount,bank:'Test bank',reference:'NETWORK-COLLATERAL',fileId:collateralFile.id},rep);
  await op('payment_review',{paymentId:collateral.id,revision:1,approved:true,checkEvidence:'physical'},finance);
  await op('payment_review',{paymentId:collateral.id,revision:2,approved:true,checkEvidence:'registry'},finance);
- await op('order_review',{orderId:o.id,revision:1,approved:true},manager);
+ const accepted=await op('partner_decide',{...decision,quoteHash:(await op('partner_decide',{...decision,decision:'preview'},rep)).quoteHash},rep);
+ const o={id:entity(accepted.id).data.parts[0]};assert.equal(entity(o.id).data.state,'sales_approved');
  await op('invoice',{orderId:o.id,revision:version(o.id),reference:'I1',installments:[{due:today,amount:'1000'}]},finance,400);
  await op('invoice',{orderId:o.id,revision:version(o.id),reference:'I1'},finance);const inv=entity(o.id).data.invoiceId;
  assert.equal(entity(inv).data.installments[0].amount,'400');assert.equal(entity(inv).data.referral.bps,1000);
@@ -221,6 +229,7 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  const prepared=await draftDomain.prepareSalesOrderArgs(manager,args);assert.equal(prepared.quoteHash,repDraft.quoteHash);
  const bad=await draftDomain.hydrateSalesOrderForm(manager,{...hydrated,args:{...args,items:[{productId:'missing',quantity:5}]}});assert.ok(bad.previewError);assert.equal(bad.preview,undefined);
  sql.prepare("UPDATE app_members SET status='active' WHERE id='staff'").run();await assert.rejects(()=>draftDomain.salesOrderDraft(staff,{...args,agentId:b}),/دسترسی/);
+ supply(2,6);seed('simple-guarantee','sales_payment',{agentId:repDraft.agentId,amount:'5000',day:today,method:'check',state:'check_collateral',disposition:{amount:'5000',state:'approved'}});
  const orderCount=all('sales_order').length,formId=crypto.randomUUID();
  const formRequest=body=>new Request(base+'/api/assistant/forms',{method:'POST',headers:{origin:base,'Content-Type':'application/json','x-assistant-account':manager.userId},body:JSON.stringify(body)});
  const formBody={id:formId,tool:'sales_apply',args:prepared};
@@ -249,6 +258,7 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  seed('simple-target','sales_target',{agentId:args.agentId,state:'active',start:past,end:future,basis:'net',productIds:['product'],tiers:[{threshold:'0',discountBps:1500}]});
  const earned=await draftDomain.salesOrderDraft(manager,args);assert.equal(earned.lines[0].discountBps,1500,'Category and earned discounts use higher rate, never stack');
  seed('simple-overdue','sales_invoice',{agentId:args.agentId,day:past,amount:'100',installments:[{id:'old',due:past,amount:'100'}]});
- const blocked=await draftDomain.salesOrderDraft(manager,args);assert.equal(blocked.discountBlocked,true);assert.equal(blocked.lines[0].discountBps,0);assert.equal(blocked.amount,'5000');
+ const blocked=await draftDomain.salesOrderDraft(manager,args);assert.equal(blocked.discountBlocked,false);assert.equal(blocked.lines[0].discountBps,1500);assert.equal(blocked.amount,'4250');
+ await op('order',{...args,quoteHash:blocked.quoteHash},manager,409);
  console.log('PASS simple sales: category defaults, exact prices, tier/overdue rules, HTTP/MCP parity, scoped previews, no draft writes, explicit confirmation, idempotency, stale quote rejection and immutable snapshots.');
 })().catch(e=>{console.error(e);process.exitCode=1});

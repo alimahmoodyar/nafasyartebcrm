@@ -67,7 +67,8 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  assert.deepEqual(counts(),initialCounts,'No buyer or login is created');assert.deepEqual(plain(entity('snapshot')),snapshot,'Existing invoice snapshot untouched');
  assert.equal(entity(a).data.history.at(-1).actor,manager.userId);
  await get(staff,a,404);await quote(1,staff).then(()=>assert.fail('Old owner cannot quote'),e=>assert.match(e.message,/404|دسترسی/));
- const after=await get(second);assert.equal(after.agents.find(v=>v.id===a).canOperate,true);const ownedQuote=await quote(1,second);const newSale=await op('order',{agentId:a,items:[{productId:'product',quantity:1}],quoteHash:ownedQuote.quoteHash,requestSource:{channel:'phone',contactName:'Actual buyer',day:today,reference:'TEST-CALL'}},second);assert.equal(entity(newSale.body.id).data.agentId,a,'New owner registers an actual sale');
+ seed('secured','sales_payment',{agentId:a,amount:'2000',day:today,method:'check',state:'check_collateral',disposition:{amount:'2000',state:'approved'}});
+ const after=await get(second);assert.equal(after.agents.find(v=>v.id===a).canOperate,true);const ownedQuote=await quote(1,second);const newSale=await op('order',{agentId:a,items:[{productId:'product',quantity:1}],quoteHash:ownedQuote.quoteHash,requestSource:{channel:'phone',contactName:'Actual buyer',day:today,reference:'TEST-CALL'}},second);assert.equal(entity('request:'+newSale.body.id).data.agentId,a,'New owner registers a waiting order without available stock');
  const readonly=await get(viewer);assert.ok(!readonly.agents.some(v=>v.id===a),'A viewer must not see a buyer assigned to someone else');
  await assign(manager,{revision:1},409);
  // An assignee disabled after validation must roll back the ownership change.

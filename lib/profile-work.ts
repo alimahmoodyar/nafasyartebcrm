@@ -178,6 +178,8 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
     const period=row.data.period as keyof typeof rewardPeriods;
     addWork(row,'تأیید '+rewardPeriods[period],'sales','sales-view:reward-'+period+':'+row.id);
    }
+   if(row.type==='sales_cutover'&&((profile.id==='sales-finance'&&row.data.state==='finance')||(profile.id==='sales-representative'&&row.data.state==='buyer')||(profile.id==='home-sales'&&row.data.state==='returned')))addWork(row,'تطبیق سوابق خریدار','sales','sales-view:cutover:'+row.data.agentId);
+   if(row.type==='sales_request'&&((profile.id==='sales-manager'&&row.data.state==='manager')||(profile.id==='sales-representative'&&['choice','ready','proposal'].includes(row.data.state)&&(!row.data.until||row.data.until>new Date().toISOString()))))addWork(row,'بررسی شرایط خرید '+row.data.code,'sales','order:'+row.id);
    if(profile.id==='sales-manager'&&row.type==='sales_order'&&row.data.state==='submitted')addWork(row,'بررسی سفارش '+row.data.code,'sales','order:'+row.id);
    if(profile.id==='sales-finance'&&row.type==='sales_order'&&['credit_review','sales_approved'].includes(row.data.state))addWork(row,'بررسی مالی سفارش '+row.data.code,'sales','order:'+row.id);
    if(profile.id==='sales-finance'&&row.type==='sales_payment'&&!competing.has(row.id)&&(row.data.state==='pending'||row.data.disposition?.state==='pending')&&(row.data.method!=='bank'||liveBankReviews.has(row.id)))addWork(row,row.data.method==='bank'?'بررسی اعلام واریز':'بررسی پرداخت یا چک','sales','account:'+row.data.agentId);

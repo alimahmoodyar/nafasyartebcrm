@@ -1,6 +1,6 @@
 import {rial} from './sales-contract';
 
-type Order = {id:string;data:{agentId:string;state:string;invoiceId?:string;deliveryMode?:string;lines:{productId:string;quantity:number}[]}};
+type Order = {id:string;data:{agentId:string;state:string;invoiceId?:string;deliveryMode?:string;deliveryOnly?:boolean;lines:{productId:string;quantity:number}[]}};
 type Invoice = {id:string;data:{amount:string;day:string};remaining:string;installments:{remaining:string;due?:string;dispatchDay?:string;days:number}[]};
 type Shipment = {orderId:string;productId:string;state:string;count:number;deviceIds?:string[];transport?:{receivedDeviceIds?:string[]}|null};
 
@@ -27,7 +27,7 @@ export function representativeOrders(orders:Order[],accounts:{agentId:string;inv
   const outstanding=invoice?.remaining==null?null:rial(invoice.remaining);
   const amount=rial(invoice?.data.amount);
   const remaining=stopped?0:quantity-delivered;
-  const settled=outstanding===null?d.deliveryMode==='consignment'&&!d.invoiceId:outstanding<=BigInt(0);
+  const settled=outstanding===null?!!d.deliveryOnly||d.deliveryMode==='consignment'&&!d.invoiceId:outstanding<=BigInt(0);
   const closed=stopped||(quantity>0&&remaining===0&&settled);
   const paid=outstanding===null||outstanding>=amount?BigInt(0):outstanding<0?amount:amount-outstanding;
   const percent=amount>0?Number(paid*BigInt(10000)/amount)/100:0;

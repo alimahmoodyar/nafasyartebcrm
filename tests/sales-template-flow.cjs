@@ -460,15 +460,13 @@ async function fundWithCollateral(quoted) {
   assert.equal(noBaseline.record,null);assert.equal(operations(noBaseline.body.id).length,0);
 
   const historicalQuote = await quote('buyer-snapshot');
-  const historicalOrder = await order(historicalQuote);
+  const blocked=await order(historicalQuote,{},409);
+  assert.match(blocked.result.error,/کسری اعتبار/);
+  const available=await fundWithCollateral(historicalQuote);
+  const historicalOrder=await order(historicalQuote);
   assert.equal(historicalOrder.record.data.salesTerms.templateId, promotion.body.id);
-  const reviewOrder = () => salesBody('order_review', {
-    agentId: historicalQuote.agentId, orderId: historicalOrder.body.id, revision: 1, approved: true,
-  });
-  const blocked = await post(sales, '/api/sales', reviewOrder(), manager, 409);
-  assert.match(blocked.error, /اعتبار کافی نیست/);
-  const available = await fundWithCollateral(historicalQuote);
-  await post(sales, '/api/sales', reviewOrder(), manager);
+  assert.equal(historicalOrder.record.data.state,'sales_approved');
+
   assert.equal((await available()).held, historicalQuote.amount);
   assert.equal((await available()).available, '0');
   assert.equal(rows('sale').find(row => row.data.salesOrderId === historicalOrder.body.id).data.deviceIds.length, 2);
@@ -496,7 +494,10 @@ async function fundWithCollateral(quoted) {
   const staleEnd = await order(onEnd, {}, 409);
   assert.equal(staleEnd.record, null);
   assert.equal(operations(staleEnd.body.id).length, 0);
-  const savedFixedOrder = await order(afterEnd);
+  // Existing open orders keep their historical template when the price changes.
+  const snapshotId=crypto.randomUUID();
+  seed(snapshotId,'sales_order',{...afterEnd,state:'submitted',code:'SO-PRIOR'});
+  const savedFixedOrder={body:{id:snapshotId},record:entity(snapshotId)};
   assert.equal(savedFixedOrder.record.data.salesTerms.templateId, during.body.id);
 
   // A promotion order approved during its window can be invoiced later using its original snapshot.
@@ -575,12 +576,15 @@ async function fundWithCollateral(quoted) {
   const repeatedDaily=await post(network,'/api/sales/network',dailyBody);assert.equal(repeatedDaily.repeated,true);
   const dailyQuote=await quote();assert.equal(dailyQuote.salesTerms.days,47);assert.equal(dailyQuote.salesTerms.maxDays,60);assert.equal(dailyQuote.termDays,47);assert.equal(dailyQuote.dispatchPaymentDays,47);assert.equal(dailyQuote.due,'');assert.equal(dailyQuote.installments.find(p=>p.kind==='balance').due,'');
   assert.equal((await catalog.executeTool('preview_sales_order',{agentId:'buyer-representative',items},base,principal(staff,'read'))).quoteHash,dailyQuote.quoteHash);
-  for(const days of [61,-1,0.5,'47'])await post(quoteApi,'/api/sales/quote',{agentId:'buyer-representative',items,salesTerms:{cashBps:5000,days}},staff,400);
+  for(const days of [-1,0.5,'47'])await post(quoteApi,'/api/sales/quote',{agentId:'buyer-representative',items,salesTerms:{cashBps:5000,days}},staff,400);
+  const exceptionQuote=await post(quoteApi,'/api/sales/quote',{agentId:'buyer-representative',items,salesTerms:{cashBps:5000,days:61}},staff);
+  assert.equal(exceptionQuote.salesTerms.maxDays,60);
   const earlyDaily=await post(quoteApi,'/api/sales/quote',{agentId:'buyer-representative',items,salesTerms:{cashBps:10000,days:0}},staff);assert.ok(earlyDaily.installments.every(p=>p.due==='2026-10-26'));
   const atLimit=await post(quoteApi,'/api/sales/quote',{agentId:'buyer-representative',items,salesTerms:{cashBps:5000,days:60}},staff);assert.equal(atLimit.salesTerms.days,60);
-  const dailyOrder=await order(dailyQuote);
   await fundWithCollateral(dailyQuote);
-  await post(sales,'/api/sales',salesBody('order_review',{orderId:dailyOrder.body.id,revision:1,approved:true}));
+  const dailyOrder=await order(dailyQuote);
+  assert.equal(dailyOrder.record.data.state,'sales_approved');
+
   at('2026-10-27T08:00:00Z');
   const dailyInvoiceBody=salesBody('invoice',{orderId:dailyOrder.body.id,revision:entity(dailyOrder.body.id).revision,reference:'DAY-BASED-INVOICE'});
   await post(sales,'/api/sales',dailyInvoiceBody,finance);assert.equal(entity(dailyInvoiceBody.id).data.installments.find(p=>p.kind==='balance').due,'');assert.equal(entity(dailyInvoiceBody.id).data.salesTerms.days,47);

@@ -1,3 +1,4 @@
+import {advancePartnerQueue} from '@/lib/partner-queue';
 import {syncPurchaseOrderClosures} from '@/lib/purchase-order-closures';
 import {syncInventoryCounts} from '@/lib/inventory-counts';
 import {syncReminders} from '@/lib/reminders';
@@ -54,7 +55,7 @@ export async function POST(request:Request){try{
  await syncPurchaseOrderClosures();
  await syncSourcingFollowups();
  await syncSupplierQuality();
- await syncInventoryCounts();await syncSalesTasks();
+ await syncInventoryCounts();await advancePartnerQueue();await syncSalesTasks();
  await syncLeadTasks();
  await syncPurchaseInvoiceTasks();
  await syncAssetTasks();await syncAssetWorkflowTasks();await syncPersonnelTasks();await syncForeignTasks();
