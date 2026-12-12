@@ -1,4 +1,5 @@
 'use client';
+import {representativeOrders} from '@/lib/representative-orders';
 import {dailyFormFetch} from '@/lib/daily-form-request';
 import {dailyWorkFormKey} from '@/lib/daily-work-contract';
 import {WordProformaPreview} from './word-template-panel';
@@ -7,7 +8,7 @@ import {productionInstallments} from '@/lib/custom-production-contract';
 import {ShippingPackageReceipt} from './shipping-package-receipt';
 import {RepresentativeIdentityPanel} from './representative-identity-panel';
 import {ReceiptAttachment} from './receipt-attachment';
-import {CircleCheck,ClipboardList,Clock,History,Search,ShoppingCart,TriangleAlert,Wallet} from 'lucide-react';
+import {ScanLine,CircleCheck,ClipboardList,Clock,History,Search,ShoppingCart,TriangleAlert,Wallet} from 'lucide-react';
 import {CartonSerials} from './carton-serials';
 import {custodyConditions,custodyKinds} from '@/lib/sales-custody';
 import {RefreshButton} from './refresh-button';
@@ -93,7 +94,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  useEffect(()=>{if(targetId&&!targetId.startsWith('sales-view:')&&!Object.hasOwn(representativeEntries,targetId)){if(targetId.startsWith('lead:')){setSelected('');setView('leads')}else if(targetId.startsWith('account:')){setSelected(targetId.slice('account:'.length));setView('account')}else if(targetId.startsWith('order:')){setSelected('');setView('orders')}else{setSelected(targetId);setView('orders')}}},[targetId]);
  const representativeEntry=data?.roles.agent&&Object.hasOwn(representativeEntries,targetId)
   ?representativeEntries[targetId as keyof typeof representativeEntries]:null;
- const change=(k:string,v:any)=>{if((k==='agentId'||k==='method')&&draft?.[k]!==v){setFile(null);}setDraft((d:any)=>({...d,[k]:v,...(d.mode==='order'&&k==='items'&&JSON.stringify((d.items||[]).map((i:any)=>i.productId))!==JSON.stringify((v||[]).map((i:any)=>i.productId))?{salesTerms:undefined}:{}),...(k==='agentId'&&d.agentId!==v?{salesTerms:undefined,referrerId:undefined,cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID(),invoiceId:'',deviceIds:[],...(d.requestSource?{requestSource:{...d.requestSource,contactName:'',reference:''}}:{})}:{}),...(k==='method'&&d.method!==v?{cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID()}:{}),...(k==='invoiceId'?{deviceIds:[]}:{}),...(k==='result'?{receiptFileId:'',fileRequestId:crypto.randomUUID()}:{}),}));if(draft?.mode==='order')setQuote(null);};
+ const change=(k:string,v:any)=>{if((k==='agentId'||k==='method')&&draft?.[k]!==v){setFile(null);}setDraft((d:any)=>({...d,[k]:v,...(d.mode==='order'&&k==='items'&&JSON.stringify((d.items||[]).map((i:any)=>i.productId))!==JSON.stringify((v||[]).map((i:any)=>i.productId))?{salesTerms:undefined}:{}),...(k==='agentId'&&d.agentId!==v?{salesTerms:undefined,referrerId:undefined,cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID(),invoiceId:'',deviceIds:[],...(d.requestSource?{requestSource:{...d.requestSource,contactName:'',reference:''}}:{})}:{}),...(k==='method'&&d.method!==v?{cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID()}:{}),...(k==='invoiceId'?{deviceIds:[]}:{}),...(k==='result'?{receiptFileId:'',fileRequestId:crypto.randomUUID()}:{}),}));if(draft?.mode==='order'&&!data?.roles.agent)setQuote(null);};
  const begin=(mode:string,extra:any={})=>{if(mode==='agent'&&extra.linkedServiceAgents?.length){const link=extra.linkedServiceAgents[0];extra={serviceDomain:link.domain,linkedServiceAgentId:link.id,linkedServiceRevision:link.revision,...extra};}setError('');setQuote(null);setFile(null);setDraft({mode,id:crypto.randomUUID(),confirmed:true,agentId:(selected&&data?.agents.find((a:any)=>a.id===selected)?.canOperate!==false?selected:'')||(mode==='payment'?'':data?.agents.find((a:any)=>a.canOperate!==false)?.id||''),active:true,approved:true,day:localDay(),basis:'net',method:'bank',creditLimit:'0',termDays:0,ownerId:'',financeId:'',items:[{productId:'',quantity:1}],tiers:[{threshold:'',discountBps:100}],productIds:[],fileRequestId:crypto.randomUUID(),...(!data?.roles.agent&&[...salesProxyModes.filter(m=>m!=='payment'),'receipt'].includes(mode)?{requestSource:{channel:'phone',contactName:'',day:localDay(),reference:''}}:{}),...extra});};
  useEffect(()=>{
   if(!representativeEntry)return;
@@ -128,7 +129,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  if(draft?.paymentId&&draft.receivingAccountId&&!paymentAccountChoices[draft.receivingAccountId])paymentAccountChoices[draft.receivingAccountId]=(draft.bank||'حساب قبلی')+' (حساب ثبت‌شده روی پرداخت)';
  const paymentDestination=draft?.receivingAccountId||(!draft?.paymentId&&assignedPaymentAccounts?paymentAccounts[0]?.id:'')||'';
  const paymentAccount=paymentAccounts.find((account:any)=>account.id===paymentDestination);
- async function save(e:React.FormEvent){e.preventDefault();if(busy||receiptPhotoPending)return;setBusy(true);setError('');try{
+ async function save(e:React.FormEvent){e.preventDefault();if(busy||receiptPhotoPending||partnerOrder&&(!quote||!orderCanQuote||quote.requestKey!==requestKey))return;setBusy(true);setError('');try{
   let {fileRequestId,isCheck:_isCheck,checkVerification:_checkVerification,...b}=draft;
   if(b.mode==='rep_application_create')b.submitForReview=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value!=='draft';
   if(b.mode==='payment'&&b.method==='bank'){
@@ -148,6 +149,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
   else result=await send(salesApi,b);
   if(b.mode==='agent'&&file){const fd=new FormData();fd.set('metadata',JSON.stringify({id:fileRequestId,agentId:result.id||b.id,title:'پروانه کسب نماینده',confirmed:true}));fd.set('file',file);const uploaded=await dailyFormFetch('/api/sales/files',{method:'POST',body:fd}),fileResult=await uploaded.json() as any;if(!uploaded.ok)throw Error('پرونده نماینده ثبت شد اما بارگذاری پروانه کسب انجام نشد: '+(fileResult.error||'خطای فایل'));}
   if(result.automaticAccount?.mustChangePassword)setCredentials({username:result.automaticAccount.username,mobile:digits(b.mobile||''),name:b.contact||b.name});
+  if(b.mode==='order'&&rep){setOrderList('open');setOrderProduct('');setSearch('');setView('orders');}
   setDraft(null);setQuote(null);setFile(null);
   if(b.mode==='consumer_create'){
    await load();setSelected(result.id);setMessage('مصرف‌کننده ثبت شد. محصول را برای پیش‌فاکتور انتخاب کنید.');
@@ -156,9 +158,10 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
   if(b.mode==='order'&&b.salesChannel==='home_consumer'){setSelected(b.agentId);setView('orders');}
   if(b.mode==='rep_application_create'){
    setMessage(!b.submitForReview?'پیش‌نویس ذخیره شد. می‌توانید همین پرونده را تکمیل و ارسال کنید.':result.followupPending?'پرونده برای بررسی ثبت شد. در به‌روزرسانی بعدی در کارتابل مدیر فروش نمایش داده می‌شود.':'پرونده برای بررسی به مدیر فروش ارسال شد.');
-  }else setMessage(result.bankPaymentState==='cleared'?'واریز با گردش بانک تطبیق خورد و تأیید شد.':result.bankPaymentState==='review'?(result.followupPending?'واریز ثبت شد. ارجاع در به‌روزرسانی بعدی کارتابل انجام می‌شود.':'واریز ثبت شد و برای بررسی به حسابدار فروش ارجاع شد.'):result.bankPaymentState==='pending'?'واریز ثبت شد و در انتظار تطبیق است.':result.followupPending?'ثبت شد؛ همگام‌سازی کارتابل در اجرای بعدی زمان‌بند انجام می‌شود.':'ثبت شد و سابقه عملیات محفوظ است.');
+  }else if(b.mode==='order'&&rep)setMessage('درخواست برای بررسی فروش ثبت شد. وضعیت آن را در سفارش‌های باز ببینید.');
+  else setMessage(result.bankPaymentState==='cleared'?'واریز با گردش بانک تطبیق خورد و تأیید شد.':result.bankPaymentState==='review'?(result.followupPending?'واریز ثبت شد. ارجاع در به‌روزرسانی بعدی کارتابل انجام می‌شود.':'واریز ثبت شد و برای بررسی به حسابدار فروش ارجاع شد.'):result.bankPaymentState==='pending'?'واریز ثبت شد و در انتظار تطبیق است.':result.followupPending?'ثبت شد؛ همگام‌سازی کارتابل در اجرای بعدی زمان‌بند انجام می‌شود.':'ثبت شد و سابقه عملیات محفوظ است.');
   window.dispatchEvent(new Event('nafasyar-tasks-changed'));await load();if(b.mode==='rep_application_create'&&(!b.submitForReview||!b.deferAssignment))onNavigate('sales','sales-view:profiles:'+b.id);
- }catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ }catch(e){if(partnerOrder&&(e as Error).message.includes('پیش‌فاکتور تغییر کرده')){setQuote(null);retryPreview(v=>v+1)}setError((e as Error).message)}finally{setBusy(false)}}
  function showBuyerFieldError(event:React.FormEvent<HTMLFormElement>){
   const field=event.target as HTMLInputElement|HTMLSelectElement;
   if(field!==event.currentTarget.querySelector('input:invalid, select:invalid, textarea:invalid'))return;
@@ -186,7 +189,29 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  const orderProducts=homeConsumerOrder?(data?.products||[]).filter((product:any)=>product.productionMode==='routine'&&product.status==='فعال'):data?.products||[];
  const orderResolution=resolveSalesOrderTemplates(data?.templates||[],orderBuyer?.data.kind||'',orderDay,draft?.mode==='order'?(draft.items||[]).map((i:any)=>i.productId):[]),orderTerms=orderResolution.terms,orderCanQuote=orderResolution.state==='ready'||orderResolution.state==='missing'&&orderResolution.templates.length===0;
  const orderTermsPanel=orderResolution.state==='unselected'?<p className="notice wide">ابتدا خریدار و محصولات سفارش را انتخاب کنید؛ سپس شرایط مصوب همان کالاها نمایش داده می‌شود.</p>:orderResolution.state==='missing'?<p className="notice wide" role="alert">برای {orderResolution.missingProductIds.map(productName).join('، ')} الگوی فروش معتبر این نوع خریدار وجود ندارد؛ مدیر فروش شرایط همین کالاها را تعریف کند.{orderResolution.templates.length===0?' پیش‌فاکتور با قیمت مصوب موجود و بدون مذاکره الگو قابل بررسی است.':''}{orderBuyer?.data.kind==='branch'&&orderCanQuote?' تحویل شعبه امانی است؛ شرایط پرداخت فروش در این مرحله اعمال نمی‌شود.':''}</p>:orderResolution.state==='incompatible'?<p className="notice wide" role="alert">شرایط پرداخت کالاهای انتخاب‌شده یکسان نیست؛ کالاها را در پیش‌فاکتورهای جدا ثبت کنید.</p>:orderBuyer?.data.kind==='branch'?<p className="notice wide">تحویل شعبه امانی است؛ شرایط پرداخت فروش در این مرحله اعمال نمی‌شود.</p>:<section className="sales-order-terms wide" aria-label="شرایط پرداخت سفارش"><h3>شرایط پیش‌فرض پرداخت</h3><p>برای {orderBuyer?.data.name} ({pricingKinds[orderBuyer?.data.kind as keyof typeof pricingKinds]||orderBuyer?.data.kind}) · {orderResolution.templates.map(row=>productName(row.productId)).join('، ')}</p><p>شرایط مصوب: <bdi>{n(orderTerms.cashBps/100)}٪</bdi> نقد و تسویه باقیمانده تا <bdi>{n(salesPaymentDays(orderTerms,orderDay))}</bdi> روز.</p><p id="sales-order-payment-limit" className="sales-order-negotiation-limit">دامنه مجاز مذاکره: حداقل نقد <bdi>{n((orderTerms.minCashBps??0)/100)}٪</bdi> و حداکثر مهلت <bdi>{n(salesPaymentMaxDays(orderTerms,orderDay))}</bdi> روز.</p><div className="sales-order-terms-controls"><label className="field">سهم نقد پیشنهادی، درصد<NumberInput fieldKey="cashBps" type="number" min={(orderTerms.minCashBps??0)/100} max={100} step="0.01" value={(draft.salesTerms||orderTerms).cashBps/100} onChange={e=>change('salesTerms',{cashBps:Math.round(Number(e.target.value)*100),days:salesPaymentDays(draft.salesTerms||orderTerms,orderDay)})}/></label><label className="field">مهلت پیشنهادی تسویه باقیمانده، روز<NumberInput fieldKey="days" aria-describedby="sales-order-payment-limit" type="number" min={0} max={salesPaymentMaxDays(orderTerms,orderDay)} step="1" value={salesPaymentDays(draft.salesTerms||orderTerms,orderDay)} onChange={e=>change('salesTerms',{cashBps:(draft.salesTerms||orderTerms).cashBps,days:Number(e.target.value)})}/></label></div><p className="subtle">شرایط پیشنهادی همراه پیش‌فاکتور برای تأیید مدیر فروش ارسال می‌شود.</p></section>;
-
+ const partnerOrder=rep&&draft?.mode==='order';
+ const [previewError,setPreviewError]=useState('');
+ const [attempt,retryPreview]=useState(0);
+ // Notes and the buyer's reference are not pricing inputs. Reprice only the current basket.
+ const requestKey=partnerOrder&&orderCanQuote&&draft.agentId&&draft.items.length&&draft.items.every((i:any)=>i.productId&&Number.isInteger(i.quantity)&&i.quantity>0&&i.quantity<=10000)
+  ?JSON.stringify({agentId:draft.agentId,items:draft.items,salesTerms:draft.salesTerms,referrerId:draft.referrerId,salesChannel:draft.salesChannel}):'';
+ const draftId=partnerOrder?draft.id:'';
+ useEffect(()=>{
+  if(!draftId)return;
+  setQuote(null);setPreviewError('');
+  if(!requestKey)return;
+  const controller=new AbortController();
+  const timer=setTimeout(async()=>{
+   try{
+    const response=await fetch('/api/sales/quote',{method:'POST',headers:{'Content-Type':'application/json'},body:requestKey,signal:controller.signal});
+    const result:any=await response.json();
+    if(!response.ok||!result.quoteHash)throw Error(result.error||'پیش‌فاکتور دریافت نشد.');
+    if(!controller.signal.aborted)setQuote({...result,requestKey});
+   }catch(e){if(!controller.signal.aborted)setPreviewError(e instanceof Error?e.message:'دریافت پیش‌فاکتور انجام نشد.')}
+  },300);
+  return ()=>{clearTimeout(timer);controller.abort()};
+ },[requestKey,draftId,attempt]);
+ const currentQuote=partnerOrder&&requestKey&&quote?.requestKey===requestKey?quote:null;
  if(demo)return <section className="panel"><div className="inside"><h2>فروش و نمایندگان</h2><p>برای تعریف نماینده و ثبت سفارش، به «اطلاعات شرکت» بروید. این بخش داده آزمایشی ساختگی ایجاد نمی‌کند.</p></div></section>;
  if(!data)return <section className="panel"><div className="inside"><p role={error?'alert':'status'}>{error||'در حال دریافت پرتال فروش…'}</p><RefreshButton retry={!!error} className="btn" onRefresh={()=>load().catch(e=>setError(e.message))} /></div></section>;
  if(data.roles.manager&&targetId.startsWith('sales-view:profiles:')){
@@ -294,7 +319,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
    XLSX.writeFile(book,'سوابق پرداخت‌های نماینده.xlsx');
   }catch{setError('ساخت خروجی اکسل سوابق پرداخت انجام نشد.');}
  }
- const representativeTracking=rep&&(targetId==='rep-orders'||representativeDashboard);
+ const representativeTracking=rep&&(targetId==='rep-orders'||targetId==='rep-new-order'||representativeDashboard);
  const staffTracking=staff&&!rep&&view==='orders'&&(!targetId||targetId==='sales-view:orders'||targetId==='sales-view:profiles');
  const openOrderList=representativeTracking||staffTracking;
  const orders=[...records('orders')].sort((a:any,b:any)=>b.created.localeCompare(a.created)||a.id.localeCompare(b.id));
@@ -304,7 +329,8 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  if(openOrderList)for(const order of orders){
   for(const line of order.data.lines)productsInOrders.set(line.productId,line.name||productName(line.productId));
  }
- const visibleOrders=orders.filter((order:any)=>{
+ const partner=representativeTracking?representativeOrders(orders,acs,data.deliveries,orderProduct):null;
+ const visibleOrders=partner?(orderList==='open'?partner.open:partner.history):orders.filter((order:any)=>{
   if(openOrderList){
    const closed=closedStages.has(orderStages.get(order.id)||order.data.state);
    if(closed!==(orderList==='history'))return false;
@@ -324,7 +350,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  });
  const representativeOrderToolbar=<div className="representative-order-toolbar">
   <div className="representative-order-tabs" role="group" aria-label="فهرست سفارش‌ها">
-   <button data-pair-open="sales-panel:fff935fbb9cd" type="button" className={orderList==='open'?'btn primary':'btn'} aria-pressed={orderList==='open'} onClick={()=>setOrderList('open')}><ClipboardList size={16} aria-hidden="true"/>سفارش‌های باز</button>
+   <button data-pair-open="sales-panel:fff935fbb9cd" type="button" className={orderList==='open'?'btn primary':'btn'} aria-pressed={orderList==='open'} onClick={()=>setOrderList('open')}><ClipboardList size={16} aria-hidden="true"/>سفارش‌های باز{partner?' ('+n(partner.open.length)+')':''}</button>
    <button data-pair-open="sales-panel:fc92394bd154" type="button" className={orderList==='history'?'btn primary':'btn'} aria-pressed={orderList==='history'} onClick={()=>setOrderList('history')}><History size={16} aria-hidden="true"/>سوابق سفارش‌ها</button>
   </div>
   {!staffTracking&&<label className="field"><span className="representative-order-search-label"><Search size={16} aria-hidden="true"/>جست‌وجو بر اساس کالا</span>
@@ -355,8 +381,14 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
     <label className="field">جست‌وجوی سفارش<NumberInput fieldKey="search" value={search} onChange={e=>setSearch(e.target.value)}/></label>
    </div>
   </div>}
- {openOrderList&&visibleOrders.length>0&&<div className="representative-order-columns representative-order-column-labels" aria-hidden="true"><span>شماره سفارش</span><span>تاریخ</span><span>مبلغ</span><span>وضعیت</span>{representativeDashboard&&<span>وضعیت مالی</span>}<span/></div>}
+ {partner&&orderList==='open'&&<div className="rep-open-overview" aria-live="polite">
+  <span>سفارش باز<strong>{n(partner.open.length)}</strong></span>
+  <span>مانده پرداخت فاکتورها<strong>{money(partner.balance)}</strong></span>
+  <span>در انتظار تحویل<strong>{n(partner.remaining)} دستگاه</strong></span>
+ </div>}
+ {!partner&&openOrderList&&visibleOrders.length>0&&<div className="representative-order-columns representative-order-column-labels" aria-hidden="true"><span>شماره سفارش</span><span>تاریخ</span><span>مبلغ</span><span>وضعیت</span>{representativeDashboard&&<span>وضعیت مالی</span>}<span/></div>}
  {visibleOrders.map((o:any)=>{const ds=data.deliveries.filter((s:any)=>s.orderId===o.id&&s.state!=='cancelled');const progress=pipeline.find((p:any)=>p.orderId===o.id);const invoice=(representativeAccount||acs.find((account:any)=>account.agentId===o.data.agentId))?.invoices.find((item:any)=>item.id===o.data.invoiceId);
+ const item=partner?.byId.get(o.id);
  const due=unpaidInstallment(invoice);
  const dueTerm=due?Math.max(1,Math.round((Date.parse(due.due)-Date.parse(due.dispatchDay||invoice.data.day))/86400000)||1):1;
  const dueElapsed=due?Math.max(0,Math.min(dueTerm,dueTerm-due.days)):0;
@@ -367,7 +399,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
   </span>}</>:<span>تسویه‌شده</span>
   :!o.data.invoiceId&&!ds.some((shipment:any)=>['in_transit','delivered','consignment_received'].includes(shipment.state))&&!['cancelled','rejected'].includes(o.data.state)&&o.data.deliveryMode!=='consignment'?<span>فاکتور صادر نشده</span>:null;
  const linkedReturns=relatedReturns.filter(row=>row.invoiceId&&row.invoiceId===o.data.invoiceId||ds.some((shipment:any)=>shipment.deviceIds?.includes(row.deviceId)));
- const stageLabel=salesPipelineStages[progress?.stage]||salesStates[o.data.state];
+ const stageLabel=item&&item.quantity>0&&item.remaining===0&&!['cancelled','rejected'].includes(o.data.state)?'تحویل کامل':salesPipelineStages[progress?.stage]||salesStates[o.data.state];
  const orderStopped=['cancelled','rejected'].includes(o.data.state);
  const heading=<h3>{o.data.code} · {agentName(o.data.agentId)}</h3>;
  const details=<>
@@ -395,9 +427,10 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
     const shipments=ds.filter((shipment:any)=>shipment.productId===line.productId);
     const reserved=shipments.reduce((sum:number,shipment:any)=>sum+shipment.count,0);
     const delivered=shipments.filter((shipment:any)=>shipment.state==='delivered').reduce((sum:number,shipment:any)=>sum+shipment.count,0);
+    const received=item?.lines.find(l=>l.productId===line.productId)?.delivered??delivered;
     return <tr key={line.productId}>
-     <td>{line.name||productName(line.productId)}</td><td>{n(line.quantity)}</td><td>{n(reserved)}</td><td>{n(delivered)}</td>
-     <td>{orderStopped?'—':n(Math.max(0,line.quantity-delivered))}</td><td>{money(line.unitNet)}</td>
+     <td>{line.name||productName(line.productId)}</td><td>{n(line.quantity)}</td><td>{n(reserved)}</td><td>{n(received)}</td>
+     <td>{orderStopped?'—':n(Math.max(0,line.quantity-received))}</td><td>{money(line.unitNet)}</td>
      <td>{staff&&o.data.state==='approved'&&reserved<line.quantity&&action('reserve','رزرو و حواله جزئی',{agentId:o.data.agentId,orderId:o.id,productId:line.productId,count:Math.min(100,line.quantity-reserved),remaining:line.quantity-reserved})}</td>
     </tr>;
    })}</tbody>
@@ -413,7 +446,23 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  </div>}{history(o)}</>;
  return openOrderList
   ?<details className="representative-order-row" key={o.id}>
-   <summary className="representative-order-columns"><strong>{o.data.code}{staffTracking&&<small> · {agentName(o.data.agentId)}</small>}</strong><span>{date(o.created)}</span><span>{money(o.data.amount)}</span><span className="representative-order-status" data-stage={progress?.stage}>{stageLabel}</span>{representativeDashboard&&<span className="representative-order-finance">{financeSummary}</span>}<span aria-hidden="true" className="representative-order-chevron">‹</span></summary>
+   {item?<summary className="rep-order-overview">
+    <span className="rep-order-heading"><strong><bdi>{o.data.code}</bdi> · {o.data.lines.map((l:any)=>(l.name||productName(l.productId))+' × '+n(l.quantity)).join('، ')}</strong>
+     <span className="representative-order-status" data-stage={item.outstanding!==null&&item.outstanding>0?'awaiting_receipt':progress?.stage}>
+      {orderStopped?stageLabel:item.outstanding===null?(o.data.invoiceId?'مانده نامشخص':o.data.deliveryMode==='consignment'?'امانی':'فاکتور صادر نشده'):item.outstanding>0?'مانده پرداخت '+money(item.outstanding):'تسویه‌شده'}
+     </span></span>
+    <span className="rep-order-heading subtle"><span>{stageLabel} · {n(item.delivered)} از {n(item.quantity)} دستگاه تحویل شده</span>
+      <span>{date(o.created)} · {money(o.data.amount)}</span></span>
+    {!orderStopped&&item.outstanding!==null&&item.outstanding>0&&<span className="rep-order-bars">
+     <span className="sales-reward-progress"><span className="sales-reward-progress-label"><strong>مبلغ پرداخت‌شده</strong><span>{n(item.percent)}٪</span></span>
+      <progress max={100} value={item.percent} aria-label="درصد پرداخت فاکتور"/><small>{money(item.paid)} از {money(item.amount)}</small></span>
+     {item.due?<span className="sales-reward-progress representative-order-due" data-overdue={item.due.days<0}>
+      <span className="sales-reward-progress-label"><strong>مهلت پرداخت قسط</strong><span>{dueLabel(item.due)}</span></span>
+      <progress max={item.term} value={item.elapsed} aria-label="مهلت پرداخت قسط" aria-valuetext={dueLabel(item.due)}/>
+      <small>{n(item.elapsed)} روز از {n(item.term)} روز گذشته · سررسید {date(item.due.due!)}</small></span>:<small>سررسید هنوز مشخص نشده است.</small>}
+    </span>}
+    <span className="rep-expand">شناسنامهٔ سفارش <span className="representative-order-chevron">‹</span></span>
+   </summary>:<summary className="representative-order-columns"><strong>{o.data.code}{staffTracking&&<small> · {agentName(o.data.agentId)}</small>}</strong><span>{date(o.created)}</span><span>{money(o.data.amount)}</span><span className="representative-order-status" data-stage={progress?.stage}>{stageLabel}</span>{representativeDashboard&&<span className="representative-order-finance">{financeSummary}</span>}<span aria-hidden="true" className="representative-order-chevron">‹</span></summary>}
    <div className="representative-order-detail"><h3>شناسنامهٔ سفارش</h3>{details}</div>
   </details>
   :<article data-pair-row={JSON.stringify(o.id)} className="flow-card" key={o.id}>{heading}{details}</article>;
@@ -473,14 +522,14 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
    payments:<div className="tools">{(rep||staff||finance)&&action('payment','اعلام پرداخت یا چک',{agentId:a.id})}<button type="button" className="btn" onClick={()=>onNavigate('sales','account:'+a.id)}>حساب و وضعیت چک‌ها</button></div>
   };
  }
- return <ProgramWorkspace programId="sales" direct={!!targetId} title="فروش" status={<>{roleBankTest&&<p className="notice">واریز آزمایشی · دادهٔ جداگانه از حساب شرکت</p>}{error&&!draft&&<p className="notice error" role="alert">{error}</p>}{!data.warehouseOnly&&(staff||finance)&&!writableAgents.length&&<p className="notice" role="status">نقش فروش شما فعال است؛ برای ثبت فروش، مدیر فروش باید از مسیر «فروش ← تنظیمات فروش ← تخصیص خریدار به کارشناس» خریدار موجود را به شما تخصیص دهد. مجوز مشاهده گزارش به‌تنهایی اختیار ثبت در پرونده همکاران را نمی‌دهد.</p>}</>}><section className={representativeDashboard?'panel sales-portal representative-dashboard':'panel sales-portal'} dir="rtl"><div className="panelhead"><h2>{representativeDashboard?'پنل نماینده فروش':openOrderList?'پیگیری سفارش‌ها':view==='orders'?'سفارش‌ها':representativeEntry?.view==='account'?'حساب و اعتبار نماینده':representativeEntry?.view==='returns'?'مرجوعی دستگاه':rep?'پرتال نماینده فروش':'فروش و نمایندگان'}</h2></div><div className="inside">
- {(rep||data.roles.staff||data.roles.manager)&&<RepresentativeIdentityPanel key={salesApi+":"+(rep?data.agents[0]?.id||"":"staff")} kind="sales" agentId={rep?data.agents[0]?.id||"":""}/>}
+ return <ProgramWorkspace programId="sales" direct={!!targetId} title="فروش" status={<>{roleBankTest&&<p className="notice">واریز آزمایشی · دادهٔ جداگانه از حساب شرکت</p>}{error&&!draft&&<p className="notice error" role="alert">{error}</p>}{!data.warehouseOnly&&(staff||finance)&&!writableAgents.length&&<p className="notice" role="status">نقش فروش شما فعال است؛ برای ثبت فروش، مدیر فروش باید از مسیر «فروش ← تنظیمات فروش ← تخصیص خریدار به کارشناس» خریدار موجود را به شما تخصیص دهد. مجوز مشاهده گزارش به‌تنهایی اختیار ثبت در پرونده همکاران را نمی‌دهد.</p>}</>}><section className={representativeDashboard?'panel sales-portal representative-dashboard':'panel sales-portal'} dir="rtl">{representativeDashboard&&rep?<div className="rep-home-header"><div><span>{data.agents[0]?.data.name}</span><h2>{data.agents[0]?.data.kind==='reseller'?'پنل عامل فروش':'پنل نماینده فروش'}</h2></div><RepresentativeIdentityPanel key={salesApi+':'+data.agents[0]?.id} kind="sales" agentId={data.agents[0]?.id||''}/></div>:<div className="panelhead"><h2>{representativeDashboard?'پنل نماینده فروش':openOrderList?'پیگیری سفارش‌ها':view==='orders'?'سفارش‌ها':representativeEntry?.view==='account'?'حساب و اعتبار نماینده':representativeEntry?.view==='returns'?'مرجوعی دستگاه':rep?'پرتال نماینده فروش':'فروش و نمایندگان'}</h2></div>}<div className="inside">
+ {!(rep&&representativeDashboard)&&(rep||data.roles.staff||data.roles.manager)&&<RepresentativeIdentityPanel key={salesApi+":"+(rep?data.agents[0]?.id||"":"staff")} kind="sales" agentId={rep?data.agents[0]?.id||"":""}/>}
  {representativeDashboard&&rep&&<>
  <div className="representative-dashboard-actions" role="group" aria-label="اقدام‌های اصلی نماینده">
-  <button type="button" className="btn primary" disabled={!writableAgents.length} onClick={()=>begin('order')}><ShoppingCart aria-hidden="true"/><span>ثبت درخواست خرید</span></button>
-  <button type="button" className="btn" disabled={!writableAgents.length} onClick={()=>begin('payment',{agentId:writableAgents[0]?.id||''})}><Wallet aria-hidden="true"/><span>ثبت پرداخت یا چک</span></button>
-  <button data-pair-open="sales-panel:bd7c5f64c47c" type="button" className="btn" onClick={()=>setPackageReceiptOpen(true)}><CircleCheck aria-hidden="true"/><span>اسکن و دریافت بسته</span></button>
-  <button data-pair-open="sales-panel:bec9af475de6" type="button" className="btn" onClick={()=>onNavigate('tasks')}><ClipboardList aria-hidden="true"/><span>کارتابل</span></button>
+  <button type="button" className="btn" disabled={!writableAgents.length} onClick={()=>begin('order')}><span className="rep-tool-icon"><ShoppingCart aria-hidden="true"/></span><span>ثبت درخواست خرید</span><small>انتخاب کالا و پیش‌فاکتور</small></button>
+  <button type="button" className="btn" disabled={!writableAgents.length} onClick={()=>begin('payment',{agentId:writableAgents[0]?.id||''})}><span className="rep-tool-icon"><Wallet aria-hidden="true"/></span><span>ثبت پرداخت یا چک</span><small>اعلام واریز یا ثبت چک</small></button>
+  <button data-pair-open="sales-panel:bd7c5f64c47c" type="button" className="btn" onClick={()=>setPackageReceiptOpen(true)}><span className="rep-tool-icon"><ScanLine aria-hidden="true"/></span><span>اسکن و دریافت بسته</span><small>بررسی و تأیید تحویل</small></button>
+  <button data-pair-open="sales-panel:bec9af475de6" type="button" className="btn" onClick={()=>onNavigate('tasks')}><span className="rep-tool-icon"><ClipboardList aria-hidden="true"/></span><span>کارتابل</span><small>کارهای منتظر اقدام</small></button>
  </div>
  <div className="representative-account-strip">
   <dl>
@@ -496,7 +545,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
    </div>
   {outstandingDue&&<div><dt>اولین سررسید باز</dt><dd>{date(outstandingDue.due)}</dd><small>{dueLabel(outstandingDue)}</small></div>}
   </dl>
- </div>{['representative','reseller'].includes(data.agents[0]?.data.kind)&&<SalesRewards/>}<h3 className="representative-orders-heading">سفارش‌ها</h3></>}
+ </div><h3 className="representative-orders-heading">سفارش‌ها</h3></>}
  {!representativeEntry&&!group&&view!=='orders'&&buyerFilters}
  {!representativeEntry&&<SubprogramNavigation items={navigation.main} value={data.warehouseOnly?'returns':group||view} onChange={openView}/>}
  {error&&!draft&&<p className="notice error" role="alert">{error}</p>}{message&&<p className="notice" role="status">{message}</p>}{credentials&&<RepresentativeCredentials credentials={credentials} onClose={()=>setCredentials(null)}/>}
@@ -529,6 +578,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  {!data.warehouseOnly&&data.roles.leads&&view==='leads'&&<SalesLeadsPanel targetId={targetId} refreshKey={data} onConvert={lead=>{setSelected(lead.data.agentId);begin('order',{agentId:lead.data.agentId,items:lead.data.items,leadId:lead.id,leadRevision:lead.revision,notes:lead.data.interest,requestSource:{channel:'',contactName:lead.data.contactName,day:localDay(),reference:''}})}}/>}
 
  {!reportOnly&&<>{ordersPage}{returnsPage}</>}
+ {representativeDashboard&&rep&&['representative','reseller'].includes(data.agents[0]?.data.kind)&&<SalesRewards/>}
  {representativeDashboard&&rep&&<section className="representative-payments" aria-label="پرداخت‌ها">
   <div className="panelhead"><h3>پرداخت‌ها</h3><button data-pair-open="sales-panel:281017a05dbc" type="button" className="link" onClick={()=>onNavigate('sales','rep-account')}>گزارش کامل مالی و چک‌ها</button></div>
   <p>وصول قطعی <strong>{money(definiteCollections)}</strong> · چک در انتظار وصول <strong>{money(representativeAccount?.uncollectedChecks)}</strong></p>
@@ -584,7 +634,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  {!representativeTracking&&!group&&help}
  {representativeDashboard&&rep&&['representative','reseller'].includes(data.agents[0]?.data.kind)&&<RepresentativeResources/>}
  </div>
- <Dialog open={!!draft} onOpenChange={v=>{if(!busy&&!v){setDraft(null);setFile(null);setQuote(null)}}}><DialogContent className={draft?.mode==='payment'?'modal sm:max-w-2xl':'modal sm:max-w-4xl'}><DialogTitle>{salesActions[draft?.mode]||({agency_contract:'ثبت و تمدید قرارداد نمایندگی',rep_application_create:'ثبت خریدار جدید',account:'ساخت حساب نماینده',reserve:'رزرو از موجودی واقعی انبار',receipt:'دریافت محموله',file:'مدرک نماینده'} as any)[draft?.mode]}</DialogTitle><DialogDescription>{draft?.mode==='rep_application_create'?'اطلاعات ناقص را می‌توانید به‌صورت پیش‌نویس ذخیره کنید.':'مبلغ‌ها ریال هستند. ثبت با نام حساب شما و همراه سابقه انجام می‌شود.'}</DialogDescription>{draft&&<form data-work-operation={draft?.id} onSubmit={save} data-daily-work-form={draft.mode==='rep_application_create'?dailyWorkFormKey('buyer',draft.id):undefined} onInvalid={draft.mode==='rep_application_create'?showBuyerFieldError:undefined}><fieldset disabled={busy} style={{border:0,padding:0}}><div className="formgrid">
+ <Dialog open={!!draft} onOpenChange={v=>{if(!busy&&!v){setDraft(null);setFile(null);setQuote(null)}}}><DialogContent className={draft?.mode==='payment'?'modal sm:max-w-2xl':'modal sm:max-w-4xl'}><DialogTitle>{partnerOrder?'ثبت درخواست خرید':salesActions[draft?.mode]||({agency_contract:'ثبت و تمدید قرارداد نمایندگی',rep_application_create:'ثبت خریدار جدید',account:'ساخت حساب نماینده',reserve:'رزرو از موجودی واقعی انبار',receipt:'دریافت محموله',file:'مدرک نماینده'} as any)[draft?.mode]}</DialogTitle><DialogDescription>{draft?.mode==='rep_application_create'?'اطلاعات ناقص را می‌توانید به‌صورت پیش‌نویس ذخیره کنید.':'مبلغ‌ها ریال هستند. ثبت با نام حساب شما و همراه سابقه انجام می‌شود.'}</DialogDescription>{draft&&<form data-work-operation={draft?.id} onSubmit={save} data-daily-work-form={draft.mode==='rep_application_create'?dailyWorkFormKey('buyer',draft.id):undefined} onInvalid={draft.mode==='rep_application_create'?showBuyerFieldError:undefined}><fieldset disabled={busy} style={{border:0,padding:0}}><div className="formgrid">
  {draft.mode==='rep_application_create'&&<><RepresentativePartyFields value={draft} onChange={(partyType,partyNumber)=>setDraft((d:any)=>({...d,partyType,partyNumber}))}/>{pick('kind','نوع خریدار',partnerKinds)}{field('name','نام خریدار یا مجموعه')}{field('contact','نام مسئول تماس')}{field('nationalId','کد ملی')}{field('mobile','شماره همراه')}{field('address','نشانی',false)}<ProvinceCityFields province={draft.province} city={draft.city} onChange={(province,city)=>setDraft((d:any)=>({...d,province,city}))}/></>}
  {draft.mode==='agency_contract'&&<>{field('number','شماره قرارداد')}{solar('start','شروع قرارداد')}{solar('end','پایان قرارداد')}<label className="field">فایل قرارداد<input required type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={e=>setFile(e.target.files?.[0]||null)}/></label></>}
  {!rep&&draft.mode==='payment'&&<BuyerSelect key={draft.id} value={draft.agentId||''} onChange={v=>change('agentId',v)} choices={writableAgents.filter((a:any)=>a.data.kind!=='referrer').map((a:any)=>({id:a.id,name:a.data.name,detail:[({representative:partnerKinds.representative,reseller:'عامل',branch:'شعبه',end_customer:'مصرف‌کننده نهایی'} as Record<string,string>)[a.data.kind||'representative'],a.data.city,a.data.active===false?'غیرفعال':''].filter(Boolean).join(' · ')}))}/>}{!rep&&['order','return_request','target','opening','price'].includes(draft.mode)&&pick('agentId',draft.mode==='price'?'خریدار (خالی: قیمت عمومی)':'خریدار',Object.fromEntries((homeConsumerOrder?consumers:writableAgents).map((a:any)=>[a.id,a.data.name])),draft.mode!=='price')}
@@ -598,7 +648,49 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  {draft.mode==='terms'&&<>{field('creditLimit','سقف بدهی مجاز، ریال',true,true)}{number('termDays','مهلت خرید، روز',0,365)}{note()}</>}
  {draft.mode==='price'&&<>{pick('productId','محصول',Object.fromEntries(data.products.map((p:any)=>[p.id,p.name])))}{field('unitPrice','قیمت نهایی واحد، ریال',true,true)}{field('reference','مرجع تصویب قیمت')}{check('active','قیمت فعال')}</>}
  {draft.mode==='target'&&<>{field('title','عنوان تارگت')}{solar('start','شروع دوره')}{solar('end','پایان دوره')}{pick('basis','مبنای محاسبه',{net:'مبلغ خالص فاکتور',units:'تعداد دستگاه'})}<div className="wide"><p>محصولات مشمول (بدون انتخاب: همه محصولات)</p>{data.products.map((p:any)=><label className="flow-check" key={p.id}><input type="checkbox" checked={draft.productIds.includes(p.id)} onChange={e=>change('productIds',e.target.checked?[...draft.productIds,p.id]:draft.productIds.filter((v:string)=>v!==p.id))}/>{p.name}</label>)}</div><div className="wide">{draft.tiers.map((t:any,i:number)=><div className="formgrid" key={i}><label className="field">آستانه {draft.basis==='units'?'تعداد':'ریال'}<NumberInput fieldKey={"threshold"} required inputMode="numeric" value={t.threshold} onChange={e=>setRow('tiers',i,'threshold',digits(e.target.value))}/></label><label className="field">درصد تخفیف<NumberInput fieldKey={"discountBps"} required type="number" min="0" max="90" step="0.01" value={t.discountBps/100} onChange={e=>setRow('tiers',i,'discountBps',Math.round(Number(e.target.value)*100))}/></label><button data-pair-open="sales-panel:961b83b8c009" className="btn" type="button" disabled={draft.tiers.length===1} onClick={()=>change('tiers',draft.tiers.filter((_:any,j:number)=>i!==j))}>حذف پلکان</button></div>)}<button data-pair-open="sales-panel:00aa9d493381" className="btn" type="button" onClick={()=>change('tiers',[...draft.tiers,{threshold:'',discountBps:100}])}>افزودن پلکان</button></div>{note()}</>}
- {draft.mode==='order'&&<>{homeConsumerOrder&&!orderProducts.length&&<p className="notice" role="status">محصول فعال با نوع تولید روتین خانگی در فهرست ثبت نشده است.</p>}{(()=>{const credit=data.accounts.find((a:any)=>a.agentId===draft.agentId)?.securedCredit;return credit&&<p className="notice wide">سقف ضمانت {money(credit.ceiling)} · بدهی باز {money(credit.debt)} · تعهد سفارش‌ها {money(credit.held)} · پرداخت تأییدشدهٔ تخصیص‌نیافته {money(credit.cashCredit)} · مانده قابل استفاده {money(credit.available)}{quote&&rial(quote.amount)>rial(credit.available)&&<> · مبلغ نیازمند پرداخت یا ضمانت تکمیلی {money(String(rial(quote.amount)-rial(credit.available)))}</>}</p>;})()}{!rep&&<SalesReferralFields kind={data.agents.find((a:any)=>a.id===draft.agentId)?.data.kind} value={draft.referrerId} choices={data.agents.filter((a:any)=>a.data.kind==='referrer'&&a.data.active).map((a:any)=>({id:a.id,name:a.data.name}))} disabled={busy} onChange={id=>change('referrerId',id||undefined)}/>}<div className="wide">{draft.items.map((l:any,i:number)=><div className="formgrid" key={i}><label className="field">محصول<select required value={l.productId} onChange={e=>setRow('items',i,'productId',e.target.value)}><option value="">انتخاب کنید</option>{orderProducts.map((p:any)=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">تعداد<NumberInput fieldKey={"quantity"} type="number" required min="1" max="10000" value={l.quantity} onChange={e=>setRow('items',i,'quantity',Number(e.target.value))}/></label><button data-pair-open="sales-panel:13a85949af6a" type="button" className="btn" disabled={draft.items.length===1} onClick={()=>change('items',draft.items.filter((_:any,j:number)=>i!==j))}>حذف ردیف</button></div>)}<button data-pair-open="sales-panel:f26ed047de50" type="button" className="btn" onClick={()=>change('items',[...draft.items,{productId:'',quantity:1}])}>افزودن کالا</button></div>{orderTermsPanel}{field('customerReference','شماره درخواست نماینده',false)}{field('notes','توضیح سفارش',false)}{quote&&<div className="sales-order-terms wide"><h3>پیش‌فاکتور قابل تأیید</h3>{quote.lines.map((l:any)=><p key={l.productId}>{l.name} × {n(l.quantity)} · واحد {money(l.unitNet)} · تخفیف {n(l.discountBps/100)}٪ · جمع {money(l.net)}</p>)}<p>جمع نهایی <b>{money(quote.amount)}</b> · تخفیف {money(quote.discount)}{new Set(quote.lines.map((l:any)=>l.discountBps)).size===1?' ('+n(quote.lines[0].discountBps/100)+'٪)':''} · مهلت پرداخت {n(quote.termDays)} روز</p>{quote.salesTerms&&<p>نقد {quote.salesTerms.cashBps/100}٪؛ باقیمانده {salesPaymentDays(quote.salesTerms,quote.day)} روز از تاریخ فاکتور. تأیید مستقل مدیر لازم است.</p>}{quote.referral&&<p>این سفارش با معرف پورسانتی است؛ نرخ قرارداد مصوب: {n(quote.referral.bps/100)}٪ از وصول خالص فروش. این مبلغ تخفیف خریدار نیست.</p>}<p>مقصد: {quote.recipient.address}</p><p>با تأیید، همین قیمت و شرایط ثبت می‌شود. زمان تحویل پس از بررسی شرکت اعلام خواهد شد.</p></div>}</>}
+ {partnerOrder&&<div className="rep-purchase wide">
+  <div>
+   <h3>اقلام درخواست</h3>
+   {draft.items.map((row:any,i:number)=>{
+    const line=currentQuote?.lines.find((l:any)=>l.productId===row.productId);
+    return <div key={i} className="rep-purchase-row">
+     <label className="field">محصول<select required value={row.productId} onChange={e=>setRow('items',i,'productId',e.target.value)}>
+      <option value="">انتخاب محصول</option>
+      {orderProducts.filter((p:any)=>p.status==='فعال'||!p.status).map((p:any)=><option key={p.id} value={p.id} disabled={draft.items.some((l:any,j:number)=>i!==j&&l.productId===p.id)}>{p.name}{p.model&&p.model!==p.name?' · '+p.model:''}</option>)}
+     </select></label>
+     <div>تعداد دستگاه<div className="rep-quantity" dir="ltr">
+      <button type="button" className="btn" aria-label="کاهش تعداد" disabled={row.quantity<=1} onClick={()=>setRow('items',i,'quantity',Number(row.quantity)-1)}>−</button>
+      <NumberInput fieldKey="quantity" type="number" aria-label={'تعداد دستگاه ردیف '+n(i+1)} required min={1} max={10000} value={row.quantity} onChange={e=>setRow('items',i,'quantity',e.target.value===''?'':Number(e.target.value))}/>
+      <button type="button" className="btn" aria-label="افزایش تعداد" disabled={row.quantity>=10000} onClick={()=>setRow('items',i,'quantity',Number(row.quantity)+1)}>+</button>
+     </div></div>
+     {line&&<div className="wide"><p>قیمت واحد پس از تخفیف {n(line.discountBps/100)}٪ · {money(line.unitNet)}</p><strong>جمع ردیف {money(line.net)}</strong></div>}
+     {draft.items.length>1&&<button type="button" className="btn" onClick={()=>change('items',draft.items.filter((_:any,j:number)=>j!==i))}>حذف ردیف</button>}
+    </div>;
+   })}
+   <button type="button" className="btn" disabled={draft.items.length>=30} onClick={()=>change('items',[...draft.items,{productId:'',quantity:1}])}>افزودن کالا</button>
+   <div className="formgrid">{field('customerReference','شماره درخواست (اختیاری)',false)}{field('notes','توضیح سفارش (اختیاری)',false)}</div>
+   {orderResolution.state==='ready'?<details><summary>پیشنهاد شرایط پرداخت متفاوت</summary>{orderTermsPanel}</details>:orderTermsPanel}
+   <p>مقصد ثبت‌شده · {currentQuote?.recipient?.address||orderBuyer?.data.address||'—'}</p>
+  </div>
+  <aside aria-live="polite">
+   <h3>پیش‌فاکتور</h3>
+   {currentQuote?<><p>تعداد دستگاه · {n(currentQuote.lines.reduce((a:number,l:any)=>a+Number(l.quantity),0))}</p>
+    <p>جمع قیمت پایه · {money(rial(currentQuote.amount)+rial(currentQuote.discount))}</p>
+    <p>تخفیف · {money(currentQuote.discount)}</p>
+    {currentQuote.discountBlocked&&<p>تخفیف به‌دلیل بدهی معوق اعمال نشده است.</p>}
+    <strong className="rep-final">مبلغ نهایی {money(currentQuote.amount)}</strong>
+    <p>{currentQuote.salesTerms&&currentQuote.termDays?n(currentQuote.salesTerms.cashBps/100)+'٪ نقد · ':''}{currentQuote.termDays&&currentQuote.salesTerms?.cashBps!==10000?n(currentQuote.termDays)+' روز '+(currentQuote.dispatchPaymentDays!==undefined?'از خروج هر محموله':'از تاریخ فاکتور'):'پرداخت نقدی'}</p>
+    {currentQuote.salesTerms&&<p>شرایط پیشنهادی به تأیید مدیر فروش نیاز دارد.</p>}
+   </>:requestKey?previewError?<div role="alert">{previewError} <button type="button" className="btn" onClick={()=>retryPreview(v=>v+1)}>تلاش دوباره</button></div>:'در حال محاسبه…':'محصول و تعداد را مشخص کنید.'}
+   {(()=>{const credit=acs.find((a:any)=>a.agentId===draft.agentId)?.securedCredit;
+    return credit&&<><details><summary>جزئیات اعتبار</summary><p>سقف ضمانت {money(credit.ceiling)} · بدهی باز {money(credit.debt)} · تعهد سفارش‌ها {money(credit.held)} · پرداخت تخصیص‌نیافته {money(credit.cashCredit)}</p></details>
+     <p>مانده اعتبار · {money(credit.available)}</p>
+     {currentQuote&&rial(currentQuote.amount)>rial(credit.available)&&<p className="notice">نیاز به پرداخت یا ضمانت تکمیلی {money(rial(currentQuote.amount)-rial(credit.available))}</p>}</>})()}
+   <button type="submit" className="btn primary" disabled={!currentQuote||busy}>{busy?'در حال ارسال…':'ارسال درخواست خرید'}</button>
+   <small>زمان تحویل پس از بررسی شرکت اعلام می‌شود.</small>
+  </aside>
+ </div>}
+ {!rep&&draft.mode==='order'&&<>{homeConsumerOrder&&!orderProducts.length&&<p className="notice" role="status">محصول فعال با نوع تولید روتین خانگی در فهرست ثبت نشده است.</p>}{(()=>{const credit=data.accounts.find((a:any)=>a.agentId===draft.agentId)?.securedCredit;return credit&&<p className="notice wide">سقف ضمانت {money(credit.ceiling)} · بدهی باز {money(credit.debt)} · تعهد سفارش‌ها {money(credit.held)} · پرداخت تأییدشدهٔ تخصیص‌نیافته {money(credit.cashCredit)} · مانده قابل استفاده {money(credit.available)}{quote&&rial(quote.amount)>rial(credit.available)&&<> · مبلغ نیازمند پرداخت یا ضمانت تکمیلی {money(String(rial(quote.amount)-rial(credit.available)))}</>}</p>;})()}{!rep&&<SalesReferralFields kind={data.agents.find((a:any)=>a.id===draft.agentId)?.data.kind} value={draft.referrerId} choices={data.agents.filter((a:any)=>a.data.kind==='referrer'&&a.data.active).map((a:any)=>({id:a.id,name:a.data.name}))} disabled={busy} onChange={id=>change('referrerId',id||undefined)}/>}<div className="wide">{draft.items.map((l:any,i:number)=><div className="formgrid" key={i}><label className="field">محصول<select required value={l.productId} onChange={e=>setRow('items',i,'productId',e.target.value)}><option value="">انتخاب کنید</option>{orderProducts.map((p:any)=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">تعداد<NumberInput fieldKey={"quantity"} type="number" required min="1" max="10000" value={l.quantity} onChange={e=>setRow('items',i,'quantity',Number(e.target.value))}/></label><button data-pair-open="sales-panel:13a85949af6a" type="button" className="btn" disabled={draft.items.length===1} onClick={()=>change('items',draft.items.filter((_:any,j:number)=>i!==j))}>حذف ردیف</button></div>)}<button data-pair-open="sales-panel:f26ed047de50" type="button" className="btn" onClick={()=>change('items',[...draft.items,{productId:'',quantity:1}])}>افزودن کالا</button></div>{orderTermsPanel}{field('customerReference','شماره درخواست نماینده',false)}{field('notes','توضیح سفارش',false)}{quote&&<div className="sales-order-terms wide"><h3>پیش‌فاکتور قابل تأیید</h3>{quote.lines.map((l:any)=><p key={l.productId}>{l.name} × {n(l.quantity)} · واحد {money(l.unitNet)} · تخفیف {n(l.discountBps/100)}٪ · جمع {money(l.net)}</p>)}<p>جمع نهایی <b>{money(quote.amount)}</b> · تخفیف {money(quote.discount)}{new Set(quote.lines.map((l:any)=>l.discountBps)).size===1?' ('+n(quote.lines[0].discountBps/100)+'٪)':''} · مهلت پرداخت {n(quote.termDays)} روز</p>{quote.salesTerms&&<p>نقد {quote.salesTerms.cashBps/100}٪؛ باقیمانده {salesPaymentDays(quote.salesTerms,quote.day)} روز از تاریخ فاکتور. تأیید مستقل مدیر لازم است.</p>}{quote.referral&&<p>این سفارش با معرف پورسانتی است؛ نرخ قرارداد مصوب: {n(quote.referral.bps/100)}٪ از وصول خالص فروش. این مبلغ تخفیف خریدار نیست.</p>}<p>مقصد: {quote.recipient.address}</p><p>با تأیید، همین قیمت و شرایط ثبت می‌شود. زمان تحویل پس از بررسی شرکت اعلام خواهد شد.</p></div>}</>}
  {['order_review','order_finance_review','payment_review','opening_review'].includes(draft.mode)&&<>{draft.requiresBank?<p className="notice wide">وصول این واریز در تطبیق بانکی انجام می‌شود. <button data-pair-open="sales-panel:637fcffed813" type="button" className="btn" onClick={()=>{setDraft(null);onNavigate('sales-bank');}}>باز کردن تطبیق بانکی</button> ثبت از این فرم، درخواست را رد می‌کند.</p>:check('approved','تأیید می‌کنم (برداشتن علامت: رد درخواست)')}{draft.mode==='payment_review'&&draft.isCheck&&draft.approved&&pick('checkEvidence','مرحلهٔ بررسی چک',{...(!draft.checkVerification?.physical?{physical:'دریافت اصل چک'}:{}),...(!draft.checkVerification?.registry?{registry:'تأیید ثبت یا انتقال در سامانه'}:{})})}{note()}</>}
  {draft.mode==='branch_release'&&<><p className="notice wide">این سفارش شعبه است. ارسال به شعبه امانی فروش قطعی و فاکتور فروش ایجاد نمی‌کند؛ مالکیت دستگاه تا فروش نهایی برای شرکت می‌ماند.</p>{note()}</>}
  {draft.mode==='return_review'&&<><p className="notice wide">{draft.approved?'دریافت انبار ثبت شده است. تأیید، اعتبار برگشت را ایجاد می‌کند.':'این اقدام درخواست برگشت دریافت‌نشده را رد می‌کند.'}</p>{note()}</>}
@@ -622,7 +714,7 @@ export function SalesPanel({demo,onNavigate,targetId=''}:{targetId?:string;demo:
  {draft.mode==='account'&&<>{field('name','نام کاربر')}{field('username','نام کاربری دلخواه')}<label className="field">رمز اولیه<input type="password" autoComplete="new-password" required minLength={10} maxLength={128} value={draft.password||''} onChange={e=>change('password',e.target.value)}/></label><p className="notice wide">این حساب فقط اطلاعات همین نماینده را می‌بیند. رمز را فقط در این فرم وارد کنید؛ در گفتگو ثبت نکنید.</p></>}
  {draft.mode==='reserve'&&<><p className="notice wide">{productName(draft.productId)} · باقیمانده سفارش {n(draft.remaining)} دستگاه. سریال آزاد واقعی به ترتیب دریافت انبار رزرو می‌شود.</p>{number('count','تعداد این حواله',1,Math.min(100,draft.remaining))}{field('notes','توضیح حواله',false)}</>}
  {draft.mode==='receipt'&&<>{!rep&&<label className="field wide">مستند دریافت نماینده / مغایرت همین محموله (PDF یا تصویر، تا ۱۰ مگابایت)<input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" required={!draft.receiptFileId} onChange={e=>{setFile(e.target.files?.[0]||null);setDraft((d:any)=>({...d,receiptFileId:'',fileRequestId:crypto.randomUUID()}))}}/></label>}{draft.items?.length&&draft.items.every((item:any)=>item.deviceId)?<CartonSerials items={draft.items.filter((item:any)=>!draft.receivedDeviceIds?.includes(item.deviceId))} selected={draft.deviceIds} onChange={deviceIds=>setDraft((d:any)=>({...d,deviceIds,result:deviceIds.length===d.items.filter((item:any)=>!d.receivedDeviceIds?.includes(item.deviceId)).length?'complete':'shortage',receiptFileId:'',fileRequestId:crypto.randomUUID()}))}/>:number('packages','تعداد بسته دریافت‌شده',1,10000)}{solar('day','تاریخ دریافت')}{pick('result','نتیجه',{complete:'کامل و سالم',shortage:'کسری',damage:'آسیب‌دیدگی'})}{rep?field('notes','توضیح',false):note()}</>}
- </div>{error&&<p role="alert" className="notice error">{error}</p>}<div className="tools"><button type="submit" className="btn primary" disabled={busy||receiptPhotoPending||draft.mode==='order'&&!orderCanQuote}>{busy?'در حال ثبت…':draft.mode==='rep_application_create'?'ارسال به مدیر فروش':draft.mode==='order'&&!quote?'محاسبه و نمایش پیش‌فاکتور':'تأیید و ثبت'}</button>{draft.mode==='rep_application_create'&&<button className="btn" type="submit" formNoValidate value="draft" disabled={busy||!draft.name?.trim()||!draft.kind}>ذخیره پیش‌نویس</button>}<button data-pair-open="sales-panel:089384ea34c2" type="button" className="btn" disabled={busy} onClick={()=>setDraft(null)}>انصراف</button></div></fieldset></form>}</DialogContent></Dialog>
+ </div>{error&&<p role="alert" className="notice error">{error}</p>}<div className="tools">{!partnerOrder&&<button type="submit" className="btn primary" disabled={busy||receiptPhotoPending||draft.mode==='order'&&!orderCanQuote}>{busy?'در حال ثبت…':draft.mode==='rep_application_create'?'ارسال به مدیر فروش':draft.mode==='order'&&!quote?'محاسبه و نمایش پیش‌فاکتور':'تأیید و ثبت'}</button>}{draft.mode==='rep_application_create'&&<button className="btn" type="submit" formNoValidate value="draft" disabled={busy||!draft.name?.trim()||!draft.kind}>ذخیره پیش‌نویس</button>}<button data-pair-open="sales-panel:089384ea34c2" type="button" className="btn" disabled={busy} onClick={()=>setDraft(null)}>انصراف</button></div></fieldset></form>}</DialogContent></Dialog>
  </section></ProgramWorkspace>;
 }
 

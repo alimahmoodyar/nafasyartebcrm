@@ -622,9 +622,42 @@ button.hospital-network-option { cursor: pointer; }
 .representative-dashboard .panelhead h2,.representative-orders-heading{color:var(--rep-ink)}
 .representative-account-strip{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;padding:16px;border:1px solid var(--rep-line);border-radius:12px;background:var(--rep-tint);margin-block:8px 22px}
 .representative-account-strip dl,.representative-order-links{display:flex;flex-wrap:wrap;gap:10px;margin:0;align-items:center}
-.representative-dashboard-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,2vw,12px);max-width:570px;margin-block:0 16px}
-.representative-dashboard-actions .btn{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;min-width:0;min-height:82px;padding:8px 4px;border-radius:12px;font-size:clamp(.75rem,2.8vw,.95rem);line-height:1.4;text-align:center;white-space:normal}
-.representative-dashboard-actions svg{width:26px;height:26px;flex-shrink:0}
+.rep-home-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-radius:16px;background:linear-gradient(112deg,#253e58,#116349);color:white;padding:20px 24px;margin:12px}
+.rep-home-header h2{color:inherit;margin:0;font-size:1.45rem}
+.rep-home-header .btn{color:white;background:#ffffff18;border-color:#ffffff55}
+.representative-dashboard-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.representative-dashboard-actions .btn{display:grid;justify-items:start;justify-content:stretch;align-content:start;gap:5px;min-width:0;height:auto;padding:8px 12px;border:1px solid #dce5ef;border-radius:12px;background:white;color:#21304a;font-size:14px;line-height:1.65;text-align:start;white-space:normal}
+.representative-dashboard-actions .btn:hover{border-color:#156447;background:#f3faf6}
+.representative-dashboard-actions small{color:#576982;font-size:12px;font-weight:400}
+.rep-tool-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;color:#156447;background:#e2efe9}
+.rep-tool-icon svg{width:19px;height:19px}
+.rep-open-overview,.rep-order-bars{display:grid;gap:12px;background:#f6f8fd;border-radius:10px;padding:12px 14px;margin:12px 0}
+.rep-open-overview{grid-template-columns:1fr 1.6fr 1fr;color:#475578}
+.rep-open-overview strong{display:block;color:#17254a;font-size:17px}
+.rep-order-overview{display:block;padding:12px;overflow-wrap:anywhere}
+.rep-order-heading,.rep-order-bars .sales-reward-progress-label{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0}
+.rep-order-bars{grid-template-columns:1fr 1fr;gap:24px;font-size:14px}
+.rep-order-bars .representative-order-due[data-overdue=false]{--rep-accent:#bb6b19}
+.rep-order-bars progress{display:block;margin:7px 0}
+.rep-expand{display:flex;align-items:center;justify-content:flex-end;gap:10px;color:#394ab4;font-size:14px}
+.rep-purchase{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start;overflow-wrap:anywhere}
+.rep-purchase-row{display:grid;grid-template-columns:minmax(0,1fr) 145px;gap:10px;border-top:1px solid #dbe2ee;padding:12px 0}
+.rep-purchase-row .wide{grid-column:1/-1}
+.rep-purchase .field,.rep-purchase input,.rep-purchase select,.rep-purchase-row>div{min-width:0;max-width:100%}
+.rep-quantity{display:flex;align-items:center;gap:3px}
+.rep-quantity input{text-align:center;width:100%;padding-inline:1px}
+.rep-quantity .btn{padding:8px;min-width:38px}
+.rep-purchase aside{padding:15px;background:#f6f8fd;border-radius:12px}
+.rep-purchase aside p,.rep-purchase details,.rep-purchase .formgrid{margin-block:10px}
+.rep-purchase aside .btn.primary{width:100%;margin:12px 0;background:#137e4b;color:white}
+.rep-final{display:block;padding:10px;background:#e2efe9;color:#156447;border-radius:10px}
+@media(max-width:780px){
+ .representative-dashboard-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .rep-order-bars,.rep-open-overview,.rep-purchase,.rep-purchase-row,.rep-purchase .formgrid{grid-template-columns:minmax(0,1fr);gap:8px}
+ .rep-open-overview span{display:flex;flex-wrap:wrap;justify-content:space-between}
+ .rep-quantity{max-width:185px}
+ .rep-quantity .btn{min-width:44px;min-height:44px}
+}
 .representative-account-strip dl>div{min-width:145px;padding:6px 12px;border-inline-start:2px solid #c4cdef}
 .representative-account-strip dt{font-size:.85rem;color:#475578}
 .representative-account-strip dd{margin:0;font-size:1.15rem;font-weight:700;color:var(--rep-ink)}
