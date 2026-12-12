@@ -153,7 +153,7 @@ export async function drainAccountingQueue(limit=4,scope?:'treasury'){
     AND (kind NOT IN ('obligation_accrual','obligation_payment') OR
      (kind='obligation_accrual' AND json_extract(payload,'$.expenseKind') IN ('bill','rent')) OR
      (kind='obligation_payment' AND json_extract(payload,'$.expenseKind') IN
-      ('bill','rent','rent_deposit','rent_refund','guarantee_fee','guarantee_deposit','guarantee_refund','guarantee_claim')))))
+      ('bill','rent','rent_deposit','rent_refund','rent_deduction','guarantee_fee','guarantee_deposit','guarantee_refund','guarantee_claim')))))
    AND id NOT IN (SELECT value FROM json_each(?))
    AND NOT EXISTS(
     SELECT 1 FROM json_each(economic_events.payload,'$.dependsOn') d WHERE NOT EXISTS(

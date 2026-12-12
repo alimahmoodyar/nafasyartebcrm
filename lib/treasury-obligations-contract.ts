@@ -76,8 +76,8 @@ export function obligationItems(record:any,rows:any[]):ObligationItem[]{
   if(d.deposit!=='0'){
    const deposit=item('rent_deposit','deposit',d.deposit,d.depositDue);
    result.push(deposit);
-   const paid=total(obligationMovements(rows,deposit));
-   if(paid>BigInt(0))result.push({...item('rent_refund','return',moneyText(paid),d.refundDue,'in'),minimumDay:d.to});
+   const paid=total(obligationMovements(rows,deposit))-moneyMicro(d.refundCut?.state==='approved'?d.refundCut.amount:'0');
+   if(paid>BigInt(0)||d.refundCut?.state==='approved')result.push({...item('rent_refund','return',moneyText(paid),d.refundDue,'in'),minimumDay:d.to});
   }
   return result;
  }

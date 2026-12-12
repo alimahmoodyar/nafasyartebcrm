@@ -21,7 +21,7 @@ import type {Session} from './permissions';
 import {obligationChange,obligationMasters,settleObligation} from './treasury-obligations';
 import {obligationTypes} from './treasury-obligations-contract';
 
-export const treasuryModes=['account','approve_account','destination_account','approve_destination_account','request','approve','ceo_approve','ceo_reject','purchase_review','reject','cancel','execute','rent_confirm_bank','statement','match','unmatch','check','check_issue','check_settle','check_cancel','expense','expense_review','advance_return','loan_save','loan_submit','loan_approve','loan_reopen','loan_request_payment','loan_close','loan_correct_cost_date','obligation_subscription','obligation_property','bill_record_payment','obligation_bill','obligation_rent','obligation_submit','obligation_approve','obligation_return','obligation_request'] as const;
+export const treasuryModes=['account','approve_account','destination_account','approve_destination_account','request','approve','ceo_approve','ceo_reject','purchase_review','reject','cancel','execute','rent_confirm_bank','rent_receipt','rent_cancel_receipt','rent_deduction','rent_accept','rent_return','statement','match','unmatch','check','check_issue','check_settle','check_cancel','expense','expense_review','advance_return','loan_save','loan_submit','loan_approve','loan_reopen','loan_request_payment','loan_close','loan_correct_cost_date','obligation_subscription','obligation_property','bill_record_payment','obligation_bill','obligation_rent','obligation_submit','obligation_approve','obligation_return','obligation_request'] as const;
 export const treasuryHelp=[
  'مدیر مالی درخواست و حساب مقصد را مستقل تأیید می‌کند؛ مدیرعامل مجوز نهایی پرداخت را مستقل صادر می‌کند؛ خزانه‌دار پس از این مجوز اجرای واقعی را با مدرک ثبت می‌کند؛ مدیر حسابداری تطبیق بانکی را مستقل تأیید می‌کند. نقش مرحله‌ای انتخاب‌شده در حساب کاربر لازم است؛ حساب‌های قدیمی با عضویت در سمت و مجوز نوشتن مالی نیز پشتیبانی می‌شوند.',
  'ثبت در این دفتر انتقال بانکی انجام نمی‌دهد. رویدادهای متصل به دفتر حسابداری طبق قواعد مصوب سند می‌خورند. ارقام و پیش‌بینی هر ارز جداست؛ مانده دفتر با مانده تأییدشده بانک یکسان فرض نمی‌شود.',
@@ -93,16 +93,17 @@ export function treasuryView(rows:any[],today=tToday(),purchaseRows=rows){
 }
 function signed(v:string){return v.startsWith('-')?-moneyMicro(v.slice(1)):moneyMicro(v);}
 async function rentBankMatches(db:D1Database,rows:any[],payment:any){
- const samePayment=(row:any)=>row.direction==='out'&&row.day===payment.day&&row.reference&&
+ const direction=payment.direction==='in'?'in':'out';
+ const samePayment=(row:any)=>row.direction===direction&&row.day===payment.day&&row.reference&&
   moneyMicro(row.amount)===moneyMicro(payment.amount)&&bankCode(row.reference)===bankCode(payment.reference);
  const treasury=rowsOf(rows,'treasury_statement').filter(s=>s.data.accountId===payment.accountId&&s.data.currency==='IRR')
   .flatMap(statement=>statement.data.rows.filter(samePayment).map((row:any)=>({statement,row})));
  const imported=await db.prepare(`SELECT * FROM flow_entities WHERE type='sales_bank_row'
-  AND json_extract(data,'$.accountId')=? AND json_extract(data,'$.day')=? AND json_extract(data,'$.direction')='out'
-  AND json_extract(data,'$.profileTestOwner') IS NULL`).bind(payment.accountId,payment.day).all();
+  AND json_extract(data,'$.accountId')=? AND json_extract(data,'$.day')=? AND json_extract(data,'$.direction')=?
+  AND json_extract(data,'$.profileTestOwner') IS NULL`).bind(payment.accountId,payment.day,direction).all();
  const sales=imported.results.map((r:any)=>({...r,data:JSON.parse(r.data)})).filter(r=>samePayment(r.data));
  const bankIds=new Set([...treasury.map(({row})=>row.bankId),...sales.map(r=>r.data.bankId)]);
- return {treasury,sales,count:bankIds.size,used:treasury.some(({row})=>row.match)||sales.some(r=>r.data.rentMatch)};
+ return {treasury,sales,count:bankIds.size,used:treasury.some(({row})=>row.match)||sales.some(r=>r.data.rentMatch||r.data.paymentId||!['ignored','pending'].includes(r.data.status))||rowsOf(rows,'treasury_request').some(r=>r.data.bankConfirmedPayments?.some((p:any)=>p.accountId===payment.accountId&&bankIds.has(p.bankId)))};
 }
 export async function confirmImportedRentPayments(u:Session){
  const rows=await treasuryRows();
@@ -125,7 +126,7 @@ export async function applyTreasury(u:Session,b:any){
  const requireRole=(role:'write'|'treasury'|'manager'|'accountant'|'ceo')=>{if(!roles[role])tFail('سمت و دسترسی مجاز این مرحله لازم است.',403);};
  const independent=(...actors:string[])=>{if(actors.includes(u.userId))tFail('این مرحله باید توسط فرد دیگری انجام شود.',403);};
  const destinationMode=['destination_account','approve_destination_account'].includes(b.mode);
- const notesOptional=destinationMode||['obligation_bill','bill_record_payment','rent_confirm_bank'].includes(b.mode);
+ const notesOptional=destinationMode||['obligation_bill','bill_record_payment','rent_confirm_bank','rent_receipt'].includes(b.mode);
  const notes=notesOptional&&(b.notes==null||b.notes==='')?'':tText(b.notes,4000),now=new Date().toISOString(),id=old?.id||b.id,stamp={actor:u.userId,at:now,notes,...(test?{testProfile:u.profileReview!.id}:{})};let type=old?.type||'',d:any=old?structuredClone(old.data):{};const extra:any[]=[],posted:any[]=[];
  const get=(rid:string,kind:string)=>{const r=rows.find(r=>r.id===rid&&r.type===kind);if(!r)tFail('مرجع مرتبط یافت نشد.');return r!;};
  const account=(rid:string,currency?:string)=>{const a=get(rid,'treasury_account');if(a.data.state!=='active'||currency&&a.data.currency!==currency)tFail('حساب تأییدشده با ارز منطبق لازم است.');return a;};
@@ -174,7 +175,52 @@ export async function applyTreasury(u:Session,b:any){
    createdBy:direction==='in'?d.createdBy:u.userId,...(direction==='in'?{approvedBy:u.userId}:{})};
   extra.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'treasury_request',?,1,?,?)").bind(requestId,JSON.stringify(data),now,now));
  };
- if(b.mode.startsWith('obligation_')){
+ if(['rent_receipt','rent_cancel_receipt','rent_deduction','rent_accept','rent_return'].includes(b.mode)){
+  insist('treasury_rent','active');
+  const decision=['rent_accept','rent_return'].includes(b.mode);
+  requireRole(decision?'manager':'treasury');
+  const item=obligationItems(old,rows).find(x=>x.kind==='rent_refund');
+  if(!item||d.refundCut?.state==='approved'||tToday()<d.to)tFail('ودیعه قابل تسویه نیست.',409);
+  const related=rowsOf(rows,'treasury_request').filter(x=>x.data.obligation?.caseId===id&&x.data.obligation.key==='return');
+  const pending=related.filter(x=>x.data.state==='bank_pending');
+  const open=related.some(x=>['review','approved','partial'].includes(x.data.state));
+  const pendingSum=pending.reduce((n,x)=>n+moneyMicro(x.data.pendingBankPayment.amount),BigInt(0));
+  const free=moneyMicro(obligationProgress(rows,item!).remaining)-pendingSum;
+  if(open)tFail('ابتدا درخواست قبلی استرداد را تعیین تکلیف کنید.',409);
+  if(decision){
+   if(d.refundCut?.state!=='review'||pending.length||free!==moneyMicro(d.refundCut.amount))tFail('گزارش کسورات یا مانده تغییر کرده است.',409);
+   independent(d.refundCut.actor,...related.map(x=>x.data.createdBy));
+   d.refundCut={...d.refundCut,state:b.mode==='rent_accept'?'approved':'returned',decision:stamp};
+   if(b.mode==='rent_accept'){
+    extra.push(...economicStatements(db,{kind:'obligation_payment',sourceId:id,sourceVersion:old.revision+1,operationId:b.id,
+     day:tToday(),actor:u.userId,payload:{currency:'IRR',expenseKind:'rent_deduction',amount:d.refundCut.amount,partyId:d.partyId,
+      documentId:d.fileId,description:'کسورات ودیعه '+d.title+' · '+d.refundCut.notes,
+      dimensions:{obligation:id,period:'return',property:d.propertyId,category:'rent',...(d.center?{costCenter:d.center}:{})},
+      dependsOn:related.flatMap(x=>(x.data.bankConfirmedPayments||[]).map((p:any)=>'obligation_payment:'+p.movementId.slice(0,-':movement'.length)+':'+id))}}));
+   }
+  }else if(d.refundCut?.state==='review')tFail('گزارش در انتظار تصمیم مدیر مالی است.',409);
+  else if(b.mode==='rent_cancel_receipt'){
+   const entry=pending.find(x=>x.id===b.requestId);
+   if(!entry||!entry.data.directRefund)tFail('واریز باز یافت نشد.',409);
+   const {pendingBankPayment,...rest}=entry.data;
+   put(entry,{...rest,state:'cancelled',cancelledReceipt:pendingBankPayment,cancellation:stamp});
+  }else if(b.mode==='rent_deduction'){
+   const amount=tMoney(b.amount);
+   if(pending.length||moneyMicro(amount)!==free)tFail('فقط مانده کامل پس از تطبیق همه واریزها قابل ارسال است.',409);
+   if(moneyMicro(d.deposit)!==moneyMicro(item!.amount))tFail('پرداخت اولیه ودیعه کامل نیست.',409);
+   d.refundCut={amount,...stamp,state:'review'};
+  }else{
+   const a=account(b.accountId,'IRR'),amount=tMoney(b.amount),day=realDay(),reference=latinDigits(tText(b.reference,200));
+   if(a.data.kind!=='bank'||day<a.data.openingDay||day<d.to||!bankCode(reference))tFail('حساب، تاریخ یا رهگیری واریز معتبر نیست.');
+   if(moneyMicro(amount)>free)tFail('مبلغ از مانده آزاد ودیعه بیشتر است.',409);
+   assertNewReference(reference);
+   if(rowsOf(rows,'treasury_request').some(x=>x.data.pendingBankPayment&&bankCode(x.data.pendingBankPayment.reference)===bankCode(reference)))tFail('رهگیری تکراری است.',409);
+   const data={title:item!.title,party:d.party,currency:'IRR',direction:'in',amount,category:'obligation',directRefund:true,
+    obligation:{caseId:id,key:'return',kind:'rent_refund'},due:item!.due,createdBy:u.userId,state:'bank_pending',
+    pendingBankPayment:{accountId:a.id,direction:'in',amount,day,reference,fileId:d.fileId,...stamp}};
+   extra.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'treasury_request',?,1,?,?)").bind(b.id,JSON.stringify(data),now,now));
+  }
+ }else if(b.mode.startsWith('obligation_')){
   const masters=await obligationMasters(db,b);
   ({type,d}=await obligationChange({db,u,b,old,rows:[...rows,...masters],extra,now,roles,notes}));
  }else if(b.mode==='loan_save'){
@@ -258,22 +304,22 @@ export async function applyTreasury(u:Session,b:any){
   requireRole('ceo');if(d.source){const gate=purchaseGate(old,rows,tToday());if(gate.blockers.some(x=>x!=='سررسید پرداخت نرسیده است'))tFail(gate.blockers.join(' / '),409);}insist('treasury_request','ceo_review','approved','partial');if(!treasuryNeedsCeo(d)||!d.approvedBy)tFail('پرداخت در انتظار مجوز مدیرعامل نیست.',409);independent(d.createdBy,d.approvedBy);if(d.beneficiaryMemberId===roles.memberId&&roles.memberId)tFail('مجوز پرداخت به خود مجاز نیست.',403);
   if(b.mode==='ceo_reject'){if(tReserved(id,rows)>BigInt(0))tFail('ابتدا چک باز را تعیین تکلیف کنید.');d.state=tPaid(id,rows)>BigInt(0)?'cancelled':'rejected';d.ceoDecision={...stamp,accepted:false};}
   else{d.ceoApproval={...stamp,basis:treasuryApprovalBasis(d)};d.state=tPaid(id,rows)>BigInt(0)?'partial':'approved';}
- }else if(b.mode==='execute'&&d.obligation?.kind==='rent'){
+ }else if(b.mode==='execute'&&['rent','rent_refund'].includes(d.obligation?.kind)){
   requireRole('treasury');insist('treasury_request','approved','partial');paymentPermit(old);independent(d.approvedBy);
   const amount=tMoney(b.amount),day=realDay(),reference=tText(b.reference,200),a=account(b.accountId,'IRR');
   if(a.data.kind!=='bank'||day<a.data.openingDay)tFail('حساب بانکی ریالی و تاریخ پرداخت معتبر لازم است.');
   if(moneyMicro(amount)>moneyMicro(d.amount)-tPaid(id,rows)-tReserved(id,rows))tFail('مبلغ از مانده آزاد بیشتر است.');
   assertNewReference(reference);
   const lease=get(d.obligation.caseId,'treasury_rent'),item=obligationItems(lease,rows).find(item=>item.key===d.obligation.key);
-  if(!item||item.kind!=='rent'||moneyMicro(amount)>moneyMicro(obligationProgress(rows,item).remaining))tFail('مانده یا وضعیت اجاره تغییر کرده است.',409);
+  if(!item||item.kind!==d.obligation.kind||item.minimumDay&&day<item.minimumDay||moneyMicro(amount)>moneyMicro(obligationProgress(rows,item).remaining))tFail('مانده یا وضعیت اجاره تغییر کرده است.',409);
   if(item?.accrualDay&&day<item.accrualDay&&await db.prepare('SELECT id FROM economic_events WHERE id=?').bind(obligationAccrualId(item)).first())
    tFail('هزینهٔ این دوره شناسایی شده است. پرداخت با تاریخ قدیمی را با مدیر مالی بررسی کنید.',409);
-  d.pendingBankPayment={accountId:a.id,amount,day,reference,fileId:evidence(b.fileId),...stamp};d.state='bank_pending';
+  d.pendingBankPayment={accountId:a.id,direction:d.direction,amount,day,reference,fileId:evidence(b.fileId),...stamp};d.state='bank_pending';
   put(lease,lease.data);
  }else if(b.mode==='rent_confirm_bank'){
   requireRole('treasury');insist('treasury_request','bank_pending');
   const p=d.pendingBankPayment;
-  if(!p||d.obligation?.kind!=='rent')tFail('پرداخت اجارهٔ در انتظار بانک پیدا نشد.',409);
+  if(!p||!['rent','rent_refund'].includes(d.obligation?.kind)||d.direction!==(p.direction||'out'))tFail('پرداخت اجارهٔ در انتظار بانک پیدا نشد.',409);
   extra.push(...await salesLock(db,b.id));
   const {treasury,sales,count,used}=await rentBankMatches(db,rows,p);
   if(count!==1||used)tFail(used?'ردیف بانکی قبلاً مصرف شده است.':count?'چند ردیف بانکی منطبق است. صورتحساب را بررسی کنید.':'ردیف بانکی منطبق هنوز وارد نشده است.',409);
@@ -283,7 +329,7 @@ export async function applyTreasury(u:Session,b:any){
   await settleObligation({db,rows,request:old,movement:m,op:b.id,actor:u.userId,now,extra});
   const bankEvidence={statementId:salesRow?.data.statementId||primary.statement.id,rowId:salesRow?.id||row.id,bankId:row.bankId,
    movementId:b.id+':movement',confirmedAt:now};
-  if(salesRow)put(salesRow,{...salesRow.data,rentMatch:{requestId:id,...bankEvidence}});
+  if(salesRow)put(salesRow,{...salesRow.data,...(d.direction==='in'?{status:'ignored'}:{}),rentMatch:{requestId:id,...bankEvidence}});
   for(const {statement,row:bankRow} of treasury)put(statement,{...statement.data,rows:statement.data.rows.map((line:any)=>line.id===bankRow.id
    ?{...line,match:{movementId:bankEvidence.movementId,actor:'system:bank',at:now,notes:'تطبیق پرداخت اجاره',automatic:true,rent:true}}:line)});
   d.bankConfirmedPayments=[...(d.bankConfirmedPayments||[]),{...p,...bankEvidence}];delete d.pendingBankPayment;

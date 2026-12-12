@@ -1,6 +1,6 @@
 import {accountingAccountTemplates,accountingKinds,defaultDetailSources,defaultPostingAccounts,detailSlots,guaranteeRuleKind,matchesPostingRule,obligationAccountTemplates,operatingAccountTemplates} from './accounting-contract';
 
-const expenseKinds=['bill','rent','rent_deposit','rent_refund'];
+const expenseKinds=['bill','rent','rent_deposit','rent_refund','rent_deduction'];
 const systemObligationTemplate='treasury-bill-rent-v1';
 export const missingPostingRule='قاعده فعال برای این رویداد تعریف نشده است.';
 
@@ -18,7 +18,7 @@ export function standardChartInserts(db:D1Database,accounts:{code:string}[],temp
  const templates=template==='accounting-operating-v1'?[...obligationAccountTemplates.filter(([code])=>code==='24'),...operatingAccountTemplates]:obligationAccountTemplates;
  return templates.filter(([code])=>!codes.has(code)&&
   (!template||template==='accounting-operating-v1'||(template===systemObligationTemplate?
-   ['1204','18','1801','24','2401','2402','54','5401','5402'].includes(code):
+   ['1204','18','1801','24','2401','2402','54','5401','5402','5403'].includes(code):
    ['18','1802','24','2403','5303'].includes(code))))
   .map(([code,title,level,classification,parent,detail])=>db.prepare(`INSERT INTO accounting_accounts
    (id,code,title,parent_id,level,classification,details,active,revision)

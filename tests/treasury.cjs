@@ -477,9 +477,36 @@ assert.equal(by('standard-bank-rent-final').data.rentMatch.requestId,rentRequest
 assert.equal((await get()).obligations.items.find(row=>row.caseId===rent&&row.key===rentItem.key).reconciled,2);
 await action('rent_confirm_bank',rentRequest,{},409);
 assert.deepEqual(journalRows(event(rent,'obligation_payment','rent')[1]),[['account:1101','0','120000000'],['account:2402','120000000','0']]);
-const rentReturn=await newObligation(rent,'return');
-await movement(rentReturn,'50','2026-12-28','RENT-RETURN-50');
-assert.deepEqual(journalRows(event(rent,'obligation_payment','rent_refund')[0]),[['account:1101','50000000','0'],['account:1801','0','50000000']]);
+const refund=(amount,reference)=>({accountId:treasuryBank,amount,reference,day:'2026-12-28'});
+const refundBank=(amount,reference)=>action('statement',null,{accountId:treasuryBank,from:'2026-12-28',to:'2026-12-28',
+ opening:'1000',closing:String(1000+Number(amount)),filename:'refund.xlsx',referenceDocument:'Statement',
+ rows:[{bankId:'BANK-'+reference,day:'2026-12-28',direction:'in',amount,reference}]});
+const refundJob=(key,who)=>sql.prepare('SELECT state FROM duty_runs WHERE id=?').get('treasury:'+rent+':'+key+':'+who)?.state;
+await action('obligation_request',null,{caseId:rent,itemKey:'return'},409);
+await action('rent_receipt',rent,refund('20','RETURN-20'));
+await action('rent_receipt',rent,refund('20','RETURN-20'),409);
+await action('rent_receipt',rent,refund('31','OVER'),409);
+await action('rent_receipt',rent,refund('25','RETURN-25'));
+await action('rent_deduction',rent,{amount:'5'},409);
+await refundBank('20','OTHER-REF');
+assert.equal(event(rent,'obligation_payment','rent_refund').length,0);
+await refundBank('20','RETURN-20');
+assert.equal(refundJob('return','treasurer'),'open');
+await refundBank('25','RETURN-25');
+assert.equal(event(rent,'obligation_payment','rent_refund').length,2);
+assert.deepEqual(event(rent,'obligation_payment','rent_refund').flatMap(journalRows).filter(line=>line.includes('20000000')),[['account:1101','20000000','0'],['account:1801','0','20000000']]);
+await action('rent_deduction',rent,{amount:'4'},409);
+await action('rent_deduction',rent,{amount:'5'});
+assert.equal(refundJob('refund-review','manager'),'open');
+await action('rent_accept',rent,{},403);
+user=manager;await action('rent_return',rent,{notes:'اصلاح شرح'});
+user=treasurer;await action('rent_deduction',rent,{amount:'5',notes:'خسارت تأیید شده'});
+assert.equal(event(rent,'obligation_payment','rent_deduction').length,0);
+user=manager;await action('rent_accept',rent);
+assert.deepEqual(journalRows(event(rent,'obligation_payment','rent_deduction')[0]),[['account:1801','0','5000000'],['account:5403','5000000','0']]);
+assert.equal(refundJob('refund-review','manager'),'completed');
+await action('rent_accept',rent,{},409);
+user=treasurer;
 const guarantees=load('lib/guarantees.ts');
 const guaranteeAction=(mode,id,extra={})=>guarantees.applyGuarantee(user,{id:crypto.randomUUID(),mode,guaranteeId:id,
  revision:id?by(id).revision:0,confirmed:true,notes:'Documented guarantee action',...extra});
@@ -507,6 +534,7 @@ const sameRange=await (await readReport('obligation-expenses',{from:'2026-12-01'
 assert.equal(sameRange.total,'180','قبض پرداخت‌شده در آذر از گزارش هزینه دوره قبلی منتقل نمی‌شود');
 const entries=await (await readReport('obligation-journal')).json();
 assert.equal(entries.debit,'700');assert.equal(entries.credit,'700');
+assert.ok(entries.rows.some(row=>row.accountCode==='5403'&&row.debit==='5'));
 assert.equal(entries.rows.filter(row=>['5401','5402'].includes(row.accountCode)).reduce((sum,row)=>sum+Number(row.debit),0),Number(expenses.posted));
 const csvRes=await readReport('obligation-journal',{format:'csv'});
 assert.equal(csvRes.status,200);assert.match(csvRes.headers.get('content-type'),/text\/csv/);
@@ -752,4 +780,23 @@ console.log('PASS daily USD: treasury scope, Tehran day, stale date and revision
 console.log('PASS premises and treasury: empty registry, private ownership file, user-entered site for bills and rentals, and preserved history after deactivation.');
 console.log('PASS treasury obligations: reuse of parties, subscription, contract, loan and guarantee; duplicate prevention, full bank reconciliation, accrual, partial advance, deposit return and balanced journals.');
 console.log('PASS treasury: position+grant access, independent approval and reconciliation, partial payments, duplicate/reference/retry, balanced statement and suggestions, check reservation/settlement, petty cash ceilings, live purchase allowance and atomic integration, private evidence, stale permission, maintenance freeze and FK-safe reset rollback.');
+scenarioClock='2026-12-29T12:00:00Z';
+user=treasurer;
+const fullRefund='rent-without-deductions';
+const {refundCut:unusedCut,...lease}=by(rent).data;
+entity(fullRefund,'treasury_rent',{...lease,deposit:'30'});
+const fullDeposit=await newObligation(fullRefund,'deposit');
+await movement(fullDeposit,'30','2026-12-04','SECOND-DEPOSIT-30');
+await action('rent_receipt',fullRefund,refund('10','SECOND-RETURN-10'));
+entity('daily-control-refund-10','sales_bank_row',{accountId:treasuryBank,statementId:'daily-control-statement',bankId:'BANK-SECOND-RETURN-10',
+ day:'2026-12-28',direction:'in',amount:'10',reference:'SECOND-RETURN-10',status:'pending'});
+assert.equal(await domain.confirmImportedRentPayments(treasurer),1);
+assert.equal(by('daily-control-refund-10').data.status,'ignored');
+await action('rent_receipt',fullRefund,refund('20','SECOND-RETURN-20'));
+await refundBank('20','SECOND-RETURN-20');
+assert.equal((await get()).obligations.items.find(row=>row.caseId===fullRefund&&row.kind==='rent_refund').remaining,'0');
+assert.equal(event(fullRefund,'obligation_payment','rent_refund').length,2);
+assert.equal(event(fullRefund,'obligation_payment','rent_deduction').length,0);
+assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM duty_runs WHERE id LIKE ?").get('treasury:'+fullRefund+':refund-review:%').n,0);
+console.log('PASS staged deposit returns through daily bank control, with and without deduction review.');
 })().catch(e=>{console.error(e);process.exit(1)});

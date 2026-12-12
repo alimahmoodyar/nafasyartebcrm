@@ -91,9 +91,9 @@ export async function obligationJournalReport(u:Session,q:URLSearchParams){
   LEFT JOIN accounting_accounts parent ON parent.id=a.parent_id
   WHERE j.state='posted' AND j.day BETWEEN ? AND ?
     AND COALESCE(basis.kind,e.kind) IN ('obligation_accrual','obligation_payment')
-    AND json_extract(COALESCE(basis.payload,e.payload),'$.expenseKind') IN ('bill','rent','rent_deposit','rent_refund')
+    AND json_extract(COALESCE(basis.payload,e.payload),'$.expenseKind') IN ('bill','rent','rent_deposit','rent_refund','rent_deduction')
     AND (?='' OR json_extract(COALESCE(basis.payload,e.payload),'$.expenseKind')=? OR
-     (?='rent' AND json_extract(COALESCE(basis.payload,e.payload),'$.expenseKind') IN ('rent_deposit','rent_refund')))
+     (?='rent' AND json_extract(COALESCE(basis.payload,e.payload),'$.expenseKind') IN ('rent_deposit','rent_refund','rent_deduction')))
   ORDER BY j.day,j.id,l.id LIMIT 10001`).bind(from,to,kind,kind,kind).all<JournalLine>();
  if(results.length>10000)throw new AccessError('برای خروجی دفتر روزنامه بازهٔ کوتاه‌تری انتخاب کنید.',413);
  let number=0,last='',debit=zero,credit=zero;

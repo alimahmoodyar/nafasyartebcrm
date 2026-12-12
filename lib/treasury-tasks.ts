@@ -25,7 +25,7 @@ export async function syncTreasuryTasks(date=new Date()){
   if(reminderDay<=today){for(const recipient of new Set([assignee,...(due<today&&!bankDay?roles.manager:[])]))statements.push(db.prepare('INSERT OR IGNORE INTO duty_notices(id,task_id,recipient,phase,message,created) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,recipient,'treasury:'+today,(due<today?'معوق: ':due===today?'موعد اقدام: ':'یادآوری سررسید: ')+data.title,now));}
  }};
  const confirmedRent=rows.filter(r=>r.type==='treasury_request'&&r.data.bankConfirmedPayments?.length);
- const unpostedRent=confirmedRent.length?(await obligationStatuses(db)).filter(status=>status.kind==='obligation_payment'&&
+ const unpostedRent=(confirmedRent.length||rows.some(r=>r.type==='treasury_rent'&&r.data.refundCut))?(await obligationStatuses(db)).filter(status=>status.kind==='obligation_payment'&&
   (!status.journalId||status.eventState!=='posted')):[];
  for(const r of rows){if(r.type==='treasury_account'&&r.data.state==='review')job(r,'review','manager','تأیید حساب و مانده اولیه',today);
   if(r.type==='sales_receiving_account'&&r.data.state==='review')job(r,'review','manager','تأیید حساب مقصد فروش',today);
@@ -34,6 +34,15 @@ export async function syncTreasuryTasks(date=new Date()){
    if(r.data.state==='active'){
     for(const item of obligationItems(r,rows)){
      const start=addDay(item.due,-r.data.notice),progress=obligationProgress(rows,item);
+     if(item.kind==='rent_refund'){
+      const cut=r.data.refundCut;
+      if(cut?.state==='review')job(r,'refund-review','manager','گزارش کسورات ودیعه · '+Number(cut.amount).toLocaleString('fa-IR')+' ریال',today);
+      else if(progress.remaining==='0'&&unpostedRent.some(e=>e.caseId===r.id&&e.itemKey==='return'))
+       job(r,'return','treasury','در انتظار صدور سند تسویه ودیعه',item.due);
+      else if(progress.remaining!=='0'&&start<=today)
+       job(r,'return','treasury',cut?.state==='returned'?'اصلاح کسورات ودیعه':progress.requestState==='bank_pending'?'ودیعه · انتظار تطبیق بانک یا ثبت واریز بعدی':'تسویه ودیعه',item.due,undefined,'bank',start,progress.remaining);
+      continue;
+     }
      if(start<=today&&progress.remaining!=='0'&&!progress.requestId)job(r,item.key,'treasury',item.title,item.due,undefined,'bank',start,item.kind==='rent'?progress.remaining:undefined);
     }
     const renewal=addDay(r.data.to,-r.data.notice);
@@ -48,8 +57,8 @@ export async function syncTreasuryTasks(date=new Date()){
    }
   }
   if(r.type==='treasury_request'){if(r.data.state==='review')job(r,'review','manager','بررسی درخواست و حساب مقصد',today);if(treasuryNeedsCeo(r.data))job(r,'ceo','ceo','مجوز نهایی پرداخت به خزانه‌دار',r.data.due);if(['approved','partial'].includes(r.data.state)&&treasuryPaymentAuthorized(r.data)&&!purchaseGate(r,rows,today).blockers.length)job(r,'execute','treasury','پیگیری اجرای دریافت / پرداخت',r.data.due);}
-  if(r.type==='treasury_request'&&r.data.pendingBankPayment)job(r,'execute','treasury','منتظر تأیید بانک',r.data.due,undefined,'bank',r.data.pendingBankPayment.day,r.data.pendingBankPayment.amount);
-  if(r.type==='treasury_request'&&r.data.state==='paid'&&r.data.bankConfirmedPayments?.length&&unpostedRent.some(status=>status.caseId===r.data.obligation.caseId&&status.itemKey===r.data.obligation.key))
+  if(r.type==='treasury_request'&&!r.data.directRefund&&r.data.pendingBankPayment)job(r,'execute','treasury','منتظر تأیید بانک',r.data.due,undefined,'bank',r.data.pendingBankPayment.day,r.data.pendingBankPayment.amount);
+  if(r.type==='treasury_request'&&!r.data.directRefund&&r.data.state==='paid'&&r.data.bankConfirmedPayments?.length&&unpostedRent.some(status=>status.caseId===r.data.obligation.caseId&&status.itemKey===r.data.obligation.key))
    job(r,'execute','treasury','تأیید بانک انجام شد · در انتظار صدور سند',r.data.due,undefined,'bank',today,r.data.amount);
   if(r.type==='treasury_check'){if(r.data.state==='review')job(r,'review','manager','بررسی چک',today);if(r.data.state==='issued'&&(r.data.direction==='in'||rows.some(q=>q.id===r.data.requestId&&treasuryPaymentAuthorized(q.data))))job(r,'settle','treasury','پیگیری سررسید و نتیجه واقعی چک',r.data.due);}
   if(r.type==='treasury_expense'&&r.data.state==='review')job(r,'review','manager','بررسی مدرک هزینه تنخواه',today);

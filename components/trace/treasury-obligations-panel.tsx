@@ -14,6 +14,7 @@ const sections={agenda:'سررسیدها',bills:'قبوض',rents:'اجاره‌�
 const forms:Record<string,string>={obligation_subscription:'تعریف اشتراک قبض',obligation_bill:'ثبت قبض دوره',bill_record_payment:'ثبت پرداخت انجام‌شده',
  obligation_property:'تعریف ملک و مرکز هزینه',obligation_rent:'ثبت قرارداد اجاره',obligation_renew_rent:'تمدید اجاره',obligation_submit:'ارسال تعهد برای تأیید مالی',obligation_approve:'تأیید تعهد',
  obligation_return:'بازگشت برای تکمیل',obligation_request:'ایجاد درخواست خزانه'};
+Object.assign(forms,{rent_receipt:'ثبت واریز ودیعه',rent_cancel_receipt:'لغو واریز در انتظار',rent_deduction:'ارسال گزارش کسورات',rent_accept:'تأیید کسورات و صدور سند',rent_return:'برگشت گزارش برای اصلاح'});
 const states:Record<string,string>={draft:'پیش‌نویس',review:'در انتظار تأیید مالی',active:'فعال',approved:'مصوب',
  ceo_review:'در انتظار مجوز مدیرعامل',partial:'اجرای جزئی',bank_pending:'منتظر تأیید بانک',paid:'تسویه‌شده',terminated:'خاتمه‌یافته',
  closed:'بسته',rejected:'ردشده',cancelled:'متوقف'};
@@ -104,6 +105,17 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const button=(mode:string,r?:any,extra?:any)=><button type="button" className="btn" disabled={working} onClick={()=>begin(mode,r,extra)}>{forms[mode]}</button>;
  const caseFiles=workspace.files.filter((file:any)=>file.caseId===record?.id);
  const caseItems=items.filter((item:any)=>item.caseId===record?.id);
+ const refund=caseItems.find((item:any)=>item.kind==='rent_refund');
+ const refundRequests=(workspace.requests||[]).filter((r:any)=>r.data.obligation?.caseId===record?.id&&r.data.obligation?.kind==='rent_refund');
+ const refundPending=refundRequests.filter((r:any)=>r.data.pendingBankPayment);
+ const cut=record?.data.refundCut;
+ const refundFree=refund?Number(refund.remaining)-refundPending.reduce((n:number,r:any)=>n+Number(r.data.pendingBankPayment.amount),0):0;
+ const refundJournals=statuses.filter((e:any)=>e.caseId===record?.id&&e.itemKey==='return');
+ const [copyStatus,setCopyStatus]=useState('');
+ async function copyRent(value:string){
+  try{await navigator.clipboard.writeText(latinDigits(value).replace(/[\s,٬]/g,''));setCopyStatus('کپی شد.');}
+  catch{setCopyStatus('کپی خودکار ممکن نشد. مقدار را انتخاب و کپی کنید.');}
+ }
  const loanRows=workspace.loans.flatMap((loan:any)=>loan.balance.installments.map((entry:any)=>({loan,...entry})));
  const show=(item:any)=>search(item.title)&& (includeSettled||item.remaining!=='0');
  const openGuarantee=(id:string)=>{setGuaranteeId(id);setSection('guarantees');};
@@ -120,7 +132,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
    {item.movementCount>0&&<small>{item.reconciled.toLocaleString('fa-IR')} از {item.movementCount.toLocaleString('fa-IR')} گردش تطبیق شده</small>}
    <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:8}}>
     {item.requestId&&<button type="button" className="btn" onClick={()=>onOpenRequest(item.requestId)}>باز کردن درخواست و گردش</button>}
-    {canWrite&&!item.requestId&&item.remaining!=='0'&&button('obligation_request',undefined,{caseId:item.caseId,itemKey:item.key,
+    {canWrite&&!item.requestId&&item.remaining!=='0'&&item.kind!=='rent_refund'&&button('obligation_request',undefined,{caseId:item.caseId,itemKey:item.key,
      kind:item.kind,title:item.title,amount:item.remaining,due:item.due})}
     {caseLink&&<button type="button" className="btn" onClick={()=>{
      if(guarantee){openGuarantee(guarantee.id);return;}
@@ -200,7 +212,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     <p>{[record.data.party,record.data.location,usage(record)].filter(Boolean).join(' · ')}</p>
     {record.data.from&&<p>{formatDate(record.data.from)} تا {formatDate(record.data.to)} · {cash(record.data.amount)}</p>}
     {record.type==='treasury_rent'&&record.data.reference&&<p>شماره قرارداد {record.data.reference}</p>}
-    {record.type==='treasury_rent'&&<p>حساب مقصد {record.data.destination}{record.data.destinationHolder&&' · '+record.data.destinationHolder}</p>}
+    {record.type==='treasury_rent'&&<p>حساب مقصد {record.data.destination}{record.data.destinationHolder&&' · '+record.data.destinationHolder} <button type="button" className="btn" onClick={()=>void copyRent(record.data.destination)}>کپی حساب یا شبا</button> <button type="button" className="btn" onClick={()=>void copyRent(record.data.amount)}>کپی اجاره ماهانه</button><small role="status">{copyStatus}</small></p>}
     {record.type==='treasury_bill'&&record.data.paymentId&&<p>شناسه پرداخت {record.data.paymentId}</p>}
     {canWrite&&record.type==='treasury_subscription'&&button('obligation_subscription',record)}
     {canWrite&&record.type==='treasury_property'&&button('obligation_property',record)}
@@ -213,6 +225,25 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     </>}
     {manage&&record.data.state==='review'&&<>{button('obligation_approve',record)}{' '}{button('obligation_return',record)}</>}
     {caseFiles.map((file:any)=><p key={file.id}><a href={'/api/treasury/files?id='+encodeURIComponent(file.id)}>{file.filename}</a></p>)}
+    {refund&&<section aria-label="تسویه ودیعه" className="card">
+     <h4>تسویه ودیعه</h4>
+     <p>ودیعه پرداخت‌شده {cash(String(Number(refund.amount)+(cut?.state==='approved'?Number(cut.amount):0)))} · دریافتی تطبیق‌شده {cash(refund.paid)} · مانده {cash(refund.remaining)}</p>
+     {refund.remaining==='0'&&<p role="status">{refundJournals.some((e:any)=>!e.journalId||e.eventState!=='posted')?'در انتظار صدور سند تسویه':'پرونده ودیعه بسته شد'}</p>}
+     {refundRequests.filter((r:any)=>r.data.directRefund&&r.data.state==='paid').map((r:any)=><p key={r.id}>
+      {cash(r.data.amount)} · رهگیری {r.data.bankConfirmedPayments?.[0]?.reference} · تطبیق‌شده
+     </p>)}
+     {refundPending.map((r:any)=>{const entry=r.data.pendingBankPayment;return <p key={r.id}>
+      {cash(entry.amount)} · {formatDate(entry.day)} · رهگیری {entry.reference} · منتظر تأیید بانک
+      {canWrite&&r.data.directRefund&&button('rent_cancel_receipt',record,{requestId:r.id})}
+     </p>;})}
+     {cut&&<div className="notice"><strong>{cut.state==='review'?'گزارش کسورات در انتظار تأیید مدیر مالی':cut.state==='approved'?'کسورات تأیید شد':'گزارش برای اصلاح برگشت خورد'}</strong>
+      <p>مبلغ کسورات {cash(cut.amount)} · {cut.notes}</p>{cut.state==='returned'&&<p>{cut.decision?.notes}</p>}
+      {manage&&cut.state==='review'&&<>{button('rent_accept',record)} {button('rent_return',record)}</>}</div>}
+     {canWrite&&today>=record.data.to&&cut?.state!=='review'&&refundFree>0&&<>
+      {button('rent_receipt',record,{amount:'',reference:'',accountId:'',day:today})}{' '}
+      {!refundPending.length&&button('rent_deduction',record,{amount:refund.remaining})}
+     </>}
+    </section>}
     <div className="grid">{caseItems.map((item:any)=>itemRow(item))}
     {canWrite&&record.type==='treasury_bill'&&caseItems.some((item:any)=>item.remaining!=='0'&&!item.requestId)&&
      button('bill_record_payment',undefined,{caseId:record.id,remaining:caseItems[0].remaining})}
@@ -292,6 +323,12 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       {Number(form.deposit)>0&&<>{date('depositDue','موعد پرداخت ودیعه')}{date('refundDue','موعد استرداد ودیعه')}</>}
      </>}
      {mode==='obligation_submit'&&select('fileId','مدرک همین پرونده',Object.fromEntries(caseFiles.map((f:any)=>[f.id,f.filename])))}
+     {mode==='rent_receipt'&&<div className="grid">
+      {select('accountId','حساب بانکی دریافت‌کننده',Object.fromEntries((workspace.accounts||[]).filter((a:any)=>a.data.kind==='bank'&&a.data.currency==='IRR'&&a.data.state==='active').map((a:any)=>[a.id,a.data.title||a.data.name||a.data.number])))}
+      {date('day','تاریخ دریافت')}{input('amount','مبلغ برگشت ودیعه (ریال)')}
+      {input('reference','شماره رهگیری واریز')}
+     </div>}
+     {mode==='rent_deduction'&&<p>تمام مانده {cash(form.amount)} به عنوان کسورات برای تأیید مدیر مالی ارسال می‌شود.</p>}
      {mode==='obligation_request'&&<>
       <p>{form.title} · {cash(form.amount)} · {formatDate(form.due)}</p>
       {['guarantee_fee','guarantee_deposit'].includes(form.kind)&&<label className="field">
@@ -299,7 +336,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
        از روی مدرک بانک بررسی کردم که مبلغ قبلاً ثبت یا پرداخت نشده است.
       </label>}
      </>}
-     {!renewalBlocked&&<label className="field">یادداشت ثبت<textarea required={!['obligation_bill','bill_record_payment'].includes(mode)} maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>}
+     {!renewalBlocked&&<label className="field">{mode==='rent_deduction'?'شرح و علت کسورات':'یادداشت ثبت'}<textarea required={!['obligation_bill','bill_record_payment','rent_receipt'].includes(mode)} maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>}
      {error&&<p className="error" role="alert">{error}</p>}
      <button className="btn primary" type="submit" disabled={working||rentNeedsProperty||renewalBlocked}>{working?'در حال ثبت…':forms[mode]}</button>
     </form>

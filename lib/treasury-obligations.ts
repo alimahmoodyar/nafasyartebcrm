@@ -85,6 +85,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   }
   const item=obligationItems(source,rows).find(item=>item.key===b.itemKey);
   if(!item)return fail('سررسید قابل اقدام پیدا نشد.',409);
+  if(item.kind==='rent_refund')fail('برای استرداد از فرم ثبت واریز ودیعه استفاده کنید.',409);
   let destination=d.destination||d.bank;
   if(source.type==='treasury_bill'&&!destination){
    const subscription=master(rows,d.subscriptionId,['treasury_subscription']);
@@ -300,5 +301,5 @@ export async function scanObligationAccruals(read:()=>Promise<any[]>,today=local
 export async function obligationStatuses(db:D1Database){
  return (await db.prepare(`SELECT e.source_id AS caseId,json_extract(e.payload,'$.dimensions.period') AS itemKey,e.kind,
   e.state AS eventState,e.issue,j.id AS journalId FROM economic_events e LEFT JOIN accounting_journals j ON j.event_id=e.id
-  WHERE e.kind IN ('obligation_accrual','obligation_payment')`).all()).results;
+  WHERE e.kind IN ('obligation_accrual','obligation_payment') AND e.state NOT IN ('cancelled','superseded')`).all()).results;
 }

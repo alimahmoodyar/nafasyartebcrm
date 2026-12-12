@@ -36,7 +36,7 @@ export const obligationAccountTemplates=[
  ['1204','پیش‌پرداخت قبوض و اجاره','subsidiary','asset','12','party'],
  ['18','سپرده‌های پرداختی','general','asset','1'],['1801','ودیعه اجاره','subsidiary','asset','18','party'],['1802','سپرده ضمانت‌نامه','subsidiary','asset','18',''],
  ['24','بدهی تعهدات مالی','general','liability','2'],['2401','قبوض پرداختنی','subsidiary','liability','24','party'],['2402','اجاره پرداختنی','subsidiary','liability','24','party'],['2403','وصول ضمانت‌نامه در انتظار تعیین تکلیف','subsidiary','liability','24',''],
- ['54','هزینه قبوض و اجاره','general','expense','5'],['5401','هزینه قبوض','subsidiary','expense','54',''],['5402','هزینه اجاره','subsidiary','expense','54',''],['5303','کارمزد ضمانت‌نامه بانکی','subsidiary','expense','53',''],
+ ['54','هزینه قبوض و اجاره','general','expense','5'],['5401','هزینه قبوض','subsidiary','expense','54',''],['5402','هزینه اجاره','subsidiary','expense','54',''],['5403','کسورات ودیعه اجاره','subsidiary','expense','54',''],['5303','کارمزد ضمانت‌نامه بانکی','subsidiary','expense','53',''],
 ] as const;
 export const operatingAccountTemplates=[
  ['1205','پیش‌پرداخت اعتبار پیامک','subsidiary','asset','12'],
@@ -71,7 +71,7 @@ export const accountingAccountTemplates=[
  ['16','مطالبات پرسنلی','general','asset','1'],['1601','مساعده و وام پرسنل','subsidiary','asset','16','employee'],
  ...obligationAccountTemplates,...operatingAccountTemplates,
 ] as const;
-const obligationAccounts={obligationPrepaid:'account:1204',billExpense:'account:5401',rentExpense:'account:5402',
+const obligationAccounts={obligationPrepaid:'account:1204',billExpense:'account:5401',rentExpense:'account:5402',rentDeduction:'account:5403',
  billPayable:'account:2401',rentPayable:'account:2402',rentDeposit:'account:1801',guaranteeDeposit:'account:1802',guaranteeFee:'account:5303',guaranteeClearing:'account:2403'};
 const operatingAccounts={salesReceivable:'account:1901',salesRevenue:'account:4101',salesReturns:'account:4102',salesRefundPayable:'account:2405',
  repairReceivable:'account:1902',repairClearing:'account:1903',repairPartsRevenue:'account:4201',repairLaborRevenue:'account:4202',
@@ -140,6 +140,7 @@ export function eventLines(kind:AccountingKind,p:any,m:Record<string,string>,map
      throw Error('مبنای پرداخت قبض یا تفصیل طرف حساب معتبر نیست.');
     pair(p.prepaid?'obligationPrepaid':p.expenseKind+'Payable','bank');break;
    case 'rent_deposit': pair('rentDeposit','bank');break;
+   case 'rent_deduction': pair('rentDeduction','rentDeposit');break;
    case 'rent_refund': pair('bank','rentDeposit');break;
    case 'guarantee_fee': pair('guaranteeFee','bank');break;
    case 'guarantee_deposit': pair('guaranteeDeposit','bank');break;

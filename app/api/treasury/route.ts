@@ -46,7 +46,7 @@ export async function POST(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,800000)));
  if(b.roleTest===true)return json(await treasuryProfileTest(u,()=>applyTreasury(u,b)));
  const result=await applyTreasury(u,b);
- if(b.mode==='statement'||b.mode==='execute')await confirmImportedRentPayments(u).catch(()=>{});
+ if(['statement','execute','rent_receipt'].includes(b.mode))await confirmImportedRentPayments(u).catch(()=>{});
  if(b.mode.startsWith('loan_')||b.mode==='execute')await scanTreasuryLoanCosts().catch(()=>{});
  if(b.mode.startsWith('obligation_')||b.mode==='execute')await scanObligationAccruals(treasuryRows).catch(()=>{});
  await drainAccountingQueue().catch(()=>{});let tasksPending=false;
