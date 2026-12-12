@@ -8,20 +8,31 @@ import {useEffect,useState} from 'react';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {SolarDate} from './solar-date';
 import {formatDate,formatDateTime,localDay,latinDigits} from '@/lib/persian-date';
-import {treasuryBillsTarget,treasuryObligationsTarget} from '@/lib/role-profiles';
+import {treasurerTools,treasuryBillsTarget,treasuryObligationsTarget} from '@/lib/role-profiles';
 import {TreasuryObligationsPanel} from './treasury-obligations-panel';
 import {IconActions} from './program-workspace';
 const titles:Record<string,string>={loan_save:'قرارداد تسهیلات',loan_submit:'ارسال قرارداد برای تأیید مالی',loan_reopen:'بازگشت قرارداد برای تکمیل',loan_approve:'تأیید قرارداد و جدول اقساط',loan_request_payment:'درخواست پرداخت قسط',loan_close:'بستن پروندهٔ تسهیلات',loan_correct_cost_date:'اصلاح تاریخ شناسایی مخارج قسط',purchase_review:'بررسی تعهد خرید و تحقق شرط',ceo_approve:'مجوز نهایی پرداخت مدیرعامل',ceo_reject:'رد مجوز پرداخت مدیرعامل',account:'تعریف بانک / صندوق',approve_account:'تأیید مستقل حساب',request:'درخواست دریافت / پرداخت',approve:'تأیید پرداخت و حساب مقصد',reject:'رد درخواست',cancel:'توقف مانده درخواست',execute:'ثبت اجرای واقعی',rent_confirm_bank:'بررسی تطبیق با اکسل بانک',statement:'ورود صورتحساب اکسل',match:'تأیید تطبیق بانکی',unmatch:'برگشت تطبیق',check:'ثبت چک',check_issue:'تأیید صدور / دریافت چک',check_settle:'ثبت وصول واقعی چک',check_cancel:'ابطال / برگشت چک',expense:'ثبت هزینه تنخواه',expense_review:'بررسی مستقل هزینه',advance_return:'ثبت برگشت مانده تنخواه'};
 const states:Record<string,string>={draft:'پیش‌نویس',closed:'بسته',ceo_review:'در انتظار مجوز مدیرعامل',review:'در انتظار تأیید',active:'فعال',approved:'مصوب',partial:'پرداخت جزئی',bank_pending:'منتظر تأیید بانک',paid:'تکمیل اجرا',rejected:'ردشده',cancelled:'متوقف / باطل',issued:'چک باز',settled:'وصول‌شده',imported:'صورتحساب ثبت‌شده'};
 const loanRow=()=>({principal:'0',interest:'0',fee:'0',due:'',accrualDay:'',capitalizedInterest:'0',capitalizedFee:'0'});
 const cash=(v:any,c='IRR')=>`${Number(v||0).toLocaleString('fa-IR',{maximumFractionDigits:6})} ${c==='IRR'?'ریال':c}`;
-export function TreasuryPanel({demo=false,targetId='',onOpenDestinations}:{demo?:boolean;targetId?:string;onOpenDestinations?:()=>void}){
+const treasuryTabs={salesbank:'پوز و تطبیق دریافت‌ها',usd:'نرخ روز دلار',requests:'دریافت و پرداخت',obligations:'تعهدات مالی و سررسیدها',loans:'تسهیلات بانکی',accounts:'حساب‌های بانکی و صندوق',bank:'تطبیق بانک',checks:'چک‌ها',expenses:'تنخواه',forecast:'پیش‌بینی نقدینگی'} as const;
+type TreasuryPanelProps={demo?:boolean;targetId?:string;onOpenDestinations?:()=>void};
+export function TreasuryPanel(props:TreasuryPanelProps){
+ if(treasurerTools.some(tool=>tool.key==='usd'&&tool.target===props.targetId)){
+  return props.demo?<p>نرخ روز دلار فقط در محیط شرکت فعال است.</p>:<DailyUsdPanel/>;
+ }
+ return <TreasuryOperations {...props}/>;
+}
+function TreasuryOperations({demo=false,targetId='',onOpenDestinations}:TreasuryPanelProps){
  const openBills=targetId===treasuryBillsTarget;
  const standalone=targetId===treasuryObligationsTarget||openBills;
- const [data,setData]=useState<any>(null),[tab,setTab]=useState(standalone?'obligations':'requests'),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[mode,setMode]=useState(''),[form,setForm]=useState<any>({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[sheet,setSheet]=useState<any[]>([]),[grid,setGrid]=useState<any[][]>([]);
+ const directTool=treasurerTools.find(tool=>tool.section==='treasury'&&tool.target===targetId);
+ const scoped=!!targetId;
+ const initialTab=standalone?'obligations':directTool?.key||'requests';
+ const [data,setData]=useState<any>(null),[tab,setTab]=useState<string>(initialTab),[selected,setSelected]=useState(directTool||standalone?'':targetId),[query,setQuery]=useState(''),[mode,setMode]=useState(''),[form,setForm]=useState<any>({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[sheet,setSheet]=useState<any[]>([]),[grid,setGrid]=useState<any[][]>([]);
  async function load(){const r=await fetch('/api/treasury',{cache:'no-store'}),d:any=await r.json();if(!r.ok)throw Error(d.error);setData(d);}
  useEffect(()=>{if(!demo)void load().catch(e=>setError(e.message));},[demo]);
- useEffect(()=>{setSelected(standalone?'':targetId);setTab(standalone?'obligations':'requests');setMode('');},[standalone,targetId]);
+ useEffect(()=>{setSelected(directTool||standalone?'':targetId);setTab(initialTab);setQuery('');setMode('');},[directTool,initialTab,standalone,targetId]);
  const obligationTarget=data?.obligations?.records.some((r:any)=>r.id===selected)?selected:'';
  useEffect(()=>{if(obligationTarget)setTab('obligations');},[obligationTarget]);
  const record=[...(data?.loans||[]),...(data?.requests||[]),...(data?.accounts||[]),...(data?.checks||[]),...(data?.expenses||[]),...(data?.statements||[])].find((r:any)=>r.id===selected);
@@ -44,17 +55,25 @@ export function TreasuryPanel({demo=false,targetId='',onOpenDestinations}:{demo?
  const proof=()=>select('fileId','مدرک بارگذاری‌شده همین پرونده',Object.fromEntries(files.map((f:any)=>[f.id,f.filename])));
  const button=(m:string,r?:any,extra?:any)=><button type="button" className="btn" disabled={busy||demo} onClick={()=>start(m,r,extra)}>{m==='execute'&&r?.data.obligation?.kind==='rent'?'پرداخت شد':titles[m]}</button>;
  const filtered=(a:any[])=>a.filter(r=>JSON.stringify([r.data.title,r.data.party,r.data.number,r.data.reference,r.data.state,r.data.referenceDocument,r.data.destination,r.data.currency]).includes(query));
- return <section className="panel" dir="rtl"><div className="panelhead"><h2>{standalone?'تعهدات مالی و سررسیدها':'خزانه‌داری'}</h2><RefreshButton retry={!!error} className="btn" disabled={busy||demo} onRefresh={()=>load().catch(e=>setError(e.message))} /></div>{demo?<p>خزانه‌داری فقط در محیط شرکت فعال است.</p>:!data&&!error?<p role="status">در حال دریافت…</p>:null}{error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
- {data&&<>{!standalone&&<><p className="footnote">مدیر مالی: تأیید · مدیرعامل: مجوز نهایی پرداخت · خزانه‌دار: اجرا · مدیر حسابداری: تطبیق مستقل. سمت‌ها و مجوز نوشتن مالی را در تنظیمات کاربران و سمت‌ها تعیین کنید.</p><div className="grid"><div className="card">در انتظار تأیید: {data.requests.filter((r:any)=>r.data.state==='review').length}</div><div className="card">مجوز مدیرعامل: {data.requests.filter((r:any)=>r.authorizationPending).length}</div><div className="card">پرداخت معوق: {data.requests.filter((r:any)=>r.overdue).length}</div><div className="card">چک باز: {data.checks.filter((r:any)=>r.data.state==='issued').length}</div><div className="card">بانک بدون تطبیق: {data.bankRows.filter((r:any)=>!r.match).length} · دفتر بدون تطبیق: {data.unmatched.length}</div></div>
+ return <section className="panel" dir="rtl"><div className="panelhead"><h2>{standalone?treasuryTabs.obligations:scoped?treasuryTabs[tab as keyof typeof treasuryTabs]:'خزانه‌داری'}</h2><RefreshButton retry={!!error} className="btn" disabled={busy||demo} onRefresh={()=>load().catch(e=>setError(e.message))} /></div>{demo?<p>خزانه‌داری فقط در محیط شرکت فعال است.</p>:!data&&!error?<p role="status">در حال دریافت…</p>:null}{error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+ {data&&<>{!scoped&&<><p className="footnote">مدیر مالی: تأیید · مدیرعامل: مجوز نهایی پرداخت · خزانه‌دار: اجرا · مدیر حسابداری: تطبیق مستقل. سمت‌ها و مجوز نوشتن مالی را در تنظیمات کاربران و سمت‌ها تعیین کنید.</p><div className="grid"><div className="card">در انتظار تأیید: {data.requests.filter((r:any)=>r.data.state==='review').length}</div><div className="card">مجوز مدیرعامل: {data.requests.filter((r:any)=>r.authorizationPending).length}</div><div className="card">پرداخت معوق: {data.requests.filter((r:any)=>r.overdue).length}</div><div className="card">چک باز: {data.checks.filter((r:any)=>r.data.state==='issued').length}</div><div className="card">بانک بدون تطبیق: {data.bankRows.filter((r:any)=>!r.match).length} · دفتر بدون تطبیق: {data.unmatched.length}</div></div>
  <IconActions scope="treasury-create">{(data.roles.treasury||data.roles.manager)&&onOpenDestinations&&<button type="button" className="btn" onClick={onOpenDestinations}>حساب‌های مقصد فروش</button>}{data.roles.write&&button('request')}{data.roles.treasury&&<>{button('account')}{button('statement')}{button('check')}</>}{data.roles.write&&button('expense')}</IconActions>
- <nav aria-label="بخش‌های خزانه" style={{display:'flex',gap:8,flexWrap:'wrap',margin:'16px 0'}}>{Object.entries({...(data.roles.treasury?{salesbank:'پوز و تطبیق دریافت‌ها',usd:'نرخ روز دلار'}:{}),requests:'دریافت و پرداخت',...(data.roles.treasury||data.roles.manager||data.roles.accountant?{obligations:'تعهدات مالی و سررسیدها',loans:'تسهیلات بانکی'}:{}),accounts:'بانک و صندوق',bank:'تطبیق بانک',checks:'چک‌ها',expenses:'تنخواه',forecast:'پیش‌بینی نقدینگی'}).map(([k,l])=><button data-pair-open="treasury-panel:d975b7fb52a9" data-pair-item={JSON.stringify([k])} key={k} className={'btn '+(tab===k?'primary':'')} onClick={()=>{setTab(k);setSelected('')}}>{l}</button>)}</nav>
+ <nav aria-label="بخش‌های خزانه" style={{display:'flex',gap:8,flexWrap:'wrap',margin:'16px 0'}}>{Object.entries({...(data.roles.treasury?{salesbank:treasuryTabs.salesbank,usd:treasuryTabs.usd}:{}),requests:treasuryTabs.requests,...(data.roles.treasury||data.roles.manager||data.roles.accountant?{obligations:treasuryTabs.obligations,loans:treasuryTabs.loans}:{}),accounts:treasuryTabs.accounts,bank:treasuryTabs.bank,checks:treasuryTabs.checks,expenses:treasuryTabs.expenses,forecast:treasuryTabs.forecast}).map(([k,l])=><button data-pair-open="treasury-panel:d975b7fb52a9" data-pair-item={JSON.stringify([k])} key={k} className={'btn '+(tab===k?'primary':'')} onClick={()=>{setTab(k);setSelected('')}}>{l}</button>)}</nav>
  </>}
+ {scoped&&!standalone&&<div className="tools">
+  {tab==='requests'&&data.roles.write&&button('request')}
+  {tab==='accounts'&&data.roles.treasury&&button('account')}
+  {tab==='accounts'&&(data.roles.treasury||data.roles.manager)&&onOpenDestinations&&<button type="button" className="btn" onClick={onOpenDestinations}>حساب‌های مقصد فروش</button>}
+  {tab==='bank'&&data.roles.treasury&&button('statement')}
+  {tab==='checks'&&data.roles.treasury&&button('check')}
+  {tab==='expenses'&&data.roles.write&&button('expense')}
+ </div>}
  {standalone&&tab!=='obligations'&&<button type="button" className="btn" onClick={()=>{setMode('');setSelected('');setQuery('');setTab('obligations');}}>بازگشت به تعهدات مالی</button>}
  {tab==='salesbank'&&data.roles.treasury&&<SalesBankPanel/>}{tab==='usd'&&data.roles.treasury&&<DailyUsdPanel/>}
  {tab==='obligations'&&data.obligations&&<TreasuryObligationsPanel key={openBills?'bills':'agenda'} initialSection={openBills?'bills':'agenda'} showHeading={!standalone} workspace={data} targetId={obligationTarget} refresh={load}
   onOpenRequest={id=>{setSelected(id);setTab('requests');}} onOpenLoan={id=>{setSelected(id);setTab('loans');}}
   onLoans={()=>{setSelected('');setTab('loans');}}/>}
- {tab!=='obligations'&&<label className="field">جست‌وجو<NumberInput fieldKey={"query"} value={query} onChange={e=>setQuery(e.target.value)}/></label>}
+ {['requests','accounts','bank','checks','expenses'].includes(tab)&&<label className="field">جست‌وجو<NumberInput fieldKey={"query"} value={query} onChange={e=>setQuery(e.target.value)}/></label>}
  {tab==='requests'&&<div style={{overflowX:'auto'}}><table><thead><tr><th>درخواست / طرف حساب</th><th>موعد</th><th>مبلغ / مانده</th><th>وضعیت</th><th>پرونده</th></tr></thead><tbody>{filtered(data.requests).map(r=><tr data-pair-row={JSON.stringify(r.id)} key={r.id}><td>{r.data.title}<br/>{r.data.party} · {r.data.direction==='out'?'پرداخت':'دریافت'}</td><td>{formatDate(r.data.due)}{r.overdue&&' — معوق'}</td><td>{cash(r.data.amount,r.data.currency)}<br/>مانده: {cash(r.remaining,r.data.currency)} · رزرو چک: {cash(r.reserved,r.data.currency)}</td><td>{r.purchaseBlockers?.length?r.purchaseBlockers.join(' / '):r.authorizationPending?states.ceo_review:states[r.data.state]}</td><td><button data-pair-open="treasury-panel:f350a9498bd3" data-pair-item={JSON.stringify([r.id])} className="btn" onClick={()=>setSelected(r.id)}>باز کردن</button></td></tr>)}</tbody></table>{!data.requests.length&&<p className="empty">درخواستی ثبت نشده است.</p>}</div>}
  {tab==='loans'&&<>
   {data.roles.treasury&&button('loan_save',null,{signedDay:localDay(),drawDue:localDay(),installments:[loanRow()]})}

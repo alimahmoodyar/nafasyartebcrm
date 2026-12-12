@@ -4,11 +4,22 @@ export function directCursorId(viewer:string, peer:string) {
   return 'direct-chat-cursor:'+JSON.stringify([viewer,peer]);
 }
 
+export function directMailboxCursorId(viewer:string) {
+  return 'direct-chat-cursor:'+JSON.stringify([viewer]);
+}
+
 export function changedDirectCursor(thread:{kind:string;recipientType:string;sender:string;recipientId:string},actor:string) {
   if(thread.kind!=='message'||thread.recipientType!=='person')return null;
   if(actor===thread.sender)return directCursorId(thread.recipientId,actor);
   if(actor===thread.recipientId)return directCursorId(thread.sender,actor);
   return null;
+}
+
+export function changedDirectCursors(thread:{kind:string;recipientType:string;sender:string;recipientId:string},actor:string) {
+  const peerCursor=changedDirectCursor(thread,actor);
+  if(!peerCursor)return [];
+  const other=actor===thread.sender?thread.recipientId:thread.sender;
+  return [peerCursor,directMailboxCursorId(other)];
 }
 
 export function advanceDirectCursor(db:D1Database,id:string,now:string) {
@@ -42,11 +53,11 @@ function waitForWrite(id:string,signal:AbortSignal) {
   });
 }
 
-export async function watchDirectChat(db:D1Database,id:string,previous:number,signal:AbortSignal) {
+export async function watchDirectChat(db:D1Database,id:string,previous:number,signal:AbortSignal,maxChecks=6) {
   const query=db.prepare("SELECT revision FROM flow_entities WHERE id=? AND type='direct_chat_cursor'").bind(id);
   for(let checks=0;;checks++){
     const cursor=(await query.first<{revision:number}>())?.revision??0;
-    if(cursor!==previous||checks>=16||signal.aborted)return cursor;
+    if(cursor!==previous||checks>=maxChecks||signal.aborted)return cursor;
     await waitForWrite(id,signal);
   }
 }

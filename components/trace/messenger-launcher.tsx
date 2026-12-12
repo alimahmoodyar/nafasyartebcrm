@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Minus} from 'lucide-react';
 import {directInboxUrl} from '@/lib/cartable-url';
+import {directInboxRequest} from '@/lib/direct-inbox-request';
 import {DirectMessages} from './direct-messages';
 import {MessengerDeviceNotifications,syncMessengerBadge} from './messenger-device-notifications';
 
@@ -32,13 +33,12 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
   let audio:HTMLAudioElement|undefined;
   let lastSound=-Infinity;
   let controller:AbortController|undefined;
+  let queued=false;
   async function refresh(){
-   controller?.abort();
+   if(controller){queued=true;return;}
    const request=new AbortController();controller=request;
    try{
-    const response=await fetch(directInboxUrl('/api/inbox?view=unread-count'),{cache:'no-store',signal:request.signal});
-    if(!response.ok)return;
-    const value=await response.json() as {accountId:string;threads:UnreadThread[]};
+    const value=await directInboxRequest<{accountId:string;threads:UnreadThread[]}>(directInboxUrl('/api/inbox?view=unread-count'),{signal:request.signal},1,8000);
     if(request.signal.aborted)return;
     if(value.accountId!==accountId){previous=null;setUnreadThreads([]);setHasUnreadSnapshot(false);return;}
     const threads=value.threads;
@@ -53,12 +53,18 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
      void audio.play().catch(()=>{});
     }
    }catch{/* Retry when the inbox changes or the page becomes visible. */}
+   finally{
+    controller=undefined;
+    if(queued&&!request.signal.aborted){queued=false;void refresh();}
+   }
   }
   void refresh();
   const timer=setInterval(refresh,15000);
   document.addEventListener('visibilitychange',refresh);
   window.addEventListener('nafasyar-tasks-changed',refresh);
-  return ()=>{audio?.pause();controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);};
+  window.addEventListener('hamnafas-messenger-changed',refresh);
+  window.addEventListener('online',refresh);
+  return ()=>{queued=false;audio?.pause();controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);window.removeEventListener('hamnafas-messenger-changed',refresh);window.removeEventListener('online',refresh);};
  },[accountId,workspace]);
  const trigger=useRef<HTMLButtonElement>(null);
  const dialog=useRef<HTMLDialogElement>(null);

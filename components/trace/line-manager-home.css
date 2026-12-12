@@ -32,6 +32,7 @@
   background:linear-gradient(115deg,#303f65,#25415a 54%,#255245);
 }
 .line-manager-hero h1 { color:inherit; font-size:clamp(1.55rem,4vw,2.4rem); line-height:1.3; }
+.role-brand-lockup.treasurer-brand img { width:52px; height:32px; }
 .line-manager-hero p { color:#dbe7f5; margin-block-end:4px; }
 .line-manager-hero .role-home-exit {
   color:#263957;
@@ -55,6 +56,8 @@
   cursor:pointer;
 }
 .line-manager-tile:hover { border-color:light-dark(#8299c5,#9aadda); }
+.treasurer-tool-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.treasurer-tool-grid .line-manager-tile { min-height:100px; padding-block:6px; gap:6px; }
 .line-manager-hero-actions,.line-warehouse-tile { display:flex; align-items:center; gap:8px; }
 .line-manager-hero-actions { flex-wrap:wrap; }
 .line-manager-hero-actions .btn.primary { background:#fff; border-color:#d6e0ef; color:#263957; }

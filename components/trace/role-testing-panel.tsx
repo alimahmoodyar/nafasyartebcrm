@@ -10,7 +10,7 @@ import {salesManagerProfileId} from '@/lib/sales-manager-navigation';
 import {ServiceExpertDashboard} from './service-expert-dashboard';
 import {DriverDashboard} from './driver-dashboard';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeftRight,Boxes,CalendarClock,CarFront,ChevronLeft,ClipboardList,Landmark,Search,UserRound} from 'lucide-react';
+import {ArrowLeftRight,Boxes,CalendarClock,CarFront,ChartLine,ChevronLeft,ClipboardList,DollarSign,FileCheck,Landmark,Search,Sheet,UserRound,Wallet} from 'lucide-react';
 import {batchScanCode} from '@/lib/batch-qr';
 import type {CartableRow} from '@/lib/cartable-view';
 import {DomesticSupplyHome} from './domestic-supply-home';
@@ -19,10 +19,11 @@ import {LineManagerHome,LineWarehouseHome,OperationalRoleHome} from './line-mana
 import {HospitalSpecialistHome} from './hospital-specialist-home';
 import {hospitalTaskTarget,isHospitalServiceProfile} from '@/lib/hospital-role-home';
 import './technical-role.css';
-import {salesBankTestTarget,treasuryObligationsTarget,treasuryTestTarget,type RoleProfile,type ProfileWork} from '@/lib/role-profiles';
+import {salesBankTestTarget,treasurerTools,treasuryTestTarget,type RoleProfile,type ProfileWork} from '@/lib/role-profiles';
 import {formatDate} from '@/lib/persian-date';
 
 const roleSearchText=(s:string)=>s.normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u064B-\u065F\u0670\u0640\u200c\u200d\s]/g,'').toLocaleLowerCase();
+const treasuryToolIcons={obligations:CalendarClock,bank:Sheet,usd:DollarSign,requests:ArrowLeftRight,accounts:Landmark,checks:FileCheck,expenses:Wallet,forecast:ChartLine};
 type Snapshot={activeProfile?:string;profile:RoleProfile;work:ProfileWork[];workHasMore?:boolean;unverified:string[];personalPreview:boolean;buyerId?:string;buyerChoices?:{id:string;name:string}[];sample?:boolean};
 async function readProfileResponse(response:Response){
  try{
@@ -145,16 +146,19 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};
   if(treasuryProfile){
    const links=home.profile.links;
-   const obligations=links.find(link=>link.section==='treasury'&&link.target===treasuryObligationsTarget);
-   const operations=links.find(link=>link.section==='treasury'&&!link.target)||links.find(link=>link.section==='sales-bank'&&!link.target);
+   const tools=treasurerTools.filter(tool=>links.some(link=>link.section===tool.section&&(link.target||'')===tool.target));
    const tests=assigned?[]:links.filter(link=>link.target===treasuryTestTarget||link.target===salesBankTestTarget);
    return <OperationalRoleHome {...home} queueTitle="کارهای فرایندی باز" onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}>
     <section aria-label="ابزارهای خزانه‌دار">
      <h2>ابزارهای نقش</h2>
-     <div className="line-manager-grid">
+     <div className="line-manager-grid treasurer-tool-grid">
       <button type="button" className="line-manager-tile" onClick={()=>onNavigate('tasks')}><span className="line-manager-icon"><ClipboardList size={20} aria-hidden="true"/></span><strong>کارتابل</strong><small>اقدام‌های امروز و کارهای منتظر تأیید</small></button>
-      {obligations&&<button type="button" className="line-manager-tile" onClick={()=>onNavigate(obligations.section,obligations.target)}><span className="line-manager-icon"><CalendarClock size={20} aria-hidden="true"/></span><strong>{obligations.title}</strong><small>قبوض، اجاره، تسهیلات، ضمانت‌نامه و اعتبار پیامک</small></button>}
-      {operations&&<button type="button" className="line-manager-tile" onClick={()=>onNavigate(operations.section,operations.target)}><span className="line-manager-icon"><Landmark size={20} aria-hidden="true"/></span><strong>عملیات خزانه و بانک</strong><small>{operations.section==='treasury'?'دریافت و پرداخت، اکسل بانک، حساب‌ها، چک و تنخواه':'ثبت اکسل و تطبیق گردش حساب'}</small></button>}
+      {tools.map(tool=>{
+       const Icon=treasuryToolIcons[tool.key];
+       return <button type="button" className="line-manager-tile" key={tool.key} onClick={()=>onNavigate(tool.section,tool.target)}>
+        <span className="line-manager-icon"><Icon size={20} aria-hidden="true"/></span><strong>{tool.title}</strong><small>{tool.description}</small>
+       </button>;
+      })}
      </div>
      {!!tests.length&&<details><summary>ابزارهای آزمایشی</summary>{tests.map(link=><button type="button" className="btn" key={link.target} onClick={()=>onNavigate(link.section,link.target)}>{link.title}</button>)}</details>}
     </section>

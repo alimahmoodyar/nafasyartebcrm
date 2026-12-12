@@ -1,5 +1,7 @@
 # Unified real employee home and release order (2026-11-22)
 
+For Hamnafas role-home designs and previews, use the standard in the «استاندارد طراحی خانهٔ نقش» section of docs/process-design/UNIFIED-EMPLOYEE-HOME.fa.md. Use OperationalRoleHome and its green gradient role header as the visual reference.
+
 Owner approved and authorized implementing, testing, pushing and publishing the saved single/multi-role home package and carrying forward approved local changes in this release. Follow docs/process-design/UNIFIED-EMPLOYEE-HOME.fa.md and the saved prototype. Single assigned internal role opens directly; multiple roles share one real-account cartable/personnel entry and enter original role tools. Never reuse admin preview identity or grant permissions from navigation metadata. Preserve legacy access, scoped workflows, account/message isolation and histories. Appearance follows the compact warehouse pilot.
 
 Default for subsequent tasks follows the owner's newer standing instruction: publish for review first, then push the same approved source to GitHub only when the owner explicitly requests or approves push. The current package has that explicit authorization. Native hosting source synchronization necessary to publish is separate from a GitHub push. Increment the visible administrator release number once per published revision and keep it identical in both source copies.

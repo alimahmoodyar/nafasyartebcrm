@@ -21,6 +21,16 @@ export const treasuryTestTarget='treasury-test:';
 export const treasuryObligationsTarget='treasury-obligations';
 export const treasuryBillsTarget='treasury-bills';
 export const treasuryDestinationTarget='treasury-destination:';
+export const treasurerTools=[
+ {key:'obligations',title:'تعهدات مالی و سررسیدها',section:'treasury',target:treasuryObligationsTarget,description:'قبوض، اجاره، تسهیلات، ضمانت‌نامه و اعتبار پیامک'},
+ {key:'bank',title:'اکسل بانک و پوز',section:'sales-bank',target:'',description:'ثبت گردش حساب، گزارش پوز و تطبیق دریافت‌ها'},
+ {key:'usd',title:'نرخ روز دلار',section:'treasury',target:'treasury-usd',description:'ثبت نرخ امروز، سوابق و نمودار'},
+ {key:'requests',title:'دریافت و پرداخت',section:'treasury',target:'treasury-requests',description:'ثبت و پیگیری دریافت‌ها و پرداخت‌ها'},
+ {key:'accounts',title:'حساب‌های بانکی و صندوق',section:'treasury',target:'treasury-accounts',description:'مانده و مشخصات حساب‌ها و حساب‌های مقصد فروش'},
+ {key:'checks',title:'چک‌ها',section:'treasury',target:'treasury-checks',description:'ثبت، پیگیری و تسویهٔ چک'},
+ {key:'expenses',title:'تنخواه',section:'treasury',target:'treasury-expenses',description:'هزینه‌های تنخواه و ماندهٔ تسویه'},
+ {key:'forecast',title:'پیش‌بینی نقدینگی',section:'treasury',target:'treasury-forecast',description:'دریافت و پرداخت مورد انتظار و ماندهٔ برآوردی'},
+] as const;
 export const salesBankTestTarget='sales-bank-test:';
 export const salesBankRowTarget='sales-bank-row:';
 export const bankGapTarget='sales-bank-gap:';
@@ -54,7 +64,7 @@ export const roleProfiles:RoleProfile[]=[
  {id:'sales-representative',title:'نماینده فروش',group:'فروش',operational:true,workflowRoles:[],buyerScope:'required',links:[link('ثبت درخواست خرید','sales','rep-new-order'),link('پیگیری سفارش‌ها','sales','rep-orders'),link('حساب و اعتبار نماینده','sales','rep-account'),link('ثبت پرداخت یا چک','sales','rep-new-payment'),link('درخواست مرجوعی دستگاه','sales','rep-new-return'),link('پیگیری مرجوعی‌ها','sales-returns'),link('پیگیری ارسال و دریافت','transport','rep-shipments'),link('آزمون واریز بانکی','sales','rep-test-payment'),salesLink('کالاهای امانی من','custody')],gaps:[]},
  {id:'sales-manager',title:'مدیر فروش',group:'فروش',operational:true,workflowRoles:['sales'],links:[link('مأموریت‌های کاری','personnel','missions:'),...salesOrderLinks,...salesRewardLinks,salesLink('امانت‌های نمایندگان','custody'),salesLink('الگوهای فروش و تخفیف پایه','terms'),salesLink('قیمت فروش','prices'),salesLink('تخصیص خریدار به کارشناس','assignments'),link('قطعی‌کردن سفارش سفارشی','build-intake'),link('ظرفیت‌سنجی گازهای بیمارستانی','oxygen-capacity'),link('مرجوعی دستگاه','sales-returns')],gaps:[]},
  {id:'sales-finance',title:'مالی فروش',group:'فروش',operational:true,workflowRoles:[],links:[...salesRewardLinks,link('حساب‌ها، فاکتورها و پرداخت‌های فروش','sales'),link('تطبیق بانکی فروش','sales-bank'),salesLink('امانت‌های نمایندگان','custody'),link('مرجوعی دستگاه','sales-returns'),link('تخصیص حساب مقصد آزمایشی','sales-bank',salesBankTestTarget)],gaps:[]},
- {id:'treasurer',title:'خزانه‌دار',group:'مالی',operational:true,workflowRoles:[],links:[link('قبوض و ثبت هزینه','treasury',treasuryBillsTarget),link('ثبت و تطبیق اکسل بانک','sales-bank'),link('تعهدات مالی و سررسیدها','treasury',treasuryObligationsTarget),link('خزانه‌داری','treasury'),link('ثبت حساب مقصد آزمایشی','treasury',treasuryTestTarget),link('تطبیق اکسل آزمایشی','sales-bank',salesBankTestTarget)],gaps:[]},
+ {id:'treasurer',title:'خزانه‌دار',group:'مالی',operational:true,workflowRoles:[],links:[...treasurerTools.map(tool=>link(tool.title,tool.section,tool.target)),link('ثبت حساب مقصد آزمایشی','treasury',treasuryTestTarget),link('تطبیق اکسل آزمایشی','sales-bank',salesBankTestTarget)],gaps:[]},
  {id:'home-service-intake',title:'پذیرش دستگاه خدمات خانگی',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:[link('تحویل از راننده و تشکیل پرونده','after-sales')],gaps:[]},
  {id:'hospital-service-intake',title:'پذیرش دستگاه خدمات بیمارستانی',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:[link('تحویل از راننده و تشکیل پرونده','after-sales')],gaps:[]},
  {id:'home-service-manager',title:'مدیر خدمات پس از فروش خانگی',group:'خدمات پس از فروش',operational:true,workflowRoles:[],links:[link('مأموریت‌های کاری','personnel','missions:'),link('نمایندگی‌های خدمات خانگی','after-sales','service-agency:'),link('اعتبار، قیمت قطعه و زمان‌سنجی','after-sales','service-commercial:'),link('مدیریت خدمات خانگی','after-sales','service-settings:'),link('گزارش عملکرد سرویسکارها','after-sales','service-reports:')],gaps:[]},

@@ -1,6 +1,6 @@
 import {AccessError} from './authorization';
 import {sendSmsCreditWarning,SmsCreditExhausted} from './asset-sms';
-import {advanceDirectCursor,directCursorId,wakeDirectChat} from './direct-chat-live';
+import {advanceDirectCursor,directCursorId,directMailboxCursorId,wakeDirectChat} from './direct-chat-live';
 import {dayAt} from './duties';
 import {memberContactsForAccounts} from './member-contact';
 import {panelConfig,type PanelConfig} from './sms-panel';
@@ -48,8 +48,9 @@ export async function notifySmsCredit(level:'low'|'insufficient',credit?:number,
     .bind(message,JSON.stringify({thread,body,mode:'create',author:sender,authorName:senderName,sentRevision:1}),at,at,thread),
   ]);
   if(writes[1].meta.changes===1){
-   await advanceDirectCursor(db,cursor,at).run();
-   wakeDirectChat(cursor);
+   const cursors=[cursor,directMailboxCursorId(recipient.id)];
+   await db.batch(cursors.map(id=>advanceDirectCursor(db,id,at)));
+   cursors.forEach(wakeDirectChat);
    smsRecipients.push(recipient.id);
   }
  }

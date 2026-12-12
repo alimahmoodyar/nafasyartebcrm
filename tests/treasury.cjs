@@ -29,6 +29,7 @@ function verifyRentEntry(){
   react:{useEffect(){},useState(initial){const i=index++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];}},
   'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
   '@/components/ui/dialog':Object.fromEntries(['Dialog','DialogContent','DialogDescription','DialogTitle'].map(name=>[name,name])),
+  '@/components/ui/combobox':Object.fromEntries(['Combobox','ComboboxInput','ComboboxContent','ComboboxEmpty','ComboboxList','ComboboxItem'].map(name=>[name,name])),
   '@/lib/daily-form-request':{},'@/lib/persian-date':load('lib/persian-date.ts'),
   '@/lib/treasury-obligations-contract':load('lib/treasury-obligations-contract.ts'),
   './treasury-sms-accounting':{TreasurySmsAccounting:'TreasurySmsAccounting'},'./guarantees-panel':{GuaranteesPanel:'GuaranteesPanel'},
@@ -52,6 +53,9 @@ function verifyRentEntry(){
  assert.ok(dateFields().includes('تاریخ پایان قرارداد'));
  const field=key=>walk(render()).find(n=>n.type==='NumberInput'&&n.props.fieldKey===key);
  assert.equal(field('reference').props.required,false);
+ assert.equal(field('title'),undefined);
+ assert.equal(field('party').props.required,true);
+ assert.ok(!walk(render()).some(n=>n.props.children==='قرارداد موجود'));
  assert.equal(field('deposit').props.required,false);
  assert.ok(!dateFields().includes('موعد پرداخت ودیعه'));
  field('deposit').props.onChange({target:{value:'۱۰۰۰'}});
@@ -60,6 +64,23 @@ function verifyRentEntry(){
  workspace.obligations.records=[{id:'leased-site',type:'treasury_property',data:{registry:1,state:'active',ownership:'leased',title:'ملک اجاره‌ای نمونه'}}];
  assert.ok(walk(render()).some(n=>n.type==='option'&&n.props.value==='leased-site'));
  assert.equal(submit().props.disabled,false);
+ workspace.obligations.records.push({id:'prior-lease',revision:4,type:'treasury_rent',data:{state:'active',propertyId:'leased-site',
+  title:'ملک اجاره‌ای نمونه',party:'آرش نمونه',reference:'۹۲',destination:'IR-SAMPLE',destinationHolder:'آرش نمونه',amount:'120',
+  from:'2026-01-01',to:'2026-12-31',due:'2026-01-08',notice:7,deposit:'300',depositDue:'2026-01-01',refundDue:'2027-01-01',rentNote:'یادداشت قبلی'}});
+ button(render(),'تمدید اجاره').props.onClick();
+ assert.equal(submit().props.disabled,true);
+ const picker=walk(render()).find(n=>n.type==='Combobox');
+ assert.equal(picker.props.items.length,1);
+ picker.props.onValueChange(picker.props.items[0]);
+ assert.equal(field('party').props.value,'آرش نمونه');
+ assert.equal(field('destination').props.value,'IR-SAMPLE');
+ assert.equal(field('reference').props.value,'۹۲');
+ assert.equal(field('deposit').props.value,'300');
+ assert.equal(field('amount').props.value,'');
+ const renewalDates=walk(render()).filter(n=>n.type==='SolarCalendarDate');
+ assert.equal(renewalDates.find(n=>n.props.label==='تاریخ شروع قرارداد').props.value,'2027-01-01');
+ assert.equal(renewalDates.find(n=>n.props.label==='تاریخ پایان قرارداد').props.value,'2027-12-31');
+ assert.equal(renewalDates.find(n=>n.props.label==='اولین سررسید').props.value,'2027-01-08');
  workspace.roles.treasury=false;
  assert.equal(button(render(),'ثبت اجاره‌نامه جدید'),undefined);
 }
@@ -683,6 +704,51 @@ await premises.savePremises(custodian,{id:unit,revision:by(unit).revision,title:
  state:'inactive',ownership:'leased',usage:'office'});
 await action('obligation_bill',null,{...sharedBill,subscriptionId:unitSub},409);
 assert.equal(by(unitRent).data.propertyId,unit);
+const renewalSite=(await premises.savePremises(custodian,{title:'دفتر قرارداد و تمدید',address:'نشانی نمونه',
+ state:'active',ownership:'leased',usage:'office'})).id;
+const leaseData={...rentFields,title:'عنوان دستی نباید استفاده شود',party:'آرش نمونه',reference:'A-1',propertyId:renewalSite};
+const priorLease=await register('obligation_rent',leaseData);
+const priorData=by(priorLease).data;
+assert.equal(priorData.title,'دفتر قرارداد و تمدید');
+assert.equal(priorData.contractId,'');
+assert.equal(priorData.party,'آرش نمونه');
+assert.equal(by(priorData.partyId).type,'party');
+assert.equal(by(priorData.partyId).data.name,'آرش نمونه');
+const priorExpense=event(priorLease,'obligation_accrual','rent')[0];
+assert.ok(priorExpense);
+const journalParty=sql.prepare("SELECT COUNT(*) AS n FROM accounting_lines WHERE journal_id=(SELECT id FROM accounting_journals WHERE event_id=?) AND json_extract(dimensions,'$.party')=?").get(priorExpense,priorData.partyId);
+assert.ok(journalParty.n>0);
+const {rentRenewalDates}=load('lib/treasury-obligations-contract.ts');
+const renewal={...leaseData,...rentRenewalDates(priorData),renewedFrom:priorLease,renewalRevision:by(priorLease).revision,amount:'210'};
+assert.equal(renewal.from,'2026-12-26');
+await action('obligation_rent',null,{...renewal,renewalRevision:0},409);
+await action('obligation_rent',null,{...renewal,from:priorData.to},409);
+const renewedLease=(await action('obligation_rent',null,renewal)).id;
+assert.equal(by(renewedLease).data.renewedFrom,priorLease);
+assert.equal(by(renewedLease).data.partyId,priorData.partyId);
+assert.equal(by(renewedLease).data.reference,'A-1');
+assert.equal(by(priorLease).data.amount,'180');
+await action('obligation_rent',null,{...renewal,from:'2028-01-01',to:'2028-10-01',due:'2028-01-02',deposit:'0'},409);
+console.log('PASS new lease and renewal: property title, free-text landlord posting, editable defaults, previous history and repeat guard.');
+const dailyUsd=load('app/api/daily-usd/route.ts');
+scenarioClock='2026-12-11T21:00:00Z';
+user=accountant;
+assert.equal((await dailyUsd.GET()).status,403);
+user=treasurer;
+const dailyState=await (await dailyUsd.GET()).json();
+assert.equal(dailyState.today,'2026-12-12');
+const postUsd=payload=>dailyUsd.POST(new Request('https://test.local/api/daily-usd',{
+ method:'POST',headers:{origin:'https://test.local','content-type':'application/json'},
+ body:JSON.stringify({id:crypto.randomUUID(),mode:'today',confirmed:true,rate:'۱٬۳۵۰٬۰۰۰',revision:0,...payload}),
+}));
+assert.equal((await postUsd({day:'2026-12-11'})).status,409);
+assert.equal(by('usd:2026-12-12'),null);
+assert.equal((await postUsd({day:dailyState.today})).status,200);
+assert.equal((await postUsd({day:dailyState.today,rate:'1500000'})).status,409);
+assert.equal((await postUsd({day:dailyState.today,rate:'1500000',revision:1})).status,200);
+assert.equal(by('usd:2026-12-12').data.history[0].rate,'1350000');
+assert.equal((await (await dailyUsd.GET()).json()).rates[0].data.rate,'1500000');
+console.log('PASS daily USD: treasury scope, Tehran day, stale date and revision protection, and preserved rate history.');
 console.log('PASS premises and treasury: empty registry, private ownership file, user-entered site for bills and rentals, and preserved history after deactivation.');
 console.log('PASS treasury obligations: reuse of parties, subscription, contract, loan and guarantee; duplicate prevention, full bank reconciliation, accrual, partial advance, deposit return and balanced journals.');
 console.log('PASS treasury: position+grant access, independent approval and reconciliation, partial payments, duplicate/reference/retry, balanced statement and suggestions, check reservation/settlement, petty cash ceilings, live purchase allowance and atomic integration, private evidence, stale permission, maintenance freeze and FK-safe reset rollback.');

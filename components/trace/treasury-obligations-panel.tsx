@@ -1,9 +1,10 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
+import {Combobox,ComboboxContent,ComboboxEmpty,ComboboxInput,ComboboxItem,ComboboxList} from '@/components/ui/combobox';
 import {dailyFormFetch} from '@/lib/daily-form-request';
 import {formatDate,latinDigits,localDay} from '@/lib/persian-date';
-import {billSubscriptionTitle,isSelectablePremises,obligationCenters,obligationLabels,premisesId,rentMatchesFilters,utilityKinds} from '@/lib/treasury-obligations-contract';
+import {billSubscriptionTitle,isSelectablePremises,latestRentals,obligationCenters,obligationLabels,premisesId,rentMatchesFilters,rentRenewalDates,utilityKinds} from '@/lib/treasury-obligations-contract';
 import {TreasurySmsAccounting} from './treasury-sms-accounting';
 import {GuaranteesPanel} from './guarantees-panel';
 import {NumberInput} from './number-input';
@@ -11,40 +12,13 @@ import {SolarCalendarDate} from './solar-calendar-date';
 
 const sections={agenda:'سررسیدها',bills:'قبوض',rents:'اجاره‌ها',loans:'تسهیلات بانکی',guarantees:'ضمانت‌نامه‌ها',sms:'اعتبار پیامک'} as const;
 const forms:Record<string,string>={obligation_subscription:'تعریف اشتراک قبض',obligation_bill:'ثبت قبض دوره',bill_record_payment:'ثبت پرداخت انجام‌شده',
- obligation_property:'تعریف ملک و مرکز هزینه',obligation_rent:'ثبت قرارداد اجاره',obligation_submit:'ارسال تعهد برای تأیید مالی',obligation_approve:'تأیید تعهد',
+ obligation_property:'تعریف ملک و مرکز هزینه',obligation_rent:'ثبت قرارداد اجاره',obligation_renew_rent:'تمدید اجاره',obligation_submit:'ارسال تعهد برای تأیید مالی',obligation_approve:'تأیید تعهد',
  obligation_return:'بازگشت برای تکمیل',obligation_request:'ایجاد درخواست خزانه'};
 const states:Record<string,string>={draft:'پیش‌نویس',review:'در انتظار تأیید مالی',active:'فعال',approved:'مصوب',
  ceo_review:'در انتظار مجوز مدیرعامل',partial:'اجرای جزئی',bank_pending:'منتظر تأیید بانک',paid:'تسویه‌شده',terminated:'خاتمه‌یافته',
  closed:'بسته',rejected:'ردشده',cancelled:'متوقف'};
 const cash=(value:string,currency='IRR')=>Number(value).toLocaleString('fa-IR',{maximumFractionDigits:6})+' '+(currency==='IRR'?'ریال':currency);
 const emptyRentFilters={propertyId:'',state:'',from:'',to:''};
-type Choice={id:string;title:string};
-
-function MasterPicker({kind,label,value,caption,onPick,required=true}:{kind:'party'|'contract';label:string;value:string;
- caption?:string;onPick:(item:Choice|null)=>void;required?:boolean}){
- const [query,setQuery]=useState(''),[choices,setChoices]=useState<Choice[]>([]),[error,setError]=useState('');
- useEffect(()=>{
-  const controller=new AbortController();
-  const timer=setTimeout(async()=>{
-   try{
-    const r=await fetch('/api/treasury?'+new URLSearchParams({obligationOption:kind,q:query}),{signal:controller.signal});
-    const data=await r.json() as {choices:Choice[];error?:string};if(!r.ok)throw Error(data.error);
-    setChoices(data.choices);setError('');
-   }catch(e){if(!controller.signal.aborted){setChoices([]);setError((e as Error).message);}}
-  },230);
-  return ()=>{clearTimeout(timer);controller.abort();};
- },[kind,query]);
- const options=value&&!choices.some(item=>item.id===value)?[{id:value,title:caption||value},...choices]:choices;
- return <>
-  <label className="field">{'جست‌وجوی '+label}<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-  <label className="field">{label}<select required={required} value={value||''} onChange={e=>onPick(options.find(item=>item.id===e.target.value)||null)}>
-   <option value="">{required?'انتخاب کنید':'اختیاری'}</option>
-   {options.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
-  </select></label>
-  {error&&<p role="alert" className="error">{error}</p>}
- </>;
-}
-
 export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenRequest,onOpenLoan,onLoans,showHeading=true,initialSection='agenda'}:{showHeading?:boolean;initialSection?:'agenda'|'bills';workspace:any;targetId:string;
  refresh:()=>Promise<void>;onOpenRequest:(id:string)=>void;onOpenLoan:(id:string)=>void;onLoans:()=>void}){
  const {records,items,guarantees,allowGuarantees,statuses}=workspace.obligations;
@@ -57,7 +31,14 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const chosenSubscription=subscriptions.find((r:any)=>r.id===form.subscriptionId);
  const premises=records.filter(isSelectablePremises);
  const properties=premises.filter((r:any)=>r.data.ownership==='leased');
+ const renewing=mode==='obligation_renew_rent';
+ const rentEditor=mode==='obligation_rent'||renewing;
  const rentNeedsProperty=mode==='obligation_rent'&&!form.entityId&&properties.length===0;
+ const previousRentals=renewing?latestRentals(records):new Map();
+ const renewalChoices=renewing?properties.filter((property:any)=>previousRentals.has(property.id)).map((property:any)=>({
+  id:String(property.id),name:String(property.data.caption||property.data.title||property.data.location),
+ })):[];
+ const renewalBlocked=renewing&&!form.renewedFrom;
  const eligibleSubscriptions=subscriptions.filter((r:any)=>premises.some((site:any)=>site.id===premisesId(r.data.locationId)));
  const chosenSite=premises.find((r:any)=>r.id===form.locationId);
  const rentPlaces=Object.fromEntries(records.filter((r:any)=>r.type==='treasury_rent'&&r.data.propertyId)
@@ -80,14 +61,24 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
  const begin=(mode:string,r?:any,extra:any={})=>{
   setError('');setSaved('');setMode(mode);
   setForm({id:crypto.randomUUID(),entityId:r?.id,revision:r?.revision||0,notice:'7',center:'office',
-   deposit:'0',...(r?.data||{}),...(mode==='obligation_subscription'&&r?.data.locationId?{locationId:premisesId(r.data.locationId)}:{}),...extra,notes:''});
+   deposit:'0',...(r?.data||{}),...(mode==='obligation_subscription'&&r?.data.locationId?{locationId:premisesId(r.data.locationId)}:{}),...extra,
+   notes:mode==='obligation_rent'?(r?.data.rentNote||r?.data.history?.findLast((entry:any)=>entry.mode==='obligation_rent')?.notes||''):''});
+ };
+ const selectRenewal=(propertyId:string)=>{
+  const previous=previousRentals.get(propertyId);
+  setError('');
+  if(!previous){setForm({id:crypto.randomUUID(),revision:0});return;}
+  const {party,destination,destinationHolder,reference,notice,deposit,rentNote,history}=previous.data;
+  setForm({id:crypto.randomUUID(),revision:0,propertyId,renewedFrom:previous.id,renewalRevision:previous.revision,
+   party,destination,destinationHolder,reference,notice,deposit,notes:rentNote||history?.findLast((entry:any)=>entry.mode==='obligation_rent')?.notes||'',
+   ...rentRenewalDates(previous.data),amount:''});
  };
  const change=(key:string,value:any)=>setForm((f:any)=>({...f,[key]:value}));
  async function save(){
   setWorking(true);setError('');
   try{
    const response=await dailyFormFetch('/api/treasury',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({...form,mode,confirmed:true})}),result=await response.json() as {id:string;error?:string};
+    body:JSON.stringify({...form,mode:renewing?'obligation_rent':mode,confirmed:true})}),result=await response.json() as {id:string;error?:string};
    if(!response.ok)throw Error(result.error);
    setMode('');setSaved('ثبت شد.');window.dispatchEvent(new Event('nafasyar-tasks-changed'));
    await refresh();
@@ -161,7 +152,6 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     <button className="btn" type="button" onClick={()=>{setSelected(r.id);setSection('rents');}}>باز کردن اجاره</button></article>})),
  ].sort((a,b)=>a.date.localeCompare(b.date));
  const [agendaLimit,setAgendaLimit]=useState(24);
- const editor=['obligation_subscription','obligation_property','obligation_bill','obligation_rent'].includes(mode);
  return <section aria-label="تعهدات مالی و سررسیدها">
   {showHeading&&<h3>تعهدات مالی و سررسیدها</h3>}
   <nav aria-label="ابزارهای تعهدات" style={{display:'flex',gap:8,flexWrap:'wrap',marginBlock:12}}>
@@ -170,8 +160,10 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
      onClick={()=>{setQuery('');setSelected('');setSection(key);if(key==='loans')onLoans();}}>{sections[key]}</button>)}
   </nav>
   {saved&&<p role="status">{saved}</p>}{error&&!mode&&<p className="error" role="alert">{error}</p>}
-  {section==='rents'&&canWrite&&<button type="button" className="btn primary" disabled={working}
-   onClick={()=>begin('obligation_rent')}>ثبت اجاره‌نامه جدید</button>}
+  {section==='rents'&&canWrite&&<div className="tools">
+   <button type="button" className="btn primary" disabled={working} onClick={()=>begin('obligation_rent')}>ثبت اجاره‌نامه جدید</button>
+   <button type="button" className="btn" disabled={working} onClick={()=>begin('obligation_renew_rent')}>تمدید اجاره</button>
+  </div>}
   {section!=='sms'&&<label className="field">{section==='rents'?'جست‌وجوی ملک، موجر یا شماره قرارداد':'جست‌وجوی تعهد'}<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setAgendaLimit(24);}}/></label>}
   {section==='rents'&&<details>
    <summary>جست‌وجوی پیشرفتهٔ اجاره</summary>
@@ -241,8 +233,9 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
     <DialogTitle>{forms[mode]}</DialogTitle>
     <DialogDescription>{rentNeedsProperty
      ?'برای ثبت اجاره‌نامه، اموال‌دار باید ابتدا شناسنامهٔ ملک را در بخش «املاک» با مالکیت «اجاره‌ای» ثبت و فعال کند. سپس می‌توانید ملک را در همین فرم انتخاب کنید.'
-     :mode==='obligation_request'?'درخواست از روی اطلاعات همین سررسید آماده می‌شود.':'اطلاعات و مدارک این مرحله را بررسی کنید.'}</DialogDescription>
-    <form onSubmit={e=>{e.preventDefault();if(!rentNeedsProperty)void save();}}>
+     :renewing?'ملک را انتخاب کنید تا اطلاعات آخرین قرارداد آن برای تمدید آماده شود.'
+      :mode==='obligation_request'?'درخواست از روی اطلاعات همین سررسید آماده می‌شود.':'اطلاعات و مدارک این مرحله را بررسی کنید.'}</DialogDescription>
+    <form onSubmit={e=>{e.preventDefault();if(!rentNeedsProperty&&!renewalBlocked)void save();}}>
      {mode==='bill_record_payment'&&<label className="field">ردیف برداشت در صورتحساب بانک
       <select value={form.rowId||''} required onChange={event=>{
        const row=workspace.bankRows.find((r:any)=>r.id===event.target.value);
@@ -254,7 +247,7 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       </select>
      </label>}
 
-     {editor&&!['obligation_bill','obligation_subscription'].includes(mode)&&input('title','عنوان')}
+     {mode==='obligation_property'&&input('title','عنوان')}
      {mode==='obligation_subscription'&&<>
       {select('utilityKind','نوع قبض',utilityKinds)}
       {select('locationId','محل مصرف',Object.fromEntries(premises.map((site:any)=>[site.id,site.data.location||site.data.title])))}
@@ -269,26 +262,32 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
       <details><summary>شناسه‌های قبض برای استعلام و پرداخت</summary>{input('statementId','شناسه قبض یا شماره صورت‌حساب',false)}{input('paymentId','شناسه پرداخت',false)}</details>
      </>}
      {mode==='obligation_property'&&<>{input('location','نشانی یا محل ملک')}{select('center','مرکز هزینه',obligationCenters)}</>}
-     {mode==='obligation_rent'&&<>
-      {select('propertyId','ملک اجاره‌ای',Object.fromEntries(records.filter((r:any)=>properties.includes(r)||r.type==='treasury_property'&&r.id===form.propertyId).map((r:any)=>[r.id,r.data.location||r.data.title])))}
-      <MasterPicker kind="contract" label="قرارداد موجود" value={form.contractId} caption={form.contractTitle||form.reference} required={false}
-       onPick={choice=>setForm((f:any)=>({...f,contractId:choice?.id||'',contractTitle:choice?.title||''}))}/>
-      {!form.contractId&&input('reference','شماره قرارداد (اختیاری)',false)}
-     </>}
-     {mode==='obligation_rent'&&<>
-      <MasterPicker kind="party" label="موجر" value={form.partyId} caption={form.party}
-       onPick={choice=>setForm((f:any)=>({...f,partyId:choice?.id||'',party:choice?.title||''}))}/>
+     {renewing&&<div className="field">
+      <Combobox items={renewalChoices} itemToStringLabel={item=>item.name} isItemEqualToValue={(item,value)=>item.id===value.id}
+       value={renewalChoices.find((item:{id:string})=>item.id===form.propertyId)||null}
+       onValueChange={item=>selectRenewal(item?.id||'')}>
+       <ComboboxInput aria-label="ملک اجاره‌ای برای تمدید" placeholder="جست‌وجوی ملک اجاره‌ای" showClear/>
+       <ComboboxContent><ComboboxEmpty>ملکی با قرارداد قابل تمدید پیدا نشد.</ComboboxEmpty>
+        <ComboboxList>{(item:{id:string;name:string})=><ComboboxItem key={item.id} value={item}>{item.name}</ComboboxItem>}</ComboboxList>
+       </ComboboxContent>
+      </Combobox>
+     </div>}
+     {mode==='obligation_rent'&&(form.renewedFrom?<p>ملک اجاره‌ای · {form.location}</p>:
+      select('propertyId','ملک اجاره‌ای',Object.fromEntries(records.filter((r:any)=>properties.includes(r)||r.type==='treasury_property'&&r.id===form.propertyId).map((r:any)=>[r.id,r.data.caption||r.data.title||r.data.location]))))}
+     {rentEditor&&!renewalBlocked&&<>
+      {input('reference','شماره قرارداد (اختیاری)',false)}
+      {input('party','نام و نام خانوادگی موجر')}
       {input('destination','شماره حساب یا شبای موجر')}
       {input('destinationHolder','نام صاحب حساب (اختیاری)',false)}
      </>}
-     {['obligation_bill','obligation_rent'].includes(mode)&&<>
-      {input('amount',mode==='obligation_rent'?'اجاره ماهانه (ریال)':'مبلغ قبض (ریال)')}
-      {date('from',mode==='obligation_rent'?'تاریخ شروع قرارداد':'شروع دوره')}
-      {date('to',mode==='obligation_rent'?'تاریخ پایان قرارداد':'پایان دوره')}
+     {(mode==='obligation_bill'||rentEditor&&!renewalBlocked)&&<>
+      {input('amount',rentEditor?'اجاره ماهانه (ریال)':'مبلغ قبض (ریال)')}
+      {date('from',rentEditor?'تاریخ شروع قرارداد':'شروع دوره')}
+      {date('to',rentEditor?'تاریخ پایان قرارداد':'پایان دوره')}
       {mode==='obligation_bill'?<details><summary>سررسید و یادآوری</summary>{date('due','سررسید پرداخت',false)}{input('notice','چند روز پیش از سررسید',false)}</details>:<>
        {date('due','اولین سررسید')}{input('notice','یادآوری چند روز پیش از سررسید')}</>}
      </>}
-     {mode==='obligation_rent'&&<>
+     {rentEditor&&!renewalBlocked&&<>
       {input('deposit','ودیعه (ریال)',false)}
       {Number(form.deposit)>0&&<>{date('depositDue','موعد پرداخت ودیعه')}{date('refundDue','موعد استرداد ودیعه')}</>}
      </>}
@@ -300,9 +299,9 @@ export function TreasuryObligationsPanel({workspace,targetId,refresh,onOpenReque
        از روی مدرک بانک بررسی کردم که مبلغ قبلاً ثبت یا پرداخت نشده است.
       </label>}
      </>}
-     <label className="field">یادداشت ثبت<textarea required={!['obligation_bill','bill_record_payment'].includes(mode)} maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>
+     {!renewalBlocked&&<label className="field">یادداشت ثبت<textarea required={!['obligation_bill','bill_record_payment'].includes(mode)} maxLength={4000} value={form.notes||''} onChange={e=>change('notes',e.target.value)}/></label>}
      {error&&<p className="error" role="alert">{error}</p>}
-     <button className="btn primary" type="submit" disabled={working||rentNeedsProperty}>{working?'در حال ثبت…':forms[mode]}</button>
+     <button className="btn primary" type="submit" disabled={working||rentNeedsProperty||renewalBlocked}>{working?'در حال ثبت…':forms[mode]}</button>
     </form>
    </DialogContent>
   </Dialog>

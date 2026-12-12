@@ -12,6 +12,15 @@ export function premisesId(id:string){return id&&!id.startsWith('premises:')?'pr
 export function isSelectablePremises(record:any){
  return record.type==='treasury_property'&&record.data.registry===1&&record.data.kind!=='group'&&record.data.state==='active';
 }
+export function latestRentals(records:any[]){
+ const latest=new Map<string,any>();
+ for(const row of records){
+  if(row.type!=='treasury_rent'||!['active','terminated','closed'].includes(row.data.state))continue;
+  const {propertyId,to}=row.data,previous=latest.get(propertyId);
+  if(propertyId&&to&&(!previous||to>previous.data.to||to===previous.data.to&&row.id>previous.id))latest.set(propertyId,row);
+ }
+ return latest;
+}
 export function billSubscriptionTitle(kind:string,caption:string){
  return caption&&Object.hasOwn(utilityKinds,kind)?utilityKinds[kind as keyof typeof utilityKinds]+' '+caption:'';
 }
@@ -24,6 +33,15 @@ export type ObligationItem=ObligationLink&{title:string;amount:string;due:string
 function monthOffset(anchor:string,offset:number){
  const {year,month,day}=solarParts(anchor),index=month-1+offset,nextYear=year+Math.floor(index/12),nextMonth=index%12+1;
  return solarToIso(nextYear,nextMonth,Math.min(day,solarMonthDays(nextYear,nextMonth)));
+}
+export function rentRenewalDates(rental:{from:string;to:string;due:string;depositDue?:string;refundDue?:string}){
+ const dateValue=(day:string)=>Date.parse(day+'T12:00:00Z');
+ const offset=(base:string,previousBase:string,day:string)=>new Date(dateValue(base)+dateValue(day)-dateValue(previousBase)).toISOString().slice(0,10);
+ // Previous end dates are inclusive. Start on the day after the last covered day.
+ const from=new Date(dateValue(rental.to)+86400000).toISOString().slice(0,10),to=monthOffset(rental.to,12);
+ return {from,to,due:[offset(from,rental.from,rental.due),to].sort()[0],
+  depositDue:rental.depositDue?[offset(from,rental.from,rental.depositDue),to].sort()[0]:'',
+  refundDue:rental.refundDue?offset(to,rental.to,rental.refundDue):''};
 }
 
 export function obligationRequests(rows:any[],link:ObligationLink){

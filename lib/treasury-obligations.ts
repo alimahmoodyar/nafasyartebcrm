@@ -6,7 +6,7 @@ import {isIsoDay,latinDigits,localDay,solarParts} from './persian-date';
 import type {Session} from './permissions';
 import {storage} from './storage';
 import {trainingContext} from './training-context';
-import {billSubscriptionTitle,isSelectablePremises,obligationAccrualId,obligationCenters,obligationItems,obligationMovements,obligationProgress,premisesId,utilityKinds,type ObligationItem} from './treasury-obligations-contract';
+import {billSubscriptionTitle,isSelectablePremises,latestRentals,obligationAccrualId,obligationCenters,obligationItems,obligationMovements,obligationProgress,premisesId,utilityKinds,type ObligationItem} from './treasury-obligations-contract';
 
 const zero=BigInt(0);
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status);};
@@ -49,6 +49,7 @@ export async function obligationFormOptions(db:D1Database,kind:string,query:stri
 // Fetch only the selected financial masters into the operation snapshot.
 export async function obligationMasters(db:D1Database,b:any){
  if(!['obligation_subscription','obligation_rent'].includes(b.mode))return [];
+ if(b.mode==='obligation_rent'&&b.party!==undefined)return [];
  const ids=[b.partyId,b.contractId].filter((id):id is string=>typeof id==='string'&&id.length>0&&id.length<=200);
  if(!ids.length)return [];
  return (await db.prepare("SELECT * FROM flow_entities WHERE id IN ("+ids.map(()=>'?').join(',')+") AND type IN ('supplier','sales_agent','as_agent','party','business_contract')").bind(...ids).all())
@@ -108,7 +109,7 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
   b.mode==='obligation_bill'?'treasury_bill':'treasury_rent';
  const editsMaster=type==='treasury_subscription'||type==='treasury_property';
  if(old&&(old.type!==type||!editsMaster&&!draft))fail('فقط اطلاعات پایه و پیش‌نویس تعهد قابل ویرایش است.',409);
- const title=type==='treasury_bill'||type==='treasury_subscription'?blank(b.title):text(b.title);
+ const title=type==='treasury_property'?text(b.title):blank(b.title);
  const createdBy=old?.data.createdBy||u.userId;
  if(type==='treasury_property'){
   if(old?.data.registry===1)fail('شناسنامهٔ محل را در نقش اموال‌دار تغییر دهید.',403);
@@ -166,20 +167,42 @@ export async function obligationChange(ctx:{db:D1Database;u:Session;b:any;old:an
  const property=master(rows,b.propertyId,['treasury_property']);
  if(property.data.registry===1&&(!isSelectablePremises(property)||property.data.ownership!=='leased'))fail('محل اجاره‌ای فعال را از شناسنامهٔ واحدها انتخاب کنید.');
  remember(property);
- const contract=b.contractId?master(rows,b.contractId,['business_contract']):null;
- const party=master(rows,b.partyId,['supplier','sales_agent','as_agent','party']);
+ const renewedFrom=old?old.data.renewedFrom||'':blank(b.renewedFrom);
+ const previous=renewedFrom?master(rows,renewedFrom,['treasury_rent']):null;
+ if(previous){
+  if(previous.data.propertyId!==property.id||from<=previous.data.to)
+   fail('شروع تمدید باید بعد از پایان قرارداد قبلی همین ملک باشد.',409);
+  if(!old&&(previous.revision!==b.renewalRevision||latestRentals(rows).get(property.id)?.id!==previous.id))
+   fail('قرارداد قبلی تغییر کرده است. ملک را دوباره انتخاب کنید.',409);
+  if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.renewedFrom===previous.id&&!['cancelled','rejected'].includes(r.data.state)))
+   fail('برای قرارداد قبلی این ملک یک تمدید ثبت شده است.',409);
+  remember(previous);
+ }
+ const base=old?.data||previous?.data;
+ // Legacy API requests may still supply a master party and contract. The form records the landlord as entered.
+ const legacyParty=b.party===undefined?master(rows,b.partyId,['supplier','sales_agent','as_agent','party']):null;
+ const party=legacyParty?named(legacyParty):text(b.party);
+ const existingPartyId=legacyParty?.id||(base?.party&&identity(base.party)===identity(party)?base.partyId:'');
+ const partyId=existingPartyId||'rent-landlord:'+b.id;
+ const contract=b.party===undefined&&b.contractId?master(rows,b.contractId,['business_contract']):null;
+ const contractId=contract?.id||(b.party!==undefined&&old?.data.contractId)||'';
  const reference=contract?blank(contract.data.number):blank(b.reference);
  if(rows.some(r=>r.type===type&&r.id!==old?.id&&(contract&&r.data.contractId===contract.id||
-  reference&&r.data.partyId===party.id&&identity(r.data.reference||'')===identity(reference))))fail('این اجاره قبلاً ثبت شده است.',409);
+  !renewedFrom&&reference&&(r.data.partyId===partyId||r.data.propertyId===property.id&&identity(r.data.party||'')===identity(party))&&
+   identity(r.data.reference||'')===identity(reference))))fail('این اجاره قبلاً ثبت شده است.',409);
  if(rows.some(r=>r.type===type&&r.id!==old?.id&&r.data.propertyId===property.id&&
   !['cancelled','rejected'].includes(r.data.state)&&r.data.from<=to&&from<=r.data.to))
   fail('این ملک در بخشی از بازهٔ انتخابی قرارداد اجارهٔ دیگری دارد.',409);
- remember(party);
+ if(legacyParty)remember(legacyParty);
  if(contract)remember(contract);
  const depositDue=deposit!=='0'?day(b.depositDue):'',refundDue=deposit!=='0'?day(b.refundDue):'';
  if(deposit!=='0'&&(depositDue>to||refundDue<to))fail('تاریخ پرداخت و استرداد ودیعه را بررسی کنید.');
- return {type,d:{...common,contractId:contract?.id||'',reference,party:named(party),partyId:party.id,center:property.data.center,propertyId:property.id,
-  location:property.data.location||property.data.title,destination:text(b.destination),destinationHolder:blank(b.destinationHolder),deposit,depositDue,refundDue}};
+ if(!existingPartyId)extra.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'party',?,1,?,?)")
+  .bind(partyId,JSON.stringify({name:party,active:true}),now,now));
+ const propertyName=property.data.caption||property.data.title||property.data.location;
+ return {type,d:{...common,title:propertyName,contractId,reference,party,partyId,center:property.data.center,propertyId:property.id,
+  location:property.data.location||propertyName,destination:text(b.destination),destinationHolder:blank(b.destinationHolder),deposit,depositDue,refundDue,
+  rentNote:notes,...(renewedFrom?{renewedFrom}:{})}};
 }
 
 function eventFields(source:any,item:ObligationItem){

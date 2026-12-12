@@ -65,9 +65,17 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
   return (await response.json()).cursor;
  });
  const bobBefore=await watch(b,'alice'),aliceBefore=await watch(a,'bob');
+ const mailboxWatch=(user,cursor=-1,mailbox=user.userId)=>run(user,()=>live.GET(request('/api/inbox/live?channel=direct&scope=mailbox&mailbox='+mailbox+'&cursor='+cursor)));
+ const mailboxBefore=(await (await mailboxWatch(b)).json()).cursor;
+ const mailboxDelivery=mailboxWatch(b,mailboxBefore);
  const delivery=watch(b,'alice',bobBefore);
  r=await post(a,{mode:'create',title:'Question',body:'Hello',recipientType:'person',recipientId:'bob',kind:'message',priority:'normal'});const message=r.data.threadId;
  assert.equal(await delivery,bobBefore+1);
+ const liveMailbox=await (await mailboxDelivery).json();
+ assert.equal(liveMailbox.scope,'mailbox');
+ assert.equal(liveMailbox.cursor,mailboxBefore+1);
+ assert.equal((await mailboxWatch(c,-1,'bob')).status,409);
+ assert.equal((await (await mailboxWatch(c)).json()).cursor,0);
  assert.equal(await watch(c,'alice'),0);
  assert.equal(await watch(a,'bob'),aliceBefore);
  const receipt=watch(a,'bob',aliceBefore);
@@ -172,6 +180,10 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const initialBob=await unread(bobWithRoles),initialAlice=await unread(a);
  const trial=await directPost(a,'personal',sharedMessage);
  const trialId=(await trial.json()).threadId;
+ const staleReply=await directPost(a,'personal',{mode:'reply',threadId:trialId,revision:0,body:'Must not be recorded'});
+ assert.equal(staleReply.status,409);
+ assert.deepEqual(await staleReply.json(),{error:'گفت‌وگو تغییر کرده است؛ ارسال دوباره را امتحان کنید.',code:'inbox_revision',revision:1});
+ assert.equal((await get(a,trialId,'&channel=direct')).data.messages.length,1);
  const modify=(actor,mode,revision)=>directPost(actor,'personal',{mode,threadId:trialId,messageId:'inbox-msg:'+trialId,messageRevision:revision,body:'corrected'});
  assert.equal((await modify(b,'edit_message',1)).status,403);
  assert.equal((await modify(a,'edit_message',1)).status,200);
@@ -405,6 +417,10 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal((await directPost(a,'personal',{mode:'delete_message',threadId:trialId,messageId:'inbox-upload:'+fid,messageRevision:1})).status,200);
  assert.equal((await run(b,()=>files.GET(request('/api/inbox/files?channel=direct&thread='+trialId+'&id='+fid)))).status,404);
  assert.ok(!(await archive(b,'alice')).files.some(f=>f.id===fid));
+ const retryPayload={...sharedMessage,id:crypto.randomUUID(),body:'Send once despite an overlapping retry',expectedMailbox:a.userId};
+ const repeated=await Promise.all([directPost(a,'personal',retryPayload),directPost(a,'personal',retryPayload)]);
+ assert.deepEqual(repeated.map(response=>response.status),[200,200]);
+ assert.equal((await get(a,retryPayload.id,'&channel=direct')).data.messages.length,1);
  sql.exec("UPDATE reset_control SET phase='maintenance'");
  const frozenId=crypto.randomUUID();
  try{
