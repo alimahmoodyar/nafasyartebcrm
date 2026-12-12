@@ -1,6 +1,6 @@
 'use client';
 
-import {Fragment,useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {Search} from 'lucide-react';
 import {formatActivationTime,type PhoneActivationHistoryGroup,type PhoneActivationHistoryRow} from '@/lib/phone-activation-contract';
 import {ActivationResend} from './activation-resend';
@@ -20,13 +20,23 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
  const [groups,setGroups]=useState<PhoneActivationHistoryGroup[]>([]),[selected,setSelected]=useState('');
  const [attempts,setAttempts]=useState<PhoneActivationHistoryRow[]>([]),[attemptPage,setAttemptPage]=useState(1);
  const [attemptMore,setAttemptMore]=useState(false),[attemptError,setAttemptError]=useState(''),[attemptBusy,setAttemptBusy]=useState(false);
- const [dossierId,setDossierId]=useState('');
+ const [historic,setHistoric]=useState<PhoneActivationHistoryRow|null>(null);
+ const [retry,setRetry]=useState(0);
+ const top=useRef<HTMLButtonElement>(null);
+ const origin=useRef('');
+ const resultButtons=useRef(new Map<string,HTMLButtonElement>());
  const [agencies,setAgencies]=useState<Agency[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const requestId=useRef(0);
- const dossier=attempts.find(row=>row.id===dossierId);
+ const group=groups.find(row=>row.key===selected);
+ const dossier=historic||group?.latest;
+ useEffect(()=>{
+  if(selected)top.current?.focus();
+  else if(origin.current){resultButtons.current.get(origin.current)?.focus();origin.current='';}
+ },[selected,historic]);
  const request=useCallback(async<T,>(params:URLSearchParams,signal?:AbortSignal)=>{
   const response=await fetch('/api/phone-activation?'+params,{cache:'no-store',headers:{'x-assistant-account':accountId},signal});
-  const data=await response.json() as T&{error?:string;accountId:string};
+  const data=await response.json().catch(()=>null) as (T&{error?:string;accountId:string})|null;
+  if(!data)throw Error('پاسخ معتبر دریافت نشد. دوباره تلاش کنید.');
   if(!response.ok||data.accountId!==accountId)throw Error(data.error||'دریافت سوابق انجام نشد.');
   return data;
  },[accountId]);
@@ -37,14 +47,12 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
    const data=await request<{groups:PhoneActivationHistoryGroup[];more:boolean}>(new URLSearchParams({view:'history',grouped:'1',page:String(next),...filters}),signal);
    if(current!==requestId.current||signal?.aborted)return;
    setActive(filters);setPage(next);setGroups(data.groups);setMore(data.more);
-   const exact=filters.q.trim().replace(/[۰-۹٠-٩]/g,char=>String(char.charCodeAt(0)-(char>='۰'?1776:1632)));
-   if(exact)setSelected(data.groups.find(group=>group.key===exact.toUpperCase())?.key||'');
   }catch(error){
    if(current===requestId.current&&!signal?.aborted){setGroups([]);setMore(false);setError((error as Error).message);}
   }finally{if(current===requestId.current&&!signal?.aborted)setBusy(false);}
  },[request]);
  useEffect(()=>{
-  setAttempts([]);setDossierId('');setAttemptError('');setAttemptMore(false);
+  setAttempts([]);setAttemptError('');setAttemptMore(false);
   if(!selected)return;
   const controller=new AbortController();
   setAttemptBusy(true);
@@ -53,7 +61,7 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
    .catch(error=>{if(!controller.signal.aborted)setAttemptError(error.message);})
    .finally(()=>{if(!controller.signal.aborted)setAttemptBusy(false);});
   return()=>controller.abort();
- },[active,attemptPage,request,selected]);
+ },[active,attemptPage,request,selected,retry]);
  const [directoryError,setDirectoryError]=useState(false);
  useEffect(()=>{
   const controller=new AbortController();
@@ -68,6 +76,33 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
   event.preventDefault();
   void load(advanced?draft:{...active,q:draft.q},1);
  }
+
+ if(group&&dossier)return <section className="panel inside" dir="rtl" aria-label="شناسنامهٔ دستگاه">
+  <div className="tools">
+   <button ref={top} type="button" className="btn" onClick={()=>{setSelected('');setHistoric(null)}}>بازگشت به نتایج جست‌وجو</button>
+   {historic&&<button type="button" className="btn" onClick={()=>setHistoric(null)}>بازگشت به شناسنامهٔ دستگاه</button>}
+  </div>
+  {historic&&<p role="status">{types[historic.kind]} · {formatActivationTime(historic.at,historic.kind==='legacy')}</p>}
+  {historic&&<p>ارسال مجدد برای شمارهٔ ثبت‌شدهٔ فعلی دستگاه انجام می‌شود.</p>}
+  {group.latest.serial&&<ActivationResend key={group.key} serial={group.latest.serial} accountId={accountId}/>}
+  <ActivationDossier key={dossier.id} record={dossier}/>
+  <h3>نوبت‌های صدور کد</h3>
+    {attemptBusy&&<p role="status">در حال دریافت نوبت‌های صدور…</p>}
+    {attemptError&&<p role="alert">{attemptError} <button type="button" className="btn" onClick={()=>setRetry(n=>n+1)}>تلاش دوباره</button></p>}
+    {!attemptBusy&&!attemptError&&!attempts.length&&<p>نوبتی برای نمایش پیدا نشد.</p>}
+    {!!attempts.length&&<div className="as-table"><table aria-label="نوبت‌های صدور کد">
+     <thead><tr><th>تاریخ</th><th>رویداد</th><th>مسیر ثبت</th><th>وضعیت پیامک کد</th><th>پرونده</th></tr></thead>
+     <tbody>{attempts.map(row=><tr key={row.id}>
+      <td>{formatActivationTime(row.at,row.kind==='legacy')}</td><td>{types[row.kind]}</td><td>{channelLabel(row)}</td>
+      <td>{row.smsStatus?smsLabels[row.smsStatus]:'وضعیت ثبت نشده'}</td>
+      <td><button className="btn" type="button" aria-pressed={row.id===dossier.id} onClick={()=>setHistoric(row.id===group.latest.id?null:row)}>{row.id===dossier.id?'در حال نمایش':'مشاهدهٔ این نوبت'}</button></td>
+     </tr>)}</tbody>
+    </table></div>}
+    {(attemptMore||attemptPage>1)&&<div className="tools">
+     <button className="btn" type="button" disabled={attemptBusy||attemptPage===1} onClick={()=>setAttemptPage(page=>page-1)}>نوبت‌های قبلی</button>
+     <button className="btn" type="button" disabled={attemptBusy||!attemptMore} onClick={()=>setAttemptPage(page=>page+1)}>نوبت‌های بعدی</button>
+    </div>}
+ </section>;
 
  return <section dir="rtl" className="panel inside" aria-label="سوابق فعال‌سازی">
   <h2>سوابق فعال‌سازی</h2>
@@ -94,34 +129,17 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
   {!busy&&!error&&!groups.length&&<p role="status">سابقه‌ای با این جست‌وجو پیدا نشد.</p>}
   {!!groups.length&&<div className="as-table"><table>
    <thead><tr><th>سریال دستگاه</th><th>مشتری</th><th>آخرین رویداد</th><th>تعداد و مسیر ثبت</th></tr></thead>
-   <tbody>{groups.map(({key,latest,count:total,siteCount,staffCount,legacyCount})=><Fragment key={key}><tr>
-    <td><button className="btn" type="button" aria-expanded={key===selected} onClick={()=>{setAttemptPage(1);setSelected(key===selected?'':key);}}><bdi>{latest.serial||'مشاهدهٔ سابقه'}</bdi></button></td>
+   <tbody>{groups.map(({key,latest,count:total,siteCount,staffCount,legacyCount})=><tr key={key}>
+    <td><button className="btn" type="button" disabled={busy} ref={button=>{if(button)resultButtons.current.set(key,button);else resultButtons.current.delete(key)}} onClick={()=>{
+     origin.current=key;setHistoric(null);setAttemptPage(1);setSelected(key);
+    }}><bdi>{latest.serial||'مشاهدهٔ سابقه'}</bdi></button></td>
     <td>{latest.customer.name||'—'}</td><td>{formatActivationTime(latest.at,latest.kind==='legacy')}</td>
     <td>{count(total)} نوبت{siteCount>0&&' · '+count(siteCount)+' سایت'}{staffCount>0&&' · '+count(staffCount)+' کارشناس'}{legacyCount>0&&' · '+count(legacyCount)+' سامانهٔ قبلی'}</td>
-   </tr>{key===selected&&<tr><td colSpan={4}>
-    {latest.serial&&<ActivationResend key={key} serial={latest.serial} accountId={accountId}/>}
-    {attemptBusy&&<p role="status">در حال دریافت نوبت‌های صدور…</p>}
-    {attemptError&&<p role="alert">{attemptError}</p>}
-    {!!attempts.length&&<table aria-label="نوبت‌های صدور کد">
-     <thead><tr><th>تاریخ</th><th>رویداد</th><th>مسیر ثبت</th><th>وضعیت پیامک کد</th><th>پرونده</th></tr></thead>
-     <tbody>{attempts.map(row=><tr key={row.id}>
-      <td>{formatActivationTime(row.at,row.kind==='legacy')}</td><td>{types[row.kind]}</td><td>{channelLabel(row)}</td>
-      <td>{row.smsStatus?smsLabels[row.smsStatus]:'وضعیت ثبت نشده'}</td>
-      <td><button className="btn" type="button" aria-pressed={row.id===dossierId} onClick={()=>setDossierId(row.id)}>مشاهده</button></td>
-     </tr>)}</tbody>
-    </table>}
-    {(attemptMore||attemptPage>1)&&<div className="tools">
-     <button className="btn" type="button" disabled={attemptBusy||attemptPage===1} onClick={()=>setAttemptPage(page=>page-1)}>نوبت‌های قبلی</button>
-     <button className="btn" type="button" disabled={attemptBusy||!attemptMore} onClick={()=>setAttemptPage(page=>page+1)}>نوبت‌های بعدی</button>
-    </div>}
-   </td></tr>}</Fragment>)}</tbody>
+   </tr>)}</tbody>
   </table></div>}
   {(more||page>1)&&<div className="tools">
    <button className="btn" type="button" disabled={busy||page===1} onClick={()=>void load(active,page-1)}>صفحهٔ قبل</button>
    <button className="btn" type="button" disabled={busy||!more} onClick={()=>void load(active,page+1)}>صفحهٔ بعد</button>
   </div>}
-  {dossier&&<section className="panel inside" aria-label="شناسنامهٔ دستگاه">
-   <ActivationDossier key={dossier.id} record={dossier}/>
-  </section>}
  </section>;
 }
