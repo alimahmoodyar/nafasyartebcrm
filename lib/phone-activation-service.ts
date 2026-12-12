@@ -1,3 +1,4 @@
+import {activationDiagnosticResponse,type ActivationDiagnostics} from './activation-diagnostics';
 import {AccessError,accessResponse,checkOrigin,realSession,requireAccess} from '@/lib/authorization';
 import {generateActivationCode,normalizeActivationInput} from '@/lib/activation-code';
 import {sendGroupWarrantySms,smsChallengeProof} from './group-warranty-sms';
@@ -167,8 +168,10 @@ async function groupSaleStatus(db:D1Database,found:Awaited<ReturnType<typeof loo
 }
 
 export async function GET(request:Request){
+ const diagnostic:ActivationDiagnostics={channel:'staff',stage:'authorization',saved:false,readOnly:true};
  try{
   const {user,db}=await actor(request),q=new URL(request.url).searchParams;
+  diagnostic.stage=q.get('view')?.startsWith('report')?'report':'lookup';
   if(q.get('view')==='report-day'){
    const day=q.get('day')||'',source=q.get('source')||'all',page=Number(q.get('page')||1),today=dayAt();
    if(!isIsoDay(day)||day>today||!['all','site','staff'].includes(source)||!Number.isSafeInteger(page)||page<1||page>10000)
@@ -199,19 +202,20 @@ export async function GET(request:Request){
   const device=purpose==='board'?{...result,customer:{},legacy:boardLegacy}
    :purpose==='legacy-correction'?{...result,customer:correctionCustomer}:result;
   return json({accountId:user.userId,device,snapshot,today:dayAt(),linkedProductId:productId});
- }catch(error){return accessResponse(error)||jsonError(new URL(request.url).searchParams.get('view')==='report'?'دریافت گزارش فعال‌سازی انجام نشد.':'خواندن شناسنامهٔ دستگاه انجام نشد.',503);}
+ }catch(error){return accessResponse(error)||activationDiagnosticResponse(error,diagnostic);}
 }
 
-const jsonError=(error:string,status:number)=>Response.json({error},{status,headers:{'Cache-Control':'no-store'}});
-
 export async function POST(request:Request){
+ const diagnostic:ActivationDiagnostics={channel:'staff',stage:'authorization',saved:false};
  try{
   checkOrigin(request);
   const {user,db,member}=await actor(request);
+  diagnostic.stage='request';
   let body:Record<string,unknown>;
   try{body=JSON.parse(new TextDecoder().decode(await boundedBody(request,6000)));}catch{return failure('درخواست معتبر نیست.');}
   if(body?.mode==='group-sms'){
    if(body.confirmed!==true||Object.keys(body).some(key=>key!=='mode'&&key!=='confirmed'&&key!=='devices'))failure('درخواست پیامک گروهی معتبر نیست.');
+   diagnostic.stage='sms';
    return json({accountId:user.userId,...await sendGroupWarrantySms(db,user.userId,body.devices)});
   }
   if(!body!||Array.isArray(body!)||typeof body!=='object'||Object.keys(body!).some(key=>!['id','serial','snapshot','purpose','deviceCode','customer','productId','reference','confirmed','warrantyStartDay','sendSms','group'].includes(key)))failure('درخواست معتبر نیست.');
@@ -232,6 +236,7 @@ export async function POST(request:Request){
   if(suppliedDay&&(!chosenDay||chosenDay<='1900-01-01'||chosenDay>dayAt()))failure('تاریخ معتبر شروع گارانتی را انتخاب کنید. تاریخ نباید در آینده باشد.');
   const requestData=[serial,purpose,deviceCode,productId,customer,reference,...(sendSms===true?['send-warranty-sms']:[]),...(activationGroup?[activationGroup]:[])];
   const requestKey=await digest(JSON.stringify(suppliedDay?[...requestData,chosenDay]:requestData));
+  diagnostic.stage='history';
   const previous=await db.prepare("SELECT actor,payload FROM inventory_operations WHERE id=? AND kind='phone_activation'").bind(id).first<{actor:string;payload:string}>();
   const reply=(payload:{requestKey:string;actorName:string;at:string;activatedDay:string;first:boolean;corrected?:boolean;sms?:PhoneActivationSms})=>{
    if(payload.requestKey!==requestKey)failure('شناسهٔ درخواست قبلاً استفاده شده است.',409);
@@ -242,6 +247,7 @@ export async function POST(request:Request){
    if(previous.actor!==user.userId)failure('این درخواست به حساب دیگری تعلق دارد.',409);
    return reply(JSON.parse(previous.payload));
   }
+  diagnostic.stage='lookup';
   const found=await lookup(serial),known=found.result;
   if(snapshot!==found.snapshot)failure('شناسنامه تغییر کرده است. سریال را دوباره بررسی کنید.',409);
   if(activationGroup&&!found.device)failure('برای ثبت گروهی باید سریال در شناسنامهٔ دستگاه موجود باشد.',409);
@@ -299,11 +305,13 @@ export async function POST(request:Request){
    const person=groupCustomer||customerInput(customer,corrected?found.correctionCustomer:known.customer);
    if(first&&!activationGroup){
     ordinaryCustomer=person;
+    diagnostic.stage='identity';
     await assertActivationIdentity(db,serial,person);
     const identity=activationIdentityGuard(serial,person);
     guard(identity.condition,...identity.args);
    }
    if(sms)smsMobile=person.mobile;
+   diagnostic.stage='product';
    let selection:PhoneActivationProduct|null=null,months=known.months;
    if(months===null){
     const selectedId=found.productId||text(productId,200);
@@ -324,7 +332,8 @@ export async function POST(request:Request){
    if(first&&found.device)ops.push(db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),user.userId,'warranty:'+found.device.id,WARRANTY_CODE_ISSUED,JSON.stringify({operationId:id}),at));
   }
   ops.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'phone_activation_event',?,1,?,?)").bind(found.historyPrefix+id,JSON.stringify(event),at,at));
-  try{await db.batch(ops);}catch(error){
+  diagnostic.stage='save';
+  try{await db.batch(ops);diagnostic.saved=true;}catch(error){
    const retry=await db.prepare("SELECT actor,payload FROM inventory_operations WHERE id=? AND kind='phone_activation'").bind(id).first<{actor:string;payload:string}>();
    if(retry?.actor===user.userId)return reply(JSON.parse(retry.payload));
    if(ordinaryCustomer)await assertActivationIdentity(db,serial,ordinaryCustomer);
@@ -344,5 +353,5 @@ export async function POST(request:Request){
     .bind(JSON.stringify(details),id,user.userId).run();}catch{}
   }
   return reply(details);
- }catch(error){return accessResponse(error)||jsonError('ثبت کد انجام نشد. شناسنامه را دوباره بررسی کنید.',409);}
+ }catch(error){return accessResponse(error)||activationDiagnosticResponse(error,diagnostic);}
 }

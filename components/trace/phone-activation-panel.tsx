@@ -16,7 +16,7 @@ const serialKey=(value:string)=>latinDigits(value).trim().toUpperCase();
 const validSerial=(value:string)=>/^[A-Z0-9][A-Z0-9._/-]{0,159}$/.test(value);
 
 class ActivationRequestError extends Error{
- constructor(message:string,readonly status:number){super(message);}
+ constructor(message:string,readonly status:number,readonly recheck:boolean){super(message);}
 }
 
 async function request<T>(accountId:string,query:string,options:RequestInit={}):Promise<T>{
@@ -24,8 +24,11 @@ async function request<T>(accountId:string,query:string,options:RequestInit={}):
   cache:'no-store',...options,
   headers:{'x-assistant-account':accountId,...(options.body?{'Content-Type':'application/json'}:{})},
  });
- const data=await response.json().catch(()=>null) as (T&{accountId:string;error?:string})|null;
- if(!response.ok)throw new ActivationRequestError(data?.error||'درخواست انجام نشد. دوباره تلاش کنید.',response.status);
+ const data=await response.json().catch(()=>null) as (T&{accountId:string;error?:string;diagnostic?:string;recheck?:boolean})|null;
+ if(!response.ok){
+  const summary=data?.error||'پاسخ معتبر از سرور دریافت نشد. وضعیت HTTP '+response.status+'.';
+  throw new ActivationRequestError(data?.diagnostic?summary+'\n'+data.diagnostic:summary,response.status,data?.recheck??response.status===409);
+ }
  if(!data||data.accountId!==accountId)throw new Error('حساب یا پاسخ سامانه تغییر کرده است. دوباره تلاش کنید.');
  return data;
 }
@@ -70,7 +73,7 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
  const [customer,setCustomer]=useState<Partial<PhoneActivationCustomer>>({});
  const [products,setProducts]=useState<PhoneActivationProduct[]|null>(null),[productId,setProductId]=useState(''),[query,setQuery]=useState('');
  const [lookupError,setLookupError]=useState(''),[catalogError,setCatalogError]=useState('');
- const [error,setError]=useState(''),[busy,setBusy]=useState(false),[stale,setStale]=useState(false);
+ const [error,setError]=useState(''),[copiedError,setCopiedError]=useState(''),[busy,setBusy]=useState(false),[stale,setStale]=useState(false);
  const [result,setResult]=useState<PhoneActivationResult|null>(null),[copied,setCopied]=useState(false);
  const [sendSms,setSendSms]=useState(false);
  const [lookupRevision,setLookupRevision]=useState(0);
@@ -129,7 +132,7 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
  },[accountId,chooseProduct,query]);
 
  function resetResult(){
-  setError('');setResult(null);setCopied(false);
+  setError('');setCopiedError('');setResult(null);setCopied(false);
  }
 
  function resetLookup(){
@@ -159,7 +162,7 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
    pending.current=null;
    setResult(issued);
   }catch(cause){
-   if(cause instanceof ActivationRequestError&&cause.status===409)setStale(true);
+   if(cause instanceof ActivationRequestError&&cause.recheck)setStale(true);
    setError((cause as Error).message);
   }finally{
    lock.current=false;setBusy(false);
@@ -261,7 +264,14 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
      {correction&&warrantyStartDay&&!validStart&&<small role="alert">تاریخ شروع گارانتی باید معتبر و تا امروز باشد.</small>}
     </fieldset>}
 
-    {(error||lookupError)&&<p role="alert" className="notice error">{error||lookupError}</p>}
+    {(error||lookupError)&&<div className="notice error">
+     <p role="alert" style={{whiteSpace:'pre-line',overflowWrap:'anywhere'}}>{error||lookupError}</p>
+     <button type="button" className="btn" onClick={async()=>{
+      try{await navigator.clipboard.writeText(error||lookupError);setCopiedError('گزارش کپی شد.');}
+      catch{setCopiedError('متن گزارش را انتخاب و دستی کپی کنید.');}
+     }}>کپی گزارش خطا</button>
+     <small role="status">{copiedError}</small>
+    </div>}
     <div className="phone-activation-actions">
      {!result&&<button type="submit" className="btn primary" disabled={busy||!canSubmit||!!codeError}>
       <KeyRound size={18} aria-hidden="true"/> تولید کد پنج‌رقمی

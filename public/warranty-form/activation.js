@@ -3,7 +3,25 @@
  const form=document.querySelector('form'),submit=form.querySelector('button[type=submit]');
  const status=document.querySelector('#readiness'),check=document.querySelector('#check');
  const result=document.querySelector('#result'),receipt=document.querySelector('#receipt'),retry=document.querySelector('#retry'),error=document.querySelector('#error');
- let ready=false,busy=false,submitted=null,deliveryTimer,deliveryChecks=0;
+ const errorText=document.querySelector('#error-text'),copyError=document.querySelector('#copy-error'),copyStatus=document.querySelector('#error-copy-status');
+ let ready=false,busy=false,submitted=null,deliveryTimer,deliveryChecks=0,lastDeliveryError='';
+ function showError(message){
+  errorText.textContent=message;
+  copyStatus.textContent='';
+  error.hidden=false;
+ }
+ copyError.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(errorText.textContent);copyStatus.textContent='گزارش کپی شد.';}
+  catch{copyStatus.textContent='متن گزارش را انتخاب و دستی کپی کنید.';}
+ });
+ async function readResult(response){
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data){
+   const message=data?.error||'پاسخ معتبر از سرور دریافت نشد. وضعیت HTTP '+response.status+'.';
+   throw Error(data?.diagnostic?message+'\n'+data.diagnostic:message);
+  }
+  return data;
+ }
  async function checkReadiness(){
   ready=false;submit.disabled=true;check.hidden=true;status.hidden=false;
   status.querySelector('p').textContent='در حال بررسی امکان ارسال کد…';
@@ -46,28 +64,29 @@
    retry.hidden=false;
    retry.textContent='بررسی دوبارهٔ وضعیت پیامک';
    const notice=document.createElement('p');notice.textContent='ارتباط برای دریافت نتیجه کامل نشد. وضعیت پیامک را دوباره بررسی کنید.';receipt.append(notice);
+   if(lastDeliveryError)showError(lastDeliveryError);
    return;
   }
   deliveryTimer=setTimeout(async()=>{
    try{
     const response=await fetch('/api/public-warranty',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(10000),body:JSON.stringify({mode:'status',details:submitted})});
-    if(!response.ok)throw Error('وضعیت پیامک در دسترس نیست.');
-    showReceipt(await response.json());
-   }catch{scheduleDeliveryCheck();}
+    const data=await readResult(response);
+    lastDeliveryError='';error.hidden=true;
+    showReceipt(data);
+   }catch(cause){lastDeliveryError=cause.message;scheduleDeliveryCheck();}
   },5200);
  }
  async function send(details){
   if(busy||!ready||!details)return;
-  clearTimeout(deliveryTimer);deliveryChecks=0;
+  clearTimeout(deliveryTimer);deliveryChecks=0;lastDeliveryError='';
   busy=true;error.hidden=true;submit.disabled=true;retry.disabled=true;
   submit.textContent='در انتظار پاسخ پنل پیامک…';retry.textContent='در حال بررسی…';
   for(const field of form.querySelectorAll('fieldset'))field.disabled=true;
   try{
    const response=await fetch('/api/public-warranty',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'request',details})});
-   const data=await response.json();
-   if(!response.ok)throw Error(data.error||'درخواست انجام نشد.');
+   const data=await readResult(response);
    submitted=details;showReceipt(data);
-  }catch(e){error.textContent=e.message||'ارتباط برقرار نشد. دوباره تلاش کنید.';error.hidden=false}
+  }catch(e){showError(e.message||'ارتباط برقرار نشد. دوباره تلاش کنید.')}
   finally{busy=false;submit.disabled=!ready;retry.disabled=false;submit.textContent='ثبت درخواست و ارسال کد پنج‌رقمی';retry.textContent='تلاش دوباره برای پیامک';for(const field of form.querySelectorAll('fieldset'))field.disabled=false}
  }
  form.addEventListener('submit',event=>{event.preventDefault();void send(Object.fromEntries(new FormData(form)))});

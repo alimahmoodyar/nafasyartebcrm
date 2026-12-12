@@ -102,6 +102,19 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  }
  assert.equal(sql.prepare('SELECT 1 FROM service_activations WHERE serial=?').get(serial),undefined);
  const firstBody=draft(firstLookup,'activate',{productId:'phone-oxygen',customer});
+ const normalBatch=db.batch;
+ db.batch=async()=>{throw Error('D1_ERROR: no such column: PRIVATE_COLUMN_SENTINEL');};
+ try{
+  const blocked=await writePhone(actors[0],firstBody);
+  assert.equal(blocked.status,503);
+  assert.equal(blocked.data.errorCode,'SCHEMA');
+  assert.match(blocked.data.diagnostic,/ثبت اطلاعات در پایگاه داده/);
+  assert.match(blocked.data.diagnostic,/نتیجه نهایی ثبت تأیید نشد/);
+  assert.match(blocked.data.diagnostic,/ACT-[A-F0-9-]+/);
+  assert.doesNotMatch(JSON.stringify(blocked),/PRIVATE_COLUMN_SENTINEL/);
+  assert.ok(!blocked.data.diagnostic.includes(customer.nationalId));
+  assert.equal(sql.prepare('SELECT 1 FROM service_activations WHERE serial=?').get(serial),undefined);
+ }finally{db.batch=normalBatch;}
  const first=await writePhone(actors[0],firstBody);
  assert.equal(first.status,200,JSON.stringify(first));
  assert.equal(first.data.activationCode,'08314');
@@ -315,6 +328,20 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  const seedPublic=sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)");
  seedPublic.run('device:PUBLIC-DEVICE-1',JSON.stringify({code:details.serial,product:'phone-oxygen'}),now);
  assert.equal((await publicRequest({mode:'request',details:{...details,mobile:'09120000000'}})).status,403);
+ const publicDiagnostic={...details,...testBuyer(42),serial:'WARRANTY-DIAGNOSTIC'};
+ env.PUBLIC_WARRANTY_TEST_MOBILE=publicDiagnostic.mobile;
+ db.batch=async()=>{throw Error('SQLITE_BUSY: password PRIVATE_SENTINEL');};
+ try{
+  const blocked=await publicRequest({mode:'request',details:publicDiagnostic});
+  assert.equal(blocked.status,503);
+  const diagnostic=await blocked.json();
+  assert.equal(diagnostic.errorCode,'UNAVAILABLE');
+  assert.match(diagnostic.diagnostic,/فرم سایت[\s\S]*ثبت اطلاعات در پایگاه داده/);
+  assert.ok(diagnostic.diagnostic.includes(diagnostic.reference));
+  assert.doesNotMatch(JSON.stringify(diagnostic),/PRIVATE_SENTINEL/);
+  assert.ok(!diagnostic.diagnostic.includes(publicDiagnostic.mobile));
+  assert.equal(sentSms.length,0);
+ }finally{db.batch=normalBatch;env.PUBLIC_WARRANTY_TEST_MOBILE=details.mobile;}
  const publicCode=algorithm.generateActivationCode(details.deviceCode);
  const publicWarrantyRow=()=>sql.prepare('SELECT day,created FROM service_activations WHERE serial=?').get(details.serial);
  let releaseSms,startedSms;

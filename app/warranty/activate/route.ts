@@ -1,3 +1,5 @@
+import {releaseNumber} from '@/lib/release-number';
+
 const deviceFields=[
  ['serial','سریال بدنه',160,'text',true,'روی برچسب بدنهٔ دستگاه'],
  ['deviceCode','کد ۱۰رقمی نمایشگر',10,'numeric',true,'کدی که نمایشگر دستگاه نشان می‌دهد'],
@@ -17,7 +19,7 @@ function inputs(fields:typeof deviceFields|typeof buyerFields){
 }
 const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>فعال‌سازی گارانتی | نفس‌یار طب</title>
 <style>:root{--border:#dce4ef;--card:white;--card-foreground:#203047;--muted-foreground:#526579;--input:#c2cede;--background:white;--foreground:#203047;--primary:#167747;--primary-foreground:white;--destructive:#ae2634}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#f4f6fb;color:var(--foreground);font:16px/1.65 system-ui,sans-serif}</style>
-<link rel="stylesheet" href="/warranty-form/form.css"><script defer src="/warranty-form/activation.js"></script></head><body>
+<link rel="stylesheet" href="/warranty-form/form.css"><script defer src="/warranty-form/activation.js?v=${releaseNumber}"></script></head><body>
 <main class="public-warranty-page public-warranty-activation"><section class="public-warranty-card" aria-labelledby="public-warranty-title">
 <header><img src="/warranty-form/logo.png" alt="نفس‌یار طب" width="142" height="48"><span>خدمات پس از فروش</span></header>
 <div class="public-warranty-body"><h1 id="public-warranty-title">فعال‌سازی گارانتی دستگاه</h1>
@@ -27,7 +29,8 @@ const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"
 <fieldset><legend>اطلاعات بیمار یا خریدار</legend><div class="public-warranty-fields">${inputs(buyerFields)}<label class="public-warranty-wide">آدرس <small>اختیاری</small><textarea name="address" rows="2" maxlength="400"></textarea></label></div></fieldset>
 <div class="public-warranty-actions"><button type="submit" disabled>ثبت درخواست و ارسال کد پنج‌رقمی</button></div></form>
 <div class="public-warranty-result" id="result" hidden><div id="receipt" role="status"></div><div class="public-warranty-actions"><button id="retry" type="button">تلاش دوباره برای پیامک</button></div></div>
-<p role="alert" class="public-warranty-error" id="error" hidden></p><noscript>برای ارسال درخواست، جاوااسکریپت مرورگر را فعال کنید.</noscript>
+<div class="public-warranty-error" id="error" hidden><p id="error-text" role="alert" style="white-space:pre-line;overflow-wrap:anywhere"></p>
+<div class="public-warranty-actions"><button type="button" id="copy-error">کپی گزارش خطا</button><small id="error-copy-status" role="status"></small></div></div><noscript>برای ارسال درخواست، جاوااسکریپت مرورگر را فعال کنید.</noscript>
 </div></section></main></body></html>`;
 export function GET(){
  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, s-maxage=300','X-Content-Type-Options':'nosniff'}});

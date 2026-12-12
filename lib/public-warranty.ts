@@ -1,3 +1,4 @@
+import type {ActivationDiagnostics} from './activation-diagnostics';
 import {rate} from './sms-rate';
 import {activationIdentityGuard,assertActivationIdentity} from './activation-customer-identity';
 import {env} from 'cloudflare:workers';
@@ -137,11 +138,14 @@ async function sendIssuance(id:string,issuance:Issuance,mobile:string,code:strin
  return result(issuance,mobile,code);
 }
 
-export async function requestPublicWarranty(raw:unknown,client:string,statusOnly=false){
+export async function requestPublicWarranty(raw:unknown,client:string,statusOnly=false,diagnostic:ActivationDiagnostics={channel:'site',stage:'settings',saved:false}){
+ diagnostic.stage='settings';
  const config=await panelConfig();
  if(!ready(config))fail('ارسال پیامک فعال‌سازی فعلاً در دسترس نیست.',503);
+ diagnostic.stage='request';
  const {pilotMobile}=warrantyAccess(config);
  const details=input(raw,pilotMobile),{serial,customer,deviceCode}=details,mobile=customer.mobile;
+ diagnostic.stage='limit';
  if(statusOnly)await rate('delivery',client+':'+serial,30,120000);
  else await rate('client',client,10,600000);
  const db=storage();
@@ -154,11 +158,14 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   await rate('mobile',mobile,4,3600000);
   await rate('send','global',80,3600000);
  };
+ diagnostic.stage='history';
  const existing=await findIssuance();
  if(statusOnly){
   if(!existing)return contactSupport();
   const saved=JSON.parse(existing.data) as Issuance;
   if(saved.fingerprint!==fingerprint)return contactSupport();
+  diagnostic.saved=true;
+  diagnostic.stage='delivery';
   const code=()=>saved.shownOnSite?generateActivationCode(deviceCode):undefined;
   if(saved.shownOnSite||saved.deliveryStatus==='delivered')return result(saved,mobile,code());
   const save=(value:Issuance,revision:number)=>db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision")
@@ -191,10 +198,12 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
  if(existing){
   const saved=JSON.parse(existing.data) as Issuance;
   if(saved.fingerprint!==fingerprint)return contactSupport();
+  diagnostic.saved=true;
   if(saved.shownOnSite)return result(saved,mobile,generateActivationCode(deviceCode));
   if(saved.codeStatus==='sent'&&saved.welcomeStatus==='sent')return result(saved,mobile);
   if(saved.sendingAt&&Date.now()-Date.parse(saved.sendingAt)<120000)
    return result({...saved,codeStatus:saved.codeStatus==='sent'?'sent':'pending'},mobile);
+  diagnostic.stage='sms';
   await sendLimits();
   saved.sendingAt=new Date().toISOString();
   const claimed=await db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision')
@@ -203,16 +212,20 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   return sendIssuance(id,saved,mobile,generateActivationCode(deviceCode),config);
  }
 
+ diagnostic.stage='lookup';
  if(pilotMobile)await preparePilotDevice(serial,pilotMobile);
  const {found,device,row:productRow,selected,reservation}=await candidate(serial,customer.nationalId);
+ diagnostic.stage='identity';
  await assertActivationIdentity(db,serial,customer);
  const identity=activationIdentityGuard(serial,customer);
+ diagnostic.stage='limit';
  await sendLimits();
  const now=new Date().toISOString(),day=dayAt(new Date(now)),op=crypto.randomUUID();
  const code=generateActivationCode(deviceCode);
  const issuance:Issuance={fingerprint,activatedDay:day,...(!selected?{legacyCodeOnly:true as const}:{}),codeStatus:'pending',welcomeStatus:'pending',sendingAt:now};
  const guard=(sql:string,...args:unknown[])=>db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,op);
  const profile={serial,customer,product:selected,actorId:channel,actorName:label,at:now};
+ diagnostic.stage='save';
  try{
   await db.batch([
    db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'public_warranty_activation','{}',?,?,1)").bind(op,channel,now),
@@ -241,7 +254,10 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   if(!winner){await assertActivationIdentity(db,serial,customer);throw error;}
   const saved=JSON.parse(winner.data) as Issuance;
   if(saved.fingerprint!==fingerprint)return contactSupport();
+  diagnostic.saved=true;
   return result(saved,mobile,code);
  }
+ diagnostic.saved=true;
+ diagnostic.stage='sms';
  return sendIssuance(id,issuance,mobile,code,config);
 }
