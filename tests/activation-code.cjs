@@ -559,6 +559,16 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  const unconfirmedDelivery=await (await statusOf(customerRequest.details)).json();
  assert.equal(unconfirmedDelivery.deliveryStatus,'unknown');
  assert.equal(unconfirmedDelivery.activationCode,publicCode);
+ const stalledId=issuanceId(customerRequest.details.serial);
+ const stalled=sql.prepare("UPDATE flow_entities SET created=?,data=json_set(json_remove(data,'$.shownOnSite','$.codeAcceptedAt','$.codeMessageId'),'$.deliveryStatus','pending','$.codeStatus','pending','$.sendingAt',?,'$.deliveryCheckedAt',?) WHERE id=?");
+ const stamp=new Date().toISOString();
+ stalled.run(new Date(Date.now()-55000).toISOString(),stamp,stamp,stalledId);
+ assert.equal((await (await statusOf(customerRequest.details)).json()).activationCode,undefined);
+ stalled.run(new Date(Date.now()-60000).toISOString(),stamp,stamp,stalledId);
+ assert.equal((await statusOf({...customerRequest.details,address:'wrong'})).status,409);
+ assert.equal((await (await statusOf(customerRequest.details)).json()).activationCode,publicCode);
+ assert.equal((await (await publicRequest(customerRequest)).json()).activationCode,publicCode);
+ assert.equal(sentSms.length,2);
  deliveryState=1;
  assert.equal((await changeMode('pilot')).status,200);
  assert.equal((await publicRequest(customerRequest)).status,403);

@@ -152,8 +152,8 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
  const db=storage();
  const id=issuanceType+':'+await hash(serial);
  const fingerprint=await hash(JSON.stringify(details));
- const findIssuance=()=>db.prepare('SELECT data,revision FROM flow_entities WHERE id=? AND type=?').bind(id,issuanceType)
-  .first<{data:string;revision:number}>();
+ const findIssuance=()=>db.prepare('SELECT data,revision,created FROM flow_entities WHERE id=? AND type=?').bind(id,issuanceType)
+  .first<{data:string;revision:number;created:string}>();
  const sendLimits=async()=>{
   await rate('serial',serial,3,3600000);
   await rate('mobile',mobile,4,3600000);
@@ -172,28 +172,31 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   const save=(value:Issuance,revision:number)=>db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision")
    .bind(JSON.stringify(value),new Date().toISOString(),id,issuanceType,revision).first<{revision:number}>();
   const now=Date.now();
-  if(saved.sendingAt){
-   if(now-Date.parse(saved.sendingAt)<120000)return result(saved,mobile);
+  // The committed issuance starts the clock. Neither the welcome SMS nor a retry resets it.
+  const deadline=Math.min(Date.parse(existing.created),saved.codeAcceptedAt?Date.parse(saved.codeAcceptedAt):Infinity)+deliveryTimeoutMs;
+  if(now>=deadline){
    delete saved.sendingAt;
    saved.shownOnSite=true;saved.deliveryStatus='unknown';
    if(await save(saved,existing.revision))return result(saved,mobile,code());
-  }else if(saved.deliveryStatus==='pending'&&saved.codeMessageId&&saved.codeAcceptedAt){
+  }else if(saved.sendingAt)return result(saved,mobile);
+  else if(saved.deliveryStatus==='pending'&&saved.codeMessageId&&saved.codeAcceptedAt){
    if(saved.deliveryCheckedAt&&now-Date.parse(saved.deliveryCheckedAt)<deliveryCheckIntervalMs)return result(saved,mobile);
    saved.deliveryCheckedAt=new Date(now).toISOString();
    const claim=await save(saved,existing.revision);
    if(claim){
-    const state=await readSmsDelivery(saved.codeMessageId,config.apiKey,4000).catch(()=>null);
+    const state=await readSmsDelivery(saved.codeMessageId,config.apiKey,Math.max(1,Math.min(4000,deadline-Date.now()))).catch(()=>null);
     if(state===1)saved.deliveryStatus='delivered';
     else if(state!==null&&[2,4,6,7].includes(state))saved.deliveryStatus='failed';
-    else if(Date.now()-Date.parse(saved.codeAcceptedAt)>=deliveryTimeoutMs)saved.deliveryStatus='unknown';
+    else if(Date.now()>=deadline)saved.deliveryStatus='unknown';
     if(saved.deliveryStatus==='pending')return result(saved,mobile);
     if(saved.deliveryStatus!=='delivered')saved.shownOnSite=true;
     if(await save(saved,claim.revision))return result(saved,mobile,code());
    }
-  }else return result(saved,mobile);
+  }else return result({...saved,deliveryStatus:'pending'},mobile);
   const latest=await findIssuance();
   if(!latest)return contactSupport();
   const snapshot=JSON.parse(latest.data) as Issuance;
+  if(snapshot.fingerprint!==fingerprint)return contactSupport();
   return result(snapshot,mobile,snapshot.shownOnSite?generateActivationCode(deviceCode):undefined);
  }
  if(existing){
@@ -201,7 +204,9 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   if(saved.fingerprint!==fingerprint)return contactSupport();
   diagnostic.saved=true;
   if(saved.shownOnSite)return result(saved,mobile,generateActivationCode(deviceCode));
-  if(saved.codeStatus==='sent'&&saved.welcomeStatus==='sent')return result(saved,mobile);
+  if(saved.deliveryStatus!=='delivered'&&Date.now()-Date.parse(existing.created)>=deliveryTimeoutMs)
+   return result({...saved,deliveryStatus:'pending'},mobile);
+  if(saved.codeStatus==='sent'&&saved.welcomeStatus==='sent')return result({...saved,deliveryStatus:saved.deliveryStatus||'pending'},mobile);
   if(saved.sendingAt&&Date.now()-Date.parse(saved.sendingAt)<120000)
    return result({...saved,codeStatus:saved.codeStatus==='sent'?'sent':'pending'},mobile);
   diagnostic.stage='sms';

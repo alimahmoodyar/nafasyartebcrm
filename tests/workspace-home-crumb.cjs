@@ -24,7 +24,7 @@ for (const [tab, identity, destination, target] of [
   ['warehouse', {profileReview:{id:'central-store'}}, 'role-testing', 'central-store']
 ]) {
   const state = {};
-  const context = {tab,identity,workTarget:'',warehouseRoleWorkspace:false,warehouseRolePage:false,warehouseHistory:{current:[]},navigationHistory:{current:[{section:'home',target:''},{section:'warehouse',target:'stock'}]},visibleSections:[],
+  const context = {tab,identity,selectedRole:identity.profileReview,workTarget:'',warehouseRoleWorkspace:false,warehouseRolePage:false,warehouseHistory:{current:[]},navigationHistory:{current:[{section:'home',target:''},{section:'warehouse',target:'stock'}]},visibleSections:[],
     sectionDestination:(user,section,target)=>({section,target}),window:{dispatchEvent(){}},CustomEvent:class {}};
   for (const key of ['HospitalCartableRestore','Tab','WorkTarget','EmployeeWorkspace','WarehouseMenu','AssistantWorkspace','Selected','Form','BreadcrumbSegments','Query','Filter','BatchScanPage']) {
     context['set'+key] = value => { state[key] = typeof value === 'function' ? value(null) : value; };

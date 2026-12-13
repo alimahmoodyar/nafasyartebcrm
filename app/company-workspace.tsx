@@ -244,7 +244,31 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
   if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId)setLive([]);
   setIdentity(account);setReviewProfile(account.profileReview?{id:account.profileReview.id,title:account.profileReview.title}:null);if(account.mustChangePassword||account.permissions.hospitalCenterId||isUnscopedRepresentative(account)){setLive([]);return;}const r=await fetch("/api/records");const d=await r.json() as {accountId?:string;error?:string;records:Row[]};if(sequence!==sessionRequest.current)return;if(d.accountId&&d.accountId!==account.userId)throw new Error("حساب ورود تغییر کرده است؛ صفحه را تازه کنید.");if(!r.ok)throw new Error(d.error);setLive(d.records);}catch(e){if(sequence===sessionRequest.current)setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد.");}finally{if(sequence===sessionRequest.current){setLoading(false)}}}
  useEffect(()=>{void loadWorkspace(initialAccount)},[initialAccount]);
- useEffect(()=>{let checking=false;const refresh=async()=>{if(document.visibilityState==='hidden'||checking)return;checking=true;const sequence=++sessionRequest.current;try{const r=await fetch('/api/session',{cache:'no-store'}),account=await r.json() as Session;if(sequence!==sessionRequest.current)return;if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId)setLive([]);if(r.ok)setIdentity(account);else{setIdentity(null);setLive([])}}catch{}finally{checking=false}};window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);const timer=window.setInterval(refresh,60000);return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer)}},[]);
+ useEffect(()=>{
+  let checking=false;
+  const refresh=async()=>{
+   if(document.visibilityState==='hidden'||checking)return;
+   checking=true;
+   const sequence=++sessionRequest.current;
+   try{
+    const r=await fetch('/api/session',{cache:'no-store'});
+    if(sequence!==sessionRequest.current)return;
+    // A temporary gateway failure is not a sign-out. Retry on the next wake or interval.
+    if(!r.ok){
+     if(r.status===401||r.status===403){setIdentity(null);setLive([])}
+     return;
+    }
+    const account=await r.json() as Session;
+    if(sequence!==sessionRequest.current||!account?.userId||!account.permissions)return;
+    if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId)setLive([]);
+    setIdentity(account);
+   }catch{}finally{checking=false}
+  };
+  window.addEventListener('focus',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  const timer=window.setInterval(refresh,60000);
+  return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer)}
+ },[]);
  useEffect(()=>{
   if(tab==='home'&&identity?.profileReview?.id==='home-sales'){
    setTab('role-testing');setWorkTarget('home-sales');return;
