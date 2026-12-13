@@ -300,6 +300,85 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  for(const scope of ['operations','full']){const before=sql.prepare('SELECT count(*) AS n FROM flow_entities').get().n;sql.exec('SAVEPOINT reset_test');sql.exec('UPDATE reset_control SET internal=1');for(const table of Object.keys(reset.resetTables))sql.exec('DELETE FROM '+table+' WHERE '+reset.resetWhere(table,scope));assert.ok(entity(a));assert.equal(entity(c).data.managerId,'manager');assert.equal(entity(co.id),null);assert.equal(entity(proof.id),null);assert.ok(sql.prepare('SELECT id FROM app_members WHERE id=?').get(accountBody.id));assert.equal(entity(invoice),null);assert.equal(entity(target),null);assert.equal(!!entity(price),scope==='operations');assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);sql.exec('ROLLBACK TO reset_test');sql.exec('RELEASE reset_test');assert.equal(sql.prepare('SELECT count(*) AS n FROM flow_entities').get().n,before);}
  sql.exec("UPDATE reset_control SET phase='maintenance',internal=0 WHERE id=1");await op('payment',{method:'cash',amount:'1',day:today,reference:'FROZEN'},rep,423);const filesBefore=objects.size;await upload(rep,{},423);assert.equal(objects.size,filesBefore);sql.exec("UPDATE reset_control SET phase='testing' WHERE id=1");
  const disabled=entity(a);disabled.data.active=false;sql.prepare('UPDATE flow_entities SET data=?,revision=revision+1 WHERE id=?').run(JSON.stringify(disabled.data),a);await get(rep,'',403);
+{
+
+ const ledger=load('lib/accounting.ts'),start=today.slice(0,4)+'-01-01';
+ await ledger.accountingApply(admin,{id:crypto.randomUUID(),confirmed:true,mode:'setup',companyName:'Office test',start});
+ await ledger.accountingApply(admin,{id:crypto.randomUUID(),confirmed:true,mode:'period',title:'Period',start,end:today.slice(0,4)+'-12-31'});
+ for(let i=0;i<5;i++)if(!(await ledger.drainAccountingQueue(20)).processed)break;
+ const officeApi=load('app/api/sales/office/route.ts'),bank=load('lib/sales-bank.ts');
+ const run=(mode,params,user=homeRetail,status=200)=>post(officeApi,'/api/sales/office',{mode,id:crypto.randomUUID(),confirmed:true,...params},user,status);
+ const readOffice=async u=>context.run(u,async()=>{const r=await officeApi.GET(request('/api/sales/office'));return r.json()});
+ seed('parand','material_warehouse',{name:'Factory',warehouseOwner:'warehouse',active:true,warehouseType:'storage'});
+ const wid=crypto.randomUUID(),officeId='warehouse:'+wid;
+ await post(load('app/api/flow/route.ts'),'/api/flow',{id:wid,mode:'warehouse',confirmed:true,revision:0,locations:[],name:'Office',active:true,warehouseType:'storage',directReceiptEnabled:false,officeSourceId:'parand'},admin);
+ assert.equal(entity(officeId).data.officeSourceId,'parand');
+ sql.prepare("UPDATE flow_entities SET data=? WHERE id='member-role-assignment:home-retail'").run(JSON.stringify({memberId:'home-retail',bindings:[{profileId:'home-sales',warehouseIds:[officeId]}]}));
+ seed('office-bank','treasury_account',{state:'active',title:'Bank',kind:'bank',currency:'IRR'});
+ const prod={productId:product,quantity:1};
+ await run('rule',{...prod,revision:0,full:800,part:400,min:5000,max:60},homeRetail,403);
+ await run('rule',{...prod,revision:0,full:800,part:400,min:5000,max:60},manager);
+ const buy={...prod,revision:1,pct:6000,days:30,off:300,amount:'5238000',agentId:consumer.id,delivery:'send',address:'test street'};
+ await run('order',buy,homePeer,403);
+ await run('order',buy,homeRetail,409);
+ const device=(key,warehouseId)=>{
+  seed(key,'build',{state:'finished',warehouseId,receivedAt:now});
+  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run(key,JSON.stringify({code:key,product}),now);
+  sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run(key+'@finished',key);
+ };
+ device('660001','parand');
+ const requestId=(await run('request',prod)).id;
+ await run('ship',{requestId,codes:['660001']},homeRetail,403);
+ await run('ship',{requestId,codes:['660001']},warehouse);
+ assert.equal(entity('660001').data.state,'warehouse_transit');
+ await run('receive',{requestId,codes:['bad']},homeRetail,400);
+ await run('receive',{requestId,codes:['660001']});
+ assert.equal(entity('660001').data.warehouseId,officeId);
+ assert.equal((await readOffice(homeRetail)).items.find(x=>x.id===product).free,1);
+ assert.equal((await load('lib/partner-queue.ts').availableDevices(db,product,1,crypto.randomUUID())).length,0);
+ for(const wrong of [{off:401},{days:61},{pct:4900}])await run('order',{...buy,...wrong},homeRetail,400);
+ const pay=async(orderId,reference,amount)=>{
+  const insertRow=()=>seed('row:'+reference,'sales_bank_row',{direction:'in',kind:'transfer',status:'pending',amount,reference,bankId:reference,day:today,accountId:'office-bank',statementId:'file'});
+  if(reference==='888113')insertRow();
+  const {id}=await run('payment',{orderId,accountId:'office-bank',reference});
+  assert.equal(entity(id).data.amount,amount);
+  if(reference==='888113')assert.equal(entity(id).data.state,'cleared');else insertRow();
+  await bank.applySalesBank(admin,{mode:'reconcile',id:crypto.randomUUID(),confirmed:true});
+  assert.equal(entity(id).data.state,'cleared');
+ };
+ const orderId=(await run('order',buy)).id;
+ const exit={orderId,codes:['660001'],tracking:'1234'};
+ await run('exit',exit,homeRetail,409);
+ await pay(orderId,'888111','3142800');
+ await run('exit',exit,homeRetail,409);
+ await run('approve',{orderId,evidence:'checked'},finance);
+ await run('exit',{...exit,codes:['wrong']},homeRetail,409);
+ const out=await run('exit',exit);
+ assert.equal((await post(officeApi,'/api/sales/office',out.body,homeRetail)).repeated,true);
+ const invoice=entity(entity(orderId).data.invoiceId);
+ assert.equal(invoice.data.installments[1].due,load('lib/duties.ts').addDay(today,30));
+ const balance=()=>load('lib/sales-contract.ts').salesAccounts([...all('sales_invoice'),...all('sales_payment'),...all('sales_allocation')],consumer.id,today).balance;
+ assert.equal(balance(),'2095200');
+ await run('deliver',{orderId});
+ await pay(orderId,'888112','2095200');
+ assert.equal(balance(),'0');
+ device('660002',officeId);
+ const cash=(await run('order',{...buy,pct:10000,off:800,amount:'4968000',delivery:'pickup'})).id;
+ await pay(cash,'888113','4968000');
+ await run('exit',{orderId:cash,codes:['660002']});
+ assert.equal(balance(),'0');
+ await ledger.drainAccountingQueue(20);
+ const drafts=sql.prepare("SELECT j.id FROM accounting_journals j JOIN economic_events e ON j.event_id=e.id WHERE json_extract(e.payload,'$.partyId')=? AND j.state='draft'").all(consumer.id);
+ assert.equal(drafts.length,8);
+ for(const j of drafts)await ledger.accountingApply({...admin,userId:"independent-reviewer"},{confirmed:true,id:crypto.randomUUID(),mode:'post_journal',journalId:j.id});
+ const journals=sql.prepare("SELECT e.kind,e.state,j.state posted,sum(l.debit) dr,sum(l.credit) cr FROM economic_events e LEFT JOIN accounting_journals j ON j.event_id=e.id LEFT JOIN accounting_lines l ON j.id=l.journal_id WHERE json_extract(e.payload,'$.partyId')=? GROUP BY e.id").all(consumer.id);
+ assert.equal(journals.filter(j=>j.kind==='sale_revenue').reduce((n,j)=>n+j.dr,0),10206000*1e6);
+ console.log('PASS office: transfer, terms, bank matching, dispatch, delivery, collections and eight journals');
+ assert.equal(journals.length,8);
+ assert.ok(journals.every(x=>x.dr>0&&x.dr===x.cr&&x.posted==='posted'));
+
+}
+
  assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);
  console.log('Sales passed: scoped roles/accounts/files; immutable quotes and target rules; finance approval; pending/cleared/bounced/reversed payments; allocation idempotency/concurrency; real partial stock/transport; physical returns and credits; opening reconciliation/dedup; due tasks; offline representative delegation and actor attribution; scoped task/pipeline reports; evidence-bound staff receipt and stale retry; MCP parity; reset freeze/manifests/FK rollback.');
 })().catch(e=>{console.error(e);process.exit(1)});

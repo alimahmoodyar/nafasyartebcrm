@@ -1,5 +1,5 @@
 export function keeperRoot(w:any){
- return !!w&&!w.data.parentId&&!w.data.internalQuarantine&&!w.data.deletedAt&&w.data.warehouseType!=='quarantine';
+ return !!w&&!w.data.officeSourceId&&!w.data.parentId&&!w.data.internalQuarantine&&!w.data.deletedAt&&w.data.warehouseType!=='quarantine';
 }
 export function normalizedWarehouseName(name:string){
  return name.trim().replace(/ك/g,'ک').replace(/[يى]/g,'ی').replace(/[\s\u200c]+/g,' ');

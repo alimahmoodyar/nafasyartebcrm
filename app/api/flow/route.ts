@@ -59,7 +59,8 @@ async function previewGET(request?:Request){try{
    db.prepare("SELECT id,json_extract(data,'$.name') name,json_extract(data,'$.domain') domain,json_extract(data,'$.active') active FROM flow_entities WHERE type='as_agent' AND json_extract(data,'$.active')=1").all(),
    db.prepare("SELECT json_extract(r.data,'$.warehouseId') warehouseId,m.id materialId,json_extract(m.data,'$.name') name,json_extract(m.data,'$.code') code,json_extract(m.data,'$.unit') unit,SUM(s.quantity) quantity FROM flow_slots s JOIN flow_entities r ON r.id=s.batch_id AND r.type='receipt' JOIN flow_entities m ON m.id=json_extract(r.data,'$.materialId') AND m.type='material' WHERE s.quantity>0 GROUP BY warehouseId,m.id").all(),
   ]);
-  return json({warehouses,serviceWarehouseOwners:agents.results,warehouseStock:stock.results,entities:[],roles:[],canManageWarehouses:true});
+  const keepers=(await db.prepare(`SELECT m.id,m.name,w.value wid FROM flow_entities a JOIN app_members m ON m.id=json_extract(a.data,'$.memberId'),json_each(a.data,'$.bindings') b,json_each(b.value,'$.warehouseIds') w WHERE a.type='member_role_assignment' AND m.status='active' AND json_extract(b.value,'$.profileId')='home-sales'`).all()).results;
+  return json({warehouses:warehouses.map(w=>w.data.officeSourceId?{...w,inventoryMembers:keepers.filter(k=>k.wid===w.id)}:w),serviceWarehouseOwners:agents.results,warehouseStock:stock.results,entities:[],roles:[],canManageWarehouses:true});
  }
  const templateSync=await syncReceiptTemplates(u);if(templateSync.needsTaskSync)await syncMaterialTasks();
  const all=(await db.prepare("SELECT * FROM flow_entities WHERE type NOT GLOB 'qms_*' AND type<>'form_record' ORDER BY created DESC,id").all()).results.map(entity);
@@ -207,7 +208,16 @@ async function previewPOST(request:Request){try{
    put(quarantineWarehouseId,'material_warehouse',{name:qname,parentId:eid,warehouseType:'quarantine',directReceiptEnabled:false,quarantineFor:eid,internalQuarantine:true,locations:[],active:true,assignmentVersion:2});
   }
  }
- put(eid,'material_warehouse',{...(old?.data||{}),name,parentId,serviceDomain,serviceOwner,warehouseType,directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2},old);
+ const officeSourceId=text(b.officeSourceId??old?.data.officeSourceId??'',200);
+ if(officeSourceId){
+  const source=await get(officeSourceId,'material_warehouse');
+  if(source.id===eid||!source.data.active||source.data.deletedAt||source.data.officeSourceId||source.data.internalQuarantine||source.data.serviceDomain||parentId||serviceDomain||warehouseType!=='storage'||directReceiptEnabled)
+   fail('انبار فروش دفتر باید مستقل و بدون دریافت مستقیم مواد باشد. انبار تأمین‌کننده فعال و جداگانه انتخاب کنید.');
+  guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND id<>? AND json_extract(data,'$.officeSourceId')<>'' AND COALESCE(json_extract(data,'$.deletedAt'),'')='')",eid);
+ }
+ if(old?.data.officeSourceId&&(old.data.officeSourceId!==officeSourceId||!b.active))fail('برای حفظ تعهدات باز، تغییر اتصال انبار فروش مجاز نیست.');
+ if(!b.active||officeSourceId)guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.officeSourceId')=?)",eid);
+ put(eid,'material_warehouse',{...(old?.data||{}),...(officeSourceId?{officeSourceId}:{}),name,parentId,serviceDomain,serviceOwner,warehouseType,directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2},old);
  }else if(mode==='material_location'){
  const m=await get(needed(b.materialId),'material');if(b.revision!==m.revision)fail('شناسنامه تغییر کرده است.',409);const w=await get(needed(b.warehouseId),'material_warehouse'),directory=(await warehouseDirectory()).find(w=>w.id===b.warehouseId);if(!w.data.active||(!warehouseMember(u,directory,'inventory')&&!materialCatalogEngineer(u)))fail('تعریف محل این انبار در مسئولیت شما نیست.',403);const location=needed(b.location,100);if(!validWarehouseLocation(location,w.data.locations||[]))fail('محل معتبر قفسه یا کف سالن را انتخاب کنید.');const guide=b.locationNote===undefined?(m.data.defaultLocations?.[w.id]===location?m.data.defaultLocationNotes?.[w.id]||'':''):placementNote(b.locationNote);
  put(m.id,'material',{...m.data,defaultLocationNotes:{...m.data.defaultLocationNotes,[w.id]:guide},defaultLocations:{...m.data.defaultLocations,[w.id]:location},locationHistory:[...(m.data.locationHistory||[]),{warehouseId:w.id,location,note:guide,actor:u.userId,name:u.name,at:now}]},m);materialResult={materialId:m.id,revision:m.revision+1};

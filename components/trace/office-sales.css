@@ -1,0 +1,8 @@
+.office-sales{min-width:0;width:100%;margin:12px 0;padding:14px;border:1px solid var(--border,#d9e3eb);border-radius:16px;display:grid;gap:12px;grid-column:1/-1}
+.office-sales .tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.office-sales h3{margin:0;margin-inline-end:auto}
+.office-sales input[type=range]{accent-color:#147d4b;width:100%;padding:0}
+.office-sales .flow-card{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.office-sales :is(input,select,button){max-width:100%}
+.office-sales p{margin:0}
+@media(max-width:600px){.office-sales .formgrid{grid-template-columns:1fr}.office-sales{padding:10px}}

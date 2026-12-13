@@ -7,6 +7,16 @@ export const networkHelp='تخفیف پایه و شرایط پرداخت هر ک
 export function termsPlan(amount:string,terms:any,day:string){const cash=rial(amount)*BigInt(terms.cashBps)/BigInt(10000),rest=rial(amount)-cash;return [...(cash>BigInt(0)?[{id:'cash',kind:'cash',amount:String(cash),due:day}]:[]),...(rest>BigInt(0)?[{id:'balance',kind:'balance',amount:String(rest),due:terms.days!==undefined?addPaymentDays(day,terms.days):addSolarMonths(day,terms.months)}]:[])];}
 export function allocationPlan(rows:any[],agentId:string,creditId:string,today:string){
  const account=salesAccounts(rows,agentId,today),credit=account.credits.find(c=>c.id===creditId);if(!credit)return {allocations:[],recoveries:[],held:'0',unallocated:'0',unlinkedChecks:[],policy:'fifo-v1'};
+ if(credit.data.officeOrder){
+  const bill=account.invoices.find(i=>i.data.orderId===credit.data.officeOrder);
+  let left=rial(credit.available);
+  const allocations:any[]=[];
+  for(const part of bill?.installments||[]){
+   const amount=left<rial(part.remaining)?left:rial(part.remaining);
+   if(amount>BigInt(0)){allocations.push({invoiceId:bill!.id,installmentId:part.id,amount:String(amount)});left-=amount}
+  }
+  return {allocations,recoveries:[],held:String(left),unallocated:'0',unlinkedChecks:[],policy:'office-order'};
+ }
  let available=rial(credit.available);const invoices=[...account.invoices].sort((a,b)=>a.data.day.localeCompare(b.data.day)||a.created.localeCompare(b.created)||a.id.localeCompare(b.id));
  const parts=invoices.flatMap(i=>i.installments.filter((part:any)=>part.due||part.productionStage).sort((a:any,b:any)=>(a.due||'9999').localeCompare(b.due||'9999')||(['production','dispatch','delivery'].indexOf(a.productionStage)-['production','dispatch','delivery'].indexOf(b.productionStage))||a.id.localeCompare(b.id)).map((p:any)=>({...p,invoiceId:i.id,day:i.data.day,created:i.created,key:i.id+':'+p.id,left:rial(p.remaining)})));
  const bounced=account.payments.filter(p=>p.data.state==='bounced').map(p=>{const recovered=total(rows.filter(r=>r.type==='sales_check_recovery'&&r.data.paymentId===p.id&&account.credits.some(c=>c.id===r.data.creditId&&c.type==='sales_payment')),r=>r.data.amount);return {...p,left:rial(p.data.amount)>recovered?rial(p.data.amount)-recovered:BigInt(0),links:rows.filter(r=>r.type==='sales_allocation'&&r.data.creditId===p.id).map(r=>({invoiceId:r.data.invoiceId,installmentId:r.data.installmentId,amount:r.data.amount}))}}).filter(p=>p.left>BigInt(0));

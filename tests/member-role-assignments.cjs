@@ -70,6 +70,12 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  for(const profile of profiles.filter(p=>p.operational&&!['sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const test=await draft([binding],'replace'),r=await post(admin,test);assert.equal(r.status,200,profile.id+': '+await r.clone().text());const checked=await r.json(),real={...target,permissions:checked.after,assignedProfileIds:checked.bindings.map(b=>b.profileId)};for(const link of profile.links)assert.ok(load('lib/navigation-access.ts').canOpenSection(real,link.section),profile.id+' real account cannot open '+link.section);if(profile.id==='personnel-hr')assert.equal(load('components/trace/employee-home-policy.ts').personnelWorkEntry(real).target,'hr-admin:');}
  const homePolicy=load('lib/employee-workspaces.ts');
  const menuPolicy=load('lib/central-warehouse-menu.ts'),navigation=load('lib/navigation-access.ts'),warehouseRoutes=load('lib/warehouse-workspace.ts');
+ seed('office','material_warehouse',{name:'Office',warehouseType:'storage',officeSourceId:'central',active:true});
+ const officeRole=await preview(await draft([{profileId:'home-sales',warehouseIds:['office']}],'replace'));
+ assert.equal(officeRole.bindings[0].warehouseIds[0],'office');
+ assert.ok(!officeRole.after.flowRoles?.includes('inventory'));
+ assert.equal((await post(admin,await draft([{profileId:'home-sales',warehouseIds:['central']}],'replace'))).status,400);
+ sql.prepare('DELETE FROM flow_entities WHERE id=?').run('office');
  const warehouseAssignment=await preview(await draft([{profileId:'central-store',warehouseIds:['central']}],'replace'));
  const warehouseUser={...target,permissions:warehouseAssignment.after};
  const [warehouseHome]=homePolicy.employeeWorkspaces(warehouseUser,['central-store']);

@@ -55,6 +55,9 @@ function normalizeBindings(input:any,warehouses:any[],agents:any[]):ProfileBindi
    if(!Array.isArray(b.warehouseIds)||!b.warehouseIds.length||b.warehouseIds.length>200||b.warehouseIds.some((id:any)=>typeof id!=='string'))fail('انبارهای تحت مسئولیت نقش را انتخاب کنید.');
    out.warehouseIds=[...new Set(b.warehouseIds as string[])].sort();
    for(const id of out.warehouseIds){const w=warehouses.find(w=>w.id===id);if(!w?.data.active||w.data.deletedAt||isWarehouseKeeperProfile(b.profileId)&&!keeperRoot(w)||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&w.data.warehouseType==='production_line')fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
+  }else if(b.profileId==='home-sales'&&b.warehouseIds?.length){
+   if(!Array.isArray(b.warehouseIds)||b.warehouseIds.length!==1||!warehouses.some(w=>w.id===b.warehouseIds[0]&&w.data.active&&!w.data.deletedAt&&w.data.officeSourceId))fail('انبار فروش دفتر مرکزی معتبر نیست.');
+   out.warehouseIds=[b.warehouseIds[0]];
   }else if(b.warehouseIds?.length)fail('این نقش محدودهٔ انبار ندارد.');
   if(scope==='salesAgent'||scope==='serviceAgent'){
    const a=agents.find(a=>a.id===b.agentId&&a.type===(scope==='salesAgent'?'sales_agent':'as_agent'));
@@ -104,7 +107,7 @@ export function memberRoleCatalog(ctx:Context){
   active:!!w.data.active,
   ...(w===centralWarehouse?{aliasWarehouseIds:centralAliases.filter(alias=>alias!==w).map(alias=>alias.id)}:{}),
  }));
- return {warehouseRoles,accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
+ return {warehouseRoles,accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,officeSales:!!w.data.officeSourceId,kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
 }
 export async function previewMemberRoles(ctx:Context,b:any){
  if(Object.keys(b).some(k=>!['mode','memberId','revision','assignmentRevision','bindings','legacyMode','reason','confirmed','reviewedRemovals','previewToken','requestId'].includes(k)))fail('فرم تخصیص نقش فقط اطلاعات نقش را می‌پذیرد.');

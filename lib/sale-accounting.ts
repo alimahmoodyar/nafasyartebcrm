@@ -10,14 +10,17 @@ export async function saleDeliveryAccounting(db:D1Database,sale:any,deviceId:str
  if(!invoiceId)return [];
  const invoice:any=await db.prepare("SELECT id,revision,data FROM flow_entities WHERE id=? AND type='sales_invoice'").bind(invoiceId).first();
  if(!invoice)return [];
- const facts=JSON.parse(invoice.data),line=facts.lines?.find((row:any)=>row.productId===d.productId);
+ return deliveryFromInvoice(db,sale,deviceId,day,actor,{...invoice,data:JSON.parse(invoice.data)});
+}
+export function deliveryFromInvoice(db:D1Database,sale:any,deviceId:string,day:string,actor:string,invoice:any){
+ const d=sale.data,facts=invoice.data,line=facts.lines?.find((row:any)=>row.productId===d.productId);
  if(facts.openingId)return [];
  const valid=facts.orderId===d.salesOrderId&&facts.agentId===(d.salesAgentId||d.partyId)&&line&&/^\d+$/.test(line.unitNet)&&BigInt(line.unitNet)>BigInt(0);
  return economicStatements(db,{kind:'sale_revenue',sourceId:invoice.id,sourceVersion:invoice.revision,
   operationId:invoice.id,part:deviceId,once:true,day,actor,payload:{currency:'IRR',amount:valid?line.unitNet:'0',partyId:facts.agentId,
    ...(!valid?{normalizationIssue:'فاکتور و مبلغ خالص این سریال باید با حواله تطبیق داده شوند.'}:{}),
    description:'درآمد فروش '+(facts.reference||invoice.id),
-   dimensions:{invoice:invoice.id,salesOrder:d.salesOrderId,sale:sale.id,device:deviceId,product:d.productId,...(facts.province?{province:facts.province}:{})}}});
+   dimensions:{...(d.officeId?{warehouse:d.officeId,channel:'home_consumer',salesOwner:d.owner}:{}),invoice:invoice.id,salesOrder:d.salesOrderId,sale:sale.id,device:deviceId,product:d.productId,...(facts.province?{province:facts.province}:{})}}});
 }
 
 export async function saleReturnAccounting(db:D1Database,row:any,settlement:{offset:string;payable:string;allocations?:{invoiceId:string;installmentId:string;amount:string}[]},actor:string,day:string){
@@ -41,7 +44,8 @@ export function buyerEvents(db:D1Database,writes:any[],rows:any[],actor:string,t
   const d=r.data;
   if(!d.amount||BigInt(d.amount)<=BigInt(0)||d.serviceDomain||d.profileTestOwner)return;
   const buyer=index.get(d.agentId);
-  const dimensions={...(buyer?.data.kind?{channel:buyer.data.kind}:{}),...(buyer?.data.ownerId?{salesOwner:buyer.data.ownerId}:{}),
+  const office=d.officeId||(d.creditId&&index.get(d.creditId)?.data.officeId);
+  const dimensions={...(office?{warehouse:office,salesOrder:d.officeOrder||index.get(d.creditId)?.data.officeOrder}:{}),...(buyer?.data.kind?{channel:buyer.data.kind}:{}),...(buyer?.data.ownerId?{salesOwner:buyer.data.ownerId}:{}),
    ...(d.openingId?{opening:d.openingId}:{}),...(d.invoiceId?{invoice:d.invoiceId,installment:d.installmentId}:{}),
    ...(d.bankRowId?{bankRow:d.bankRowId}:{}),...(d.method?{method:d.method}:{}),payment:d.creditId||r.id};
   statements.push(...economicStatements(db,{kind,operationId:r.id,part:'buyer',once:true,sourceId:r.id,sourceVersion:r.revision||1,actor,day,
