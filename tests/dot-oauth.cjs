@@ -1,0 +1,81 @@
+const assert=require('node:assert/strict');
+module.exports=async({sql,load,auth,http,request,rpc,existing})=>{
+ const oauth=load('lib/dot-oauth.ts'),dot=load('app/dot/mcp/route.ts');
+ const issuer=oauth.issuer,redirect='https://chatgpt.com/connector_platform_oauth_redirect';
+ const metadata=await load('app/.well-known/oauth-protected-resource/dot/mcp/route.ts').GET().json();
+ assert.equal(metadata.resource,issuer+'/dot/mcp');
+ const endpoints=await load('app/.well-known/oauth-authorization-server/route.ts').GET().json();
+ const register=async uri=>oauth.register(request('/dot/register','POST',{redirect_uris:[uri]}));
+ assert.equal((await register('https://example.net')).status,400);
+ const {client_id}=await (await register(redirect)).json();
+ const verifier='x'.repeat(60),challenge=require('crypto').createHash('sha256').update(verifier).digest('base64url');
+ const query=new URLSearchParams({response_type:'code',client_id,redirect_uri:redirect,resource:metadata.resource,state:'opaque',
+  code_challenge_method:'S256',code_challenge:challenge,scope:'hamnafas.read offline_access'});
+ const url=endpoints.authorization_endpoint+'?'+query;
+ const post=(path,b,headers={})=>new Request(path,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(b)});
+ const call=(name,token,args={})=>dot.POST(request('/dot/mcp','POST',rpc('tools/call',{name,arguments:args}),{origin:issuer,authorization:'Bearer '+token}));
+ const list=await (await dot.POST(request('/dot/mcp','POST',rpc('tools/list'),{origin:issuer}))).json();
+ assert.deepEqual(Array.from(list.result.tools,t=>t.name),['dot_warehouses','dot_purchase_decisions']);
+ assert.equal((await call('dot_warehouses',existing)).status,401);
+ assert.equal((await oauth.authorize(new Request(url))).status,403);
+ assert.equal((await oauth.authorize(new Request(url+'&state=another'))).status,400);
+ assert.equal((await oauth.authorize(new Request(url.replace('hamnafas.read','read_write')))).status,400);
+ const old=auth.requireAdmin;
+ const now=new Date().toISOString();
+
+ try{
+  sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES('dotowner','dot@example.com','Admin','test','active','{}',?,?)").run(now,now);
+  sql.exec("INSERT INTO password_accounts(member_id,username,password_hash,must_change) VALUES('dotowner','dotowner','test',0); INSERT INTO app_identity(id,subject) VALUES('local_admin','dotowner')");
+  auth.requireAdmin=async()=>load('lib/password-auth.ts').localPrincipal('dotowner');
+  const page=await oauth.authorize(new Request(url));
+  assert.equal(page.status,200);
+  const nonce=(await page.text()).match(/name="nonce" value="([^"]+)"/)[1],cookie=page.headers.get('set-cookie').split(';')[0];
+  const approve=(origin,choice='allow')=>oauth.authorize(post(url,{nonce,choice},{origin,cookie}));
+  assert.equal((await approve('https://evil.test')).status,403);
+  assert.match((await approve(issuer,'deny')).headers.get('location'),/access_denied/);
+  const location=new URL((await approve(issuer)).headers.get('location'));
+  assert.equal(location.searchParams.get('iss'),issuer);
+  assert.equal(location.searchParams.get('state'),'opaque');
+  const redeem=b=>oauth.exchange(post(endpoints.token_endpoint,{client_id,...b}));
+  const params={grant_type:'authorization_code',code:location.searchParams.get('code'),code_verifier:verifier,redirect_uri:redirect};
+  assert.equal((await redeem({...params,code_verifier:'a'.repeat(60)})).status,400);
+  assert.equal((await redeem({...params,resource:issuer+'/mcp'})).status,400);
+  const grant=await (await redeem(params)).json();
+  assert.ok(grant.access_token&&grant.refresh_token);
+  assert.equal((await redeem(params)).status,400);
+  const insert=sql.prepare('INSERT INTO flow_entities(id,type,data,created,updated) VALUES(?,?,?,?,?)');
+  insert.run('dot-wh','material_warehouse',JSON.stringify({name:'Test WH',active:true,privateNote:'sensitive'}),now,now);
+  insert.run('dot-plan','sourcing_plan',JSON.stringify({state:'pending',lines:[],productName:'Demo',privateNote:'sensitive',exceptions:[{id:'choice',state:'pending',title:'Test exception'}]}),now,now);
+  const read=async name=>(await (await call(name,grant.access_token)).json()).result;
+  for(const name of ['dot_warehouses','dot_purchase_decisions']){
+   const result=await read(name);
+   assert.ok(!result.isError,name);
+   const body=JSON.parse(result.content[0].text);
+   assert.equal(body.count,1);
+   assert.ok(!result.content[0].text.includes('sensitive'));
+   if(name==='dot_warehouses')assert.equal(body.warehouses[0].name,'Test WH');
+   else assert.match(body.decisions[0].decision,/Test exception/);
+  }
+  for(const name of ['save_material_warehouse','get_session','get_warehouse_settings']){
+   assert.equal((await (await call(name,grant.access_token)).json()).error.code,-32602);
+  }
+  assert.equal((await (await call('dot_warehouses',grant.access_token,{write:true})).json()).error.code,-32602);
+  const dotRow=sql.prepare("SELECT id,token_hash FROM mcp_tokens WHERE subject='local:dotowner'").get();
+  assert.ok(!dotRow.token_hash.includes(grant.access_token)&&!dotRow.token_hash.includes(grant.refresh_token));
+  assert.equal(sql.prepare("SELECT COUNT(*) AS n FROM access_audit WHERE action='dot_read'").get().n,2);
+  sql.exec("UPDATE app_members SET status='disabled' WHERE id='dotowner'");
+  assert.equal((await call('dot_warehouses',grant.access_token)).status,401);
+  sql.exec("UPDATE app_members SET status='active' WHERE id='dotowner'");
+  const rotate={grant_type:'refresh_token',refresh_token:grant.refresh_token};
+  const fresh=await (await redeem(rotate)).json();
+  assert.equal((await redeem(rotate)).status,400);
+  assert.equal((await call('dot_warehouses',grant.access_token)).status,401);
+  assert.equal((await call('dot_warehouses',fresh.access_token)).status,200);
+  const revoked=await load('app/api/mcp-tokens/route.ts').DELETE(request('/api/mcp-tokens?id='+encodeURIComponent(dotRow.id),'DELETE'));
+  assert.equal(revoked.status,200);
+  assert.equal((await call('dot_warehouses',fresh.access_token)).status,401);
+  assert.equal((await redeem({...rotate,refresh_token:fresh.refresh_token})).status,400);
+  assert.equal((await http.POST(request('/mcp','POST',rpc('tools/list'),{authorization:'Bearer '+existing}))).status,200);
+  console.log('Dot OAuth passed: consent, PKCE, read allowlist, isolation, refresh rotation, revocation');
+ }finally{auth.requireAdmin=old;sql.exec("DELETE FROM flow_entities WHERE id IN ('dot-wh','dot-plan'); DELETE FROM access_audit WHERE actor='local:dotowner'; DELETE FROM mcp_tokens WHERE subject='local:dotowner'; DELETE FROM app_identity WHERE id='local_admin'; DELETE FROM password_accounts WHERE member_id='dotowner'; DELETE FROM app_members WHERE id='dotowner'");}
+};

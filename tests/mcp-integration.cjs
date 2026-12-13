@@ -29,7 +29,7 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.equal((await configs.PUT(request('/api/llm-config','PUT',{...profile,revision:1,apiToken:'',baseUrl:'https://different.example/v1'}))).status,400);
  assert.equal((await configs.PUT(request('/api/llm-config','PUT',{...profile,apiToken:''}))).status,409);
  r=await configs.PUT(request('/api/llm-config','PUT',{...profile,revision:1,apiToken:'',name:'Updated'}));assert.equal(r.status,200);assert.equal(sql.prepare('SELECT token_ciphertext FROM llm_configs WHERE id=?').get(id).token_ciphertext,row.token_ciphertext);
- const read=await mint();token=read.token;identity=null;assert.ok(token.startsWith('nfy_'));assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM mcp_tokens').all()).includes(token));
+ const read=await mint();token=read.token;await require('./dot-oauth.cjs')({sql,load,auth,http,request,rpc,existing:token});identity=null;assert.ok(token.startsWith('nfy_'));assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM mcp_tokens').all()).includes(token));
 
  const list=discovery.result.tools,byName=new Map(list.map(t=>[t.name,t]));
  for(const [name,params] of Object.entries({
