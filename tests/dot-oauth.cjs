@@ -27,13 +27,28 @@ module.exports=async({sql,load,auth,http,request,rpc,existing})=>{
   sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES('dotowner','dot@example.com','Admin','test','active','{}',?,?)").run(now,now);
   sql.exec("INSERT INTO password_accounts(member_id,username,password_hash,must_change) VALUES('dotowner','dotowner','test',0); INSERT INTO app_identity(id,subject) VALUES('local_admin','dotowner')");
   auth.requireAdmin=async()=>load('lib/password-auth.ts').localPrincipal('dotowner');
-  const page=await oauth.authorize(new Request(url));
+  const admin=auth.requireAdmin;
+  auth.requireAdmin=async()=>{throw new auth.AccessError('no session',401)};
+  const landing=await oauth.authorize(new Request(url,{headers:{'sec-fetch-site':'cross-site'}}));
+  assert.equal(landing.status,200);
+  assert.equal(landing.headers.get('set-cookie'),null);
+  const html=await landing.text();
+  assert.doesNotMatch(html,/<form|nonce|<script/);
+  const resume=new URL(html.match(/href="([^"]+)"/)[1].replaceAll('&amp;','&'),issuer);
+  assert.equal(resume.href,url);
+  assert.equal((await oauth.authorize(post(url,{choice:'allow'},{origin:issuer}))).status,401);
+  auth.requireAdmin=admin;
+  const page=await oauth.authorize(new Request(resume));
   assert.equal(page.status,200);
+  assert.equal(page.headers.get('referrer-policy'),'strict-origin');
   const nonce=(await page.text()).match(/name="nonce" value="([^"]+)"/)[1],cookie=page.headers.get('set-cookie').split(';')[0];
   const approve=(origin,choice='allow')=>oauth.authorize(post(url,{nonce,choice},{origin,cookie}));
+  assert.equal((await approve('null')).status,403);
   assert.equal((await approve('https://evil.test')).status,403);
   assert.match((await approve(issuer,'deny')).headers.get('location'),/access_denied/);
-  const location=new URL((await approve(issuer)).headers.get('location'));
+  const approved=await approve(issuer);
+  assert.equal(approved.headers.get('referrer-policy'),'no-referrer');
+  const location=new URL(approved.headers.get('location'));
   assert.equal(location.searchParams.get('iss'),issuer);
   assert.equal(location.searchParams.get('state'),'opaque');
   const redeem=b=>oauth.exchange(post(endpoints.token_endpoint,{client_id,...b}));
@@ -72,6 +87,7 @@ module.exports=async({sql,load,auth,http,request,rpc,existing})=>{
   assert.equal((await report({})).total,known.length);
   for(const name of ['get_payroll_workspace','get_personnel','get_accounting','get_treasury','get_warehouse_settings'])
    assert.equal((await report({query:name})).name,name);
+  await require('./ceo-inbox-grant.cjs')({load,sql,invoke,dotRow,now,insert,request,auth});
   const session=await invoke('dot_read_report',{report:'get_session'});
   assert.equal(JSON.parse(session.result.content[0].text).userId,'local:dotowner');
   for(const name of ['save_material_warehouse','test_llm_connection','get_system_reset_backup_links','ask_assistant','unknown'])

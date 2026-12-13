@@ -69,6 +69,7 @@
   "get_custom_production",
   "get_daily_system_work_report",
   "get_daily_usd_rates",
+  "get_delegated_ceo_inbox",
   "get_development_attention",
   "get_development_guide",
   "get_development_requests",

@@ -7,10 +7,12 @@ import {requireInboxAccess,prepareInboxCreate,inboxCreateGuards,inboxAccess,inbo
 import {inboxReplyExcerpt,inboxQuotableThread,inboxModes,inboxStates,inboxHelp} from '@/lib/inbox-contract';
 import {inboxReplyGuards,prepareInboxReply} from '@/lib/inbox-reply';
 import {scheduleInboxRecipientNotification} from '@/lib/inbox-web-push';
+import {ceoConsent} from '@/lib/ceo-inbox-grant';
 const json=(x:unknown)=>Response.json(x,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
 function due(v:any){const s=required(v,40);if(!/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d:00\+03:30$/.test(s)||!validDay(s.slice(0,10))||Date.parse(s)<=Date.now())fail('مهلت آینده با ساعت تهران انتخاب کنید.');return new Date(s).toISOString();}
-export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),id=q.get('thread')||'';if(q.get('view')==='directory'){
+export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),id=q.get('thread')||'';if(q.get('view')==='ceo-consent')return json({tokens:await ceoConsent(u)});
+ if(q.get('view')==='directory'){
   const firstPage=u.inboxChannel==='direct'&&q.get('page')==='first';
   const directory=await inboxDirectory(u,firstPage);
   if(!firstPage)return json(directory);
@@ -45,7 +47,8 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
  const d=direct?{threads:direct.threads,limited:direct.limited}:await inboxList(u);
  const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت صندوق ممکن نشد؛ دوباره تلاش کنید.'},{status:503})}}
-export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();const changing=mode==='edit_message'||mode==='delete_message';if(!/^[a-f0-9-]{36}$/i.test(id)||!(changing?u.inboxChannel==='direct':inboxModes[mode]))fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);
+export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();const changing=mode==='edit_message'||mode==='delete_message';if(mode==='ceo-consent')return json({tokens:await ceoConsent(u,id,b.enabled)});
+ if(!/^[a-f0-9-]{36}$/i.test(id)||!(changing?u.inboxChannel==='direct':inboxModes[mode]))fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);
  if(u.inboxChannel==='history'&&mode!=='read')fail('سوابق صندوق نقش فقط برای مشاهده در دسترس است.',403);
  if(u.inboxChannel==='direct'&&!changing&&(!['create','read','reply'].includes(mode)||mode==='create'&&(b.kind!=='message'||b.recipientType!=='person'||b.link?.id)))fail('این بخش برای پیام مستقیم به اشخاص است.',400);
  if(b.replyToMessageId!==undefined&&mode!=='reply'&&mode!=='create')fail('برای پاسخ به پیام، عملیات ارسال را انتخاب کنید.');

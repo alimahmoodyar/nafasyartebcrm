@@ -6,6 +6,9 @@ Owner approved and authorized implementing, testing, pushing and publishing the 
 
 Default for subsequent tasks follows the owner's newer standing instruction: publish for review first, then push the same approved source to GitHub only when the owner explicitly requests or approves push. The current package has that explicit authorization. Native hosting source synchronization necessary to publish is separate from a GitHub push. Increment the visible administrator release number once per published revision and keep it identical in both source copies.
 
+# Live company verification
+Before testing or diagnosing a released change on the company server, identify the intended GitHub commit and release number. Check the live administrator header «نسخهٔ سامانه» against that release. Run python scripts/check-live-release.py for a fresh server cross-check using the same build constant. Record the push time, last observed old version and first matching response in Tehran time. An open page may be stale. If versions differ or cannot be verified, report that state and do not attribute behavior to the new release. Wait for rollout and recheck. Once matched, verify the specific feature separately. Never infer deployment from a successful push or a fixed delay.
+
 # Administrator release number
 
 For each new published source revision, increment lib/release-number.ts once above the latest release. Keep it identical in the deployed source and the later owner-approved GitHub push, and report it to the owner.

@@ -386,7 +386,7 @@
     ],
     "inbox": [
       "inbox",
-      "d3bfc7558a72969cc7efcb4f0a160fc7dec6ab72574eb4ad92cded1df4641edb"
+      "4694aafa95c5aad6a9809cbcff9c6acbe5ddaaac5f785fb7aea4000004cbdd7e"
     ],
     "incoming-qc": [
       "incomingQcApi",
@@ -1677,6 +1677,10 @@
     "get_daily_usd_rates": [
       "read",
       "adc4586ee618fc58462617726384b921ef9e739b6555cf18aea8c92d62ddb533"
+    ],
+    "get_delegated_ceo_inbox": [
+      "read",
+      "0cc46f922e976fbb3cdc6864a33cc0aa11c9fae9be75916aee823970f0a23739"
     ],
     "get_development_attention": [
       "read",

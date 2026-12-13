@@ -1,0 +1,56 @@
+const assert=require('node:assert/strict');
+module.exports=async({load,sql,invoke,dotRow,now,insert,request,auth})=>{
+ const api=load('app/api/inbox/route.ts'),tools=load('lib/mcp/tools.ts');
+ const path='/api/inbox?workspace=ceo&view=ceo-consent';
+ const user=load('lib/password-auth.ts').localPrincipal;
+ const perms={...load('lib/permissions.ts').allPermissions,read:[],write:[]};
+ sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES('ceotest','ceo@example.com','CEO','test','active',?,?,?)").run(JSON.stringify(perms),now,now);
+ sql.exec("INSERT INTO password_accounts(member_id,username,password_hash,must_change) VALUES('ceotest','ceotest','test',0)");
+ const binding='member-role-assignment:ceotest';
+ insert.run(binding,'member_role_assignment',JSON.stringify({bindings:[{profileId:'ceo'}]}),now,now);
+ const actor=await user('dotowner'),ceo=await user('ceotest'),id=crypto.randomUUID();
+ sql.prepare("INSERT INTO mcp_tokens(id,token_hash,subject,email,name,scope,expires,revoked,created) VALUES(?,?,'local:dotowner','','Codex','read',?,0,?)").run(id,crypto.randomUUID(),new Date(Date.now()+3600000).toISOString(),now);
+ const old=auth.session;
+ const change=(id,enabled)=>api.POST(request(path,'POST',{id,enabled,mode:'ceo-consent'}));
+ const report='get_delegated_ceo_inbox';
+ const dot=()=>invoke('dot_read_report',{report,argumentsJson:'{"mailbox":"direct"}'});
+ const codex=(mailbox='ceo',args={})=>tools.executeTool(report,{mailbox,...args},'https://test.local',{user:actor,scope:'read',tokenId:id});
+ try{
+  auth.session=async()=>actor;
+  assert.equal((await change(id,true)).status,403);
+  auth.session=async()=>({...ceo,rolePreview:{memberId:'ceotest'}});
+  assert.equal((await change(id,true)).status,403);
+  auth.session=async()=>ceo;
+  assert.equal((await change(id,true)).status,200);
+  assert.equal((await change(id,false)).status,200);
+  auth.session=old;
+  await assert.rejects(codex());
+  assert.equal((await dot()).result.isError,true);
+  auth.session=async()=>ceo;
+  assert.equal((await change(id,true)).status,200);
+  auth.session=old;
+  insert.run('sample-direct','inbox_thread',JSON.stringify({kind:'message',recipientType:'person',recipientId:'ceotest',sender:'sender',title:'Private',state:'open'}),now,now);
+  insert.run('sample-message','inbox_message',JSON.stringify({thread:'sample-direct',author:'sender',mode:'create',sentRevision:1,body:'test message'}),now,now);
+  const readDirect=()=>codex('direct',{thread:'sample-direct'});
+  assert.equal((await readDirect()).messages[0].body,'test message');
+  assert.equal((await readDirect()).thread.unread,true);
+  await assert.rejects(codex('ceo',{thread:'sample-direct'}));
+  assert.equal((await codex()).me,'@role:ceo');
+  assert.equal((await codex('direct')).me,'ceotest');
+  await assert.rejects(codex('direct',{thread:'unrelated'}));
+  assert.equal((await dot()).result.isError,true);
+  auth.session=async()=>ceo;
+  assert.equal((await change(dotRow.id,true)).status,200);
+  auth.session=old;
+  assert.equal(JSON.parse((await dot()).result.content[0].text).me,'ceotest');
+  sql.prepare('DELETE FROM flow_entities WHERE id=?').run(binding);
+  await assert.rejects(codex());
+  assert.equal((await dot()).result.isError,true);
+  console.log('CEO delegation passed for separate Codex and Dot grants');
+ }finally{
+  auth.session=old;
+  sql.exec("DELETE FROM flow_entities WHERE id IN ('sample-direct','sample-message')");
+  sql.prepare('DELETE FROM mcp_tokens WHERE id=?').run(id);
+  sql.exec("DELETE FROM password_accounts WHERE member_id='ceotest'; DELETE FROM app_members WHERE id='ceotest'");
+ }
+};

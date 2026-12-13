@@ -51,12 +51,13 @@ export async function authorize(r:Request){
   if(!u.userId.startsWith('local:')||u.rolePreview)return error('access_denied',403);
   const binding=await tokenHash(scope+'|'+u.userId+'|'+url.search);
   if(r.method==='GET'){
+   // no-referrer makes a browser form POST send Origin: null. Send only the origin, never the OAuth query.
    const nonce=random();
    return new Response(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>هم‌نفس | اتصال دات</title>
    <h1>اجازهٔ مشاهده برای ChatGPT</h1><p>این اتصال به مدت حداکثر ۳۰ روز گزارش‌ها و جزئیات قابل خواندن حساب مدیر از جمله اطلاعات حقوق، بانکی، پرونده‌های پرسنلی، اسناد و پیوست‌ها را در اختیار ChatGPT قرار می‌دهد. امکان تغییر داده ندارد.</p>
    <p>اگر خودتان اتصال دات را شروع نکرده‌اید، رد کنید. برای لغو مجوز از فهرست توکن‌های MCP استفاده کنید.</p>
    <form method="post"><input type="hidden" name="nonce" value="${nonce}"><button name="choice" value="deny">رد می‌کنم</button>
-   <button name="choice" value="allow">اجازهٔ فقط خواندن</button></form></html>`,{headers:consentHeaders(await tokenHash(binding+nonce))});
+   <button name="choice" value="allow">اجازهٔ فقط خواندن</button></form></html>`,{headers:{...consentHeaders(await tokenHash(binding+nonce)),'Referrer-Policy':'strict-origin'}});
   }
   if(r.headers.get('origin')!==issuer)return error('access_denied',403);
   const body=await form(r),nonce=body.get('nonce')||'';
@@ -72,7 +73,19 @@ export async function authorize(r:Request){
    target.searchParams.set('code',code);
   }else target.searchParams.set('error','access_denied');
   return new Response(null,{status:303,headers:{...consentHeaders(''),Location:target.href}});
- }catch(e){return e instanceof AccessError?new Response('ابتدا در همین مرورگر با حساب مدیر اصلی هم‌نفس وارد شوید و اتصال را دوباره آغاز کنید.',{status:e.status,headers}):error();}
+ }catch(e){
+  if(!(e instanceof AccessError))return error();
+  // Strict session cookies are absent on the first navigation from ChatGPT.
+  // A user-initiated same-origin GET can only reach the consent screen.
+  if(e.status===401&&r.method==='GET'){
+   const query=new URL(r.url).searchParams.toString().replaceAll('&','&amp;');
+   return new Response(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>هم‌نفس | بررسی ورود</title>
+   <h1>بررسی ورود مدیر اصلی</h1><p>اگر در همین مرورگر وارد هم‌نفس شده‌اید، ادامه دهید. در غیر این صورت ابتدا در تب دیگری وارد حساب مدیر اصلی شوید و به این صفحه برگردید.</p>
+   <p><a href="/dot/authorize?${query}">ادامه و بررسی ورود</a></p><p>در این مرحله هیچ مجوزی صادر نمی‌شود.</p></html>`,
+   {headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",'X-Frame-Options':'DENY'}});
+  }
+  return new Response(e.status===403?'دسترسی مدیر اصلی تأیید نشد. حساب فعال و وضعیت پیش‌نمایش نقش را بررسی کنید.':'بررسی ورود انجام نشد. اتصال را دوباره آغاز کنید.',{status:e.status,headers});
+ }
 }
 type Grant={id:string;subject:string;token_hash:string;created:string;expires:string};
 async function lookup(pattern:string){
