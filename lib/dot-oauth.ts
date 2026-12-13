@@ -72,7 +72,15 @@ export async function authorize(r:Request){
     db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'dot_consent',?,?)").bind(crypto.randomUUID(),u.userId,id,JSON.stringify({scope:requested}),now)]);
    target.searchParams.set('code',code);
   }else target.searchParams.set('error','access_denied');
-  return new Response(null,{status:303,headers:{...consentHeaders(''),Location:target.href}});
+  // A reverse proxy can rewrite a cross-origin Location to the CRM host.
+  // Navigate from the browser using only the pinned callback and encoded parameters.
+  const href=target.href.replaceAll('&','&amp;');
+  return new Response(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+  <meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${href}">
+  <title>بازگشت به ChatGPT</title></head><body>
+  <p>در حال بازگشت به ChatGPT…</p><a rel="noreferrer" href="${href}">ادامه در ChatGPT</a></body></html>`,
+  {headers:{...consentHeaders(''),'Set-Cookie':'__Host-dot-consent=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax'}});
+
  }catch(e){
   if(!(e instanceof AccessError))return error();
   // Strict session cookies are absent on the first navigation from ChatGPT.

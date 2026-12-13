@@ -45,10 +45,24 @@ module.exports=async({sql,load,auth,http,request,rpc,existing})=>{
   const approve=(origin,choice='allow')=>oauth.authorize(post(url,{nonce,choice},{origin,cookie}));
   assert.equal((await approve('null')).status,403);
   assert.equal((await approve('https://evil.test')).status,403);
-  assert.match((await approve(issuer,'deny')).headers.get('location'),/access_denied/);
+  async function callback(response){
+   assert.equal(response.status,200);
+   assert.equal(response.headers.get('location'),null);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.match(response.headers.get('set-cookie'),/Max-Age=0/);
+   const html=await response.text();
+   const target=html.match(/http-equiv="refresh" content="0;url=([^"]+)"/)[1];
+   assert.equal(html.match(/rel="noreferrer" href="([^"]+)"/)[1],target);
+   const next=new URL(target.replaceAll('&amp;','&'));
+   assert.equal(next.origin+next.pathname,redirect);
+   return next;
+  }
+  const rejected=await callback(await approve(issuer,'deny'));
+  assert.equal(rejected.searchParams.get('error'),'access_denied');
+  assert.equal(rejected.searchParams.has('code'),false);
   const approved=await approve(issuer);
   assert.equal(approved.headers.get('referrer-policy'),'no-referrer');
-  const location=new URL(approved.headers.get('location'));
+  const location=await callback(approved);
   assert.equal(location.searchParams.get('iss'),issuer);
   assert.equal(location.searchParams.get('state'),'opaque');
   const redeem=b=>oauth.exchange(post(endpoints.token_endpoint,{client_id,...b}));
