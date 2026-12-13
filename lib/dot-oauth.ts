@@ -8,7 +8,7 @@ export const issuer='https://newcrm.nafasyar.com';
 export const resource=issuer+'/dot/mcp';
 const client='hamnafas-dot-chatgpt';
 const redirect='https://chatgpt.com/connector_platform_oauth_redirect';
-const scope='hamnafas.read';
+export const scope='hamnafas.reports.read';
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'};
 export const json=(data:unknown,status=200)=>Response.json(data,{status,headers});
 const error=(error='invalid_request',status=400)=>json({error},status);
@@ -49,11 +49,11 @@ export async function authorize(r:Request){
    q.get('code_challenge_method')!=='S256'||!/^[A-Za-z0-9_-]{43}$/.test(challenge)||!state||state.length>4096||!validScope(requested))return error();
   const u=await requireAdmin();
   if(!u.userId.startsWith('local:')||u.rolePreview)return error('access_denied',403);
-  const binding=await tokenHash(u.userId+'|'+url.search);
+  const binding=await tokenHash(scope+'|'+u.userId+'|'+url.search);
   if(r.method==='GET'){
    const nonce=random();
    return new Response(`<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>هم‌نفس | اتصال دات</title>
-   <h1>اجازهٔ مشاهده برای ChatGPT</h1><p>این اتصال به مدت حداکثر ۳۰ روز فقط نام و وضعیت انبارها و خلاصهٔ تصمیم‌های خرید مدیرعامل را در اختیار ChatGPT قرار می‌دهد. امکان تغییر داده ندارد.</p>
+   <h1>اجازهٔ مشاهده برای ChatGPT</h1><p>این اتصال به مدت حداکثر ۳۰ روز گزارش‌ها و جزئیات قابل خواندن حساب مدیر از جمله اطلاعات حقوق، بانکی، پرونده‌های پرسنلی، اسناد و پیوست‌ها را در اختیار ChatGPT قرار می‌دهد. امکان تغییر داده ندارد.</p>
    <p>اگر خودتان اتصال دات را شروع نکرده‌اید، رد کنید. برای لغو مجوز از فهرست توکن‌های MCP استفاده کنید.</p>
    <form method="post"><input type="hidden" name="nonce" value="${nonce}"><button name="choice" value="deny">رد می‌کنم</button>
    <button name="choice" value="allow">اجازهٔ فقط خواندن</button></form></html>`,{headers:consentHeaders(await tokenHash(binding+nonce))});
@@ -64,10 +64,10 @@ export async function authorize(r:Request){
   const target=new URL(redirect);
   target.searchParams.set('iss',issuer);target.searchParams.set('state',state);
   if(body.get('choice')==='allow'){
-   const id='dot:'+await tokenHash(binding+nonce+':grant'),code=random(),db=storage(),now=expiry(0);
+   const id='dot:reports:'+await tokenHash(binding+nonce+':grant'),code=random(),db=storage(),now=expiry(0);
    const hash='code:'+await tokenHash(code+':'+challenge);
    await db.batch([db.prepare("INSERT INTO mcp_tokens(id,token_hash,subject,email,name,scope,expires,revoked,created) VALUES(?,?,?,?,?,'read',?,0,?)")
-    .bind(id,hash,u.userId,u.email||'','Dot · ChatGPT · فقط خواندن',expiry(180),now),
+    .bind(id,hash,u.userId,u.email||'','Dot · گزارش‌های مدیریتی · فقط خواندن',expiry(180),now),
     db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'dot_consent',?,?)").bind(crypto.randomUUID(),u.userId,id,JSON.stringify({scope:requested}),now)]);
    target.searchParams.set('code',code);
   }else target.searchParams.set('error','access_denied');
@@ -79,7 +79,7 @@ async function lookup(pattern:string){
  const row=await storage().prepare("SELECT id,subject,token_hash,created,expires FROM mcp_tokens WHERE id LIKE 'dot:%' AND token_hash GLOB ? AND scope='read' AND revoked=0 AND expires>?").bind(pattern,expiry(0)).first<Grant>();
  if(!row?.subject.startsWith('local:'))return null;
  const user=await localPrincipal(row.subject.slice(6));
- return user?.isAdmin&&!user.mustChangePassword?row:null;
+ return user?.isAdmin&&!user.mustChangePassword?{...row,user}:null;
 }
 export async function access(r:Request){
  const token=r.headers.get('authorization')?.match(/^Bearer (dot_[a-f0-9]{64})$/i)?.[1];
@@ -115,6 +115,6 @@ export async function exchange(r:Request){
   const result=await storage().prepare("UPDATE mcp_tokens SET token_hash=?,expires=? WHERE id=? AND token_hash=? AND revoked=0 AND expires>?")
    .bind(hash,new Date(end).toISOString(),row.id,row.token_hash,expiry(0)).run();
   if(result.meta.changes!==1)return error('invalid_grant');
-  return json({token_type:'Bearer',scope,access_token:token,refresh_token:refresh,expires_in:seconds});
+  return json({token_type:'Bearer',scope:row.id.startsWith('dot:reports:')?scope:'hamnafas.read',access_token:token,refresh_token:refresh,expires_in:seconds});
  }catch{return error();}
 }

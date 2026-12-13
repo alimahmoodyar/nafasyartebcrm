@@ -10,16 +10,16 @@ module.exports=async({sql,load,auth,http,request,rpc,existing})=>{
  const {client_id}=await (await register(redirect)).json();
  const verifier='x'.repeat(60),challenge=require('crypto').createHash('sha256').update(verifier).digest('base64url');
  const query=new URLSearchParams({response_type:'code',client_id,redirect_uri:redirect,resource:metadata.resource,state:'opaque',
-  code_challenge_method:'S256',code_challenge:challenge,scope:'hamnafas.read offline_access'});
+  code_challenge_method:'S256',code_challenge:challenge,scope:'hamnafas.reports.read offline_access'});
  const url=endpoints.authorization_endpoint+'?'+query;
  const post=(path,b,headers={})=>new Request(path,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded',...headers},body:new URLSearchParams(b)});
  const call=(name,token,args={})=>dot.POST(request('/dot/mcp','POST',rpc('tools/call',{name,arguments:args}),{origin:issuer,authorization:'Bearer '+token}));
  const list=await (await dot.POST(request('/dot/mcp','POST',rpc('tools/list'),{origin:issuer}))).json();
- assert.deepEqual(Array.from(list.result.tools,t=>t.name),['dot_warehouses','dot_purchase_decisions']);
+ assert.deepEqual(Array.from(list.result.tools,t=>t.name),['dot_warehouses','dot_purchase_decisions','dot_find_reports','dot_read_report']);
  assert.equal((await call('dot_warehouses',existing)).status,401);
  assert.equal((await oauth.authorize(new Request(url))).status,403);
  assert.equal((await oauth.authorize(new Request(url+'&state=another'))).status,400);
- assert.equal((await oauth.authorize(new Request(url.replace('hamnafas.read','read_write')))).status,400);
+ assert.equal((await oauth.authorize(new Request(url.replace('hamnafas.reports.read','read_write')))).status,400);
  const old=auth.requireAdmin;
  const now=new Date().toISOString();
 
@@ -66,6 +66,20 @@ module.exports=async({sql,load,auth,http,request,rpc,existing})=>{
   sql.exec("UPDATE app_members SET status='disabled' WHERE id='dotowner'");
   assert.equal((await call('dot_warehouses',grant.access_token)).status,401);
   sql.exec("UPDATE app_members SET status='active' WHERE id='dotowner'");
+  const invoke=async(name,args)=>await (await call(name,grant.access_token,args)).json();
+  const report=async args=>JSON.parse((await invoke('dot_find_reports',args)).result.content[0].text);
+  const known=require('../lib/dot-reports.json');
+  assert.equal((await report({})).total,known.length);
+  for(const name of ['get_payroll_workspace','get_personnel','get_accounting','get_treasury','get_warehouse_settings'])
+   assert.equal((await report({query:name})).name,name);
+  const session=await invoke('dot_read_report',{report:'get_session'});
+  assert.equal(JSON.parse(session.result.content[0].text).userId,'local:dotowner');
+  for(const name of ['save_material_warehouse','test_llm_connection','get_system_reset_backup_links','ask_assistant','unknown'])
+   assert.equal((await invoke('dot_read_report',{report:name})).error.code,-32602);
+  sql.prepare("UPDATE mcp_tokens SET id='dot:legacy' WHERE id=?").run(dotRow.id);
+  assert.equal((await call('dot_read_report',grant.access_token,{report:'get_session'})).status,401);
+  assert.equal((await call('dot_warehouses',grant.access_token)).status,200);
+  sql.prepare("UPDATE mcp_tokens SET id=? WHERE id='dot:legacy'").run(dotRow.id);
   const rotate={grant_type:'refresh_token',refresh_token:grant.refresh_token};
   const fresh=await (await redeem(rotate)).json();
   assert.equal((await redeem(rotate)).status,400);
