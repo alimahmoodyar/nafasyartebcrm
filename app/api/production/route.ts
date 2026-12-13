@@ -1,3 +1,4 @@
+import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
 import {openingControlId} from '@/lib/opening-stock-control';
 import {batchScanCode} from '@/lib/batch-qr';
 import {incomingQcCode} from '@/lib/incoming-qc-contract';
@@ -60,7 +61,7 @@ async function previewGET(request?:Request){try{const u=await requireAccess();co
   if(materialId){
    const material=await db.prepare("SELECT id,data FROM flow_entities WHERE id=? AND type='material'").bind(materialId).first<{id:string;data:string}>();
    if(!material)throw new AccessError('کالا پیدا نشد.',404);
-   return respond({locations:await openingLocations(db,material,receiving)});
+   return respond({locations:await openingLocations(db,material,receiving.filter(w=>acceptsStock(w.data,materialCategory(JSON.parse(material.data)))))});
   }
   const code=typeof scan==='string'&&url&&incomingQcCode(scan,url.origin)||batchScanCode(scan);
   if(!code)fail('کد روی لیبل را وارد کنید.');
@@ -82,7 +83,7 @@ async function previewGET(request?:Request){try{const u=await requireAccess();co
   json_extract(r.payload,'$.code') AS code,json_extract(r.payload,'$.part') AS name,json_extract(r.payload,'$.unit') AS unit
   FROM access_audit a LEFT JOIN records r ON r.id=a.target WHERE a.action='opening_stock_quantity'
   ORDER BY a.at DESC,a.id DESC LIMIT 30`).all<any>()).results.map(({after,...row})=>({...row,...JSON.parse(after)})):[];
- const openingMaterials=receivingIds.length?(await db.prepare(`SELECT id,json_extract(data,'$.code') AS code,json_extract(data,'$.name') AS name,json_extract(data,'$.unit') AS unit
+ const openingMaterials=receivingIds.length?(await db.prepare(`SELECT id,json_extract(data,'$.stockCategory') AS stockCategory,json_extract(data,'$.kind') AS kind,json_extract(data,'$.code') AS code,json_extract(data,'$.name') AS name,json_extract(data,'$.unit') AS unit
   FROM flow_entities WHERE type='material' ORDER BY code`).all()).results:[];
  const setupView=query?.get('view')==='opening';
  const openingLabels=setupView&&receivingIds.length?(await db.prepare(`SELECT b.id,json_extract(b.payload,'$.code') code,json_extract(b.payload,'$.part') name,
@@ -92,7 +93,7 @@ async function previewGET(request?:Request){try{const u=await requireAccess();co
   AND json_extract(b.payload,'$.warehouseId') IN (SELECT value FROM json_each(?)) ORDER BY b.created DESC,b.id DESC LIMIT 40`)
   .bind(JSON.stringify(receivingIds)).all()).results:[];
  const openingSuppliers=setupView&&receivingIds.length?(await db.prepare("SELECT id,json_extract(data,'$.name') name,json_extract(data,'$.route') route FROM flow_entities WHERE "+activeSupplier+" ORDER BY name,id").all()).results:[];
- return respond({opening,openingReceipts,openingHistory,openingMaterials,openingLabels,openingSuppliers,canManageOpening:canManageOpening(u),effectiveBoms,physicalWarehouses:physicalWarehouses.map(w=>({id:w.id,name:w.data.name,data:{name:w.data.name,active:w.data.active},active:w.data.active,canReceive:canReceiveWarehouse(u,w),receiptQuarantine:w.receiptQuarantine,receiptQcMembers:w.receiptQcMembers})),warehouses,materialCatalog,boms,balances,initialized:stock?(await db.prepare('SELECT * FROM inventory_batches').all()).results:[],orders:production?(await db.prepare('SELECT o.*,r.created AS transferred FROM production_orders o LEFT JOIN production_receipts r ON r.order_id=o.id ORDER BY o.created DESC').all()).results:[],materials:production?(await db.prepare('SELECT * FROM production_materials').all()).results:[],operations:u.isAdmin?(await db.prepare('SELECT * FROM inventory_operations ORDER BY created DESC LIMIT 100').all()).results:[]});
+ return respond({opening,openingReceipts,openingHistory,openingMaterials,openingLabels,openingSuppliers,canManageOpening:canManageOpening(u),effectiveBoms,physicalWarehouses:physicalWarehouses.map(w=>({id:w.id,name:w.data.name,data:{name:w.data.name,active:w.data.active,stockCategories:w.data.stockCategories},active:w.data.active,canReceive:canReceiveWarehouse(u,w),receiptQuarantine:w.receiptQuarantine,receiptQcMembers:w.receiptQcMembers})),warehouses,materialCatalog,boms,balances,initialized:stock?(await db.prepare('SELECT * FROM inventory_batches').all()).results:[],orders:production?(await db.prepare('SELECT o.*,r.created AS transferred FROM production_orders o LEFT JOIN production_receipts r ON r.order_id=o.id ORDER BY o.created DESC').all()).results:[],materials:production?(await db.prepare('SELECT * FROM production_materials').all()).results:[],operations:u.isAdmin?(await db.prepare('SELECT * FROM inventory_operations ORDER BY created DESC LIMIT 100').all()).results:[]});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت تولید و موجودی ممکن نشد.'},{status:503});}}
 async function previewPOST(request:Request){try{checkOrigin(request);const u=await requireAccess();const body=await request.json() as any;const db=storage(),now=new Date().toISOString();const mode=body.mode;
  const productionWrite=u.isAdmin||(can(u,'event','write')&&can(u,'device','read')&&can(u,'batch','read')&&can(u,'product','read')&&u.permissions.eventStages.includes('مونتاژ'));
@@ -152,7 +153,8 @@ async function previewPOST(request:Request){try{checkOrigin(request);const u=awa
   const material=await db.prepare("SELECT id,data,revision FROM flow_entities WHERE id=? AND type='material'").bind(str(body.materialId,200)).first<{id:string;data:string;revision:number}>();
   if(!material)throw new AccessError('کالا پیدا نشد.',404);
   const receiving=(await warehouseDirectory()).filter(w=>canReceiveWarehouse(u,w));
-  const known=await openingLocations(db,material,receiving);
+  const category=materialCategory(JSON.parse(material.data));
+  const known=await openingLocations(db,material,receiving.filter(w=>acceptsStock(w.data,category)));
   const m=JSON.parse(material.data),day=tehranDay(),existingCodes=await reservedBatchCodes();
   guards.push("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)");params.push(material.id,material.revision);
   const batches:{id:string;code:string;location:string}[]=[],seen=new Set<string>();
@@ -163,6 +165,7 @@ async function previewPOST(request:Request){try{checkOrigin(request);const u=awa
    const warehouseId=str(bin?.warehouseId,200),location=str(bin?.location??'',100),lot=str(bin?.manufacturerLot??'',200).trim();
    const warehouse=receiving.find(w=>w.id===warehouseId);
    if(!warehouse)throw new AccessError('این انبار در مسئولیت شما نیست.',403);
+   if(!acceptsStock(warehouse.data,category))fail('این دسته کالا در انبار انتخابی مجاز نیست.');
    if(known.length?!known.some(row=>row.warehouseId===warehouseId&&row.location===location):!!location)fail('فقط محل‌های ثبت‌شدهٔ همین کالا را انتخاب کنید.');
    const key=JSON.stringify([warehouseId,location]);
    if(seen.has(key))fail('هر محل را یک بار انتخاب کنید.');
@@ -245,6 +248,7 @@ async function previewPOST(request:Request){try{checkOrigin(request);const u=awa
   const material=await db.prepare("SELECT id,data,revision FROM flow_entities WHERE id=? AND type='material'").bind(materialId).first<{id:string;data:string;revision:number}>();
   if(!material)throw new AccessError('ابتدا شناسنامهٔ کالای این بچ را تعریف کنید.',400);
   const m=JSON.parse(material.data);
+  if(!acceptsStock(placement,materialCategory(m)))fail('این دسته کالا در انبار انتخابی مجاز نیست.');
   if(existing&&(m.unit!==existing.data.unit||!existing.data.openingLabel&&amount>scaled(existing.data.quantity)))fail('واحد بچ باید با شناسنامهٔ کالا یکسان باشد و مقدار از تعداد ورودی بیشتر نباشد.');
   const day=tehranDay(),code=existing?.data.code||suggestBatchNumber(m.code,day,await reservedBatchCodes()).code;
   const batchId=existing?.id||'batch:'+code;

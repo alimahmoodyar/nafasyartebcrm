@@ -2,9 +2,24 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.resolve(__dirname,'..'),cache={};
 function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports,require:n=>n.startsWith('@/')?load(n.slice(2)+'.ts'):require(n)},{filename:file});return exports;}
 const {WarehouseReceiptPolicyFields,ReceiptWarehouseFields}=load('components/trace/warehouse-receipt-fields.tsx');
+const policy=load('lib/warehouse-receipt-policy.ts');
+for(const key of Object.keys(policy.stockCategories)){
+ assert.ok(policy.acceptsStock({},key));
+ assert.ok(policy.acceptsStock({stockCategories:[key]},key));
+ assert.equal(policy.acceptsStock({stockCategories:[]},key),false);
+}
+assert.equal(policy.materialCategory({kind:'semi_finished',stockCategory:'part'}),'semi_finished');
+for(const key of policy.materialCategories)assert.equal(policy.materialCategory({kind:'raw',stockCategory:key}),key);
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[],text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
 const select=(tree,label)=>nodes(tree).find(n=>n.type==='label'&&text(n).startsWith(label))?.props.children;
 let patch;
+const mixed=WarehouseReceiptPolicyFields({draft:{warehouseType:'storage',stockCategories:['part']},warehouses:[],onChange:v=>patch=v});
+const choices=nodes(nodes(mixed).find(n=>n.type==='fieldset')).filter(n=>n.type==='input');
+assert.equal(choices.length,6);
+assert.equal(choices[1].props.checked,true);
+choices[3].props.onChange({target:{checked:true}});
+assert.deepEqual([...patch.stockCategories],['part','finished']);
+assert.match(text(WarehouseReceiptPolicyFields({draft:{warehouseId:'old'},warehouses:[],onChange(){}})),/هنوز تنظیم نشده/);
 let t=WarehouseReceiptPolicyFields({draft:{warehouseType:'production_line',directReceiptEnabled:true},warehouses:[],onChange:v=>patch=v});
 assert.equal(nodes(t).find(n=>n.type==='input').props.disabled,true);assert.equal(nodes(t).find(n=>n.type==='input').props.checked,false);assert.ok(text(t).includes('ورود مستقیم خرید مجاز نیست'));
 nodes(t).find(n=>n.type==='select').props.onChange({target:{value:'other'}});assert.equal(patch.directReceiptEnabled,false);

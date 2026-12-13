@@ -6,6 +6,7 @@ import {BomEffectivity} from './bom-effectivity';
 import {RefreshButton} from './refresh-button';
 import {OpeningLabelSetup} from './opening-label-setup';
 import {BatchLabelLink} from './batch-label-link';
+import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
 import {materialIdForCode} from './material-thumbnail';
 import {MaterialSelect} from './material-select';
 import {MaterialAttachments} from './material-attachments';
@@ -92,7 +93,7 @@ export function ProductionPanel({records,user,demo,onSaved,view='production',pro
      <MaterialSelect className="wide" title="کالا" value={openingMaterialId} onChange={setOpeningMaterialId} choices={data.openingMaterials||[]}/>
      <label className="field wide">شمارهٔ لات روی بسته (اختیاری)<input dir="auto" maxLength={200} value={manufacturerLot} onChange={e=>setManufacturerLot(e.target.value)}/></label>
     </>}
-    {openingReceipt?<p className="notice wide">مقدار فعلی در قرنطینه <strong>{number(openingReceipt.quantity/1000)} {find(batch)?.data.unit}</strong></p>:<ReceiptWarehouseFields warehouses={data.physicalWarehouses||[]} value={physicalWarehouse} qcOwner={qcOwner} onChange={id=>{setPhysicalWarehouse(id);setQcOwner('')}} onQcChange={setQcOwner}/>}
+    {openingReceipt?<p className="notice wide">مقدار فعلی در قرنطینه <strong>{number(openingReceipt.quantity/1000)} {find(batch)?.data.unit}</strong></p>:<ReceiptWarehouseFields warehouses={(data.physicalWarehouses||[]).filter((w:any)=>useExistingBatch||!openingMaterial||acceptsStock(w.data,materialCategory(openingMaterial)))} value={physicalWarehouse} qcOwner={qcOwner} onChange={id=>{setPhysicalWarehouse(id);setQcOwner('')}} onQcChange={setQcOwner}/>}
     {input('مقدار واقعی شمارش‌شده ('+((useExistingBatch?find(batch)?.data.unit:openingMaterial?.unit)||'واحد کالا')+')',amount,setAmount)}
     {openingReceipt&&<label className="field wide">دلیل اصلاح<textarea required maxLength={500} value={openingReason} onChange={e=>setOpeningReason(e.target.value)}/></label>}
    </div>

@@ -31,6 +31,15 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  await op(admin,'warehouse',config('Production line','production_line'));const line=entities('material_warehouse').find(w=>w.data.name==='Production line');
  await op(admin,'warehouse',config('No direct entry'));const disabled=entities('material_warehouse').find(w=>w.data.name==='No direct entry');
  for(const wid of [line.id,disabled.id]){const snapshot=before();await op(admin,'receipt',receipt(wid),400);assert.equal(before(),snapshot);}
+ for(const stockCategories of [[],['part','part'],['invalid'],null,'raw']){
+  await op(admin,'warehouse',{...config('Invalid category'),stockCategories},400);
+ }
+ const updateDisabled=patch=>op(admin,'warehouse',{...config('No direct entry'),warehouseId:disabled.id,revision:byId(disabled.id).revision,...patch});
+ await updateDisabled({});
+ assert.equal(byId(disabled.id).data.stockCategories,undefined);
+ await updateDisabled({stockCategories:['part','finished']});
+ await updateDisabled({});
+ assert.deepEqual(byId(disabled.id).data.stockCategories,['part','finished']);
  const saved=await op(admin,'warehouse',config('Receiving store','storage',true));const parent=entities('material_warehouse').find(w=>w.data.name==='Receiving store'),child=byId(parent.data.quarantineWarehouseId);
  const settingsResponse=await context.run(admin,()=>flow.GET(new Request('https://test.local/api/flow?view=warehouse-settings')));
  const settings=await settingsResponse.json();assert.equal(settingsResponse.status,200,JSON.stringify(settings));
@@ -43,6 +52,11 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  let catalogRead=await context.run(inv,()=>flow.GET(request('/api/flow','GET')));let data=await catalogRead.json();assert.equal(catalogRead.status,200,JSON.stringify(data));assert.deepEqual(data.warehouses.filter(w=>w.canReceive).map(w=>w.id),[parent.id]);assert.equal(data.warehouses.find(w=>w.id===parent.id).receiptQuarantine.id,child.id);assert.equal(data.warehouses.find(w=>w.id===parent.id).receiptQcMembers[0].id,'inspector');
  await op(other,'receipt',receipt(parent.id),403);await op(admin,'receipt',receipt(child.id),400);
  const stockBefore=before();await op(inv,'shelve',{receiptId:'missing',location:'A-1-1-1'},400);assert.equal(before(),stockBefore);
+ const configureReceiving=stockCategories=>op(admin,'warehouse',{...config('Receiving store','storage',true),warehouseId:parent.id,revision:byId(parent.id).revision,quarantineWarehouseId:child.id,stockCategories});
+ await configureReceiving(['part','finished']);
+ await op(inv,'receipt',receipt(parent.id),400);
+ assert.equal(entities('receipt').length,0);
+ await configureReceiving(['raw','part','finished']);
  const created=await op(inv,'receipt',{...receipt(parent.id),to:'line',quarantineWarehouseId:line.id});let batch=entities('receipt').find(r=>r.data.actor===inv.userId);assert.ok(batch);assert.equal(batch.data.quarantineWarehouseId,child.id);assert.equal(batch.data.warehouseId,parent.id);assert.equal(batch.data.qcOwner,'inspector');assert.equal(batch.data.state,'pending_qc');assert.equal(balance(batch.id,'quarantine'),10000);assert.equal(balance(batch.id,'line'),0);assert.equal(balance(batch.id,'raw'),0);
  let tasks=sql.prepare("SELECT * FROM duty_runs WHERE template_id LIKE 'material:%'").all();assert.ok(tasks.some(t=>t.assignee==='inspector'&&t.state==='open'&&JSON.parse(t.data).quarantineWarehouseId===child.id&&load('lib/duties.ts').dutyVisible(qc,JSON.parse(t.data))),'QC is assigned to the actual quarantine staff automatically');
  const qcTask=tasks.find(t=>t.assignee==='inspector'&&t.state==='open');assert.ok(await context.run(qc,()=>load('lib/duties.ts').taskAccess(qcTask.id,qc)),'Scoped quarantine inspector can open the assigned QC task');

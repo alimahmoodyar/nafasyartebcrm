@@ -26,7 +26,7 @@ import {warehouseDescendants} from '@/lib/warehouse-tree';
 import {slotWarehouse,ownsSlot} from '@/lib/warehouse-custody';
 import {captureForm} from '@/lib/form-control';
 import {materialWarehouses,warehouseDirectory,warehouseMember,receiptQcOwners,receiptQcOwner,receiptWarehouse,warehousePerson,canReceiveWarehouse,storageLocation,displayLocation} from '@/lib/material-warehouses';
-import {warehouseTypes,receiptQCWarehouse} from '@/lib/warehouse-receipt-policy';
+import {materialCategories,materialCategory,acceptsStock,validStockCategories,warehouseTypes,receiptQCWarehouse} from '@/lib/warehouse-receipt-policy';
 import {productWarrantyMonths,productProductionMode,productSerialIssue} from '@/lib/model';
 import {storedAccessPermissions} from '@/lib/permissions';
 import {syncMaterialTasks} from '@/lib/material-tasks';
@@ -190,7 +190,7 @@ async function previewPOST(request:Request){try{
  }
  const warehouseType=b.warehouseType===undefined?old?.data.warehouseType||'other':text(b.warehouseType,30),directReceiptEnabled=b.directReceiptEnabled===undefined?old?.data.directReceiptEnabled===true:b.directReceiptEnabled;
  if(!Object.hasOwn(warehouseTypes,warehouseType)||typeof directReceiptEnabled!=='boolean')fail('نوع انبار و اجازه دریافت مستقیم را مشخص کنید.');
- if(directReceiptEnabled&&warehouseType!=='storage')fail('ورود مستقیم مواد اولیه فقط برای انبار مواد و کالا مجاز است؛ پای کار و خط تولید اجازه ورود مستقیم ندارند.');
+ if(directReceiptEnabled&&warehouseType!=='storage')fail('ورود مستقیم مواد اولیه فقط برای انبار نگهداری مجاز است؛ پای کار و خط تولید اجازه ورود مستقیم ندارند.');
  if(old?.data.quarantineFor){
   if(warehouseType!=='quarantine'||parentId!==old.data.quarantineFor)fail('نوع و انبار مادر قرنطینه ورودی ثابت است.');
   const parent=await get(parentId,'material_warehouse');if(!b.active&&parent.data.directReceiptEnabled&&parent.data.quarantineWarehouseId===eid)fail('ابتدا اجازه دریافت مستقیم انبار مادر را غیرفعال کنید.');
@@ -208,18 +208,23 @@ async function previewPOST(request:Request){try{
    put(quarantineWarehouseId,'material_warehouse',{name:qname,parentId:eid,warehouseType:'quarantine',directReceiptEnabled:false,quarantineFor:eid,internalQuarantine:true,locations:[],active:true,assignmentVersion:2});
   }
  }
+ const stockCategories=b.stockCategories===undefined?old?.data.stockCategories:b.stockCategories;
+ if(stockCategories!==undefined&&!validStockCategories(stockCategories))fail('حداقل یک دسته معتبر از اقلام قابل نگهداری انتخاب کنید.');
+ if(directReceiptEnabled&&stockCategories?.every((c:string)=>c==='finished'))fail('برای انبار مخصوص محصول نهایی، دریافت مستقیم مواد اولیه را غیرفعال کنید.');
+ if(stockCategories&&!acceptsStock({stockCategories},'finished')&&await db.prepare("SELECT id FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.officeSourceId')=? AND COALESCE(json_extract(data,'$.deletedAt'),'')=''").bind(eid).first())fail('انبار تأمین‌کننده دفتر باید محصول نهایی را بپذیرد.');
  const officeSourceId=text(b.officeSourceId??old?.data.officeSourceId??'',200);
  if(officeSourceId){
   const source=await get(officeSourceId,'material_warehouse');
+  if(!acceptsStock({stockCategories},'finished')||!acceptsStock(source.data,'finished'))fail('برای انبار دفتر و انبار تأمین‌کننده، محصول نهایی را انتخاب کنید.');
   if(source.id===eid||!source.data.active||source.data.deletedAt||source.data.officeSourceId||source.data.internalQuarantine||source.data.serviceDomain||parentId||serviceDomain||warehouseType!=='storage'||directReceiptEnabled)
    fail('انبار فروش دفتر باید مستقل و بدون دریافت مستقیم مواد باشد. انبار تأمین‌کننده فعال و جداگانه انتخاب کنید.');
   guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND id<>? AND json_extract(data,'$.officeSourceId')<>'' AND COALESCE(json_extract(data,'$.deletedAt'),'')='')",eid);
  }
  if(old?.data.officeSourceId&&(old.data.officeSourceId!==officeSourceId||!b.active))fail('برای حفظ تعهدات باز، تغییر اتصال انبار فروش مجاز نیست.');
  if(!b.active||officeSourceId)guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.officeSourceId')=?)",eid);
- put(eid,'material_warehouse',{...(old?.data||{}),...(officeSourceId?{officeSourceId}:{}),name,parentId,serviceDomain,serviceOwner,warehouseType,directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2},old);
+ put(eid,'material_warehouse',{...(old?.data||{}),...(officeSourceId?{officeSourceId}:{}),name,parentId,serviceDomain,serviceOwner,warehouseType,...(stockCategories?{stockCategories}:{}),directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2},old);
  }else if(mode==='material_location'){
- const m=await get(needed(b.materialId),'material');if(b.revision!==m.revision)fail('شناسنامه تغییر کرده است.',409);const w=await get(needed(b.warehouseId),'material_warehouse'),directory=(await warehouseDirectory()).find(w=>w.id===b.warehouseId);if(!w.data.active||(!warehouseMember(u,directory,'inventory')&&!materialCatalogEngineer(u)))fail('تعریف محل این انبار در مسئولیت شما نیست.',403);const location=needed(b.location,100);if(!validWarehouseLocation(location,w.data.locations||[]))fail('محل معتبر قفسه یا کف سالن را انتخاب کنید.');const guide=b.locationNote===undefined?(m.data.defaultLocations?.[w.id]===location?m.data.defaultLocationNotes?.[w.id]||'':''):placementNote(b.locationNote);
+ const m=await get(needed(b.materialId),'material');if(b.revision!==m.revision)fail('شناسنامه تغییر کرده است.',409);const w=await get(needed(b.warehouseId),'material_warehouse'),directory=(await warehouseDirectory()).find(w=>w.id===b.warehouseId);if(!w.data.active||(!warehouseMember(u,directory,'inventory')&&!materialCatalogEngineer(u)))fail('تعریف محل این انبار در مسئولیت شما نیست.',403);const location=needed(b.location,100);if(!acceptsStock(w.data,materialCategory(m.data)))fail('انبار انتخابی این دسته کالا را نمی‌پذیرد.');if(!validWarehouseLocation(location,w.data.locations||[]))fail('محل معتبر قفسه یا کف سالن را انتخاب کنید.');const guide=b.locationNote===undefined?(m.data.defaultLocations?.[w.id]===location?m.data.defaultLocationNotes?.[w.id]||'':''):placementNote(b.locationNote);
  put(m.id,'material',{...m.data,defaultLocationNotes:{...m.data.defaultLocationNotes,[w.id]:guide},defaultLocations:{...m.data.defaultLocations,[w.id]:location},locationHistory:[...(m.data.locationHistory||[]),{warehouseId:w.id,location,note:guide,actor:u.userId,name:u.name,at:now}]},m);materialResult={materialId:m.id,revision:m.revision+1};
  }else if(mode==='material'){
  const automatic=!b.code&&b.revision===0;
@@ -254,17 +259,19 @@ async function previewPOST(request:Request){try{
  }
  for(const key of ['qcOwner','warehouseOwner','procurementOwner','targetStock','reorderPoint','defaultLocation'])delete previous[key];
  const kind=b.kind===undefined?(old?.data.kind||'raw'):text(b.kind,30);if(!['raw','semi_finished'].includes(kind))fail('نوع کالا معتبر نیست.');
+ const stockCategory=kind==='semi_finished'?'semi_finished':b.stockCategory??(old?.data.kind==='semi_finished'?'raw':old?.data.stockCategory||'raw');
+ if(kind==='raw'&&!materialCategories.includes(stockCategory))fail('دسته نگهداری کالا معتبر نیست.');
  if(old&&old.data.kind&&old.data.kind!==kind){const linked=(await db.prepare("SELECT id FROM flow_entities WHERE type='routine_route' AND json_extract(data,'$.materialId')=? LIMIT 1").bind(eid).first())||await db.prepare("SELECT id FROM flow_entities WHERE type='semi_bom' AND json_extract(data,'$.materialId')=? LIMIT 1").bind(eid).first();if(linked)fail('نوع کالایی که مسیر ساخت یا BOM دارد قابل تغییر نیست.');}
  const sourcingRoutes=Object.prototype.hasOwnProperty.call(b,'sourcingRoutes')?b.sourcingRoutes:old?.data.sourcingRoutes;if(sourcingRoutes!==undefined&&(!Array.isArray(sourcingRoutes)||!sourcingRoutes.length||sourcingRoutes.length>2||new Set(sourcingRoutes).size!==sourcingRoutes.length||sourcingRoutes.some((r:string)=>!['domestic','foreign'].includes(r))))fail('حداقل یک مسیر مجاز تأمین انتخاب کنید.');
  const previousFields=old?.data.fields||[];
  const editsQuality=Object.hasOwn(b,'fields')&&canEditMaterialQualityTemplate(u);
  if(Object.hasOwn(b,'fields')&&!editsQuality&&JSON.stringify(b.fields)!==JSON.stringify(previousFields))fail('تعریف و تغییر معیارهای کنترل کیفیت در اختیار واحد فنی است.',403);
  const fields=editsQuality?(Array.isArray(b.fields)&&!b.fields.length?[]:materialQualityFields(b.fields)):previousFields;
- put(eid,'material',{...previous,code,name:needed(b.name),unit,kind,specs:text(b.specs||''),...(sourcingRoutes?{sourcingRoutes}:{}),designVersion:(old?.data.designVersion||0)+(old&&text(b.specs||'')!==(old.data.specs||'')?1:0),fields},old);materialResult={materialId:eid,code,revision:(old?.revision||0)+1};
+ put(eid,'material',{...previous,code,name:needed(b.name),unit,kind,stockCategory,specs:text(b.specs||''),...(sourcingRoutes?{sourcingRoutes}:{}),designVersion:(old?.data.designVersion||0)+(old&&text(b.specs||'')!==(old.data.specs||'')?1:0),fields},old);materialResult={materialId:eid,code,revision:(old?.revision||0)+1};
  if(editsQuality&&fields.length){for(const pending of (await db.prepare("SELECT * FROM flow_entities WHERE type='receipt' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.state')='awaiting_qc_template'").bind(eid).all()).results.map(entity)){put(pending.id,'receipt',{...pending.data,fields,materialRevision:(old?.revision||0)+1,state:'pending_qc',templateActivatedBy:u.userId,templateActivatedAt:now},pending);}}
  }else if(mode==='receipt'){
  const placement=await receiptWarehouse(u,b.warehouseId,b.qcOwner);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',placement.warehouseId,placement.warehouseRevision);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',placement.quarantineWarehouseId,placement.quarantineWarehouseRevision);if(placement.warehouseId){await warehouseAssignment({data:{warehouseId:placement.warehouseId}},'warehouseOwner');await get(placement.quarantineWarehouseId,'material_warehouse');if(placement.qcOwner)await assignee(placement.qcOwner,'qc',placement.quarantineWarehouseId);}
- const m=await get(needed(b.materialId),'material');const day=needed(b.day,10);receiptDay(day);const quantity=scaled(b.quantity),expiry=text(b.expiry||'',10);if(expiry){receiptDay(expiry);if(expiry<day)fail('تاریخ انقضا قبل از ورود است.');}
+ const m=await get(needed(b.materialId),'material');if(!acceptsStock(placement,materialCategory(m.data)))fail('انبار دریافت برای این دسته کالا تنظیم نشده است.');const day=needed(b.day,10);receiptDay(day);const quantity=scaled(b.quantity),expiry=text(b.expiry||'',10);if(expiry){receiptDay(expiry);if(expiry<day)fail('تاریخ انقضا قبل از ورود است.');}
  let truckArrival:any;
  if(b.truckArrivalReceiptId){
   const root=await get(needed(b.truckArrivalReceiptId,200),'receipt');
@@ -376,6 +383,7 @@ async function previewPOST(request:Request){try{
  if(b.materialRevision!==master.revision)fail('نشانی شناسنامه تغییر کرده است؛ کار جانمایی را دوباره باز کنید.',409);
  if(b.placed!==true||b.confirmed!==true)fail('گذاشتن کالا در محل‌های انتخاب‌شده را تأیید کنید.');
  const warehouseId=r.data.warehouseId||'',warehouse=warehouseId?await get(warehouseId,'material_warehouse'):null;
+ if(warehouse&&!acceptsStock(warehouse.data,materialCategory(master.data)))fail('دسته نگهداری این کالا در انبار مقصد مجاز نیست.');
  const defaultLocation=master.data.defaultLocations?.[warehouseId]||'';
  const input=b.placements===undefined?[{location:b.location,quantity:String(r.data.accepted/1000)}]:b.placements;
  if(!Array.isArray(input)||!input.length)fail('دست‌کم یک محل جانمایی لازم است.');

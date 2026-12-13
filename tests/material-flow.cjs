@@ -147,6 +147,10 @@ const p=await create('product',{productionMode:'routine',code:'FLOW',name:'FlowD
  const handoff={id:crypto.randomUUID(),deviceIds:builds.map(x=>x.id),packaged:true,notes:''};
  await finish('handoff',handoff,400,prod); // cannot claim unprinted serials
  await op('print',{planId:entities('plan')[0].id,notes:'physical print requested'});
+ const configureFinished=categories=>sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.stockCategories',json(?)) WHERE id='warehouse:finished-fixture'").run(JSON.stringify(categories));
+ configureFinished(['part','raw']);
+ await finish('handoff',handoff,400,prod);
+ configureFinished(['raw','finished']);
  await finish('handoff',handoff,200,prod);await finish('handoff',handoff,200,prod);
  assert.equal(stock(builds[0].id,'finished'),0);assert.equal(stock(r1.id,'line'),4000);
  await finish('receive',{handoffId:handoff.id,deviceIds:[builds[0].id],notes:'partial delivery'},403,noWh);

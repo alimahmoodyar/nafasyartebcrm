@@ -38,9 +38,14 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const a=current('a'),b=current('b'),c=current('c');
  assert.equal((await read(a)).stock[0].quantity,5000);assert.equal((await read(a)).stock[0].itemCode,'11');assert.equal((await read(b)).stock.length,0);assert.deepEqual((await read(a)).warehouses.find(w=>w.id==='b').locations,[]);
  const transfer=body('send',{itemId:'batch',fromWarehouseId:'a',toWarehouseId:'b',sourceLocation:'a|A-1-1-1',quantity:'2'});
+ const changePolicy=keys=>sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.stockCategories',json(?)) WHERE id='b'").run(JSON.stringify(keys));
+ changePolicy(['finished']);
+ await send(a,transfer,400);
+ assert.equal(stock('batch','raw'),5000);
+ changePolicy(['raw','part']);
  await send(c,transfer,403);await send(a,{...transfer,confirmed:false},400);await send(a,transfer);await send(a,transfer);assert.equal(stock('batch','raw'),3000);assert.equal(stock('batch','warehouse_transit:'+transfer.id),2000);
  await send(a,{...transfer,quantity:'1'},409);assert.equal((await read(b)).transfers[0].canReceive,true);assert.equal((await read(c)).transfers.length,0);
- const received=body('receive',{transferId:transfer.id,location:'A-1-1-1'});await send(a,received,403);await send(b,received);await send(b,received);assert.equal(stock('batch','raw'),5000);assert.equal(stock('batch','warehouse_transit:'+transfer.id),0);assert.equal((await read(b)).stock[0].quantity,2000);assert.equal((await read(a)).stock[0].quantity,3000);
+ const received=body('receive',{transferId:transfer.id,location:'A-1-1-1'});await send(a,received,403);changePolicy(['finished']);await send(b,received,400);changePolicy(['raw','finished']);await send(b,received);await send(b,received);assert.equal(stock('batch','raw'),5000);assert.equal(stock('batch','warehouse_transit:'+transfer.id),0);assert.equal((await read(b)).stock[0].quantity,2000);assert.equal((await read(a)).stock[0].quantity,3000);
  const view=await (await context.run(b,()=>flow.GET())).json();assert.ok(view.rows.some(r=>r.id==='batch'));assert.equal(view.balances.find(r=>r.item_id==='batch'&&r.warehouse==='raw').quantity,2000);assert.ok(view.slots.every(s=>s.location.startsWith('b|')));
  // Destination can consume its actual custody, without borrowing original receipt permissions.
  await op(admin,'request',{materialId:'material:11',quantity:'1',warehouseId:'b',notes:''});const req=entities('request')[0];await op(b,'issue',{requestId:req.id,allocations:[{batchId:'batch',location:'b|A-1-1-1',quantity:'1',scannedCode:JSON.parse(sql.prepare('SELECT payload FROM records WHERE id=?').get('batch').payload).code}],reason:''});assert.equal(stock('batch','raw'),4000);assert.equal(stock('batch','line'),0);assert.equal(stock('batch','transit'),1000);await op(admin,'confirm_line_receipt',{requestId:req.id,notes:'Actual line receipt'});assert.equal(stock('batch','line'),1000);
@@ -51,6 +56,10 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('stock-product','product',?,?)").run(JSON.stringify({code:'OX-PROD',name:'Current Oxygen Master',model:'Model-X',productionMode:'project',warrantyMonths:'99',status:'فعال',notes:'Technical product notes'}),now);
  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('device','device',?,?)").run(JSON.stringify({product:'stock-product',code:'SERIAL-1',productName:'Oxygen',productCode:'OX-PROD'}),now);insert('device','build',{state:'finished',warehouseId:'a'});sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES('device@finished','device','finished',1000)").run();
  assert.equal((await read(a)).stock.find(s=>s.itemId==='device').itemCode,'OX-PROD');const devicePayload=sql.prepare("SELECT payload FROM records WHERE id='device'").get().payload;sql.prepare("UPDATE records SET payload=? WHERE id='device'").run(JSON.stringify({product:'stock-product',code:'SERIAL-1',productName:'Oxygen'}));assert.equal((await read(a)).stock.find(s=>s.itemId==='device').itemCode,'OX-PROD','Legacy serial resolves current product code without exposing product records');sql.prepare("UPDATE records SET payload=? WHERE id='device'").run(devicePayload);
+ changePolicy(['raw']);
+ await send(a,body('send',{itemId:'device',fromWarehouseId:'a',toWarehouseId:'b',quantity:'1'}),400);
+ assert.equal(stock('device','finished'),1000);
+ sql.prepare("UPDATE flow_entities SET data=json_remove(data,'$.stockCategories') WHERE id='b'").run();
  // Stock report includes real finished products and materials with physical custody and stage isolation.
  const report=async(user,params='')=>{const r=await context.run(user,()=>stockReport.GET(request('/api/warehouse/stock'+params)));assert.equal(r.status,200,await r.clone().text());return r.json()};
  const detail='?materialId='+encodeURIComponent('material:11')+'&stage=raw';

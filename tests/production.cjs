@@ -26,6 +26,8 @@ async function issueToLine(batch,index,quantity){const requestId=crypto.randomUU
  await operate({mode:'opening',batchId:'missing',to:'raw',quantity:'1'},400);
  for(const code of ['01','02','03'])await flowop('material',{revision:0,code,name:'Part '+code,unit:'عدد',specs:'',fields:[{key:'quality',label:'QC',type:'result',required:true,unit:'',min:'',max:''}]});
  const p=await create('product',{code:'P1',name:'Device',group:'اکسیژن‌ساز',model:'M',warrantyMonths:'12',status:'فعال'});
+ // The product registry creates drafts, independent of the requested status.
+ sql.prepare("UPDATE records SET payload=json_set(payload,'$.status','فعال','$.productionMode','routine') WHERE id=?").run(p.id);
  const devices=[];for(let n=0;n<3;n++)devices.push(await create('device',{code:'D'+n,product:p.id,model:'M',design:'1',date:'2026-10-01'}));
  const batches=[];for(let n=1;n<=2;n++)batches.push(await create('batch',{code:'B'+n,partCode:'0'+n,part:'Part'+n,date:'2026-10-01',supplier:'S',quantity:'10',unit:'عدد',status:'تأیید'}));
  const bomId=crypto.randomUUID(),lines=[{partCode:'01',name:'Part1',unit:'عدد',quantity:'2'},{partCode:'02',name:'Part2',unit:'عدد',quantity:'3'}];

@@ -3,6 +3,7 @@ import {materialIdForCode} from './material-thumbnail';
 import {MaterialSelect} from './material-select';
 import {NumberInput} from './number-input';
 import {useEffect,useState,type ReactNode} from 'react';
+import {acceptsStock} from '@/lib/warehouse-receipt-policy';
 import {warehouseOperationEntries,warehouseOperationKey,type WarehouseEntry} from '@/lib/warehouse-workspace';
 import {formatDateTime} from '@/lib/persian-date';
 import {StorageAddressField} from './batch-placement';
@@ -24,7 +25,7 @@ export function WarehouseOperations({entries,initial,renderSource,demo,onSaved,i
  {!initialTransferId&&mode==='transfer'&&source==='physical'&&data&&<form data-work-operation={draft.id} onSubmit={e=>{e.preventDefault();void post({id:draft.id,mode:'send',itemId:item?.itemId,fromWarehouseId:item?.warehouseId||draft.from,toWarehouseId:draft.to,sourceLocation:item?.location,quantity:item?.kind==='device'?'1':draft.quantity,notes:draft.notes})}}><fieldset disabled={busy||demo} style={{border:0,padding:0}}><div className="formgrid">
  <MaterialSelect className="wide" title="کالا / محصول و محل برداشت" placeholder="جست‌وجو با نام، کد کالا، بچ یا سریال" value={draft.key} onChange={key=>setDraft({...draft,key,quantity:'',from:''})} choices={stock.map((s:any)=>({id:s.key,materialId:s.kind==='device'?'':materialIdForCode(s.itemCode),code:s.itemCode||s.code,name:[s.name,(s.kind==='device'?'سریال ':'بچ ')+s.code,name(s.warehouseId),s.location?.split('|').pop(), 'موجودی '+s.quantity/1000+' '+s.unit].filter(Boolean).join(' · ')}))}/>
  {item&&!item.warehouseId&&<label className="field">انبار فعلی محصول<select required value={draft.from||''} onChange={e=>setDraft({...draft,from:e.target.value})}><option value="">انتخاب کنید</option>{ws.filter((w:any)=>w.own).map((w:any)=><option key={w.id} value={w.id}>{w.name}</option>)}</select><span className="subtle">محل محصول قدیمی را با موجودی واقعی تطبیق دهید.</span></label>}
- <label className="field">انبار مقصد<select required value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}><option value="">انتخاب کنید</option>{ws.filter((w:any)=>w.id!==(item?.warehouseId||draft.from)).map((w:any)=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+ <label className="field">انبار مقصد<select required value={draft.to} onChange={e=>setDraft({...draft,to:e.target.value})}><option value="">انتخاب کنید</option>{ws.filter((w:any)=>w.id!==(item?.warehouseId||draft.from)&&(!item||acceptsStock(w,item.kind==='device'?'finished':item.stockCategory))).map((w:any)=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
  {item?.kind!=='device'&&<label className="field">مقدار{item?'، '+item.unit:''}<NumberInput fieldKey="quantity" required type="number" min="0.001" step="0.001" max={item?.quantity/1000} value={draft.quantity} onChange={e=>setDraft({...draft,quantity:e.target.value})}/></label>}
  <label className="field wide">توضیحات، اختیاری<input value={draft.notes} maxLength={2000} onChange={e=>setDraft({...draft,notes:e.target.value})}/></label></div><p className="subtle">تا تأیید مسئول مقصد، موجودی در راه است و قابل مصرف یا فروش نیست.</p><button className="btn primary" disabled={!item||busy}>ثبت انتقال</button></fieldset></form>}
  {selected&&renderSource(selected,mode==='receive'&&source==='receipts'?receiptLaunch:undefined)}
