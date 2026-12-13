@@ -1,10 +1,11 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {ShoppingBag,Truck,Warehouse,RefreshCw} from 'lucide-react';
+import {asciiDigits} from '@/lib/batch-number';
 import {formatDate} from '@/lib/persian-date';
 import './office-sales.css';
 
-type Props={view:'sell'|'manage'|'finance'|'store';buyer?:any;refresh?:()=>Promise<void>};
+type Props={view:'sell'|'manage'|'finance'|'store';consumers?:any[];catalog?:any[];refresh?:()=>Promise<void>};
 const endpoint='/api/sales/office';
 const money=(value:any)=>BigInt(value||0).toLocaleString('fa-IR')+' ریال';
 const percent=(value:number)=>(value/100).toLocaleString('fa-IR')+'٪';
@@ -50,7 +51,19 @@ function Order({o,data,run,finance}:{o:any;data:any;run:Run;finance:boolean}){
  </article>
 }
 
-export function OfficeSales({view,buyer,refresh}:Props){
+const normalizePhone=(value:string)=>asciiDigits(value).replace(/[\s()-]/g,'').replace(/^(\+98|0098)/,'0');
+export function OfficeSales({view,consumers=[],catalog=[],refresh}:Props){
+ const [mobile,setMobile]=useState(''),[name,setName]=useState('');
+ const [national,setNational]=useState('');
+ const nationalId=asciiDigits(national);
+ const validId=/^\d{10}$/.test(nationalId)&&! /^(\d)\1{9}$/.test(nationalId);
+ const phone=normalizePhone(mobile);
+ const buyer=view==='sell'&&/^09\d{9}$/.test(phone)?consumers.find(c=>[c.data.mobile,c.data.phone].some(v=>v&&normalizePhone(v)===phone)):undefined;
+ const customerFields=<div className="formgrid">
+  <label className="field">موبایل مشتری<input dir="ltr" type="tel" value={mobile} onChange={e=>{setMobile(e.target.value);if(phone.length===11){setNational('');setName('')}}}/></label>
+  <label className="field">نام و نام خانوادگی<input value={buyer?.data.name||name} readOnly={!!buyer} onChange={e=>setName(e.target.value)}/>{buyer&&<small>مشتری قبلاً ثبت شده است</small>}</label>
+  <label className="field">کد ملی مشتری<input dir="ltr" inputMode="numeric" autoComplete="off" maxLength={10} value={national} onChange={e=>setNational(e.target.value)}/>{national&&!validId&&<small>کد ملی ۱۰ رقمی وارد کنید.</small>}</label>
+ </div>;
  const [data,set]=useState<any>(),[busy,wait]=useState(false),[error,warn]=useState(''),[ok,message]=useState('');
  const [tab,go]=useState('sell'),[product,pick]=useState(''),[qty,quantity]=useState(1),[need,request]=useState(1);
  const [rule,edit]=useState(initial),[pct,cash]=useState(10000),[days,term]=useState(1),[off,discount]=useState(0);
@@ -69,20 +82,31 @@ export function OfficeSales({view,buyer,refresh}:Props){
   try{
    await decode(await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:retry.current.id,confirmed:true})}));
    retry.current={key:'',id:''};message('ثبت شد.');window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+   if(body.mode==='order'){
+    setName('');setMobile('');setNational('');location('');method('pickup');quantity(1);cash(10000);discount(0);term(1);
+    message('پیش‌فاکتور ثبت و دستگاه رزرو شد. ادامهٔ کار در کارتابل همین صفحه است.');
+   }
    await load();await refresh?.();
   }catch(e){warn(e instanceof TypeError?'ارتباط قطع شد. ابتدا وضعیت را به‌روز کنید.':(e as Error).message)}
   finally{wait(false)}
  };
  const reload=<button type="button" className="btn" onClick={()=>{warn('');void load().catch(e=>warn(e.message))}}><RefreshCw size={16}/> به‌روزرسانی</button>;
+ if(view==='sell'&&data&&!data.seller)return <section className="office-sales">
+  <h3>فروش مستقیم</h3>
+  {customerFields}
+  <div className="formgrid"><label className="field">محصول<select value={product} onChange={e=>pick(e.target.value)}><option value="">انتخاب محصول</option>{catalog.filter(x=>x.productionMode==='routine'&&x.status==='فعال').map(x=><option key={x.id} value={x.id}>{x.name} {x.model}</option>)}</select></label>
+  <label className="field">تعداد دستگاه<input type="number" min={1} max={10} value={qty} onChange={e=>quantity(Number(e.target.value))}/></label></div>
+  <p className="notice" role="status">{data.configured?'ثبت فروش فقط با حساب مسئول تعیین‌شدهٔ انبار دفتر امکان دارد. در «افراد و نقش‌ها» مسئولیت انبار دفتر را بررسی کنید.':'برای ثبت فروش، در تعریف انبار دفتر گزینهٔ «تأمین از» را مشخص کنید.'}</p>{reload}
+ </section>;
  if(!data?.enabled)return error?<div className="notice error">{error}{reload}</div>:view==='sell'?<p className="notice">{data?'مسئول انبار دفتر را در «افراد و نقش‌ها» تعیین کنید.':'بررسی موجودی دفتر…'}</p>:null;
  const store=view==='store',finance=view==='finance',manager=view==='manage';
  const orders=data.orders.filter((o:any)=>finance?o.data.state==='office_reserved'&&o.data.termDays&&!o.data.creditBy&&o.ready:(o.createdByMe!==false&&(!o.data.officeDelivered||o.remaining!=='0')));
  const requests=data.requests.filter((x:any)=>store?x.data.state==='requested':['requested','transit'].includes(x.data.state));
  if(store&&(!data.store||!requests.length)||finance&&(!data.finance||!orders.length)||manager&&!data.manager)return null;
- if(view==='sell'&&!data.seller)return <p className="notice">مسئولیت انبار دفتر برای این حساب ثبت نشده است.</p>;
+
  const select=<label className="field">محصول<select value={p?.id||''} onChange={e=>pick(e.target.value)}>{data.items.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>;
  const count=(val:number,change:(x:number)=>void)=><label className="field">تعداد دستگاه<select value={val} onChange={e=>change(Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}</select></label>;
- const slide=(title:string,value:number,setValue:(v:number)=>void,min:number,max:number,unit=false)=><label className="field">{title} · {unit?value+' روز':percent(value)}<input type="range" min={min} max={max} step={unit?1:50} value={value} onChange={e=>setValue(+e.target.value)}/><small>{unit?min:percent(min)} تا {unit?max+' روز':percent(max)}</small></label>;
+ const slide=(title:string,value:number,setValue:(v:number)=>void,min:number,max:number,unit=false)=><label className="field">{title} · {unit?value+' روز':percent(value)}<input type="range" min={min} max={max} disabled={min===max} step={unit?1:50} value={value} onChange={e=>setValue(+e.target.value)}/><small>{unit?min:percent(min)} تا {unit?max+' روز':percent(max)}</small></label>;
  const cap=pct===10000?r?.full:r?.part,price=BigInt(p?.price||0),total=price*BigInt(10000-off)/BigInt(10000)*BigInt(qty);
  const first=total*BigInt(pct)/BigInt(10000);
  return <fieldset className="office-sales" disabled={busy}>
@@ -96,6 +120,7 @@ export function OfficeSales({view,buyer,refresh}:Props){
  </div><button type="button" className="btn primary" onClick={()=>run({mode:'rule',productId:p.id,revision:p.revision,full:rule.full,part:rule.part,min:rule.min,max:rule.max})}>ذخیره الگوی {p.name}</button></>}</>}
  {view==='sell'&&<>
  <div className="tools">{[['sell','فروش مستقیم',ShoppingBag],['supply','تأمین از '+data.source,Truck],['stock','موجودی دفتر',Warehouse]].map(([key,title,Icon]:any)=><button type="button" className={tab===key?'btn primary':'btn'} key={key} onClick={()=>go(key)}><Icon size={18}/>{title}</button>)}</div>
+ {tab==='sell'&&customerFields}
  {!p&&<p>محصول فعال روتین خانگی موجود نیست.</p>}
  {tab==='stock'?data.items.map((x:any)=><div className="tools" key={x.id}><strong>{x.name}</strong> فیزیکی {x.physical} · آزاد {x.free} · رزرو {x.held} · در راه {x.transit} <button type="button" className="btn" onClick={()=>{pick(x.id);go('supply')}}>تأمین</button></div>):p&&<>
  <div className="formgrid">{select}{tab==='sell'?count(qty,quantity):count(need,request)}</div>
@@ -107,13 +132,13 @@ export function OfficeSales({view,buyer,refresh}:Props){
  <div className="tools"><button type="button" className={pct===10000?'btn primary':'btn'} onClick={()=>{cash(10000);discount(Math.min(off,r.full))}}>تمام‌نقد</button>{r.min<10000&&<button type="button" className={pct<10000?'btn primary':'btn'} onClick={()=>{cash(r.min);discount(Math.min(off,r.part))}}>مدت‌دار</button>}</div>
  <div className="formgrid">{slide('سهم نقدی',pct,v=>{cash(v);discount(Math.min(off,v===10000?r.full:r.part))},r.min,10000)}
  {pct<10000&&slide('مهلت تسویه از خروج',days,term,1,r.max,true)}
- {slide('تخفیف مجاز',off,discount,0,cap)}
+ {slide('تخفیف فروش',off,discount,0,cap)}
  <label className="field">روش تحویل<select value={delivery} onChange={e=>method(e.target.value)}><option value="pickup">حضوری در دفتر</option><option value="send">ارسال به مشتری</option></select></label>
  {delivery==='send'&&<label className="field">نشانی تحویل<input value={address} onChange={e=>location(e.target.value)}/></label>}</div>
  <p>جمع قبل از تخفیف {money(price*BigInt(qty))} · فی {money(price)} · تخفیف {money(price*BigInt(qty)-total)} · مبلغ نهایی {money(total)}</p>
- <p className="notice">نقد {money(first)} · مانده {money(total-first)}</p>
- {!buyer&&<p>مشتری را انتخاب یا ثبت کنید.</p>}
- <button type="button" className="btn primary" disabled={!buyer||qty>p.free||!total||off>cap||pct<r.min} onClick={()=>run({mode:'order',agentId:buyer.id,productId:p.id,revision:p.revision,quantity:qty,pct,days,off,amount:String(total),delivery,address})}>صدور پیش‌فاکتور و رزرو</button>
+ <p className="notice" aria-live="polite">نقد {percent(pct)} · {money(first)} | مانده {money(total-first)} · تخفیف {money(price*BigInt(qty)-total)}</p>
+ {mobile&&!/^09\d{9}$/.test(phone)&&<small>موبایل را با ۰۹ و یازده رقم وارد کنید.</small>}
+ <button type="button" className="btn primary" disabled={!validId||!/^09\d{9}$/.test(phone)||(!buyer&&!name.trim())||(delivery==='send'&&!address.trim())||qty>p.free||!total||off>cap||pct<r.min} onClick={()=>run({mode:'order',nationalId,...(buyer?{agentId:buyer.id}:{customer:{mobile:phone,name:name.trim()}}),productId:p.id,revision:p.revision,quantity:qty,pct,days,off,amount:String(total),delivery,address})}>صدور پیش‌فاکتور و رزرو</button>
  </>}
  </>}</>}
  </>}

@@ -7,10 +7,10 @@ import {NumberInput} from './number-input';
 import {useWorkspaceBack} from './program-workspace';
 
 const emptyFilters={query:'',kind:'',status:''};
-export function SalesBuyerDirectory({agents,members,initialBuyerId='',deferredRegistration=false,createAction,renderDossier}:{agents:any[];members:any[];initialBuyerId?:string;deferredRegistration?:boolean;createAction?:ReactNode;renderDossier:(buyer:any)=>ReactNode}){
+export function SalesBuyerDirectory({agents,members,onBuyerChange,initialBuyerId='',deferredRegistration=false,createAction,renderDossier}:{agents:any[];members:any[];onBuyerChange?:(id:string)=>void;initialBuyerId?:string;deferredRegistration?:boolean;createAction?:ReactNode;renderDossier:(buyer:any)=>ReactNode}){
  const [opened,setOpened]=useState(initialBuyerId),[query,setQuery]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState('');
  const [filters,setFilters]=useState(emptyFilters);
- const buyer=agents.find(a=>a.id===opened),back=()=>setOpened(''),backRef=useWorkspaceBack(back,!!opened,200);
+ const buyer=agents.find(a=>a.id===opened),openBuyer=(id:string)=>{setOpened(id);onBuyerChange?.(id)},back=()=>openBuyer(''),backRef=useWorkspaceBack(back,!!opened,200);
  const owner=(a:any)=>members.find(m=>m.id===a.data.ownerId)?.name||'بدون کارشناس مشخص';
  const choices=agents.filter(a=>(!filters.kind||(a.data.kind||'representative')===filters.kind)&&(!filters.status||(filters.status==='active')===!!a.data.active)).map(a=>({id:a.id,name:a.data.name,detail:[a.data.contact,a.data.mobile,a.data.phone,a.data.province,a.data.city,a.directoryOnly?'':owner(a),partnerKinds[a.data.kind||'representative']].filter(Boolean).join(' ')}));
  const visible=new Set(searchBuyers(choices,filters.query).map(a=>a.id));
@@ -33,7 +33,7 @@ export function SalesBuyerDirectory({agents,members,initialBuyerId='',deferredRe
     <p>{partnerKinds[a.data.kind||'representative']||'خریدار'}{a.data.province&&' · '+a.data.province}{a.data.city&&' / '+a.data.city}</p>
     {(a.data.contact||a.data.mobile||a.data.phone)&&<p>{a.data.contact} · <bdi>{a.data.mobile||a.data.phone}</bdi></p>}
     <p className="subtle">{a.directoryOnly?(a.data.assigned?'تخصیص داده شده':'بدون تخصیص'):'کارشناس: '+owner(a)}</p>
-    {a.directoryOnly?<p className="subtle">{a.data.pending?'این پرونده برای حساب شما فقط در جست‌وجو دیده می‌شود.':a.data.assigned?'باز کردن پرونده برای کارشناس مسئول در دسترس است.':'برای باز کردن این پرونده، مدیر فروش باید آن را تخصیص دهد.'}</p>:<button data-pair-open="sales-buyer-directory:f735b20d0b0d" data-pair-item={JSON.stringify([a.id])} type="button" className="btn" aria-label={'باز کردن پروندهٔ '+a.data.name} onClick={()=>setOpened(a.id)}>باز کردن پرونده</button>}
+    {a.directoryOnly?<p className="subtle">{a.data.pending?'این پرونده برای حساب شما فقط در جست‌وجو دیده می‌شود.':a.data.assigned?'باز کردن پرونده برای کارشناس مسئول در دسترس است.':'برای باز کردن این پرونده، مدیر فروش باید آن را تخصیص دهد.'}</p>:<button data-pair-open="sales-buyer-directory:f735b20d0b0d" data-pair-item={JSON.stringify([a.id])} type="button" className="btn" aria-label={'باز کردن پروندهٔ '+a.data.name} onClick={()=>openBuyer(a.id)}>باز کردن پرونده</button>}
    </article>)}</div>
    {!rows.length&&<p className="empty">{agents.length?'با این جست‌وجو یا فیلتر، پرونده‌ای پیدا نشد.':'پرونده‌ای در دسترسی شما نیست.'}</p>}
   </>}

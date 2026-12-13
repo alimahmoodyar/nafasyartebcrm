@@ -64,6 +64,14 @@ async function get(request:Request){try{
  const u=await liveSalesUser(await requireAccess());if(!salesRead(u)&&!salesWarehouse(u))fail('دسترسی فروش ندارید.',403);const q=new URL(request.url).searchParams;if(q.has('enrollment'))return json(await readSalesEnrollment(storage(),u,await enrollmentRecord(storage(),u,req(q.get('enrollment')))));if(q.get('locations')==='1'){if(!salesManager(u))fail('مجوز تعریف نماینده لازم است.',403);return json({provinces:iranProvinces,localities:q.has('province')?iranLocalities(q.get('province')):[]});}const all=await salesRows(),selected=new URL(request.url).searchParams.get('agent')||'',own=salesRep(u)?u.permissions.salesAgentId!:selected;if(salesRep(u)&&selected&&selected!==own)fail('پرونده پیدا نشد یا دسترسی ندارید.',404);if(own)await salesScope(u,own,'read');
  const candidates=all.filter(r=>r.type==='sales_agent'&&(!own||r.id===own)),visible=await Promise.all(candidates.map(a=>salesVisible(u,a,'read'))),agents=candidates.filter((_,i)=>visible[i]),ids=agents.map(a=>a.id),rows=all.filter(r=>ids.includes(r.data.agentId)||r.type==='sales_price'&&r.data.agentId==='');const today=dayAt();
  const warehouseOnly=!salesRead(u);if(warehouseOnly)return json({warehouseOnly:true,roles:{warehouse:true},agents:agents.map(a=>({id:a.id,data:{name:a.data.name}})),returns:rows.filter(r=>r.type==='sales_return'&&!r.data.workflowVersion).map(r=>({...r,data:{agentId:r.data.agentId,state:r.data.state,deviceIds:r.data.deviceIds,serials:r.data.serials,reason:r.data.reason,receipt:r.data.receipt}})),help:salesHelp});
+ if(q.has('partnerLookup')){
+  if(own||!await enrollmentExpert(storage(),u))fail('دسترسی جست‌وجوی فروش ندارید.',403);
+  const partners=agents.filter(a=>['representative','reseller'].includes(a.data.kind||'representative')).map(a=>{
+   const d=representativePublic(a,salesManager(u)).data;
+   return {id:a.id,name:d.name,kind:d.kind||'representative',active:d.active!==false,city:d.city,province:d.province,contact:d.contact,phone:d.phone,mobile:d.mobile};
+  });
+  return json({partners});
+ }
  const links=await salesLinkWorkspace(storage(),u,agents);
  const companyBankAccounts=salesStaff(u)||salesFinance(u)||salesRep(u)?await dbReceivingAccounts():[];
  const receivingAccounts=companyBankAccounts.filter(account=>!salesRep(u)||agents.some(agent=>!usesAssignedSalesAccounts(agent.data.kind)||agent.data.receivingAccountIds?.includes(account.id)));

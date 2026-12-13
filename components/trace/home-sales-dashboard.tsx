@@ -1,27 +1,53 @@
 'use client';
-import {useState} from 'react';
-import {BriefcaseBusiness,ChartNoAxesCombined,Inbox,ShoppingCart,Store,UsersRound} from 'lucide-react';
-import type {RoleLink} from '@/lib/role-profiles';
-import {homeSalesTitle} from '@/lib/home-sales-title';
-import './employee-self-service.css';
-import './home-service-agency.css';
-const groups=[
- {label:'نمایندگان فروش خانگی',icon:Store,targets:['sales-view:profiles']},
- {label:'فروش و سفارش‌ها',icon:ShoppingCart,targets:['sales-view:consumer_order','sales-view:new_order','sales-view:orders','sales-view:cutover','sales-returns']},
- {label:'سرنخ و فرصت فروش',icon:UsersRound,targets:['sales-view:leads']},
- {label:'گزارش و ابزار فروش',icon:ChartNoAxesCombined,targets:['sales-view:home','sales-view:targets','sales-view:resources']},
- {label:'مأموریت‌های کاری',icon:BriefcaseBusiness,targets:['missions:']}
-];
-type Work={id:string;title:string;section:string;target?:string};
-export function HomeSalesDashboard({links,work,count,loading,error,onNavigate}:{links:RoleLink[];work:Work[];count:number;loading?:boolean;error?:string;onNavigate:(section:string,target?:string)=>void}){
- const [expanded,setExpanded]=useState('');
- const tools=groups.map(group=>({...group,links:links.filter(link=>group.targets.includes(link.target||link.section))})).filter(g=>g.links.length);
- const open=(link:RoleLink)=>onNavigate(link.section,link.target);
- return <section dir="rtl" className="agency-home employee-home" aria-label={'خانهٔ '+homeSalesTitle}>
- <header className="agency-role-banner"><img src="/brand/nafasyar-logo.png" alt="نفس‌یار"/><h2>{homeSalesTitle}</h2></header>
- <div className="employee-workspace-grid">{tools.map(({label,icon:Icon,links:items})=><button key={label} type="button" className="employee-workspace-tile" aria-expanded={items.length>1?expanded===label:undefined} onClick={()=>items.length===1?open(items[0]):setExpanded(expanded===label?'':label)}><span className="employee-service-icon"><Icon size={22}/></span><strong>{label}</strong></button>)}</div>
- {tools.filter(g=>g.label===expanded).map(g=><nav className="tools" key={g.label} aria-label={g.label}>{g.links.map(link=><button className="btn" key={link.title} onClick={()=>open(link)}>{link.title}</button>)}</nav>)}
- <section className="employee-home-summary"><header><h3>کارتابل</h3><button type="button" onClick={()=>onNavigate('tasks')}><Inbox size={18}/>باز کردن کارتابل{!error&&!loading&&' · '+count.toLocaleString('fa-IR')}</button></header></section>
- <section className="employee-home-summary"><h3>کارهای فرایندی باز</h3>{error?<p role="alert">{error}</p>:loading?<p role="status">در حال دریافت کارها…</p>:work.length?work.map(row=><button type="button" key={row.id} className="employee-home-row" onClick={()=>onNavigate(row.section,row.target)}>{row.title}</button>):<p>کار فرایندی بازی ندارید.</p>}</section>
- </section>;
+import {useEffect,useState,type ComponentProps} from 'react';
+import {BriefcaseBusiness,ChartNoAxesCombined,FolderOpen,ShoppingBag,Store,UsersRound,Search} from 'lucide-react';
+import {searchBuyers} from '@/lib/buyer-search';
+import {OperationalRoleHome} from './line-manager-home';
+import './home-sales.css';
+
+const shortcuts=[
+ ['sales-view:profiles','نمایندگان و عوامل فروش',Store],
+ ['sales-view:consumer_order','فروش مستقیم به مصرف‌کننده',ShoppingBag],
+ ['sales-view:leads','سرنخ‌ها و فرصت‌ها',UsersRound],
+ ['sales-view:home','گزارش عملکرد فروش',ChartNoAxesCombined],
+ ['sales-view:resources','فایل‌های فروش و آموزش',FolderOpen],
+ ['missions:','مأموریت‌های کاری',BriefcaseBusiness]
+] as const;
+type Partner={id:string;name:string;kind:string;city?:string;province?:string;contact?:string;mobile?:string;phone?:string;active:boolean};
+type Props=Omit<ComponentProps<typeof OperationalRoleHome>,'children'|'loading'> & {count:number;loading?:boolean};
+export function HomeSalesDashboard({count,loading,...props}:Props){
+ const {profile,onNavigate}=props;
+ const [query,search]=useState(''),[kind,filter]=useState(''),[partners,set]=useState<Partner[]>([]),[error,warn]=useState(''),[attempt,retry]=useState(0),[busy,wait]=useState(true);
+ const link=profile.links.find(l=>l.target==='sales-view:profiles');
+ useEffect(()=>{
+  if(!link)return;
+  const controller=new AbortController();
+  wait(true);warn('');set([]);
+  fetch('/api/sales?partnerLookup=1',{cache:'no-store',signal:controller.signal}).then(async res=>{
+   const d=await res.json() as {partners:Partner[];error?:string};
+   if(!res.ok||!Array.isArray(d.partners))throw Error(d.error||'فهرست فروش دریافت نشد.');
+   if(!controller.signal.aborted)set(d.partners);
+  }).catch(()=>{if(!controller.signal.aborted)warn('دریافت فهرست خریداران انجام نشد.')}).finally(()=>{if(!controller.signal.aborted)wait(false)});
+  return ()=>controller.abort();
+ },[attempt,link?.target]);
+ const items=partners.filter(p=>!kind||p.kind===kind).map(p=>({...p,detail:[p.province,p.city,p.mobile,p.phone,p.contact,p.kind==='reseller'?'عامل فروش':'نماینده'].filter(Boolean).join(' ')}));
+ const ids=new Set(searchBuyers(items,query).map(i=>i.id));
+ const matches=items.filter(p=>ids.has(p.id));
+ function open(id:string){if(link)onNavigate(link.section,link.target+':'+id)}
+ return <OperationalRoleHome {...props} loading={!!loading} queueTitle={'کارهای فرایندی باز · '+count.toLocaleString('fa-IR')}>
+  {link&&<section className="hs-box hs-stack">
+   <h2>جست‌وجوی نماینده و عامل فروش</h2>
+   <div className="hs-search"><Search size={19}/><input aria-label="جست‌وجوی نماینده یا عامل" type="search" value={query} placeholder="نام، موبایل، شهر یا استان…" onChange={e=>search(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&query.trim()&&matches.length===1)open(matches[0].id);if(e.key==='Escape'){search('');filter('')}}}/>
+    <select aria-label="نوع خریدار" value={kind} onChange={e=>filter(e.target.value)}><option value="">همه</option><option value="representative">نماینده</option><option value="reseller">عامل فروش</option></select></div>
+   <div aria-live="polite" className="tools">{busy?'در حال دریافت فهرست…':error?<><span>{error}</span><button type="button" className="btn" onClick={()=>retry(attempt+1)}>تلاش دوباره</button></>:<>
+    {query||kind?<small>{matches.length.toLocaleString('fa-IR')} نتیجه</small>:<small>دسترسی سریع</small>}
+    {matches.slice(0,query||kind?10:3).map(p=><button type="button" className="btn" key={p.id} onClick={()=>open(p.id)}>{p.name} · {p.kind==='reseller'?'عامل فروش':'نماینده'} {p.city} {!p.active?'· غیرفعال':''}</button>)}
+    {(!matches.length||matches.length>10&&(query||kind))&&<button type="button" className="btn" onClick={()=>onNavigate(link.section,link.target)}>فهرست کامل و ثبت خریدار</button>}
+   </>}</div>
+  </section>}
+  <section className="hs-stack"><h2>ابزارهای فروش</h2><div className="hs-grid">{shortcuts.map(([key,title,Icon])=>{
+   const l=profile.links.find(x=>(x.target||x.section)===key);
+   return l&&<button key={key} type="button" onClick={()=>onNavigate(l.section,l.target)}><span><Icon size={20}/></span>{title}</button>
+  })}</div></section>
+ </OperationalRoleHome>
 }

@@ -1,3 +1,4 @@
+import {asciiDigits} from '@/lib/batch-number';
 import {storage} from '@/lib/storage';
 import {checkOrigin,accessResponse,requireAccess} from '@/lib/authorization';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
@@ -107,9 +108,29 @@ async function workspace(req:Request,write=false){
    }else{
     if(!rule||rule.revision!==b.revision)fail('الگوی مذاکره فعال نیست یا تغییر کرده است.',409);
     lock(rule!);
-    const agent=await salesScope(u,required(b.agentId));lock(agent);
+    const nationalId=asciiDigits(required(b.nationalId,10));
+    if(!/^\d{10}$/.test(nationalId)||/^(\d)\1{9}$/.test(nationalId))fail('کد ملی مشتری باید ۱۰ رقم معتبر باشد.');
+    let agent;
+    if(b.customer){
+     if(b.agentId||!mid)fail('اطلاعات مشتری را بررسی کنید.');
+     const normalize=(value:string)=>asciiDigits(value).replace(/[\s()-]/g,'').replace(/^(\+98|0098)/,'0');
+     const mobile=normalize(required(b.customer.mobile,30)),name=required(b.customer.name);
+     if(!/^09\d{9}$/.test(mobile))fail('شماره همراه مشتری باید ۱۱ رقم و با ۰۹ باشد.');
+     if(rows.some(row=>row.type==='sales_agent'&&row.data.kind==='end_customer'&&[row.data.mobile,row.data.phone].some(v=>typeof v==='string'&&normalize(v)===mobile)))
+      fail('این شماره قبلاً ثبت شده است. صفحه را به‌روز کنید یا تخصیص مشتری را با مدیر فروش بررسی کنید.',409);
+     // Commit this customer in the same batch as the stock reservation and quote.
+     if(rows.some(r=>r.type==='sales_agent'&&r.data.kind==='end_customer'&&asciiDigits(String(r.data.nationalId||''))===nationalId))fail('این کد ملی قبلاً ثبت شده است. شماره همراه مشتری را بررسی کنید.',409);
+     agent=put(crypto.randomUUID(),'sales_agent',{nationalId,name,contact:name,mobile,phone:mobile,address:b.delivery==='send'?required(b.address,2000):'',province:'',city:'',kind:'end_customer',origin:'direct_consumer',active:true,ownerId:mid,registeredBy:u.userId,creditLimit:'0',termDays:0});
+    }else{
+     agent=await salesScope(u,required(b.agentId));lock(agent);
+    }
     const pct=integer(b.pct,rule!.data.min,10000),days=pct===10000?0:integer(b.days,1,rule!.data.max),off=integer(b.off,0,pct===10000?rule!.data.full:rule!.data.part);
     if(agent.data.kind!=='end_customer'||!agent.data.active)fail('مصرف‌کننده فعال انتخاب کنید.');
+    if(agent.data.nationalId&&asciiDigits(String(agent.data.nationalId))!==nationalId)fail('کد ملی با مشخصات مشتری ثبت‌شده مطابقت ندارد.',409);
+    if(!agent.data.nationalId){
+     if(rows.some(r=>r.type==='sales_agent'&&r.data.kind==='end_customer'&&r.id!==agent.id&&asciiDigits(String(r.data.nationalId||''))===nationalId))fail('این کد ملی به مشتری دیگری تعلق دارد.',409);
+     put(agent.id,'sales_agent',{...agent.data,nationalId},agent);
+    }
     if(!b.address&&b.delivery==='send')fail('نشانی تحویل را وارد کنید.');
     const quote=await salesQuote(agent,[{productId,quantity}],rows,{salesChannel:'home_consumer',discountBps:off},true);
     if(quote.amount!==b.amount||quote.discountBps!==off)fail('مبلغ یا شرایط تخفیف تغییر کرده است. قیمت را بررسی کنید.',409);

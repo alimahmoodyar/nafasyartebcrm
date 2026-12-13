@@ -60,14 +60,27 @@ async function run(){
   button(unified(),label).props.onClick();assert.ok(text(unified()).includes(content));assert.equal(button(unified(),label).props['aria-pressed'],true);
  }
  assert.equal(requests.filter(r=>r.method==='POST').length,0);
- const home={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/home-sales-dashboard.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports:home,require:requireModule});
- const links=[['نمایندگان','sales','sales-view:profiles'],['سفارش جدید','sales','sales-view:new_order'],['سفارش‌ها','sales','sales-view:orders'],['مرجوعی','sales-returns',''],['سرنخ','sales','sales-view:leads'],['گزارش','sales','sales-view:home'],['فایل فروش','sales','sales-view:resources'],['مأموریت','personnel','missions:']].map(([title,section,target])=>({title,section,target}));
- let dest;slots=[];const dashboard=()=>{cursor=0;return home.HomeSalesDashboard({links,work:[{id:'1',title:'بررسی درخواست',section:'sales',target:'sales-view:profiles:123'}],count:1,onNavigate:(...args)=>{dest=args}})};
- const initialHome=text(dashboard());assert.ok(initialHome.indexOf('مأموریت‌های کاری')<initialHome.indexOf('کارتابل'));assert.ok(initialHome.indexOf('کارتابل')<initialHome.indexOf('کارهای فرایندی باز'));
- button(dashboard(),'نمایندگان فروش خانگی').props.onClick();assert.deepEqual(dest,['sales','sales-view:profiles']);
- button(dashboard(),'فروش و سفارش‌ها').props.onClick();button(dashboard(),'مرجوعی').props.onClick();assert.deepEqual(dest,['sales-returns','']);
- button(dashboard(),'بررسی درخواست').props.onClick();assert.deepEqual(dest,['sales','sales-view:profiles:123']);
- console.log('PASS five grouped role entries, scoped navigation, cartable after shortcuts, active-work deep link and eight independently selectable dossier panels.');
+ const home={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/home-sales-dashboard.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports:home,require:n=>n.includes("buyer-search")?pure(path.join(root,"lib/buyer-search.ts")):requireModule(n)});
+ const links=[['مصرف‌کننده','sales','sales-view:consumer_order'],['نمایندگان','sales','sales-view:profiles'],['سفارش جدید','sales','sales-view:new_order'],['سفارش‌ها','sales','sales-view:orders'],['مرجوعی','sales-returns',''],['سرنخ','sales','sales-view:leads'],['گزارش','sales','sales-view:home'],['فایل فروش','sales','sales-view:resources'],['مأموریت','personnel','missions:']].map(([title,section,target])=>({title,section,target}));
+ let dest;slots=[];const dashboard=()=>{cursor=0;return home.HomeSalesDashboard({profile:{links},work:[{id:'1',title:'بررسی درخواست',section:'sales',target:'sales-view:profiles:123'}],count:1,onNavigate:(...args)=>{dest=args}})};
+ const start=dashboard();assert.ok(start.props.queueTitle.includes('کارهای فرایندی باز'));assert.equal(start.props.work[0].target,'sales-view:profiles:123');
+ for(const [label,l] of [['نمایندگان و عوامل فروش',1],['فروش مستقیم به مصرف‌کننده',0],['سرنخ‌ها و فرصت‌ها',5],['گزارش عملکرد فروش',6],['فایل‌های فروش و آموزش',7],['مأموریت‌های کاری',8]]){
+  button(dashboard(),label).props.onClick();assert.deepEqual(dest,[links[l].section,links[l].target]);
+ }
+ console.log('PASS household sales shortcuts and cartable');
+ const desk={};
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/home-sales-partner.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports:desk,require:n=>n.endsWith('representative-orders')?pure(path.join(root,'lib/representative-orders.ts')):requireModule(n)});
+ for(const kind of ['representative','reseller']){
+  slots=[];const buyer=agent(kind,kind,kind),account={...emptyAccount(),agentId:kind,returns:[]},calls=[];
+  const profile=()=>{cursor=0;return desk.HomeSalesPartner({buyer,data:{accounts:[account],orders:[]},sections,begin:(mode,d)=>calls.push([mode,d.agentId])})};
+  const click=label=>button(profile(),label).props.onClick();
+  click('ثبت سفارش');click('پرداخت و چک');click('اعلام پرداخت یا چک');click('مرجوعی');click('درخواست مرجوعی');
+  assert.deepEqual(calls,[['order',kind],['payment',kind],['return_request',kind]]);
+  click('انتقال سوابق');assert.equal(flatten(profile()).find(n=>n.type==='SalesCutover').props.focus,kind);
+  account.overdue='1';click('ثبت سفارش');assert.match(text(profile()),/رفع بدهی/);
+  buyer.canOperate=false;click('پرداخت و چک');assert.match(text(profile()),/فقط خواندنی/);assert.equal(calls.length,3);
+ }
+
  reset('viewer');assert.ok(text(render('',true)).includes('فقط در دسترسی مدیر فروش'));assert.ok(!nodes('',true).some(n=>n.type==='form'));
  console.log('PASS sales dossier UI: readable three-section cards, empty history/invoices, representative versus referral commission, exact BigInt balances and debt aging, record-specific history, role-specific existing actions/drafts, no writes on opening, one contact submit and selected-buyer filtering.');
 }

@@ -318,7 +318,7 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  const prod={productId:product,quantity:1};
  await run('rule',{...prod,revision:0,full:800,part:400,min:5000,max:60},homeRetail,403);
  await run('rule',{...prod,revision:0,full:800,part:400,min:5000,max:60},manager);
- const buy={...prod,revision:1,pct:6000,days:30,off:300,amount:'5238000',agentId:consumer.id,delivery:'send',address:'test street'};
+ const buy={...prod,nationalId:'0123456789',revision:1,pct:6000,days:30,off:300,amount:'5238000',agentId:consumer.id,delivery:'send',address:'test street'};
  await run('order',buy,homePeer,403);
  await run('order',buy,homeRetail,409);
  const device=(key,warehouseId)=>{
@@ -373,6 +373,25 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  for(const j of drafts)await ledger.accountingApply({...admin,userId:"independent-reviewer"},{confirmed:true,id:crypto.randomUUID(),mode:'post_journal',journalId:j.id});
  const journals=sql.prepare("SELECT e.kind,e.state,j.state posted,sum(l.debit) dr,sum(l.credit) cr FROM economic_events e LEFT JOIN accounting_journals j ON j.event_id=e.id LEFT JOIN accounting_lines l ON j.id=l.journal_id WHERE json_extract(e.payload,'$.partyId')=? GROUP BY e.id").all(consumer.id);
  assert.equal(journals.filter(j=>j.kind==='sale_revenue').reduce((n,j)=>n+j.dr,0),10206000*1e6);
+ const inline={...buy,nationalId:'۰۰۲۳۴۵۶۷۸۹',agentId:undefined,delivery:'pickup',address:'',customer:{mobile:'۰۹۱۲۰۰۸۸۹۹۹',name:'Direct shopper'}};
+ const countConsumers=()=>all('sales_agent').filter(a=>a.data.kind==='end_customer').length;
+ const previousCount=countConsumers();
+ await run('order',inline,homeRetail,409);
+ assert.equal(countConsumers(),previousCount,'No customer on failed reservation');
+ device('660003',officeId);
+ await run('order',{...inline,customer:{name:'Duplicate',mobile:'+989120000034'}},homeRetail,409);
+ await run('order',{...inline,delivery:'send'},homeRetail,400);
+ await run('order',{...inline,customer:{name:'Invalid',mobile:'123'}},homeRetail,400);
+ assert.equal(countConsumers(),previousCount);
+ await run('order',{...inline,nationalId:'123'},homeRetail,400);
+ await run('order',{...inline,nationalId:buy.nationalId},homeRetail,409);
+ await run('order',{...buy,nationalId:'0011111111'},homeRetail,409);
+ const inlineId=(await run('order',inline)).id;
+ assert.equal(countConsumers(),previousCount+1);
+ const autoBuyer=entity(entity(inlineId).data.agentId).data;
+ assert.equal(autoBuyer.mobile,'09120088999');
+ assert.equal(autoBuyer.ownerId,'home-retail');assert.equal(autoBuyer.nationalId,'0023456789');
+ assert.equal(entity('660003').data.state,'reserved');
  console.log('PASS office: transfer, terms, bank matching, dispatch, delivery, collections and eight journals');
  assert.equal(journals.length,8);
  assert.ok(journals.every(x=>x.dr>0&&x.dr===x.cr&&x.posted==='posted'));

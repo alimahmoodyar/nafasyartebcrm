@@ -38,17 +38,15 @@ async function mount(d){slots=[];effects=[];requests=[];reply={ok:true,json:asyn
  await mount(directFixture);
  nav().props.onChange('consumer_order');
  const directPage=()=>nodes(tree()).find(n=>n.type==='section'&&n.props['aria-label']==='فروش به مصرف‌کننده');
- const picker=nodes(directPage()).find(n=>n.type===leaves.BuyerSelect);
- assert.deepEqual(Array.from(picker.props.choices,c=>c.id),['consumer']);
- picker.props.onChange('consumer');
- nodes(directPage()).find(n=>n.type==='button'&&text(n)==='ادامه به پیش‌فاکتور').props.onClick();
- assert.ok(text(tree()).includes('Household oxygen device'));assert.ok(!text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('Hospital device'));
- assert.ok(!text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('Assigned buyer'));
+ const office=()=>nodes(directPage()).find(n=>n.type===leaves.OfficeSales);
+ assert.equal(office().props.view,'sell');
+ assert.deepEqual(Array.from(office().props.consumers,c=>c.id),['consumer']);
+ assert.ok(!nodes(tree()).some(n=>n.type===leaves.BuyerSelect));
+ assert.ok(!text(tree()).includes('نمایندگان'));
  await mount({...directFixture,agents:[]});
  nav().props.onChange('consumer_order');
- nodes(directPage()).find(n=>n.type==='button'&&text(n)==='ثبت مصرف‌کننده جدید').props.onClick();
- assert.ok(text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('شماره همراه مشتری'));
- assert.ok(!text(nodes(tree()).find(n=>n.type===leaves.Dialog)).includes('کد ملی'));
+ assert.equal(office().props.consumers.length,0);
+ assert.ok(!text(tree()).includes('ثبت مصرف‌کننده جدید'));
  assert.ok(requests.every(r=>r.method==='GET'),'Consumer launcher does not write on navigation');
 
  await mount(data({staff:false,manager:false,finance:false,agent:false,leads:false},[other]));for(const key of ['new_order','new_payment','leads','terms','bank','setup','assignments','prices','opening'])assert.ok(!nav().props.items.some(([id])=>id===key),'Viewer hides '+key);assert.ok(nav().props.items.some(([id])=>id==='reports'));
