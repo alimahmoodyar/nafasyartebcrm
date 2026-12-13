@@ -1,4 +1,6 @@
 'use client';
+import {ProductSelect} from './material-select';
+import {ProductThumbnail} from './material-thumbnail';
 import {useState} from 'react';
 const n=(v:any)=>Number(v).toLocaleString('fa-IR');
 const money=(v:string)=>BigInt(v||0).toLocaleString('fa-IR')+' ریال';
@@ -17,7 +19,7 @@ export function PartnerOrders({data,requests,run}:any){
  }
  return <div className="partner-flow">
  {manager&&!agent&&<details><summary>سهمیه‌بندی ماهانه فروش</summary>
- <label className="field">محصول<select value={pid} onChange={e=>{product(e.target.value);select('')}}><option value="">انتخاب محصول</option>{data.products.map((x:any)=><option key={x.id} value={x.id}>{x.name} · {x.model}</option>)}</select></label>
+ <ProductSelect required={false} products={data.products} value={pid} onChange={id=>{product(id);select('')}}/>
  {pid&&<form key={pid+':'+policy?.revision} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);
  void submit({mode:'partner_quota',revision:policy?.revision||0,productId:pid,enabled:f.has('enabled'),representative:Number(f.get('rep')),reseller:Number(f.get('reseller')),buyerId:buyer,limit:f.get('limit')?Number(f.get('limit')):null,extra:Number(f.get('extra')),notes:f.get('reason')||''})}}>
  <fieldset disabled={busy} className="formgrid">
@@ -39,10 +41,10 @@ export function PartnerOrders({data,requests,run}:any){
  const q=agent?(preview?.key===x.id&&preview.revision===x.revision?preview:null):d.proposal;
  return <article key={x.id+':'+x.revision}><h3>{d.code} · {labels[st]}</h3>
  {!agent&&<p>{name(d.agentId)}</p>}
- {d.items.map((l:any)=><p key={l.productId}>{data.products.find((p:any)=>p.id===l.productId)?.name||l.productId} · {n(l.quantity)} دستگاه {['choice','ready'].includes(st)&&<> · قابل تحویل {n(d.offer.find((y:any)=>y.productId===l.productId)?.quantity||0)}</>}</p>)}
+ {d.items.map((l:any)=><p key={l.productId}><ProductThumbnail productId={l.productId} name={data.products.find((p:any)=>p.id===l.productId)?.name||l.productId}/>{data.products.find((p:any)=>p.id===l.productId)?.name||l.productId} · {n(l.quantity)} دستگاه {['choice','ready'].includes(st)&&<> · قابل تحویل {n(d.offer.find((y:any)=>y.productId===l.productId)?.quantity||0)}</>}</p>)}
  {st==='waiting'&&<p>قیمت و شرایط در زمان تأمین اعلام می‌شود. بابت این بخش پیش‌فاکتور صادر نشده و اعتبار مسدود نمی‌شود.</p>}
  {['choice','ready'].includes(st)&&<p>مهلت تأیید تا {new Date(d.until).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})} به وقت تهران · پس از ۲۴ ساعت نوبت آزاد می‌شود.</p>}
- {q&&<><strong>{money(q.amount)}</strong>{q.lines.map((l:any)=><p key={l.productId}>{l.name} · {n(l.quantity)} دستگاه · تخفیف {n(l.discountBps/100)}٪ · {money(l.net)}</p>)}<p>{q.salesTerms&&n(q.salesTerms.cashBps/100)+'٪ نقد · '}{n(q.termDays||0)} روز {q.dispatchPaymentDays?'از ارسال':'از فاکتور'}</p>
+ {q&&<><strong>{money(q.amount)}</strong>{q.lines.map((l:any)=><p key={l.productId}><ProductThumbnail productId={l.productId} name={l.name}/>{l.name} · {n(l.quantity)} دستگاه · تخفیف {n(l.discountBps/100)}٪ · {money(l.net)}</p>)}<p>{q.salesTerms&&n(q.salesTerms.cashBps/100)+'٪ نقد · '}{n(q.termDays||0)} روز {q.dispatchPaymentDays?'از ارسال':'از فاکتور'}</p>
  {!agent&&q.salesTerms&&<p>حداقل نقد {n(q.salesTerms.minCashBps/100)}٪ · حداکثر مهلت {q.salesTerms.maxDays!=null?n(q.salesTerms.maxDays)+' روز':n(q.salesTerms.maxMonths)+' ماه'}</p>}</>}
  {agent&&['proposal','choice','ready'].includes(st)&&<div className="tools">
  {q?act('accept',st==='choice'?'تأیید ارسال مرحله‌ای':'تأیید خرید',{quoteHash:q.quoteHash}):act('preview',st==='choice'?'بررسی قیمت بخش آماده':'مشاهده قیمت و شرایط روز')}

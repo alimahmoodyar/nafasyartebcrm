@@ -16,8 +16,8 @@ const input=(nodes,key)=>nodes.find(n=>n.type==='NumberInput'&&n.props.fieldKey=
 const pick=(nodes,label)=>nodes.find(n=>n.type==='label'&&n.props.children[0]===label)?.props.children[1];
 const change=(key,v)=>input(render(),key).props.onChange({target:{value:v}});
 const begin=()=>{const nodes=render(),catalog=nodes.find(n=>n.type==='SalesTemplateCatalog');if(catalog)catalog.props.onCreate();else nodes.find(n=>n.type==='button'&&n.props.children==='تعریف نسخه جدید الگوی فروش').props.onClick();};
-const productSelect=index=>flatten(render().find(n=>n.type==='label'&&text(n.props.children.slice(0,-1))==='کالا '+(index+1))).find(n=>n.type==='select');
-const choose=(index,id)=>productSelect(index).props.onChange({target:{value:id}});
+const productSelect=index=>render().find(n=>n.props.title==='کالا '+(index+1)&&n.props.products);
+const choose=(index,id)=>productSelect(index).props.onChange(id);
 const submit=()=>render().find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
 (async()=>{
  reset();begin();let nodes=render();assert.ok(nodes.some(n=>n.type==='form'));assert.equal(slots[2].mode,'template');assert.equal(slots[2].kind,'representative');assert.equal(slots[2].templateType,'fixed');assert.equal(slots[2].effectiveFrom,'2026-10-11');assert.ok(!input(nodes,'durationDays'));assert.ok(!input(nodes,'notes'));assert.ok(!nodes.some(n=>n.type==='IconActions'));
@@ -36,7 +36,7 @@ const submit=()=>render().find(n=>n.type==='form').props.onSubmit({preventDefaul
  // Each row selects a real product, keeps precise rial text, and previews the discount before saving.
  reset();begin();assert.equal(render().find(n=>n.props['aria-label']==='حذف کالا 1').props.disabled,true);await submit();assert.equal(requests.length,0,'A blank product/price cannot be sent');
  choose(0,'product');slots[2].discountBps=1500;assert.equal(text(render().find(n=>n.type==='output')),'۸۵۰ ریال');
- render().find(n=>n.type==='button'&&n.props.children==='افزودن کالا').props.onClick();assert.equal(slots[2].productPrices.length,2);const choices=flatten(productSelect(1));assert.equal(choices.find(n=>n.type==='option'&&n.props.value==='product').props.disabled,true,'Already selected products cannot be selected twice');assert.ok(!choices.some(n=>n.type==='option'&&n.props.value==='inactive'),'Inactive products are excluded');
+ render().find(n=>n.type==='button'&&n.props.children==='افزودن کالا').props.onClick();assert.equal(slots[2].productPrices.length,2);const choices=productSelect(1).props.products;assert.equal(choices.find(n=>n.id==='product').disabled,true,'Already selected products cannot be selected twice');assert.ok(!choices.some(n=>n.id==='inactive'),'Inactive products are excluded');
  choose(1,'second');assert.equal(input(render(),'unitPrice1').props.value,'','No invented price for an unpriced product');change('unitPrice1','9007199254740993');const outputs=render().filter(n=>n.type==='output');assert.equal(text(outputs[1]),(9007199254740993n*8500n/10000n).toLocaleString('fa-IR')+' ریال','Preview must preserve values beyond JavaScript safe integers');
  slots[2].productPrices[1].productId='product';await submit();assert.equal(requests.length,0,'Duplicate injected product rows must be rejected');slots[2].productPrices[1].productId='second';
  change('unitPrice1','0');await submit();assert.equal(requests.length,0,'Zero base prices must be rejected');change('unitPrice1','1000000000000000000');await submit();assert.equal(requests.length,0,'More than eighteen digits must be rejected');change('unitPrice1','9007199254740993');await submit();assert.deepEqual(JSON.parse(JSON.stringify(requests[0].productPrices)),[{productId:'product',unitPrice:'1000'},{productId:'second',unitPrice:'9007199254740993'}]);

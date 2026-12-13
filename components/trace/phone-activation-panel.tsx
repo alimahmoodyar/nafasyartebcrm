@@ -1,5 +1,6 @@
 'use client';
 
+import {ProductSelect} from './material-select';
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {activationRequestId,boardDigits,boardCodeError} from '@/lib/activation-input';
 import {ChartNoAxesCombined,KeyRound} from 'lucide-react';
@@ -236,15 +237,11 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
         setQuery(event.target.value);setProducts(null);setCatalogError('');setProductId('');
        }}/>
       </label>:<label className="field">محصول و مدل<input readOnly value={knownModel||'متصل به شناسنامهٔ دستگاه'}/></label>}
-      {chooseProduct&&<label className="field">محصول و مدل *
-       <select required value={productId} onChange={event=>setProductId(event.target.value)}>
-        <option value="">محصول را انتخاب کنید</option>
-        {products?.map(product=><option key={product.id} value={product.id}>{[product.name,product.model,product.code].filter(Boolean).join(' · ')}</option>)}
-       </select>
+      {chooseProduct&&<div><ProductSelect title="محصول و مدل *" products={products||[]} value={productId} onChange={setProductId}/>
        {catalogError?<small>{catalogError} برای تلاش دوباره عبارت جست‌وجو را تغییر دهید.</small>
         :products===null?<small>در حال خواندن محصولات…</small>
         :!products.length&&<small>محصولی با مدت گارانتی مشخص پیدا نشد.</small>}
-      </label>}
+      </div>}
       {phoneCustomerFields.map(([key,label])=>{
        const optional=key==='postalCode'||key==='referrer';
        const numeric=key==='mobile'||key==='nationalId'||key==='postalCode';

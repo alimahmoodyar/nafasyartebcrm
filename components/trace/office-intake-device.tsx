@@ -1,4 +1,5 @@
 'use client';
+import {ProductSelect} from './material-select';
 import {useEffect,useRef,useState} from 'react';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {NumberInput} from './number-input';
@@ -76,7 +77,7 @@ export function OfficeIntakeDevice({serial,day,accountId,disabled,customer,phone
   {draft&&passport?.canRegister&&<fieldset className="as-rows" disabled={working||disabled}>
    <legend>تکمیل اطلاعات دستگاه قدیمی</legend>
    <div className="formgrid">
-    <label className="field">محصول و مدل<select value={draft.productId} onChange={e=>setHistory({...draft,productId:e.target.value})}><option value="">انتخاب کنید</option>{products.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+    <ProductSelect title="محصول و مدل" value={draft.productId} onChange={productId=>setHistory({...draft,productId})} products={products.map(([id,name])=>({id,name}))}/>
     <SolarDate label="تاریخ واقعی شروع گارانتی" value={draft.start} onChange={start=>setHistory({...draft,start})}/>
     {([['name','نام و نام خانوادگی مشتری'],['mobile','شماره همراه مشتری'],['nationalId','کد ملی مشتری'],['postalCode','کد پستی (اختیاری)'],['referrer','پزشک یا مرکز معرفی‌کننده (اختیاری)']] as [keyof Customer,string][]).map(([field,label])=>
      <label className="field" key={field}>{label}<NumberInput fieldKey={field} maxLength={field==='referrer'?120:field==='name'?100:20} value={draft.customer[field]} onChange={e=>setHistory({...draft,customer:{...draft.customer,[field]:e.target.value}})}/></label>)}

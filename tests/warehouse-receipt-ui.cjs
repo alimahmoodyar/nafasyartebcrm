@@ -40,7 +40,7 @@ console.log('PASS receiving UI: explicit warehouse type and opt-in, line disable
  const check=()=>draw().find(n=>n.type==='input'),source=()=>draw().find(n=>n.type==='select');
  assert.equal(source(),undefined);
  check().props.onChange({target:{checked:true}});
- assert.equal(source().props.required,true);
+ assert.ok(!source().props.required);assert.equal(draft.directOffice,true);assert.ok(draft.stockCategories.includes("finished"));
  assert.deepEqual(nodes(source()).filter(n=>n.type==='option').map(n=>n.props.value),['','main']);
  source().props.onChange({target:{value:'main'}});assert.equal(draft.officeSourceId,'main');
  check().props.onChange({target:{checked:false}});assert.equal(source(),undefined);assert.equal(draft.officeSourceId,'');

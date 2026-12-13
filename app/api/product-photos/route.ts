@@ -5,6 +5,10 @@ import {firmwareBucket,boundedBody} from '@/lib/firmware-storage';
 import {sha256} from '@/lib/firmware';
 import {validateMaterialJpeg,materialPhotoBytes,MAX_MATERIAL_PHOTOS,MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from '@/lib/material-photos';
 
+import {MATERIAL_THUMBNAIL_BATCH} from '@/lib/material-photo-limits';
+import {salesRead,salesRep} from '@/lib/sales-access';
+import {liveSalesUser} from '@/lib/sales';
+
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'};
 const json=(data:unknown,status=200)=>Response.json(data,{headers,status});
 const active="type='product_photo' AND json_extract(data,'$.productId')=? AND json_extract(data,'$.active')=1";
@@ -22,8 +26,43 @@ function summary(row:any){
  const {filename,caption,productId}=row.data;
  return {id:row.id,revision:row.revision,filename,caption,productId};
 }
+// The catalog never accepts an arbitrary gallery photo ID. Recheck the
+// current primary for both image sizes, even after a previous index lookup.
+async function catalogPhoto(q:URLSearchParams){
+ const actor=await requireAccess();
+ const db=storage();
+ if(actor.permissions.hospitalCenterId||actor.permissions.serviceAgentId)throw new AccessError('دسترسی ندارید.',403);
+ const external=salesRep(actor);
+ if(external||!can(actor,'product','read')){
+  const user=await liveSalesUser(actor);
+  if(!salesRead(user)||user.permissions.salesAgentId!==actor.permissions.salesAgentId||
+   user.permissions.serviceAgentId||user.permissions.hospitalCenterId)
+   throw new AccessError('دسترسی ندارید.',403);
+  if(external&&!await db.prepare("SELECT id FROM flow_entities WHERE type='sales_agent' AND id=? AND COALESCE(json_extract(data,'$.kind'),'representative') IN ('representative','reseller') AND COALESCE(json_extract(data,'$.active'),1)=1").bind(user.permissions.salesAgentId).first())
+   throw new AccessError('دسترسی ندارید.',403);
+ }
+ const ids=[...new Set(q.getAll('productId'))],index=q.get('view')==='thumbnail-index';
+ if(q.has('id')||!ids.length||ids.some(id=>!id)||ids.length>(index?MATERIAL_THUMBNAIL_BATCH:1))throw new AccessError('درخواست نامعتبر است.',400);
+ const rows=await db.prepare(`SELECT r.id AS productId,f.id AS photoId${index?'':',f.data'}
+  FROM records r JOIN flow_entities f ON f.id=(
+    SELECT id FROM flow_entities WHERE type='product_photo' AND json_extract(data,'$.active')=1
+    AND json_extract(data,'$.productId')=r.id
+    ORDER BY COALESCE(json_extract(data,'$.primary'),0) DESC,created,id LIMIT 1)
+  WHERE r.kind='product' AND r.id IN (${ids.map(()=>'?').join(',')})
+  ${external?"AND COALESCE(json_extract(r.payload,'$.status'),'فعال')='فعال'":''}`).bind(...ids).all();
+ if(index)return json({photos:rows.results});
+ const row=rows.results[0];
+ if(!row)throw new AccessError('عکس محصول پیدا نشد.',404);
+ return imageResponse(String(row.data),q);
+}
+async function imageResponse(data:string,q:URLSearchParams){
+ const bytes=await materialPhotoBytes({data:JSON.parse(data)},q.get('thumb')==='1');
+ return new Response(bytes,{headers:{...headers,'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"}});
+}
 async function read(request:Request){
  try{
+  const params=new URL(request.url).searchParams;
+  if(params.get('catalog')==='1')return await catalogPhoto(params);
   const {db,productId,q}=await scope(request);
   // A gallery with no explicit choice uses the earliest surviving photo.
   const ordered=" ORDER BY COALESCE(json_extract(data,'$.primary'),0) DESC,created,id";
@@ -35,8 +74,7 @@ async function read(request:Request){
   const query=db.prepare('SELECT data FROM flow_entities WHERE '+active+(id?' AND id=?':ordered+' LIMIT 1'));
   const r=await (id?query.bind(productId,id):query.bind(productId)).first<{data:string}>();
   if(!r)throw new AccessError('عکس محصول پیدا نشد.',404);
-  const bytes=await materialPhotoBytes({data:JSON.parse(r.data)},q.get('thumb')==='1');
-  return new Response(bytes,{headers:{...headers,'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"}});
+  return await imageResponse(r.data,q);
  }catch(e){return accessResponse(e)||json({error:'دریافت تصاویر محصول انجام نشد.'},503)}
 }
 async function upload(request:Request){

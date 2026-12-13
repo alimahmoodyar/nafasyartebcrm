@@ -30,7 +30,7 @@ function load(file) {
 const {SalesTemplateCatalog} = load('components/trace/sales-template-catalog.tsx');
 const nodes = value => Array.isArray(value) ? value.flatMap(nodes) : React.isValidElement(value) ? [value, ...nodes(value.props.children)] : [];
 const text = value => Array.isArray(value) ? value.map(text).join('') : React.isValidElement(value) ? text(value.props.children) : value == null ? '' : String(value);
-const control = (tree, label) => nodes(tree).find(n => n.props['aria-label'] === label);
+const control = (tree, label) => nodes(tree).find(n => n.props['aria-label'] === label || (n.props.products && n.props.title===label));
 const button = (tree, label) => nodes(tree).find(n => n.type === 'button' && text(n) === label);
 const templateIds = tree => nodes(tree).filter(n => n.type === 'article' && n.props['data-template-id']).map(n => n.props['data-template-id']);
 const priceIds = tree => nodes(tree).filter(n => n.type === 'tr' && n.props['data-price-product']).map(n => n.props['data-price-product']);
@@ -52,7 +52,7 @@ const data = {
 const before = JSON.stringify(data);
 let creates = 0, copies = [];
 function tree(extra = {}) {cursor = 0; return SalesTemplateCatalog({data, onCreate() {creates++;}, onCopy(value) {copies.push(value);}, ...extra});}
-const change = (label, value) => control(tree(), label).props.onChange({target: {value}});
+const change = (label, value) => control(tree(), label).props.onChange(label==='کالا'?value:{target: {value}});
 function clear() {const b = button(tree(), 'پاک کردن فیلترها'); if (b) b.props.onClick();}
 function tab(label) {nodes(tree()).find(n => n.props.role === 'tab' && text(n) === label).props.onClick();}
 
@@ -112,10 +112,10 @@ assert.ok(text(rendered).includes('در حال دریافت الگوها و قی
 slots = []; assert.ok(text(tree({data: {...data, templates: [], prices: []}})).includes('هنوز الگوی فروشی تعریف نشده است'));
 slots = []; const scopedData={...data,templates:[row('partial','بخشی از کالاها',{status:'active',isSelected:true,isFixedBaseline:true,selectedProductIds:['b'],fixedBaselineProductIds:['a','b']})]};
 const scopedTree=()=>{cursor=0;return SalesTemplateCatalog({data:scopedData,onCreate(){},onCopy(){}});};
-control(scopedTree(),'کالا').props.onChange({target:{value:'a'}});control(scopedTree(),'وضعیت الگو').props.onChange({target:{value:'active'}});
+control(scopedTree(),'کالا').props.onChange('a');control(scopedTree(),'وضعیت الگو').props.onChange({target:{value:'active'}});
 assert.deepEqual(templateIds(scopedTree()),[], 'An active rule for B is not active when filtering A');
 control(scopedTree(),'وضعیت الگو').props.onChange({target:{value:'previous'}});assert.deepEqual(templateIds(scopedTree()),['partial']);
-control(scopedTree(),'کالا').props.onChange({target:{value:'b'}});control(scopedTree(),'وضعیت الگو').props.onChange({target:{value:'active'}});assert.deepEqual(templateIds(scopedTree()),['partial']);
+control(scopedTree(),'کالا').props.onChange('b');control(scopedTree(),'وضعیت الگو').props.onChange({target:{value:'active'}});assert.deepEqual(templateIds(scopedTree()),['partial']);
 slots=[];
 
 assert.equal(JSON.stringify(data), before, 'Rendering, filters, expansion and copy never rewrite the report');

@@ -6,7 +6,7 @@ const exportsUI={},catalog=[{id:'p',name:'SA5',price:'100000',free:1,revision:1,
 const source=fs.readFileSync(require.resolve('../components/trace/office-sales.tsx'),'utf8');
 vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{
  exports:exportsUI,require:n=>n==='react'?react:n==='react/jsx-runtime'?require(n):n.endsWith('batch-number')?{asciiDigits:s=>s}:n==='lucide-react'?new Proxy({},{get:()=>()=>null}):{},
- window:{dispatchEvent(){}},Event,crypto:globalThis.crypto,fetch:async(url,opt)=>{if(opt.body)posts.push(JSON.parse(opt.body));return Response.json({enabled:true,seller:true,office:'Office',source:'Parand',items:catalog,orders:[],requests:[]})}
+ window:{dispatchEvent(){}},URLSearchParams,Event,crypto:globalThis.crypto,fetch:async(url,opt)=>{if(opt.body)posts.push(JSON.parse(opt.body));return Response.json({enabled:true,seller:true,office:'Office',source:'Parand',items:catalog,orders:[],requests:[]})}
 });
 const consumers=[{id:'known',data:{mobile:'09123456789',name:'Existing'}}];
 function render(){i=0;return exportsUI.OfficeSales({view:'sell',consumers})}
@@ -16,7 +16,7 @@ const submit=()=>nodes(render()).find(n=>n.type==='button'&&n.props.children==='
 const type=(key,value)=>field(key).props.onChange({target:{value}});
 (async()=>{
  render();effects.splice(0).forEach(f=>f());await new Promise(r=>setImmediate(r));
- assert.ok(field('محصول')&&field('تعداد دستگاه')&&submit().props.disabled);
+ assert.ok(nodes(render()).some(n=>n.props.products?.[0]?.id==='p'&&n.props.value==='p')&&field('تعداد دستگاه')&&submit().props.disabled);
  type('موبایل مشتری','09123456789');assert.equal(field('نام و نام خانوادگی').props.value,'Existing');
  type('موبایل مشتری','09123456780');type('نام و نام خانوادگی','New buyer');
  assert.equal(submit().props.disabled,true);type('کد ملی مشتری','0123456789');

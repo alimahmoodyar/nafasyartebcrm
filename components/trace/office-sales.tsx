@@ -1,4 +1,6 @@
 'use client';
+import {ProductSelect} from './material-select';
+import {ProductThumbnail} from './material-thumbnail';
 import {useEffect,useRef,useState} from 'react';
 import {ShoppingBag,Truck,Warehouse,RefreshCw} from 'lucide-react';
 import {asciiDigits} from '@/lib/batch-number';
@@ -30,7 +32,7 @@ function Order({o,data,run,finance}:{o:any;data:any;run:Run;finance:boolean}){
  const reserved=d.state==='office_reserved',send=d.delivery==='send',credit=!!d.termDays&&!d.creditBy;
  const amount=reserved?BigInt(d.officeCash)-BigInt(o.received):BigInt(o.remaining||0);
  return <article className="flow-card">
- <h3>{d.code} · {d.recipient.name} · {d.lines[0].name} × {d.lines[0].quantity}</h3>
+ <h3>{d.code} · {d.recipient.name} · <ProductThumbnail productId={d.lines[0].productId} name={d.lines[0].name}/>{d.lines[0].name} × {d.lines[0].quantity}</h3>
  <p>{send?'ارسال به '+d.recipient.address:'تحویل حضوری'} · {d.recipient.phone}</p>
  <p>مبلغ نهایی {money(d.amount)} · تخفیف {money(d.discount)} · وصول {money(o.received)}</p>
  <p>سهم نقد {money(d.officeCash)} {d.termDays>0&&<>· مانده توافقی {money(BigInt(d.amount)-BigInt(d.officeCash))} · {d.termDays} روز از خروج</>}</p>
@@ -69,18 +71,25 @@ export function OfficeSales({view,consumers=[],catalog=[],refresh}:Props){
  const [rule,edit]=useState(initial),[pct,cash]=useState(10000),[days,term]=useState(1),[off,discount]=useState(0);
  const [delivery,method]=useState('pickup'),[address,location]=useState('');
  const retry=useRef({key:'',id:''}),seq=useRef(0);
- const load=async()=>{const n=++seq.current;const d=await decode(await fetch(endpoint+(view==='sell'&&buyer?.id?'?buyer='+encodeURIComponent(buyer.id):''),{cache:'no-store'}));if(n===seq.current)set(d)};
- useEffect(()=>{void load().catch(e=>warn(e.message));return()=>{seq.current++}},[buyer?.id]);
+ const [officeId,chooseOffice]=useState('');
+ const load=async()=>{
+  const n=++seq.current,query=new URLSearchParams({view});
+  if(officeId)query.set('officeId',officeId);
+  if(view==='sell'&&buyer?.id)query.set('buyer',buyer.id);
+  const d=await decode(await fetch(endpoint+'?'+query,{cache:'no-store'}));
+  if(n===seq.current)set(d);
+ };
+ useEffect(()=>{void load().catch(e=>warn(e.message));return()=>{seq.current++}},[buyer?.id,officeId,view]);
  useEffect(()=>location(buyer?.data.address||''),[buyer?.id]);
  const p=data?.items?.find((x:any)=>x.id===product)||data?.items?.[0],r=p?.rule;
  useEffect(()=>{edit(r||initial);cash(10000);discount(0);term(1)},[p?.id,p?.revision]);
  const run:Run=async body=>{
   if(busy)return;
   wait(true);warn('');message('');
-  const key=JSON.stringify(body);
+  const key=JSON.stringify([data.officeId,body]);
   if(key!==retry.current.key)retry.current={key,id:crypto.randomUUID()};
   try{
-   await decode(await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:retry.current.id,confirmed:true})}));
+   await decode(await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,officeId:data.officeId,id:retry.current.id,confirmed:true})}));
    retry.current={key:'',id:''};message('ثبت شد.');window.dispatchEvent(new Event('nafasyar-tasks-changed'));
    if(body.mode==='order'){
     setName('');setMobile('');setNational('');location('');method('pickup');quantity(1);cash(10000);discount(0);term(1);
@@ -94,23 +103,27 @@ export function OfficeSales({view,consumers=[],catalog=[],refresh}:Props){
  if(view==='sell'&&data&&!data.seller)return <section className="office-sales">
   <h3>فروش مستقیم</h3>
   {customerFields}
-  <div className="formgrid"><label className="field">محصول<select value={product} onChange={e=>pick(e.target.value)}><option value="">انتخاب محصول</option>{catalog.filter(x=>x.productionMode==='routine'&&x.status==='فعال').map(x=><option key={x.id} value={x.id}>{x.name} {x.model}</option>)}</select></label>
+  <div className="formgrid"><ProductSelect value={product} onChange={pick} products={catalog.filter(x=>x.productionMode==='routine'&&x.status==='فعال')}/>
   <label className="field">تعداد دستگاه<input type="number" min={1} max={10} value={qty} onChange={e=>quantity(Number(e.target.value))}/></label></div>
-  <p className="notice" role="status">{data.configured?'ثبت فروش فقط با حساب مسئول تعیین‌شدهٔ انبار دفتر امکان دارد. در «افراد و نقش‌ها» مسئولیت انبار دفتر را بررسی کنید.':'برای ثبت فروش، در تعریف انبار دفتر گزینهٔ «تأمین از» را مشخص کنید.'}</p>{reload}
+  <p className="notice" role="status">{data.configured?'ثبت فروش فقط با حساب مسئول تعیین‌شدهٔ انبار دفتر امکان دارد. در «افراد و نقش‌ها» مسئولیت انبار دفتر را بررسی کنید.':'در شناسنامه انبار، «فروش مستقیم به مصرف‌کننده» را فعال کنید و در «افراد و نقش‌ها» مسئول آن را تعیین کنید.'}</p>{reload}
  </section>;
  if(!data?.enabled)return error?<div className="notice error">{error}{reload}</div>:view==='sell'?<p className="notice">{data?'مسئول انبار دفتر را در «افراد و نقش‌ها» تعیین کنید.':'بررسی موجودی دفتر…'}</p>:null;
  const store=view==='store',finance=view==='finance',manager=view==='manage';
  const orders=data.orders.filter((o:any)=>finance?o.data.state==='office_reserved'&&o.data.termDays&&!o.data.creditBy&&o.ready:(o.createdByMe!==false&&(!o.data.officeDelivered||o.remaining!=='0')));
  const requests=data.requests.filter((x:any)=>store?x.data.state==='requested':['requested','transit'].includes(x.data.state));
- if(store&&(!data.store||!requests.length)||finance&&(!data.finance||!orders.length)||manager&&!data.manager)return null;
+ const multiple=data.offices?.length>1;
+ if(store&&(!data.store||!requests.length&&!multiple)||finance&&(!data.finance||!orders.length&&!multiple)||manager&&!data.manager)return null;
 
- const select=<label className="field">محصول<select value={p?.id||''} onChange={e=>pick(e.target.value)}>{data.items.map((x:any)=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>;
+ const select=<ProductSelect value={p?.id||""} onChange={pick} products={data.items}/>;
  const count=(val:number,change:(x:number)=>void)=><label className="field">تعداد دستگاه<select value={val} onChange={e=>change(Number(e.target.value))}>{Array.from({length:10},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}</select></label>;
  const slide=(title:string,value:number,setValue:(v:number)=>void,min:number,max:number,unit=false)=><label className="field">{title} · {unit?value+' روز':percent(value)}<input type="range" min={min} max={max} disabled={min===max} step={unit?1:50} value={value} onChange={e=>setValue(+e.target.value)}/><small>{unit?min:percent(min)} تا {unit?max+' روز':percent(max)}</small></label>;
  const cap=pct===10000?r?.full:r?.part,price=BigInt(p?.price||0),total=price*BigInt(10000-off)/BigInt(10000)*BigInt(qty);
  const first=total*BigInt(pct)/BigInt(10000);
  return <fieldset className="office-sales" disabled={busy}>
  <div className="tools"><h3>{manager?'حدود مذاکره فروش مستقیم':finance?'تأیید مالی فروش دفتر':store?'درخواست‌های تأمین دفتر مرکزی':data.office}</h3>{reload}</div>
+ {!manager&&multiple&&<label className="field">انبار فروش مستقیم<select value={data.officeId} onChange={e=>{
+  chooseOffice(e.target.value);set(undefined);go('sell');pick('');warn('');message('');quantity(1);request(1);
+ }}>{data.offices.map((w:any)=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
  {error&&<p className="notice error" role="alert">{error}</p>}{ok&&<p role="status">{ok}</p>}
  {manager&&<>{select}{p&&<><div className="formgrid">
  {slide('سقف تخفیف تمام‌نقد',rule.full,v=>edit({...rule,full:v}),0,3000)}
@@ -119,13 +132,13 @@ export function OfficeSales({view,consumers=[],catalog=[],refresh}:Props){
  {slide('حداکثر مهلت تسویه از خروج',rule.max,v=>edit({...rule,max:v}),1,180,true)}
  </div><button type="button" className="btn primary" onClick={()=>run({mode:'rule',productId:p.id,revision:p.revision,full:rule.full,part:rule.part,min:rule.min,max:rule.max})}>ذخیره الگوی {p.name}</button></>}</>}
  {view==='sell'&&<>
- <div className="tools">{[['sell','فروش مستقیم',ShoppingBag],['supply','تأمین از '+data.source,Truck],['stock','موجودی دفتر',Warehouse]].map(([key,title,Icon]:any)=><button type="button" className={tab===key?'btn primary':'btn'} key={key} onClick={()=>go(key)}><Icon size={18}/>{title}</button>)}</div>
+ <div className="tools">{[['sell','فروش مستقیم',ShoppingBag],['supply',data.source?'تأمین از '+data.source:'تأمین کسری',Truck],['stock','موجودی دفتر',Warehouse]].map(([key,title,Icon]:any)=><button type="button" className={tab===key?'btn primary':'btn'} key={key} onClick={()=>go(key)}><Icon size={18}/>{title}</button>)}</div>
  {tab==='sell'&&customerFields}
  {!p&&<p>محصول فعال روتین خانگی موجود نیست.</p>}
- {tab==='stock'?data.items.map((x:any)=><div className="tools" key={x.id}><strong>{x.name}</strong> فیزیکی {x.physical} · آزاد {x.free} · رزرو {x.held} · در راه {x.transit} <button type="button" className="btn" onClick={()=>{pick(x.id);go('supply')}}>تأمین</button></div>):p&&<>
+ {tab==='stock'?data.items.map((x:any)=><div className="tools" key={x.id}><strong><ProductThumbnail productId={x.id} name={x.name}/>{x.name}</strong> فیزیکی {x.physical} · آزاد {x.free} · رزرو {x.held} · در راه {x.transit} <button type="button" className="btn" onClick={()=>{pick(x.id);go('supply')}}>تأمین</button></div>):p&&<>
  <div className="formgrid">{select}{tab==='sell'?count(qty,quantity):count(need,request)}</div>
  <p className="notice">آزاد در دفتر · {p.free} دستگاه</p>
- {tab==='supply'?<button className="btn primary" type="button" onClick={()=>run({mode:'request',quantity:need,productId:p.id})}>ارسال درخواست به {data.source}</button>:<>
+ {tab==='supply'?!data.source?<p role="status">برای درخواست کسری، در شناسنامه این انبار، انبار تأمین‌کننده را تعیین کنید.</p>:<button className="btn primary" type="button" onClick={()=>run({mode:'request',quantity:need,productId:p.id})}>ارسال درخواست به {data.source}</button>:<>
  {p.free<qty&&<button type="button" className="btn primary" onClick={()=>{request(qty-p.free);go('supply')}}>درخواست تأمین {qty-p.free} دستگاه کسری</button>}
  {!r||!price?<p>الگوی مذاکره یا قیمت فعال این محصول را مدیر فروش تکمیل کند.</p>:<>
  <h3>شرایط توافق با مشتری</h3>
@@ -143,7 +156,7 @@ export function OfficeSales({view,consumers=[],catalog=[],refresh}:Props){
  </>}</>}
  </>}
  {!manager&&<><h3>کارتابل · {store?requests.length:orders.length+(finance?0:requests.length)}</h3>
- {!finance&&requests.map(({id,data:d}:any)=><article className="flow-card" key={id+d.state}><h3>{d.name} × {d.quantity} · {d.state==='transit'?'در راه دفتر':'در انتظار انبار مبدأ'}</h3>
+ {!finance&&requests.map(({id,data:d}:any)=><article className="flow-card" key={id+d.state}><h3><ProductThumbnail productId={d.productId} name={d.name}/>{d.name} × {d.quantity} · {d.state==='transit'?'در راه دفتر':'در انتظار انبار مبدأ'}</h3>
  {store?<Scans count={d.quantity} button="خروج به مقصد دفتر" submit={codes=>run({mode:'ship',requestId:id,codes})}/>:d.state==='transit'?<><p>{d.items.map((i:any)=>i.code).join('، ')}</p><Scans count={d.quantity} button="تأیید ورود دفتر" submit={codes=>run({mode:'receive',requestId:id,codes})}/></>:<button type="button" className="btn" onClick={()=>run({mode:'withdraw',requestId:id})}>لغو درخواست</button>}</article>)}
  {!store&&orders.map((o:any)=><Order key={o.id+o.revision+o.received} o={o} data={data} finance={finance} run={run}/>)}
  {!finance&&!store&&<details><summary>فروش‌های تحویل و تسویه شده</summary>{data.orders.filter((o:any)=>o.data.officeDelivered&&o.remaining==='0').map((o:any)=><p key={o.id}>{o.data.code} · {o.data.recipient.name} · {money(o.data.amount)}</p>)}</details>}

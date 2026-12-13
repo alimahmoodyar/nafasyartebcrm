@@ -1,4 +1,6 @@
 'use client';
+import {ProductSelect} from './material-select';
+import {ProductThumbnail} from './material-thumbnail';
 import {useEffect,useRef,useState} from 'react';
 import type {OperationForm} from '@/lib/assistant-workspace';
 import {partnerKinds} from '@/lib/sales-network-contract';
@@ -22,7 +24,7 @@ export function SalesOrderSummary({quote,buyer}:{quote:any;buyer?:any}){
  if(!quote)return null;
  return <div aria-label="خلاصه فروش" style={{background:'#eef8f3',borderRadius:12,padding:16}}>
   {buyer&&<p><strong>{buyer.name}</strong> · {partnerKinds[buyer.kind]||'خریدار'} · {quote.deliveryMode==='consignment'?'تحویل امانی':'فروش قطعی'}</p>}
-  {quote.lines.map((line:any)=><p key={line.productId}>{line.name} · {line.quantity.toLocaleString('fa-IR')} عدد<br/><small>قیمت مصوب هر دستگاه: {money(line.unitPrice)} · تخفیف: {percent(line.discountBps)} · قیمت پس از تخفیف: {money(line.unitNet)}</small></p>)}
+  {quote.lines.map((line:any)=><p key={line.productId}><ProductThumbnail productId={line.productId} name={line.name}/>{line.name} · {line.quantity.toLocaleString('fa-IR')} عدد<br/><small>قیمت مصوب هر دستگاه: {money(line.unitPrice)} · تخفیف: {percent(line.discountBps)} · قیمت پس از تخفیف: {money(line.unitNet)}</small></p>)}
   <p>جمع تخفیف: {money(quote.discount)}<br/><strong>{quote.deliveryMode==='consignment'?'ارزش محموله امانی':'مبلغ نهایی'}: {money(quote.amount)}</strong></p>
   {quote.deliveryMode==='consignment'?<p>ارسال به شعبه امانی است؛ تحویل شعبه فاکتور فروش و بدهی ایجاد نمی‌کند.</p>:quote.salesTerms?<p>شرایط پرداخت{quote.salesTerms.cashBps!==quote.salesTerms.standardCashBps||(quote.salesTerms.days!==undefined?quote.salesTerms.days!==quote.salesTerms.standardDays:quote.salesTerms.months!==quote.salesTerms.standardMonths)?' پیشنهادی':' مصوب'}: {percent(quote.salesTerms.cashBps)} نقد{quote.salesTerms.cashBps<10000?'؛ باقی‌مانده '+salesPaymentDays(quote.salesTerms,quote.day||localDay()).toLocaleString('fa-IR')+' روزه':''}<br/>{quote.installments?.map((p:any)=><span key={p.id}>{p.kind==='cash'?'نقد':'مانده'}: {money(p.amount)} · {p.kind==='balance'&&quote.dispatchPaymentDays!==undefined?'از خروج هر محموله':formatDate(p.due)}<br/></span>)}</p>:<p>الگوی پرداخت این نوع خریدار تعریف نشده است؛ مهلت فعلی پرونده: {quote.termDays?.toLocaleString('fa-IR')||'۰'} روز{quote.dispatchPaymentDays!==undefined?' از خروج هر محموله':', سررسید '+formatDate(quote.due)}.</p>}
   {quote.productionTerms&&<div className="notice"><strong>برنامه پرداخت تولید سفارشی</strong>{quote.productionTerms.stages.map((p:any)=><p key={p.stage}>{({production:'شروع تولید',dispatch:'پیش از ارسال',delivery:'پس از تحویل'} as any)[p.stage]} · تکمیل تا {p.bps/100}٪{p.days?' · '+p.days+' روز از مرحله':''}</p>)}</div>}{quote.productionPolicyMissing&&<p className="notice">مدیر فروش باید الگوی پرداخت مجاز محصول را پیش از صدور فاکتور تعیین کند.</p>}{quote.discountBlocked&&<p>به‌دلیل بدهی سررسیدشده، تخفیف فعلاً اعمال نمی‌شود.</p>}
@@ -87,7 +89,7 @@ export function SalesOrderWorkspace({form,accountId,locked,onChange,onPrepare,on
   <fieldset disabled={locked||!currentCatalog} style={{border:0,padding:0,minWidth:0}}>
    <label className="field"><span>خریدار</span><select value={args.agentId||''} onChange={e=>change({agentId:e.target.value,salesTerms:undefined,referrerId:undefined,requestSource:undefined})}><option value="">فروش به چه کسی؟</option>{currentCatalog?.agents.filter((a:any)=>a.data.active&&a.data.kind!=='referrer').map((a:any)=><option key={a.id} value={a.id}>{a.data.name} — {partnerKinds[a.data.kind||'representative']}</option>)}</select></label>
    {items.map((item:any,index:number)=><div key={index} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 100px auto',gap:8,alignItems:'end',marginTop:12}}>
-    <label className="field"><span>محصول</span><select value={item.productId||''} onChange={e=>change({items:items.map((i:any,n:number)=>n===index?{...i,productId:e.target.value}:i)})}><option value="">انتخاب محصول</option>{currentCatalog?.products.filter((p:any)=>!['غیرفعال','توقف تولید'].includes(p.status)).map((p:any)=><option key={p.id} value={p.id}>{p.name}{p.model&&p.model!==p.name?' · '+p.model:''}</option>)}</select></label>
+    <ProductSelect value={item.productId||''} onChange={id=>change({items:items.map((i:any,n:number)=>n===index?{...i,productId:id}:i)})} products={currentCatalog?.products.filter((p:any)=>!['غیرفعال','توقف تولید'].includes(p.status))||[]}/>
     <label className="field"><span>تعداد</span><NumberInput fieldKey="quantity" aria-label="تعداد" type="number" min={1} max={10000} value={item.quantity??''} onChange={e=>change({items:items.map((i:any,n:number)=>n===index?{...i,quantity:e.target.value===''?undefined:Number(e.target.value)}:i)})}/></label>
     {items.length>1&&<button type="button" className="link" onClick={()=>change({items:items.filter((_:any,n:number)=>n!==index)})}>حذف</button>}
    </div>)}

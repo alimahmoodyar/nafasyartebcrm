@@ -40,7 +40,24 @@ const list=async()=> (await (await read('productId=p1')).json()).files;
  user={userId:'reader',isAdmin:false,permissions:{read:['product'],write:[],eventStages:[]}};
  await list();await change(selected,'DELETE',403);await change(first,'PATCH',403);await upload('p1',crypto.randomUUID(),{},403);
  user.permissions.read=[];await read('productId=p1',403);
+ const catalogQuery='catalog=1&productId=p1';
+ const index=catalogQuery+'&view=thumbnail-index&productId=p2';
+ for(const kind of ['representative','reseller']){
+  const id='partner-'+kind;
+  user={userId:'local:'+id,isAdmin:false,permissions:permissions.validatePermissions({read:[],write:[],eventStages:[],salesRoles:['agent'],salesAgentId:id})};
+  sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,revision,created,updated) VALUES(?,?,?,'Sales','active',?,?,1,'now','now')").run(id,id+'@test.local',id,user.userId,JSON.stringify(user.permissions));
+  sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'sales_agent',?,1,'now','now')").run(id,JSON.stringify({kind,active:true}));
+  await read('productId=p1',403);
+  await read(catalogQuery+'&id='+first.id,400);
+  assert.deepEqual((await (await read(index)).json()).photos,[{productId:'p1',photoId:second.id}]);
+  for(const size of ['','&thumb=1'])assert.deepEqual(Buffer.from(await (await read(catalogQuery+size)).arrayBuffer()),bytes);
+  sql.prepare("UPDATE records SET payload=? WHERE id='p1'").run(JSON.stringify({status:'غیرفعال'}));
+  await read(catalogQuery,404);
+  assert.deepEqual((await (await read(index)).json()).photos,[]);
+  sql.exec("UPDATE records SET payload='{}' WHERE id='p1'");
+ }
  user=admin;await change(selected,'DELETE');
+ assert.equal((await (await read(index)).json()).photos[0].photoId,first.id);
  assert.equal((await list())[0].id,first.id);assert.ok((await list())[0].primary);
  await read('productId=p1&id='+selected.id,404);
  assert.equal(resetFiles({flow_entities:sql.prepare('SELECT * FROM flow_entities').all()}).length,4);

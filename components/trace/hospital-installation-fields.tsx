@@ -1,4 +1,5 @@
 'use client';
+import {ProductSelect} from './material-select';
 import {NumberInput} from './number-input';
 import {SolarDate} from './solar-date';
 import {addSolarMonths} from '@/lib/sales-payment-terms';
@@ -18,7 +19,7 @@ export function HospitalInstallationFields({value,products,projects=[],catalog,l
  function reuseCompressor(model:string){const matching=kits.filter((k:any)=>k.data.active&&k.data.modelKey===hospitalModelKey(model));const profiles=(catalog?.devicePlans||[]).filter((p:any)=>p.productId===value.productId&&(p.compressorQuantity||1)===(Number(value.compressorQuantity)||1)&&hospitalModelKey(p.compressorModel)===hospitalModelKey(model));const one=profiles[0],same=one&&profiles.every((p:any)=>JSON.stringify(p.services)===JSON.stringify(one.services));onChange({...value,compressorModel:model,services:same?structuredClone(one.services):matching.length?matching.map((k:any)=>({intervalHours:k.data.intervalHours,lines:k.data.lines.map((l:any)=>({...l,quantity:l.quantity*(Number(value.compressorQuantity)||1)}))})):plans});}
  return <section className="hospital-installation field wide">
   <div className="hospital-installation-grid">
-   <label className="field">مدل / محصول دستگاه<select required disabled={locked&&!!value.productId} value={value.productId||''} onChange={e=>chooseProduct(e.target.value)}><option value="">انتخاب محصول بیمارستانی</option>{products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}</select></label>
+   <ProductSelect title="مدل / محصول دستگاه" disabled={locked&&!!value.productId} value={value.productId||''} onChange={chooseProduct} products={products}/>
    <label className="field">سریال دستگاه<NumberInput required readOnly={locked} fieldKey="serial" value={value.serial||''} onChange={e=>set('serial',e.target.value)}/></label>
    <label className="field">گارانتی دارد؟<select required disabled={!!value.projectId} value={value.warrantyStatus||''} onChange={e=>onChange({...value,warrantyStatus:e.target.value,warrantyMonths:e.target.value==='no'?0:''})}><option value="">انتخاب کنید</option><option value="yes">دارد</option><option value="no">ندارد</option></select></label>
    {value.warrantyStatus==='yes'&&<label className="field">مدت گارانتی، ماه<NumberInput required readOnly={!!value.projectId} type="number" min={1} max={120} step={1} value={value.warrantyMonths??''} onChange={e=>set('warrantyMonths',e.target.value)}/></label>}

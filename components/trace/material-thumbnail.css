@@ -7,7 +7,8 @@
 .material-thumbnail img{display:block;inline-size:100%;block-size:100%;object-fit:cover}
 .material-thumbnail>svg{position:absolute;inset-inline-end:2px;inset-block-end:2px;padding:2px;border-radius:3px;background:var(--card,Canvas);color:var(--foreground,CanvasText)}
 .material-thumbnail-large{inline-size:min(100%,160px);block-size:150px}
-.material-thumbnail-large img{object-fit:contain}
+.material-thumbnail-large img,.material-thumbnail.product-thumbnail img{object-fit:contain}
+.material-thumbnail.product-thumbnail{background:white;vertical-align:middle;margin-inline-end:5px}
 .material-select-row{display:flex;align-items:center;padding-inline-start:6px;gap:2px}
 .material-select-row[data-active=true]{background:var(--accent,#eef2fb);color:var(--accent-foreground,inherit)}
 .material-select-row [role=option]{min-inline-size:0;overflow-wrap:anywhere}

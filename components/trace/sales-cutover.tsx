@@ -1,4 +1,5 @@
 'use client';
+import {ProductSelect} from './material-select';
 import {useState} from 'react';
 import {Package,Wallet,ShoppingBag,ShieldCheck,Plus,Trash2} from 'lucide-react';
 import {homeSalesTitle} from '@/lib/home-sales-title';
@@ -101,6 +102,7 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
   const left=BigInt(r.amount||0)-sum(checks,'amount');
   const updateCheck=(index:number,k:string,v:string)=>update('checks',checks.map((c,j)=>j===index?{...c,[k]:v}:c));
   const field=(k:string,label:string,type='text',list?:Record<string,string>)=>{
+   if(k==='productId')return <ProductSelect title={label} products={data.products} value={r[k]} onChange={v=>update(k,v)}/>;
    const value=r[k],num=type==='money'||type==='count';
    const display=list?list[value]:type==='date'?value&&formatDate(value):num?fmt(value):value;
    if(!edit)return <div className="field">{label}<strong>{display||'—'}</strong></div>;

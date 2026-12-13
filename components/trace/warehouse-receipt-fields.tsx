@@ -2,20 +2,21 @@
 import {warehousePath} from '@/lib/warehouse-tree';
 import {acceptsStock,warehouseTypes,stockCategories,type StockCategory} from '@/lib/warehouse-receipt-policy';
 export function OfficeWarehouseFields({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
- const locked=!!warehouses.find(w=>w.id===draft.warehouseId)?.data.officeSourceId;
+ const saved=warehouses.find(w=>w.id===draft.warehouseId)?.data;
+ const locked=!!saved?.officeSourceId;
  const enabled=locked||!!draft.directOffice||!!draft.officeSourceId;
- const sources=warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&!w.data.internalQuarantine&&!w.data.officeSourceId&&!w.data.serviceDomain&&acceptsStock(w.data,'finished')&&w.id!==draft.warehouseId);
+ const sources=warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&!w.data.internalQuarantine&&!w.data.directOffice&&!w.data.officeSourceId&&!w.data.serviceDomain&&acceptsStock(w.data,'finished')&&w.id!==draft.warehouseId);
  return <>
-  <label className="flow-check wide"><input type="checkbox" checked={enabled} disabled={locked}
-   onChange={e=>onChange({directOffice:e.target.checked,officeSourceId:''})}/> انبار فروش مستقیم به مصرف‌کننده</label>
+  <label className="flow-check wide"><input type="checkbox" checked={enabled} disabled={locked||!!saved?.directOffice}
+   onChange={e=>onChange({directOffice:e.target.checked,officeSourceId:'',...(e.target.checked?{warehouseType:'storage',directReceiptEnabled:false,stockCategories:[...new Set([...(draft.stockCategories||[]),'finished'])]}:{})})}/> فروش مستقیم به مصرف‌کننده</label>
   {enabled&&<>
-   <label className="field">انبار تأمین‌کننده
-    <select required disabled={locked} value={draft.officeSourceId||''} onChange={e=>onChange({officeSourceId:e.target.value})}>
-     <option value="">انتخاب کنید</option>
+   <label className="field">انبار تأمین‌کننده برای رفع کسری (اختیاری)
+    <select disabled={locked} value={draft.officeSourceId||''} onChange={e=>onChange({officeSourceId:e.target.value})}>
+     <option value="">فعلاً تعیین نمی‌کنم</option>
      {sources.map(w=><option key={w.id} value={w.id}>{warehousePath(warehouses,w.id)}</option>)}
     </select>
    </label>
-   <p className="subtle">درخواست تأمین محصول دفتر مرکزی به این انبار می‌رود. {locked?'برای حفظ تعهدات، اتصال ثبت‌شده قابل تغییر نیست.':!sources.length?'انبار فعال با امکان نگهداری محصول نهایی پیدا نشد.':'محصول نهایی باید در هر دو انبار مجاز باشد.'}</p>
+   <p className="subtle">پس از ذخیره، در «افراد و نقش‌ها» این انبار را به مسئول فروش محصولات خانگی اختصاص دهید. مبدأ تأمین فقط برای درخواست کسری است. {locked?'برای حفظ تعهدات، اتصال ثبت‌شده قابل تغییر نیست.':!sources.length?'انبار فعال با امکان نگهداری محصول نهایی پیدا نشد.':'محصول نهایی باید در هر دو انبار مجاز باشد.'}</p>
   </>}
  </>;
 }

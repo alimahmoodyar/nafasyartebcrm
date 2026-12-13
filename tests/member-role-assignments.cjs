@@ -74,6 +74,11 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  const officeRole=await preview(await draft([{profileId:'home-sales',warehouseIds:['office']}],'replace'));
  assert.equal(officeRole.bindings[0].warehouseIds[0],'office');
  assert.ok(!officeRole.after.flowRoles?.includes('inventory'));
+ seed('second-office','material_warehouse',{name:'Second',warehouseType:'storage',directOffice:true,active:true});
+ const multiOffice=await preview(await draft([{profileId:'home-sales',warehouseIds:['second-office','office']}],'replace'));
+ assert.deepEqual([...multiOffice.bindings[0].warehouseIds],['office','second-office']);
+ assert.ok(!multiOffice.after.flowRoles?.includes('inventory'));
+ sql.prepare('DELETE FROM flow_entities WHERE id=?').run('second-office');
  assert.equal((await post(admin,await draft([{profileId:'home-sales',warehouseIds:['central']}],'replace'))).status,400);
  sql.prepare('DELETE FROM flow_entities WHERE id=?').run('office');
  const warehouseAssignment=await preview(await draft([{profileId:'central-store',warehouseIds:['central']}],'replace'));

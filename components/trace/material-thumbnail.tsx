@@ -6,7 +6,7 @@ import {MATERIAL_THUMBNAIL_BATCH} from '@/lib/material-photo-limits';
 import {latinDigits} from '@/lib/persian-date';
 
 export type MaterialPhotoScope='employee-purchases'|'service-office'|'';
-type Scope=MaterialPhotoScope;
+type Scope=MaterialPhotoScope|'product';
 const changedEvent='nafasyar-material-photos-changed';
 type Lookup={materialId:string;scope:Scope;resolve:(id:string)=>void};
 let waiting:Lookup[]=[];
@@ -33,12 +33,14 @@ function flushLookups(){
   const ids=[...byId.keys()];
   for(let start=0;start<ids.length;start+=MATERIAL_THUMBNAIL_BATCH){
    const batch=ids.slice(start,start+MATERIAL_THUMBNAIL_BATCH),query=new URLSearchParams({view:'thumbnail-index'});
-   if(scope)query.set('scope',scope);
-   for(const id of batch)query.append('materialId',id);
-   void fetch('/api/material-photos?'+query,{cache:'no-store'}).then(async response=>{
+   const product=scope==='product';
+   if(product)query.set('catalog','1');
+   else if(scope)query.set('scope',scope);
+   for(const id of batch)query.append(product?'productId':'materialId',id);
+   void fetch((product?'/api/product-photos?':'/api/material-photos?')+query,{cache:'no-store'}).then(async response=>{
     if(!response.ok)return new Map<string,string>();
-    const result=await response.json() as {photos:{materialId:string;photoId:string}[]};
-    return new Map(result.photos.map(photo=>[photo.materialId,photo.photoId]));
+    const result=await response.json() as {photos:{productId:string;materialId:string;photoId:string}[]};
+    return new Map(result.photos.map(photo=>[product?photo.productId:photo.materialId,photo.photoId]));
    }).catch(()=>new Map<string,string>()).then(photos=>{
     for(const id of batch)for(const request of byId.get(id)||[])request.resolve(photos.get(id)||'');
    });
@@ -58,7 +60,7 @@ function MaterialPhotoDialog({src,name,onClose}:{src:string;name:string;onClose:
   if(node&&!node.open)node.showModal();
  },[]);
  return <dialog ref={dialog} className="material-photo-dialog" aria-label={'عکس '+name} dir="rtl"
-  onClose={onClose} onClick={event=>{if(event.target===event.currentTarget)dialog.current?.close();}}>
+  onClose={onClose} onKeyDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();if(event.target===event.currentTarget)dialog.current?.close();}}>
   <header><strong>{name}</strong><button autoFocus type="button" className="btn" aria-label="بستن عکس" onClick={()=>dialog.current?.close()}><X size={20}/></button></header>
   {failed?<p role="alert">عکس در دسترس نیست.</p>:<img src={src} alt={name} onError={()=>setFailed(true)}/>}
  </dialog>;
@@ -70,7 +72,7 @@ export function MaterialPhotoButton({thumbnail,original,name,keepFocus=false,lar
  const [open,setOpen]=useState(false),[failed,setFailed]=useState('');
  if(!thumbnail||!original||failed===thumbnail)return null;
  return <>
-  <button className={'material-thumbnail'+(large?' material-thumbnail-large':'')} type="button"
+  <button className={'material-thumbnail'+(original.startsWith('/api/product-photos?')?' product-thumbnail':'')+(large?' material-thumbnail-large':'')} type="button"
    aria-label={'بزرگ‌نمایی عکس '+name} aria-haspopup="dialog"
    onPointerDown={event=>{if(keepFocus)event.preventDefault();}}
    onClick={event=>{event.stopPropagation();setOpen(true);}}>
@@ -90,7 +92,7 @@ export function materialIdForCode(code?:string){
 export function MaterialThumbnail({materialId,name,scope='',keepFocus=false}:{
  materialId?:string;name:string;scope?:Scope;keepFocus?:boolean;
 }){
- const id=materialThumbnailId(materialId);
+ const id=scope==='product'?(materialId||''):materialThumbnailId(materialId);
  const anchor=useRef<HTMLSpanElement>(null);
  const [photo,setPhoto]=useState<{materialId:string;scope:Scope;id:string}>();
  useEffect(()=>{
@@ -119,12 +121,16 @@ export function MaterialThumbnail({materialId,name,scope='',keepFocus=false}:{
  if(photo?.materialId!==id||photo.scope!==scope)return <span ref={anchor} className="material-thumbnail-anchor" aria-hidden="true"/>;
  if(!photo.id)return null;
  const query=new URLSearchParams({materialId:id,id:photo.id,...(scope?{scope}:{})});
- const original='/api/material-photos?'+query;
+ const original=scope==='product'?'/api/product-photos?'+new URLSearchParams({catalog:'1',productId:id,v:photo.id}):'/api/material-photos?'+query;
  return <MaterialPhotoButton key={original} thumbnail={original+'&thumb=1'} original={original} name={name} keepFocus={keepFocus}/>;
 }
 
-export function MaterialName({materialId,name,children}:{
- materialId?:string;name:string;children?:ReactNode;
+export function ProductThumbnail({productId,name,keepFocus}:{productId?:string;name:string;keepFocus?:boolean}){
+ return <MaterialThumbnail materialId={productId} scope="product" name={name} keepFocus={keepFocus}/>;
+}
+
+export function MaterialName({productId,materialId,name,children}:{
+ productId?:string;materialId?:string;name:string;children?:ReactNode;
 }){
- return <span className="material-name-with-thumbnail"><MaterialThumbnail materialId={materialId} name={name}/><span>{children??name}</span></span>;
+ return <span className="material-name-with-thumbnail">{productId?<ProductThumbnail productId={productId} name={name}/>:<MaterialThumbnail materialId={materialId} name={name}/>}<span>{children??name}</span></span>;
 }

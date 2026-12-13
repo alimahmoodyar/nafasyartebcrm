@@ -34,16 +34,27 @@ async function workspace(req:Request,write=false){
  const checks:D1PreparedStatement[]=write?await salesLock(db,id):[],stmts:D1PreparedStatement[]=[],movements:CountMovement[]=[];
  const guard=(sql:string,...args:any[])=>checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id));
  const lock=(r:any)=>guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',r.id,r.revision);
- const ws=await warehouseDirectory(),office=ws.find(w=>active(w)&&w.data.officeSourceId),source=ws.find(w=>active(w)&&w.id===office?.data.officeSourceId);
+ const ws=await warehouseDirectory(),offices=ws.filter(w=>active(w)&&(w.data.directOffice||w.data.officeSourceId));
  const mid=await memberId(u),expert=await enrollmentExpert(db,u),manager=salesManager(u),finance=salesFinance(u);
  const binding:any=mid&&await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='member_role_assignment'").bind('member-role-assignment:'+mid).first();
- const seller=!!(expert&&office&&binding&&!u.profileReview&&JSON.parse(binding.data).bindings.some((x:any)=>x.profileId==='home-sales'&&x.warehouseIds?.includes(office.id)));
- const store=!!(source&&flowRole(u,'inventory')&&warehouseAccess(u,'finished')&&warehouseMember(u,source,'inventory'));
- if(!expert&&!store&&!manager&&!finance&&!flowRole(u,'inventory'))fail('دسترسی ندارید.',403);
- if(!office||!source||(!seller&&!store&&!finance&&!manager)){
-  if(write)fail('مسئولیت انبار دفتر یا انبار مبدأ تعیین نشده است.',403);
-  return json({configured:!!office,enabled:false,expert});
+ const assigned=expert&&binding&&!u.profileReview?JSON.parse(binding.data).bindings.find((x:any)=>x.profileId==='home-sales')?.warehouseIds||[]:[];
+ const view=write?(b.mode==='rule'?'manage':b.mode==='approve'?'finance':b.mode==='ship'?'store':'sell'):new URL(req.url).searchParams.get('view');
+ const candidates=offices.map(office=>{
+  const source=ws.find(w=>active(w)&&w.id===office.data.officeSourceId);
+  const seller=assigned.includes(office.id);
+  const store=!!(source&&flowRole(u,'inventory')&&warehouseAccess(u,'finished')&&warehouseMember(u,source,'inventory'));
+  return {office,source,seller,store};
+ }).filter(x=>view==='sell'?x.seller:view==='store'?x.store:view==='manage'?manager:view==='finance'?finance:x.seller||x.store||manager||finance);
+ if(!expert&&!manager&&!finance&&!flowRole(u,'inventory'))fail('دسترسی ندارید.',403);
+ const requested=write?b.officeId:new URL(req.url).searchParams.get('officeId');
+ const selected=requested?candidates.find(x=>x.office.id===requested):candidates[0];
+ if(!selected){
+  if(write||requested)fail('مسئولیت این انبار به شما واگذار نشده است.',403);
+  return json({configured:!!offices.length,enabled:false,expert});
  }
+ if(write&&!requested&&candidates.length>1&&view!=='manage')fail('انبار فروش را انتخاب کنید.',400);
+ const {office,source,seller,store}=selected;
+ const choices=candidates.map(({office:w})=>({id:w.id,name:w.data.name}));
  const rows=await salesRows();
  const list=async(sql:string,...args:any[])=>(await db.prepare(sql).bind(...args).all()).results as any[];
  const extras=(await list("SELECT * FROM flow_entities WHERE type IN ('office_supply','office_rule') ORDER BY created DESC")).map(salesDecode);
@@ -68,14 +79,14 @@ async function workspace(req:Request,write=false){
   const physical=seller?await list("SELECT json_extract(r.payload,'$.product') product,count(*) count,sum(CASE WHEN json_extract(f.data,'$.state')='reserved' THEN 1 ELSE 0 END) held FROM flow_entities f JOIN records r ON r.id=f.id JOIN inventory_balances i ON i.item_id=f.id AND i.warehouse='finished' AND i.quantity=1000 WHERE f.type='build' AND json_extract(f.data,'$.warehouseId')=? GROUP BY product",office.id):[];
   const items=seller||manager?(await list("SELECT id,payload FROM records WHERE kind='product' AND json_extract(payload,'$.status')='فعال' AND json_extract(payload,'$.productionMode')='routine'")).map(r=>{
    const p=JSON.parse(r.payload),rule=rules.find(x=>x.id===ruleKey(r.id));
-   return {id:r.id,name:[p.name,p.model].filter(Boolean).join(' · '),free:available.filter(d=>d.product===r.id).length,physical:physical.find(x=>x.product===r.id)?.count||0,held:physical.find(x=>x.product===r.id)?.held||0,transit:requests.filter(x=>x.data.productId===r.id&&x.data.state==='transit').reduce((n,x)=>n+x.data.quantity,0),price:salesBasePrice(rows,r.id,'end_customer',today,buyerId)?.unitPrice,rule:rule?.data,revision:rule?.revision||0};
+   return {id:r.id,code:p.code,name:[p.name,p.model].filter(Boolean).join(' · '),free:available.filter(d=>d.product===r.id).length,physical:physical.find(x=>x.product===r.id)?.count||0,held:physical.find(x=>x.product===r.id)?.held||0,transit:requests.filter(x=>x.data.productId===r.id&&x.data.state==='transit').reduce((n,x)=>n+x.data.quantity,0),price:salesBasePrice(rows,r.id,'end_customer',today,buyerId)?.unitPrice,rule:rule?.data,revision:rule?.revision||0};
   }):[];
   const orders=rows.filter(o=>o.type==='sales_order'&&o.data.officeId===office.id&&o.data.state!=='cancelled'&&(finance||seller&&o.data.createdBy===u.userId)).reverse().map(o=>({...o,createdByMe:o.data.createdBy===u.userId,...account(o)}));
-  return json({configured:true,enabled:true,seller,finance,store,manager,office:office.data.name,source:source.data.name,items,orders,accounts:seller?await accounts():[],requests:store||seller?requests:[]});
+  return json({configured:true,enabled:true,seller,finance,store,manager,officeId:office.id,offices:choices,office:office.data.name,source:source?.data.name||"",items,orders,accounts:seller?await accounts():[],requests:store||seller?requests:[]});
  }
  const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();
  if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه تکراری است.',409);return json({saved:true,repeated:true})}
- lock(office);lock(source);if(binding)lock(binding);
+ lock(office);if(source)lock(source);if(binding)lock(binding);
  const put=(key:string,type:string,data:any,old?:any)=>{
   if(old)lock(old);
   stmts.push(old?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),now,key,old.revision):db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(key,type,JSON.stringify(data),now,now));
@@ -104,6 +115,7 @@ async function workspace(req:Request,write=false){
   }else{
    const quantity=integer(b.quantity,1,10);
    if(mode==='request'){
+    if(!source)fail('ابتدا مبدأ تأمین کسری این انبار را در شناسنامه انبار تعیین کنید.',400);
     put(id,'office_supply',{office:office.id,source:source.id,productId,name:JSON.parse(product.payload).name,quantity,state:'requested',by:u.userId});
    }else{
     if(!rule||rule.revision!==b.revision)fail('الگوی مذاکره فعال نیست یا تغییر کرده است.',409);
@@ -153,7 +165,7 @@ async function workspace(req:Request,write=false){
   const request=requests.find(r=>r.id===b.requestId);
   if(!request||request.data.state!==(mode==='receive'?'transit':'requested'))fail('وضعیت درخواست تغییر کرده است.',409);
   const d=request!.data;
-  if(d.source!==source.id)fail('مبدأ درخواست تغییر کرده است.',409);
+  if(!source||d.source!==source.id)fail('مبدأ درخواست تغییر کرده است.',409);
   if(mode==='withdraw')put(request!.id,request!.type,{...d,state:'cancelled'},request);
   else{
    const codes=scans(d.quantity);

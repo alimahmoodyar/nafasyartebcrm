@@ -61,6 +61,7 @@ function load(file){
   setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn),
   require(name){
    if(name==='react')return hooks;
+   if(name==='./material-select')return {ProductSelect:function ProductSelect(){return null;}};
    if(name==='./solar-date')return {SolarDate:function SolarDate(){return null;}};
    if(name==='./activation-resend')return load('components/trace/activation-resend.tsx');
    if(name==='./activation-dossier')return {ActivationDossier:()=>null};

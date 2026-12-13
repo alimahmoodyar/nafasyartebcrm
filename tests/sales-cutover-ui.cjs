@@ -15,7 +15,7 @@ const render=()=>{
  return nodes(inner.type(inner.props));
 };
 const click=label=>render().find(n=>n.type==='button'&&text(n)===label).props.onClick();
-const change=(key,value)=>{const label=render().find(n=>n.type==='label'&&text(n).startsWith(key));assert.ok(label,key);nodes(label).find(n=>['input','select','textarea'].includes(n.type)).props.onChange({target:{value}})};
+const change=(key,value)=>{if(key==='محصول و مدل'){const select=render().find(n=>n.props.title===key&&n.props.products?.some(p=>p.id===value));assert.ok(select,key);return select.props.onChange(value)}const label=render().find(n=>n.type==='label'&&text(n).startsWith(key));assert.ok(label,key);nodes(label).find(n=>['input','select','textarea'].includes(n.type)).props.onChange({target:{value}})};
 const fields=render().filter(n=>n.type==='label').map(text).join(' ');
 assert.doesNotMatch(fields,/شماره سفارش|شماره فاکتور|تخفیف|ماه خرید|برگشتی|بانک صادرکننده/);
 change('محصول و مدل','p');change('تعداد تحویل‌نشده','۴');change('قیمت نهایی','۵۰۰');change('مهلت از ارسال','۶۰');
