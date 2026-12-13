@@ -69,7 +69,7 @@ async function previewGET(request?:Request){try{
  const boms=(await db.prepare('SELECT * FROM bom_versions ORDER BY version DESC').all()).results;
  const builds=all.filter(r=>r.type==='build'),receipts=all.filter(r=>r.type==='receipt'),materials=all.filter(r=>r.type==='material');
  const lowStock=materials.map(m=>({materialId:m.id,...suggestion(m,balances,receipts,builds,boms)}));
- const allowed=u.isAdmin?all.filter(e=>!['material_photo','material_file','receipt_evidence'].includes(e.type)):all.filter(e=>e.type==='material'||e.type==='capacity'||e.type==='supply'&&flowRole(u,'procurement')||['receipt','request'].includes(e.type)&&['inventory','qc','production'].some(r=>flowRole(u,r))||['plan','build','repair','finaltest','assignment'].includes(e.type)&&['production','qc'].some(r=>flowRole(u,r)));
+ const allowed=u.isAdmin?all.filter(e=>!['product_photo','material_photo','material_file','receipt_evidence'].includes(e.type)):all.filter(e=>e.type==='material'||e.type==='capacity'||e.type==='supply'&&flowRole(u,'procurement')||['receipt','request'].includes(e.type)&&['inventory','qc','production'].some(r=>flowRole(u,r))||['plan','build','repair','finaltest','assignment'].includes(e.type)&&['production','qc'].some(r=>flowRole(u,r)));
  const members=(await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({id:m.id,name:m.name,roles:storedAccessPermissions(m.permissions).flowRoles||[]}));
  const openPurchases=flowRole(u,'inventory')?receiptPurchases(all,receipts):[],purchaseOrders=purchaseMaterialId?materialPurchases(openPurchases,purchaseMaterialId):openPurchases;
  const physicalSlots=(await db.prepare('SELECT * FROM flow_slots WHERE quantity>0').all()).results as any[];

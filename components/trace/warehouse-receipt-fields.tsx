@@ -1,5 +1,24 @@
 'use client';
-import {warehouseTypes,stockCategories,type StockCategory} from '@/lib/warehouse-receipt-policy';
+import {warehousePath} from '@/lib/warehouse-tree';
+import {acceptsStock,warehouseTypes,stockCategories,type StockCategory} from '@/lib/warehouse-receipt-policy';
+export function OfficeWarehouseFields({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
+ const locked=!!warehouses.find(w=>w.id===draft.warehouseId)?.data.officeSourceId;
+ const enabled=locked||!!draft.directOffice||!!draft.officeSourceId;
+ const sources=warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&!w.data.internalQuarantine&&!w.data.officeSourceId&&!w.data.serviceDomain&&acceptsStock(w.data,'finished')&&w.id!==draft.warehouseId);
+ return <>
+  <label className="flow-check wide"><input type="checkbox" checked={enabled} disabled={locked}
+   onChange={e=>onChange({directOffice:e.target.checked,officeSourceId:''})}/> انبار فروش مستقیم به مصرف‌کننده</label>
+  {enabled&&<>
+   <label className="field">انبار تأمین‌کننده
+    <select required disabled={locked} value={draft.officeSourceId||''} onChange={e=>onChange({officeSourceId:e.target.value})}>
+     <option value="">انتخاب کنید</option>
+     {sources.map(w=><option key={w.id} value={w.id}>{warehousePath(warehouses,w.id)}</option>)}
+    </select>
+   </label>
+   <p className="subtle">درخواست تأمین محصول دفتر مرکزی به این انبار می‌رود. {locked?'برای حفظ تعهدات، اتصال ثبت‌شده قابل تغییر نیست.':!sources.length?'انبار فعال با امکان نگهداری محصول نهایی پیدا نشد.':'محصول نهایی باید در هر دو انبار مجاز باشد.'}</p>
+  </>}
+ </>;
+}
 export function WarehouseReceiptPolicyFields({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
  const type=draft.warehouseType||'other',enabled=type==='storage'&&draft.directReceiptEnabled===true;
  const selected:StockCategory[]=draft.stockCategories||[];

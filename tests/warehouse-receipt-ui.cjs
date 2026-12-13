@@ -33,3 +33,18 @@ t=ReceiptWarehouseFields({warehouses:[{...parent,receiptQcMembers:[]}],value:'ma
 t=ReceiptWarehouseFields({warehouses:[{...parent,receiptQcMembers:[{id:'a',name:'الف'},{id:'b',name:'ب'}]}],value:'main',onChange(){},onQcChange:v=>chosen=v});const qcChoices=nodes(t).filter(n=>n.type==='input'&&n.props.type==='checkbox');assert.equal(qcChoices.length,2);assert.ok(qcChoices.every(n=>!n.props.checked),'Empty selection sends to all eligible reviewers');qcChoices[1].props.onChange({target:{checked:true}});assert.deepEqual(Array.from(chosen),['b']);
 t=ReceiptWarehouseFields({warehouses:[line],value:'',onChange(){},onQcChange(){}});assert.ok(nodes(t).some(n=>n.props.role==='alert'));assert.ok(text(t).includes('مدیر باید قانون دریافت'));
 console.log('PASS receiving UI: explicit warehouse type and opt-in, line disabled, own-child/automatic quarantine, authorized destinations only, automatic/explicit/pending QC and missing-configuration guidance.');
+{
+ const {OfficeWarehouseFields}=load('components/trace/warehouse-receipt-fields.tsx');
+ const draft={warehouseId:'office'},warehouses=[{id:'office',data:{active:true,name:'Office'}},{id:'main',data:{active:true,name:'Parand'}},{id:'parts',data:{active:true,name:'Parts',stockCategories:['part']}},{id:'off',data:{active:false,name:'Off'}}];
+ const draw=()=>nodes(OfficeWarehouseFields({draft,warehouses,onChange:p=>Object.assign(draft,p)}));
+ const check=()=>draw().find(n=>n.type==='input'),source=()=>draw().find(n=>n.type==='select');
+ assert.equal(source(),undefined);
+ check().props.onChange({target:{checked:true}});
+ assert.equal(source().props.required,true);
+ assert.deepEqual(nodes(source()).filter(n=>n.type==='option').map(n=>n.props.value),['','main']);
+ source().props.onChange({target:{value:'main'}});assert.equal(draft.officeSourceId,'main');
+ check().props.onChange({target:{checked:false}});assert.equal(source(),undefined);assert.equal(draft.officeSourceId,'');
+ warehouses[0].data.officeSourceId='main';draft.officeSourceId='main';
+ assert.equal(check().props.checked,true);assert.equal(check().props.disabled,true);assert.equal(source().props.value,'main');assert.equal(source().props.disabled,true);
+ console.log('PASS direct sales warehouse visibility, supplier filtering, cancellation and existing bindings');
+}
