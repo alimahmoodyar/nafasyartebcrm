@@ -5,9 +5,11 @@ const finEnv={},calls=[];
 let ipResponses=[];
 let billReply={Amount:50000,BillId:'00123',PayId:'00345'};
 async function mockFetch(url,opts){
- if(url==='https://api.ipify.org'||url==='https://checkip.amazonaws.com/'){
+ if(['https://api.ipify.org','https://checkip.amazonaws.com/','https://4.ident.me/','https://ipv4.icanhazip.com/'].includes(url)){
   assert.equal(opts.headers,undefined);
-  return new Response(ipResponses.shift());
+  assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'manual');
+  const next=ipResponses.shift();if(next instanceof Error)throw next;
+  return next instanceof Response?next:new Response(next);
  }
  calls.push({url,opts});
  if(url.endsWith('/oauth2/token'))return Response.json({status:'DONE',result:{value:'temporary',lifeTime:86400000}});
@@ -744,9 +746,30 @@ const checkIp=async(...values)=>{
  const response=await settings.POST(new Request('https://test.local/api/admin/finnotech?registration=1',{method:'POST',headers:{origin:'https://test.local'}}));
  return response.json();
 };
-assert.deepEqual(await checkIp('8.8.8.8','8.8.8.8'),{ips:['8.8.8.8'],checks:2});
+const beforeIpCalls=calls.length;
+const ipAgreement=await checkIp('8.8.8.8','8.8.8.8','8.8.8.8','8.8.8.8');
+assert.deepEqual(ipAgreement.ips,['8.8.8.8']);assert.equal(ipAgreement.checks,4);
+assert.equal(ipAgreement.results.length,4);assert.ok(ipAgreement.results.every(row=>row.status===200));
+assert.ok(Date.parse(ipAgreement.checkedAt));
 assert.equal((await checkIp('8.8.8.8','1.1.1.1')).ips.length,2);
 assert.equal((await checkIp('10.0.0.2','<html>')).checks,0);
+const mixed=await checkIp(new TypeError('secret',{cause:{code:'ENOTFOUND'}}),new Response('secret',{status:403}),new Response('redirect',{status:302}),'8.8.8.8');
+assert.equal(mixed.checks,1);
+assert.deepEqual(mixed.ips,['8.8.8.8']);
+assert.match(mixed.results[0].message,/DNS/);
+assert.equal(mixed.results[1].status,403);
+assert.match(mixed.results[2].message,/تغییر مسیر/);
+assert.ok(!JSON.stringify(mixed).includes('secret'));
+const offline=await checkIp(Object.assign(new Error('secret'),{name:'TimeoutError'}),new TypeError('secret',{cause:{code:'CERT_HAS_EXPIRED'}}),new TypeError('secret',{cause:{code:'ECONNREFUSED'}}),new Error('secret'));
+assert.equal(offline.checks,0);
+assert.match(offline.results[0].message,/مهلت/);
+assert.match(offline.results[1].message,/TLS/);
+assert.match(offline.results[2].message,/رد کرد/);
+assert.ok(!JSON.stringify(offline).includes('secret'));
+const invalid=await checkIp('2001:db8::1','X'.repeat(200),'127.0.0.1','169.254.169.254');
+assert.equal(invalid.checks,0);assert.match(invalid.results[0].message,/IPv6/);
+assert.match(invalid.results[1].message,/طولانی/);assert.match(invalid.results[2].message,/رزروشده/);
+assert.equal(calls.length,beforeIpCalls);
 Object.assign(finEnv,{BUCKET:bucket,LLM_CONFIG_ENCRYPTION_KEY:btoa('x'.repeat(32))});
 const adminFields={version:'host',mode:'sandbox',unit:'TOMAN',clientId:'testing',secret:'private-key',nid:'۰۱۲۳۴۵۶۷۸۹'};
 const savedSettings=await (await adminRequest('PUT',adminFields)).json();
