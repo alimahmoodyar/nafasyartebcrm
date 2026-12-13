@@ -57,7 +57,7 @@ function normalizeBindings(input:any,warehouses:any[],agents:any[]):ProfileBindi
    for(const id of out.warehouseIds){const w=warehouses.find(w=>w.id===id);if(!w?.data.active||w.data.deletedAt||isWarehouseKeeperProfile(b.profileId)&&!keeperRoot(w)||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&w.data.warehouseType==='production_line')fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
   }else if(b.profileId==='home-sales'&&b.warehouseIds?.length){
    if(!Array.isArray(b.warehouseIds)||b.warehouseIds.length>200||b.warehouseIds.some((id:unknown)=>
-    typeof id!=='string'||!warehouses.some(w=>w.id===id&&w.data.active&&!w.data.deletedAt&&(w.data.directOffice||w.data.officeSourceId))
+    typeof id!=='string'||!warehouses.some(w=>w.id===id&&w.data.active&&!w.data.deletedAt&&(w.data.directOffice||w.data.officeSourceId||w.data.postalSales))
    ))fail('انبار فروش مستقیم معتبر نیست.');
    out.warehouseIds=[...new Set(b.warehouseIds as string[])].sort();
   }else if(b.warehouseIds?.length)fail('این نقش محدودهٔ انبار ندارد.');
@@ -109,7 +109,7 @@ export function memberRoleCatalog(ctx:Context){
   active:!!w.data.active,
   ...(w===centralWarehouse?{aliasWarehouseIds:centralAliases.filter(alias=>alias!==w).map(alias=>alias.id)}:{}),
  }));
- return {warehouseRoles,accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,officeSales:!!(w.data.directOffice||w.data.officeSourceId),kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
+ return {warehouseRoles,accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,postalSales:!!w.data.postalSales,officeSales:!!(w.data.directOffice||w.data.officeSourceId||w.data.postalSales),kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
 }
 export async function previewMemberRoles(ctx:Context,b:any){
  if(Object.keys(b).some(k=>!['mode','memberId','revision','assignmentRevision','bindings','legacyMode','reason','confirmed','reviewedRemovals','previewToken','requestId'].includes(k)))fail('فرم تخصیص نقش فقط اطلاعات نقش را می‌پذیرد.');
@@ -156,11 +156,7 @@ export async function memberRoleEditor(ctx:Context,id:string){
  let permissions:Permissions=empty();try{permissions=validatePermissions(JSON.parse(member.permissions))}catch{fail('دسترسی‌های قبلی معتبر نیستند؛ ابتدا حساب باید بررسی شود.',409)}
  return {...memberRoleCatalog(ctx),selected:{...memberRoleCatalog(ctx).people.find(p=>p.id===id),memberRevision:row.revision,assignmentRevision:record?.revision||0,bindings:record?.data.bindings||[],legacyPermissions:record?.data.legacyPermissions||manual(permissions),permissions,permissionTokens:tokens(manual(warehouseProfilePermissions(member,ctx.entities.filter(r=>r.type==='material_warehouse')))),history:record?.data.history||[]}};
 }
-export async function saveMemberRoles(ctx:Context,b:any){
- if(b.confirmed!==true||typeof b.requestId!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.requestId))fail('شناسه عملیات و تأیید صریح لازم است.');
- const signature=json(b),prior:any=await ctx.db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.requestId).first();
- if(prior){if(prior.actor!==ctx.actor.userId||prior.payload!==signature)fail('شناسه عملیات با محتوای دیگری استفاده شده است.',409);return {saved:true,repeated:true,memberId:b.memberId};}
- const p=await previewMemberRoles(ctx,b);if(!p.reason)fail('دلیل تغییر نقش را وارد کنید.');if(b.previewToken!==p.previewToken)fail('خلاصهٔ تغییرات تازه نیست؛ دوباره بررسی و پیش‌نمایش کنید.',409);if(p.removed.length&&b.reviewedRemovals!==true)fail('فهرست دسترسی‌های حذف‌شونده را بررسی و تأیید کنید.');if(p.blocked)fail('فرد کار فرایندی باز دارد؛ پیش از برداشتن دسترسی، کارها را در مسیر مربوط تعیین تکلیف یا تحویل دهید.',409);
+function roleStatements(ctx:Context,b:any,p:Awaited<ReturnType<typeof previewMemberRoles>>,signature:string){
  const now=new Date().toISOString(),oldHistory=p.record?.data.history||[];if(oldHistory.length>=300)fail('سقف سابقه تخصیص نقش پر شده است؛ سابقه باید بررسی شود.',409);
  const data={memberId:p.member.id,bindings:p.bindings,legacyPermissions:p.legacyPermissions,appliedPermissions:json(p.after),policyVersion,history:[...oldHistory,{at:now,actor:ctx.actor.userId,name:ctx.actor.name,reason:p.reason,beforeBindings:p.record?.data.bindings||[],afterBindings:p.bindings,beforeStoredPermissions:validatePermissions(JSON.parse(p.member.permissions)),beforePermissions:p.before,afterPermissions:p.after,legacyMode:b.legacyMode}]};
  const dependencies=ctx.entities,runRows=ctx.runs.filter(r=>r.assignee===p.member.id||r.supervisor===p.member.id),guards=[
@@ -170,12 +166,43 @@ export async function saveMemberRoles(ctx:Context,b:any){
   ctx.db.prepare("UPDATE inventory_operations SET guard=CASE WHEN (SELECT json_group_array(json_object('id',id,'assignee',assignee,'supervisor',supervisor,'state',state,'data',data,'revision',revision)) FROM (SELECT * FROM duty_runs WHERE (assignee=? OR supervisor=?) AND state NOT IN ('completed','cancelled') ORDER BY id))=? THEN guard ELSE 0 END WHERE id=?").bind(p.member.id,p.member.id,JSON.stringify(runRows),b.requestId),
   ctx.db.prepare("UPDATE inventory_operations SET guard=CASE WHEN (SELECT json_group_array(json_object('id',id,'subject',subject)) FROM (SELECT * FROM app_identity ORDER BY id))=? THEN guard ELSE 0 END WHERE id=?").bind(JSON.stringify(ctx.identity),b.requestId)
  ];
- try{await ctx.db.batch([
+ return [
   ctx.db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(b.requestId,'assign_member_profiles',signature,ctx.actor.userId,now),...guards,
   ctx.db.prepare('UPDATE app_members SET permissions=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(p.after),now,p.member.id,p.member.revision),
   ...(p.record?[ctx.db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),now,p.record.id,p.record.revision)]:[ctx.db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'member_role_assignment',?,1,?,?)").bind(entityId(p.member.id),JSON.stringify(data),now,now)]),
   ctx.db.prepare('INSERT INTO access_audit(id,actor,target,action,before,after,at) VALUES(?,?,?,?,?,?,?)').bind(b.requestId,ctx.actor.userId,p.member.id,'assign_member_profiles',JSON.stringify({storedPermissions:validatePermissions(JSON.parse(p.member.permissions)),permissions:p.before,bindings:p.record?.data.bindings||[]}),JSON.stringify({permissions:p.after,bindings:p.bindings,reason:p.reason,legacyMode:b.legacyMode,policyVersion}),now)
- ])}catch(e){const repeat:any=await ctx.db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.requestId).first();if(repeat?.actor===ctx.actor.userId&&repeat.payload===signature)return {saved:true,repeated:true,memberId:p.member.id};if(/guard|UNIQUE/.test(String(e)))fail('اطلاعات حساب، نقش یا کارهای باز هم‌زمان تغییر کرد؛ فهرست را تازه کنید.',409);throw e;}
+
+ ];
+}
+
+// Validate against the pending warehouse, then guard against the original database snapshot.
+export async function warehouseKeeperStatements(actor:Session,warehouse:any,choice:any){
+ if(!warehouse.data.active||!choice?.id||typeof choice.id!=='string')fail('انبار و حساب مسئول باید فعال باشند.');
+ const ctx=await memberRoleContext(actor,choice.id);
+ const office=!!(warehouse.data.directOffice||warehouse.data.officeSourceId);
+ const profileId=office?'home-sales':warehouseKeeperProfile(warehouse.data.warehouseType);
+ if(choice.profileId!==profileId||!office&&!keeperRoot(warehouse))fail('نوع مسئولیت با این انبار سازگار نیست.');
+ const record=ctx.entities.find(r=>r.id===entityId(choice.id));
+ const bindings:ProfileBinding[]=(record?.data.bindings||[]).map((x:ProfileBinding)=>({...x}));
+ let binding=bindings.find(x=>x.profileId===profileId);
+ if(!binding){
+  if(office)fail('مسئول دفتر باید نقش فروش محصولات خانگی داشته باشد.');
+  binding={profileId};bindings.push(binding);
+ }
+ binding.warehouseIds=[...new Set([...(binding.warehouseIds||[]),warehouse.id])];
+ const draft={memberId:choice.id,revision:choice.revision,assignmentRevision:choice.assignmentRevision,bindings,legacyMode:'keep',reason:'تخصیص مسئول از شناسنامه انبار '+warehouse.data.name};
+ const pending={...ctx,entities:[...ctx.entities.filter(r=>r.id!==warehouse.id),warehouse]};
+ const preview=await previewMemberRoles(pending,draft);
+ if(preview.removed.length||preview.blocked)fail('تغییر دسترسی قبلی را در افراد و نقش‌ها بررسی کنید.',409);
+ const body={...draft,confirmed:true,previewToken:preview.previewToken,requestId:crypto.randomUUID()};
+ return roleStatements(ctx,body,preview,json(body));
+}
+export async function saveMemberRoles(ctx:Context,b:any){
+ if(b.confirmed!==true||typeof b.requestId!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.requestId))fail('شناسه عملیات و تأیید صریح لازم است.');
+ const signature=json(b),prior:any=await ctx.db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.requestId).first();
+ if(prior){if(prior.actor!==ctx.actor.userId||prior.payload!==signature)fail('شناسه عملیات با محتوای دیگری استفاده شده است.',409);return {saved:true,repeated:true,memberId:b.memberId};}
+ const p=await previewMemberRoles(ctx,b);if(!p.reason)fail('دلیل تغییر نقش را وارد کنید.');if(b.previewToken!==p.previewToken)fail('خلاصهٔ تغییرات تازه نیست؛ دوباره بررسی و پیش‌نمایش کنید.',409);if(p.removed.length&&b.reviewedRemovals!==true)fail('فهرست دسترسی‌های حذف‌شونده را بررسی و تأیید کنید.');if(p.blocked)fail('فرد کار فرایندی باز دارد؛ پیش از برداشتن دسترسی، کارها را در مسیر مربوط تعیین تکلیف یا تحویل دهید.',409);
+ try{await ctx.db.batch(roleStatements(ctx,b,p,signature))}catch(e){const repeat:any=await ctx.db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.requestId).first();if(repeat?.actor===ctx.actor.userId&&repeat.payload===signature)return {saved:true,repeated:true,memberId:p.member.id};if(/guard|UNIQUE/.test(String(e)))fail('اطلاعات حساب، نقش یا کارهای باز هم‌زمان تغییر کرد؛ فهرست را تازه کنید.',409);throw e;}
  let followupPending=false;
  if(p.before.assetRoles?.includes('custodian')!==p.after.assetRoles?.includes('custodian')){
   try{const {syncAssetTasks}=await import('./assets-tasks');await syncAssetTasks();const {syncAssetWorkflowTasks}=await import('./asset-workflow-tasks');await syncAssetWorkflowTasks();}catch{followupPending=true;}

@@ -133,7 +133,7 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal((await get(admin,representativeMessage.id)).status,404);
  const storeBox=(await get(store,'','&view=directory')).data;
  const qualityBox=(await get(quality,'','&view=directory')).data;
- assert.equal(storeBox.profileTitle,'مسئول انبار مرکزی');
+ assert.equal(storeBox.profileTitle,'مسئول انبار');
  assert.notEqual(storeBox.me,qualityBox.me);
  assert.ok(storeBox.people.some(p=>p.id===qualityBox.me));
  assert.ok(storeBox.people.every(p=>p.id.startsWith('@profile:')&&p.id!==storeBox.me));

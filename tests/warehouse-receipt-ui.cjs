@@ -44,6 +44,11 @@ console.log('PASS receiving UI: explicit warehouse type and opt-in, line disable
  assert.deepEqual(nodes(source()).filter(n=>n.type==='option').map(n=>n.props.value),['','main']);
  source().props.onChange({target:{value:'main'}});assert.equal(draft.officeSourceId,'main');
  check().props.onChange({target:{checked:false}});assert.equal(source(),undefined);assert.equal(draft.officeSourceId,'');
+ draft.directReceiptEnabled=true;draft.stockCategories=['raw'];
+ check().props.onChange({target:{checked:true}});
+ assert.equal(draft.postalSales,true);assert.equal(draft.directReceiptEnabled,true);
+ assert.ok(draft.stockCategories.includes('finished'));assert.equal(source(),undefined);
+ check().props.onChange({target:{checked:false}});draft.directReceiptEnabled=false;
  warehouses[0].data.officeSourceId='main';draft.officeSourceId='main';
  assert.equal(check().props.checked,true);assert.equal(check().props.disabled,true);assert.equal(source().props.value,'main');assert.equal(source().props.disabled,true);
  console.log('PASS direct sales warehouse visibility, supplier filtering, cancellation and existing bindings');

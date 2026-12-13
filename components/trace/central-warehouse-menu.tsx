@@ -21,6 +21,7 @@ export function CentralWarehouseMenu({menus,activeId,onSelect,onNavigate,assigne
  });
  if(!menus.length)return null;
  return <section className="employee-workspace-tools central-warehouse-menu" aria-label={assigned?'ابزارهای انبار':'ابزارهای انبار مرکزی'}>
+  <OfficeSales view="postal"/>
   <OfficeSales view="store"/>
   {!!quick.length&&<>
    <h2>دسترسی سریع</h2>

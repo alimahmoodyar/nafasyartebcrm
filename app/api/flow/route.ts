@@ -214,6 +214,14 @@ async function previewPOST(request:Request){try{
  if(stockCategories&&!acceptsStock({stockCategories},'finished')&&await db.prepare("SELECT id FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.officeSourceId')=? AND COALESCE(json_extract(data,'$.deletedAt'),'')=''").bind(eid).first())fail('انبار تأمین‌کننده دفتر باید محصول نهایی را بپذیرد.');
  const officeSourceId=text(b.officeSourceId??old?.data.officeSourceId??'',200);
  const directOffice=!!officeSourceId||(b.directOffice??old?.data.directOffice)===true;
+ const postalSales=(b.postalSales??old?.data.postalSales)===true;
+ if(postalSales&&(directOffice||!b.active||warehouseType!=='storage'||serviceDomain||old?.data.internalQuarantine||!acceptsStock({stockCategories},'finished')))
+  fail('ارسال پستی از انبار نگهداری فعال با مجوز محصول نهایی و بدون اتصال به مرکز خدمات امکان دارد.');
+ if(old?.data.postalSales&&!postalSales){
+  const openPostal="SELECT 1 FROM flow_entities WHERE type='sales_order' AND json_extract(data,'$.officeId')=? AND json_extract(data,'$.state')<>'cancelled'";
+  if(await db.prepare(openPostal).bind(eid).first())fail('برای حفظ دسترسی به سفارش‌های ثبت‌شده، ارسال پستی این انبار را فعال نگه دارید.');
+  guard('NOT EXISTS('+openPostal+')',eid);
+ }
  if(directOffice){
   if(!acceptsStock({stockCategories},'finished')||parentId||serviceDomain||warehouseType!=='storage'||directReceiptEnabled)
    fail('انبار فروش مستقیم باید مستقل، از نوع نگهداری و مجاز به نگهداری محصول نهایی باشد و دریافت مستقیم مواد نداشته باشد.');
@@ -226,7 +234,12 @@ async function previewPOST(request:Request){try{
  }
  if((old?.data.directOffice||old?.data.officeSourceId)&&(!directOffice||!b.active||old.data.officeSourceId&&old.data.officeSourceId!==officeSourceId))fail('برای حفظ تعهدات باز، تغییر اتصال انبار فروش مجاز نیست.');
  if(!b.active||directOffice)guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.officeSourceId')=?)",eid);
- put(eid,'material_warehouse',{...(old?.data||{}),...(directOffice?{directOffice,officeSourceId}:{}),name,parentId,serviceDomain,serviceOwner,warehouseType,...(stockCategories?{stockCategories}:{}),directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2},old);
+ const warehouseData={...(old?.data||{}),...(postalSales||old?.data.postalSales?{postalSales}:{}),...(directOffice?{directOffice,officeSourceId}:{}),name,parentId,serviceDomain,serviceOwner,warehouseType,...(stockCategories?{stockCategories}:{}),directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2};
+ if(b.keeperChoice){
+  const {warehouseKeeperStatements}=await import('@/lib/member-role-assignments');
+  checks.push(...await warehouseKeeperStatements(u,{id:eid,type:'material_warehouse',revision:(old?.revision||0)+1,data:warehouseData},b.keeperChoice));
+ }
+ put(eid,'material_warehouse',warehouseData,old);
  }else if(mode==='material_location'){
  const m=await get(needed(b.materialId),'material');if(b.revision!==m.revision)fail('شناسنامه تغییر کرده است.',409);const w=await get(needed(b.warehouseId),'material_warehouse'),directory=(await warehouseDirectory()).find(w=>w.id===b.warehouseId);if(!w.data.active||(!warehouseMember(u,directory,'inventory')&&!materialCatalogEngineer(u)))fail('تعریف محل این انبار در مسئولیت شما نیست.',403);const location=needed(b.location,100);if(!acceptsStock(w.data,materialCategory(m.data)))fail('انبار انتخابی این دسته کالا را نمی‌پذیرد.');if(!validWarehouseLocation(location,w.data.locations||[]))fail('محل معتبر قفسه یا کف سالن را انتخاب کنید.');const guide=b.locationNote===undefined?(m.data.defaultLocations?.[w.id]===location?m.data.defaultLocationNotes?.[w.id]||'':''):placementNote(b.locationNote);
  put(m.id,'material',{...m.data,defaultLocationNotes:{...m.data.defaultLocationNotes,[w.id]:guide},defaultLocations:{...m.data.defaultLocations,[w.id]:location},locationHistory:[...(m.data.locationHistory||[]),{warehouseId:w.id,location,note:guide,actor:u.userId,name:u.name,at:now}]},m);materialResult={materialId:m.id,revision:m.revision+1};

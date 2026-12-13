@@ -1,14 +1,66 @@
 'use client';
+import {useEffect,useState} from 'react';
 import {warehousePath} from '@/lib/warehouse-tree';
 import {acceptsStock,warehouseTypes,stockCategories,type StockCategory} from '@/lib/warehouse-receipt-policy';
+export function WarehouseKeeperField({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
+ const [query,search]=useState(''),[people,list]=useState<any[]>([]),[error,warn]=useState(''),[busy,wait]=useState(false);
+ const office=!!(draft.directOffice||draft.officeSourceId);
+ const profileId=office?'home-sales':draft.warehouseType==='production_line'?'line-store':'central-store';
+ const current=warehouses.find(w=>w.id===draft.warehouseId);
+ const keepers=(current?.inventoryMembers||[]).filter((m:any)=>!m.inherited);
+ const available=draft.active&&!draft.parentId&&draft.warehouseType!=='quarantine'&&!draft.internalQuarantine;
+ const choice=draft.keeperChoice;
+ useEffect(()=>{
+  if(choice&&(!available||choice.profileId!==profileId))onChange({keeperChoice:undefined});
+ },[profileId,available]);
+ useEffect(()=>{
+  list([]);warn('');
+  if(!available||!query.trim()||choice)return;
+  const controller=new AbortController();
+  const timer=setTimeout(async()=>{
+   try{
+    const r=await fetch('/api/users/roles?'+new URLSearchParams({q:query,tab:'all'}),{cache:'no-store',signal:controller.signal});
+    const data=await r.json() as {error?:string;people:any[];selected:{name:string;memberRevision:number;assignmentRevision:number}};if(!r.ok)throw Error(data.error);
+    const matches=data.people.filter((p:any)=>p.ready&&p.internal&&(!office||p.bindings.some((v:any)=>v.profileId==='home-sales')));
+    if(!controller.signal.aborted){list(matches);if(!matches.length)warn(office?'مسئول فروش خانگی با این نام پیدا نشد.':'کارمند فعال با پرونده تأییدشده پیدا نشد.')}
+   }catch{if(!controller.signal.aborted)warn('دریافت فهرست افراد انجام نشد.')}
+  },250);
+  return ()=>{clearTimeout(timer);controller.abort()};
+ },[query,profileId,available,choice]);
+ async function choose(id:string){
+  wait(true);warn('');
+  try{
+   const r=await fetch('/api/users/roles?memberId='+encodeURIComponent(id),{cache:'no-store'});
+   const data=await r.json() as {error?:string;people:any[];selected:{name:string;memberRevision:number;assignmentRevision:number}};if(!r.ok)throw Error(data.error);
+   const p=data.selected;
+   onChange({keeperChoice:{id,profileId,name:p.name,revision:p.memberRevision,assignmentRevision:p.assignmentRevision}});
+   search('');
+  }catch{warn('بررسی دسترسی فرد انجام نشد.')}finally{wait(false)}
+ }
+ if(!available)return null;
+ return <div className="wide">
+  <strong>مسئول انبار</strong>
+  {keepers.length>0&&<p>مسئول فعلی · {keepers.map((m:any)=>m.name).join('، ')} — برای لغو مسئولیت از «افراد و نقش‌ها» اقدام کنید.</p>}
+  {choice?<p>{choice.name} · {office?'فروش و ورود و خروج همین دفتر':profileId==='line-store'?'مسئول انبار خط تولید':'مسئول انبار'} <button type="button" className="btn" onClick={()=>onChange({keeperChoice:undefined})}>لغو انتخاب</button></p>:<>
+   <label className="field">{keepers.length?'افزودن مسئول دیگر':'انتخاب مسئول'}<input disabled={busy} value={query} placeholder={office?'نام مسئول فروش محصولات خانگی':'نام یا کد پرسنلی'} onChange={e=>search(e.target.value)}/></label>
+   {people.map(p=><button type="button" className="btn" disabled={busy||keepers.some((m:any)=>m.id===p.id)} key={p.id} onClick={()=>choose(p.id)}>{p.name} · {p.code}</button>)}
+  </>}
+  {error&&<p role="status">{error}</p>}
+  <p className="subtle">با تأیید و ثبت، مسئولیت این انبار به دسترسی‌های فرد اضافه می‌شود. دسترسی‌های قبلی حفظ می‌شوند.</p>
+ </div>
+}
 export function OfficeWarehouseFields({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
  const saved=warehouses.find(w=>w.id===draft.warehouseId)?.data;
  const locked=!!saved?.officeSourceId;
  const enabled=locked||!!draft.directOffice||!!draft.officeSourceId;
+ const postal=!!draft.postalSales;
  const sources=warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&!w.data.internalQuarantine&&!w.data.directOffice&&!w.data.officeSourceId&&!w.data.serviceDomain&&acceptsStock(w.data,'finished')&&w.id!==draft.warehouseId);
  return <>
-  <label className="flow-check wide"><input type="checkbox" checked={enabled} disabled={locked||!!saved?.directOffice}
-   onChange={e=>onChange({directOffice:e.target.checked,officeSourceId:'',...(e.target.checked?{warehouseType:'storage',directReceiptEnabled:false,stockCategories:[...new Set([...(draft.stockCategories||[]),'finished'])]}:{})})}/> فروش مستقیم به مصرف‌کننده</label>
+  {(enabled||!postal&&!draft.directReceiptEnabled)&&<label className="flow-check wide"><input type="checkbox" checked={enabled} disabled={locked||!!saved?.directOffice}
+   onChange={e=>onChange({directOffice:e.target.checked,officeSourceId:'',...(e.target.checked?{warehouseType:'storage',directReceiptEnabled:false,stockCategories:[...new Set([...(draft.stockCategories||[]),'finished'])]}:{})})}/> فروش مستقیم به مصرف‌کننده از انبار اختصاصی دفتر</label>}
+  {!enabled&&<label className="flow-check wide"><input type="checkbox" checked={postal}
+   onChange={e=>onChange({postalSales:e.target.checked,...(e.target.checked&&draft.stockCategories?.length?{stockCategories:[...new Set([...draft.stockCategories,'finished'])]}:{})})}/> فروش مستقیم با ارسال پستی توسط انباردار</label>}
+  {postal&&<p className="subtle">در «افراد و نقش‌ها» این انبار را برای ثبت سفارش به مسئول فروش محصولات خانگی اختصاص دهید. انباردار پس از تأیید مالی، سریال و کد رهگیری پست را ثبت می‌کند. دریافت مواد و تأمین سایر انبارها برقرار می‌ماند.</p>}
   {enabled&&<>
    <label className="field">انبار تأمین‌کننده برای رفع کسری (اختیاری)
     <select disabled={locked} value={draft.officeSourceId||''} onChange={e=>onChange({officeSourceId:e.target.value})}>
@@ -16,7 +68,7 @@ export function OfficeWarehouseFields({draft,warehouses,onChange}:{draft:any;war
      {sources.map(w=><option key={w.id} value={w.id}>{warehousePath(warehouses,w.id)}</option>)}
     </select>
    </label>
-   <p className="subtle">پس از ذخیره، در «افراد و نقش‌ها» این انبار را به مسئول فروش محصولات خانگی اختصاص دهید. مبدأ تأمین فقط برای درخواست کسری است. {locked?'برای حفظ تعهدات، اتصال ثبت‌شده قابل تغییر نیست.':!sources.length?'انبار فعال با امکان نگهداری محصول نهایی پیدا نشد.':'محصول نهایی باید در هر دو انبار مجاز باشد.'}</p>
+   <p className="subtle">دفتر انبار مستقل دارد. انتخاب تأمین‌کننده فقط برای درخواست کسری است و رابطهٔ انبار مادر ایجاد نمی‌کند. {locked?'برای حفظ تعهدات، اتصال ثبت‌شده قابل تغییر نیست.':!sources.length?'انبار فعال با امکان نگهداری محصول نهایی پیدا نشد.':'محصول نهایی باید در هر دو انبار مجاز باشد.'}</p>
   </>}
  </>;
 }

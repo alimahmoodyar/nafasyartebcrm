@@ -178,7 +178,7 @@ async function resolveLineStoreScan(u:Session,code:string,warehouseIds?:string[]
 }
 async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWorkflowLabel>,warehouseIds?:string[]):Promise<ScanResult>{
  const assignment=warehouseIds?{warehouseIds}:await assignedWorkspace(u,centralStoreScanWorkspace);
- if(external(u)||!flowRole(u,'inventory')||!assignment)throw new AccessError('نقش مسئول انبار مرکزی در این نشست فعال نیست.',403);
+ if(external(u)||!flowRole(u,'inventory')||!assignment)throw new AccessError('نقش مسئول انبار در این نشست فعال نیست.',403);
  const missing=()=>new AccessError('برای این کد در انبارهای این نقش کاری پیدا نشد.',404);
  const warehouses=(await warehouseDirectory()).filter(w=>assignment.warehouseIds?.includes(w.id)&&w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory'));
  if(!warehouses.length)throw missing();

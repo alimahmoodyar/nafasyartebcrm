@@ -34,17 +34,18 @@ async function workspace(req:Request,write=false){
  const checks:D1PreparedStatement[]=write?await salesLock(db,id):[],stmts:D1PreparedStatement[]=[],movements:CountMovement[]=[];
  const guard=(sql:string,...args:any[])=>checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id));
  const lock=(r:any)=>guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',r.id,r.revision);
- const ws=await warehouseDirectory(),offices=ws.filter(w=>active(w)&&(w.data.directOffice||w.data.officeSourceId));
+ const ws=await warehouseDirectory(),offices=ws.filter(w=>active(w)&&(w.data.directOffice||w.data.officeSourceId||w.data.postalSales));
  const mid=await memberId(u),expert=await enrollmentExpert(db,u),manager=salesManager(u),finance=salesFinance(u);
  const binding:any=mid&&await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='member_role_assignment'").bind('member-role-assignment:'+mid).first();
  const assigned=expert&&binding&&!u.profileReview?JSON.parse(binding.data).bindings.find((x:any)=>x.profileId==='home-sales')?.warehouseIds||[]:[];
- const view=write?(b.mode==='rule'?'manage':b.mode==='approve'?'finance':b.mode==='ship'?'store':'sell'):new URL(req.url).searchParams.get('view');
+ const view=write?(b.mode==='post'?'postal':b.mode==='rule'?'manage':b.mode==='approve'?'finance':b.mode==='ship'?'store':'sell'):new URL(req.url).searchParams.get('view');
  const candidates=offices.map(office=>{
   const source=ws.find(w=>active(w)&&w.id===office.data.officeSourceId);
   const seller=assigned.includes(office.id);
   const store=!!(source&&flowRole(u,'inventory')&&warehouseAccess(u,'finished')&&warehouseMember(u,source,'inventory'));
-  return {office,source,seller,store};
- }).filter(x=>view==='sell'?x.seller:view==='store'?x.store:view==='manage'?manager:view==='finance'?finance:x.seller||x.store||manager||finance);
+  const postal=!!(office.data.postalSales&&!u.profileReview&&flowRole(u,'inventory')&&warehouseAccess(u,'finished')&&warehouseMember(u,office,'inventory'));
+  return {office,source,seller,store,postal};
+ }).filter(x=>view==='postal'?x.postal:view==='sell'?x.seller:view==='store'?x.store:view==='manage'?manager:view==='finance'?finance:x.seller||x.store||manager||finance);
  if(!expert&&!manager&&!finance&&!flowRole(u,'inventory'))fail('دسترسی ندارید.',403);
  const requested=write?b.officeId:new URL(req.url).searchParams.get('officeId');
  const selected=requested?candidates.find(x=>x.office.id===requested):candidates[0];
@@ -53,7 +54,8 @@ async function workspace(req:Request,write=false){
   return json({configured:!!offices.length,enabled:false,expert});
  }
  if(write&&!requested&&candidates.length>1&&view!=='manage')fail('انبار فروش را انتخاب کنید.',400);
- const {office,source,seller,store}=selected;
+ const {office,source,seller,store,postal}=selected;
+ if(write&&view==='postal'&&!requested)fail('انبار ارسال را مشخص کنید.');
  const choices=candidates.map(({office:w})=>({id:w.id,name:w.data.name}));
  const rows=await salesRows();
  const list=async(sql:string,...args:any[])=>(await db.prepare(sql).bind(...args).all()).results as any[];
@@ -73,6 +75,11 @@ async function workspace(req:Request,write=false){
  }
  const accounts=async()=>list("SELECT id,revision,json_extract(data,'$.title') title FROM flow_entities WHERE type IN ('treasury_account','sales_receiving_account') AND json_extract(data,'$.kind')='bank' AND json_extract(data,'$.state')='active' AND json_extract(data,'$.currency')='IRR' AND json_extract(data,'$.profileTestOwner') IS NULL");
  if(!write){
+  if(view==='postal'){
+   const dispatches=rows.filter(o=>o.type==='sales_order'&&o.data.officeId===office.id&&o.data.delivery==='send'&&o.data.state==='office_reserved'&&(!o.data.termDays||o.data.creditBy)&&account(o).ready)
+    .map(({id,data:d})=>({id,code:d.code,channel:d.channel,onlineRef:d.onlineRef,name:d.recipient.name,phone:d.recipient.phone,address:d.recipient.address,product:d.lines[0].name,productId:d.lines[0].productId,codes:d.officeDevices.map((x:any)=>x.code)}));
+   return json({enabled:true,officeId:office.id,office:office.data.name,offices:choices,dispatches});
+  }
   const buyerId=seller&&req?.url?new URL(req.url).searchParams.get('buyer')||'':'';
   if(buyerId)await salesScope(u,buyerId);
   const available=seller?await stock(office.id):[];
@@ -82,7 +89,7 @@ async function workspace(req:Request,write=false){
    return {id:r.id,code:p.code,name:[p.name,p.model].filter(Boolean).join(' · '),free:available.filter(d=>d.product===r.id).length,physical:physical.find(x=>x.product===r.id)?.count||0,held:physical.find(x=>x.product===r.id)?.held||0,transit:requests.filter(x=>x.data.productId===r.id&&x.data.state==='transit').reduce((n,x)=>n+x.data.quantity,0),price:salesBasePrice(rows,r.id,'end_customer',today,buyerId)?.unitPrice,rule:rule?.data,revision:rule?.revision||0};
   }):[];
   const orders=rows.filter(o=>o.type==='sales_order'&&o.data.officeId===office.id&&o.data.state!=='cancelled'&&(finance||seller&&o.data.createdBy===u.userId)).reverse().map(o=>({...o,createdByMe:o.data.createdBy===u.userId,...account(o)}));
-  return json({configured:true,enabled:true,seller,finance,store,manager,officeId:office.id,offices:choices,office:office.data.name,source:source?.data.name||"",items,orders,accounts:seller?await accounts():[],requests:store||seller?requests:[]});
+  return json({configured:true,enabled:true,postalSales:!!office.data.postalSales,seller,finance,store,manager,officeId:office.id,offices:choices,office:office.data.name,source:source?.data.name||"",items,orders,accounts:seller?await accounts():[],requests:store||seller?requests:[]});
  }
  const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();
  if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه تکراری است.',409);return json({saved:true,repeated:true})}
@@ -102,8 +109,11 @@ async function workspace(req:Request,write=false){
   if(!Array.isArray(b.codes)||b.codes.length!==quantity||new Set(b.codes).size!==quantity||b.codes.some((x:any)=>typeof x!=='string'||!x.trim()))fail('همه سریال‌های متفاوت حواله را اسکن کنید.');
   return b.codes as string[];
  };
- const {mode}=b;
- if(!(mode==='rule'?manager:mode==='ship'?store:mode==='approve'?finance:seller))fail('این اقدام در مسئولیت شما نیست.',403);
+ const posting=b.mode==='post';
+ const mode=posting?'exit':b.mode;
+ if(posting?!postal:mode==='exit'&&office.data.postalSales)fail('ارسال پستی فقط از کارتابل انباردار همین انبار مجاز است.',403);
+ if(mode==='order'&&office.data.postalSales&&b.delivery!=='send')fail('از این انبار فقط ارسال پستی مجاز است.');
+ if(!(mode==='rule'?manager:mode==='ship'?store:mode==='approve'?finance:posting||seller))fail('این اقدام در مسئولیت شما نیست.',403);
  const productId=b.productId||'',rule=rules.find(r=>r.id===ruleKey(productId));
  if(['rule','request','order'].includes(mode)){
   const product:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product' AND json_extract(payload,'$.status')='فعال' AND json_extract(payload,'$.productionMode')='routine'").bind(required(productId)).first();
@@ -120,6 +130,14 @@ async function workspace(req:Request,write=false){
    }else{
     if(!rule||rule.revision!==b.revision)fail('الگوی مذاکره فعال نیست یا تغییر کرده است.',409);
     lock(rule!);
+    const channel=b.channel??(office.data.postalSales?'phone':'in_person');
+    if(!['in_person','phone','online'].includes(channel))fail('مسیر ثبت سفارش معتبر نیست.');
+    const onlineRef=channel==='online'?asciiDigits(required(b.onlineRef,100)).trim().toLowerCase():'';
+    if(channel==='online'){
+     if(!onlineRef)fail('شماره سفارش سایت را وارد کنید.');
+     if(rows.some(o=>o.type==='sales_order'&&o.data.onlineRef===onlineRef&&o.data.state!=='cancelled'))fail('این سفارش سایت قبلاً ثبت شده است.',409);
+     guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='sales_order' AND json_extract(data,'$.onlineRef')=? AND json_extract(data,'$.state')<>'cancelled')",onlineRef);
+    }
     const nationalId=asciiDigits(required(b.nationalId,10));
     if(!/^\d{10}$/.test(nationalId)||/^(\d)\1{9}$/.test(nationalId))fail('کد ملی مشتری باید ۱۰ رقم معتبر باشد.');
     let agent;
@@ -149,7 +167,7 @@ async function workspace(req:Request,write=false){
     const terms={cashBps:pct,days},cash=BigInt(quote.amount)*BigInt(pct)/BigInt(10000);
     if(!cash)fail('سهم نقدی معتبر نیست.');
     const selected=(await stock(office.id,productId)).slice(0,quantity);
-    if(selected.length!==quantity)fail('موجودی آزاد دفتر کافی نیست. درخواست تأمین ثبت کنید.',409);
+    if(selected.length!==quantity)fail(office.data.postalSales?'موجودی آزاد انبار برای ارسال کافی نیست.':'موجودی آزاد دفتر کافی نیست. درخواست تأمین ثبت کنید.',409);
     await assertWarehouseNotCounting(db,office.id);
     for(const r of selected){
      checks.push(await qmsDispatchGuard(r.id,id));
@@ -157,7 +175,7 @@ async function workspace(req:Request,write=false){
     }
     if(!['pickup','send'].includes(b.delivery))fail('روش تحویل معتبر نیست.');
     const ship=b.delivery==='send';
-    put(id,'sales_order',{...quote,officeId:office.id,officeCash:String(cash),officeRule:rule!.revision,officeDevices:selected.map(r=>({id:r.id,code:r.code})),delivery:ship?'send':'pickup',recipient:{...quote.recipient,address:ship?required(b.address,2000):agent.data.address},code:'DS-'+id.slice(0,8),createdBy:u.userId,state:'office_reserved',salesTerms:terms,termDays:days,due:'',installments:[],discountPolicy:'office',milestone:'waiting_stock',notes:'',customerReference:''});
+    put(id,'sales_order',{...quote,channel,onlineRef,officeId:office.id,officeCash:String(cash),officeRule:rule!.revision,officeDevices:selected.map(r=>({id:r.id,code:r.code})),delivery:ship?'send':'pickup',recipient:{...quote.recipient,address:ship?required(b.address,2000):agent.data.address},code:'DS-'+id.slice(0,8),createdBy:u.userId,state:'office_reserved',salesTerms:terms,termDays:days,due:'',installments:[],discountPolicy:'office',milestone:'waiting_stock',notes:'',customerReference:''});
    }
   }
  }
@@ -197,8 +215,8 @@ async function workspace(req:Request,write=false){
   }
  }else{
   const order=await get(required(b.orderId),'sales_order'),d=order.data;
-  if(d.officeId!==office.id||d.state==='cancelled'||(mode!=='approve'&&d.createdBy!==u.userId))fail('پرونده در دسترس نیست.',403);
-  const agentId=d.agentId,agent=await salesScope(u,agentId),status=account(order),devices=d.officeDevices as {id:string;code:string}[];
+  if(d.officeId!==office.id||d.state==='cancelled'||(posting?d.delivery!=='send':mode!=='approve'&&d.createdBy!==u.userId))fail('پرونده در دسترس نیست.',403);
+  const agentId=d.agentId,agent=posting?await get(agentId,'sales_agent'):await salesScope(u,agentId),status=account(order),devices=d.officeDevices as {id:string;code:string}[];
   const reserved=d.state==='office_reserved',saleId='office-sale:'+order.id;
   const update=(patch:any)=>put(order.id,order.type,{...d,...patch},order);
   if(mode==='payment'){
@@ -242,7 +260,7 @@ async function workspace(req:Request,write=false){
    if(exit)lock(agent);
    if(exit)await assertWarehouseNotCounting(db,office.id);
    const invoiceId=exit?'shipment:'+id:d.invoiceId;
-   const invoice=exit?put(invoiceId,'sales_invoice',{agentId,officeId:office.id,orderId:order.id,reference:'INV-'+d.code,day:today,lines:d.lines,amount:d.amount,discount:d.discount,province:d.recipient.province,salesTerms:d.salesTerms,openingId:'',installments:termsPlan(d.amount,d.salesTerms,today)}):await get(invoiceId,'sales_invoice');
+   const invoice=exit?put(invoiceId,'sales_invoice',{agentId,channel:d.channel,onlineRef:d.onlineRef,officeId:office.id,orderId:order.id,reference:'INV-'+d.code,day:today,lines:d.lines,amount:d.amount,discount:d.discount,province:d.recipient.province,salesTerms:d.salesTerms,openingId:'',installments:termsPlan(d.amount,d.salesTerms,today)}):await get(invoiceId,'sales_invoice');
    if(exit){
     const writes:any[]=[];
     rows.push(invoice);
@@ -257,7 +275,7 @@ async function workspace(req:Request,write=false){
     stmts.push(...buyerEvents(db,writes,rows,u.userId,today));
    }
    const old=exit?undefined:await get(saleId,'sale'),recipient=d.recipient,deviceIds=devices.map(x=>x.id);
-   const sale=put(saleId,'sale',{...old?.data,officeId:office.id,owner:d.createdBy,invoiceId,salesOrderId:order.id,salesAgentId:agentId,partyId:agentId,productId:d.lines[0].productId,deviceIds,count:devices.length,recipient,deliveryMode:'sale',state:delivered?'delivered':'office_transit',dispatchedAt:old?.data.dispatchedAt||now,dispatchedActor:u.userId,sourceWarehouses:[{id:office.id,name:office.data.name}],handedOverDeviceIds:delivered?deviceIds:[],...(delivered?{deliveredAt:now}:{tracking:required(b.tracking)})},old);
+   const sale=put(saleId,'sale',{...old?.data,channel:d.channel,onlineRef:d.onlineRef,officeId:office.id,owner:d.createdBy,invoiceId,salesOrderId:order.id,salesAgentId:agentId,partyId:agentId,productId:d.lines[0].productId,deviceIds,count:devices.length,recipient,deliveryMode:'sale',state:delivered?'delivered':'office_transit',dispatchedAt:old?.data.dispatchedAt||now,dispatchedActor:old?.data.dispatchedActor||u.userId,sourceWarehouses:[{id:office.id,name:office.data.name}],handedOverDeviceIds:delivered?deviceIds:[],...(delivered?{deliveredAt:now}:{tracking:required(b.tracking)})},old);
    for(const item of devices){
     const build=await get(item.id,'build');
     if(build.data.warehouseId!==office.id||build.data.saleId!==saleId||build.data.state!==(exit?'reserved':'in_transit')||exit&&!codes.includes(item.code))fail('سریال با رزرو دفتر مطابقت ندارد.',409);
@@ -271,7 +289,7 @@ async function workspace(req:Request,write=false){
      stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'distribution',?,?)").bind('distribution:'+item.id,JSON.stringify(info),now));
     }
    }
-   update({state:delivered?'approved':'office_transit',invoiceId,dispatchedAt:d.dispatchedAt||now,officeDelivered:delivered,due:invoice.data.installments.at(-1).due,milestone:delivered?'delivered':'shipped'});
+   update({state:delivered?'approved':'office_transit',invoiceId,dispatchedAt:d.dispatchedAt||now,officeDelivered:delivered,...(exit&&!delivered?{tracking:sale.data.tracking}:{}),due:invoice.data.installments.at(-1).due,milestone:delivered?'delivered':'shipped'});
   }else fail('عملیات معتبر نیست.');
  }
  if(movements.length)checks.push(...await annualCountMovementStatements(db,id,b,movements));
