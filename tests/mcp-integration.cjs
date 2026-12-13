@@ -3,8 +3,9 @@ const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'.
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
+const testConsole={...console,error:(err,...rest)=>{if(err?.status===403||err?.message==='اطلاعات هویتی و ارتباطات رکورد قابل تغییر نیست.')console.info('Rejected operation:',err.message);else console.error(err,...rest)}};
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console:testConsole},{filename:file});return exports;}
 const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
 const base='https://test.local';const owner={userId:'owner',email:'owner@example.com',displayName:'Owner',fullName:null};
 const request=(path,method='GET',body,headers={})=>new Request(base+path,{method,headers:{origin:base,...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});
@@ -29,6 +30,28 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.equal((await configs.PUT(request('/api/llm-config','PUT',{...profile,apiToken:''}))).status,409);
  r=await configs.PUT(request('/api/llm-config','PUT',{...profile,revision:1,apiToken:'',name:'Updated'}));assert.equal(r.status,200);assert.equal(sql.prepare('SELECT token_ciphertext FROM llm_configs WHERE id=?').get(id).token_ciphertext,row.token_ciphertext);
  const read=await mint();token=read.token;identity=null;assert.ok(token.startsWith('nfy_'));assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM mcp_tokens').all()).includes(token));
+
+ const list=discovery.result.tools,byName=new Map(list.map(t=>[t.name,t]));
+ for(const [name,params] of Object.entries({
+  save_material_warehouse:['keeperChoice','stockCategories','directOffice','postalSales','officeSourceId'],
+  save_material_master:['stockCategory','serviceConsumable','serviceWithoutLabor','sourcingRoutes'],office_sales_apply:['customer','nationalId','officeId','tracking','onlineRef','pct','off','amount','codes'],
+  get_office_sales:['view','officeId'],attach_product_photo:['productId','imageBase64','thumbBase64'],
+  set_primary_product_photo:['photoId','revision'],remove_product_photo:['photoId','revision'],
+  create_opening_labels:['locations'],get_finnotech_registration:[],get_sales_review_queue:[],get_warehouse_settings:[]
+ })){
+  const tool=byName.get(name);assert.ok(tool,name);
+  for(const field of params)assert.ok(tool.inputSchema.properties[field],name+'.'+field);
+  assert.equal(tool.annotations.readOnlyHint,name.startsWith('get_'),name);
+ }
+ const officeCmd={id:crypto.randomUUID(),mode:'post',orderId:'x',officeId:'y',tracking:'sample',codes:['serial'],confirmed:true};
+ assert.match((await call('office_sales_apply',officeCmd)).error,/read-only/);
+ assert.match((await call('office_sales_apply',{...officeCmd,confirmed:false})).error,/schema/);
+ assert.match((await call('office_sales_apply',{...officeCmd,mode:'unknown'})).error,/schema/);
+ assert.match((await call('remove_product_photo',{confirmed:true,photoId:'x',productId:'y',revision:1})).error,/read-only/);
+ const warehouseRead=await call('get_warehouse_settings');
+ assert.equal(warehouseRead.canManageWarehouses,true,warehouseRead.error);
+ const saleRead=await call('get_office_sales',{view:'manage'});
+ assert.equal(typeof saleRead.enabled,'boolean',saleRead.error);
  const mobileGuide=await call('get_mobile_install_guide');assert.equal(mobileGuide.section,'mobile-install');assert.equal(mobileGuide.internetRequired,true);assert.equal(mobileGuide.canInstallFromChat,false);
  assert.equal((await call('get_session')).userId,'owner');assert.ok((await call('list_llm_configs')).profiles[0].hasToken);assert.ok((await call('delete_llm_config',{id,revision:2,confirmed:true})).error);
  const cal=await call('get_calendar_context',{dates:['۱۴۰۵/۰۷/۱۱','۱۴۰۴/۱۲/۳۰']});assert.equal(cal.timeZone,'Asia/Tehran');assert.equal(cal.dates[0].iso,'2026-10-03');assert.equal(cal.dates[0].persian,'1405/07/11');assert.ok(cal.dates[1].error);
@@ -36,6 +59,44 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.ok((await call('create_record',{kind:'product',data:product,confirmed:true})).error);assert.equal(sql.prepare('SELECT count(*) AS n FROM records').get().n,0);
  identity=owner;const write=await mint('read_write');token=write.token;identity=null;
  let made=await call('create_record',{kind:'product',data:product,confirmed:true});assert.ok(made.record?.id);const prod=made.record;
+
+ const warehouseDraft={id:crypto.randomUUID(),warehouseId:'',confirmed:true,revision:0,locations:[],warehouseType:'storage',active:true,name:'MCP dispatch',stockCategories:['finished'],postalSales:true};
+ assert.match((await call('save_material_warehouse',warehouseDraft,read.token)).error,/read-only/);
+ assert.match((await call('save_material_warehouse',{...warehouseDraft,stockCategories:['invalid']})).error,/schema/);
+ const savedWarehouse=await call('save_material_warehouse',warehouseDraft);
+ assert.ok(!savedWarehouse.error,savedWarehouse.error);
+ const savedSettings=(await call('get_warehouse_settings',{},read.token)).warehouses;
+ const dispatch=savedSettings.find(w=>w.id==='warehouse:'+warehouseDraft.id);
+ assert.equal(dispatch.data.postalSales,true);
+ assert.deepEqual(dispatch.data.stockCategories,['finished']);
+ const branch={...warehouseDraft,id:crypto.randomUUID(),name:'MCP office',directOffice:true,postalSales:false,officeSourceId:dispatch.id};
+ const branchSaved=await call('save_material_warehouse',branch);
+ assert.ok(!branchSaved.error,branchSaved.error);
+ const storedBranch=(await call('get_warehouse_settings')).warehouses.find(w=>w.id==='warehouse:'+branch.id);
+ assert.equal(storedBranch.data.officeSourceId,dispatch.id);
+ assert.ok(!storedBranch.data.parentId);
+ const badKeeper={...branch,id:crypto.randomUUID(),name:'No partial changes',keeperChoice:{id:'missing',profileId:'home-sales',revision:1,assignmentRevision:0}};
+ assert.ok((await call('save_material_warehouse',badKeeper)).error);
+ assert.ok(!(await call('get_warehouse_settings')).warehouses.some(w=>w.data.name===badKeeper.name));
+ const productId=prod.id;
+ const gallery=await call('list_product_photos',{productId});
+ assert.deepEqual(gallery.files,[],gallery.error);
+ const jpeg=fs.readFileSync(path.join(__dirname,'fixtures/material-reference.jpg')).toString('base64');
+ const upload={id:crypto.randomUUID(),confirmed:true,productId,imageBase64:jpeg,thumbBase64:jpeg,filename:'test.jpg'};
+ const photo=await call('attach_product_photo',upload);
+ assert.ok(photo.file?.id,photo.error);
+ assert.equal((await call('attach_product_photo',upload)).repeated,true);
+ assert.equal((await call('get_product_photo',{productId})).imageBase64,jpeg);
+ const selection={productId,photoId:photo.file.id,revision:photo.file.revision,confirmed:true};
+ const selected=await call('set_primary_product_photo',selection);
+ assert.ok(!selected.error,selected.error);
+ assert.ok((await call('remove_product_photo',selection)).error);
+ const current=(await call('list_product_photos',{productId})).files[0];
+ assert.equal(current.primary,true);
+ const removed=await call('remove_product_photo',{...selection,revision:current.revision});
+ assert.ok(!removed.error,removed.error);
+ assert.deepEqual((await call('list_product_photos',{productId})).files,[]);
+
  let listed=await call('list_records',{kind:'product',limit:1});assert.equal(listed.total,1);assert.equal(listed.records[0].previous,JSON.stringify(prod.data));
  assert.equal(prod.data.status,'پیش‌نویس');
  let changed=await call('update_record',{id:prod.id,previous:listed.records[0].previous,data:{...prod.data,name:'Changed',status:'فعال',productionMode:'routine'},confirmed:true});assert.equal(changed.record.data.name,'Changed');assert.match((await call('update_record',{id:prod.id,previous:listed.records[0].previous,data:{...changed.record.data,name:'Again'},confirmed:true})).error,/تغییر کرده/);
@@ -53,7 +114,7 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  // Admin record management: safe edits, immutable codes and guarded deletion.
  const fresh=await call('create_record',{kind:'batch',data:{...batch.record.data,code:'B-DELETE'},confirmed:true});
  let edit=await call('update_record',{id:fresh.record.id,previous:JSON.stringify(fresh.record.data),data:{...fresh.record.data,supplier:'Corrected',quantity:'20'},confirmed:true});assert.equal(edit.record.data.quantity,'20');
- assert.ok((await call('update_record',{id:fresh.record.id,previous:JSON.stringify(edit.record.data),data:{...edit.record.data,code:'OTHER'},confirmed:true})).error);
+ assert.match((await call('update_record',{id:fresh.record.id,previous:JSON.stringify(edit.record.data),data:{...edit.record.data,code:'OTHER'},confirmed:true})).error,/اطلاعات هویتی و ارتباطات رکورد قابل تغییر نیست/);
  assert.ok((await call('delete_record',{id:fresh.record.id,previous:JSON.stringify(fresh.record.data),confirmed:true})).error);
  assert.equal((await call('delete_record',{id:fresh.record.id,previous:JSON.stringify(edit.record.data),confirmed:true})).deleted,true);
  assert.equal(sql.prepare("SELECT count(*) AS n FROM access_audit WHERE target=? AND action='delete_record'").get(fresh.record.id).n,1);
@@ -85,5 +146,11 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  identity=owner;assert.equal((await tokens.DELETE(request('/api/mcp-tokens?id='+write.id,'DELETE'))).status,200);identity=null;assert.equal((await http.POST(request('/mcp','POST',rpc('tools/list'),{authorization:'Bearer '+token}))).status,401);assert.equal((await sse.openStream(request('/sse?token='+token))).status,401);
  assert.equal(sql.prepare('SELECT count(*) AS n FROM mcp_streams WHERE token_id=?').get(write.id).n,0);
  assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM access_audit').all()).includes(write.token));
+ const checkCoverage=require('./mcp-coverage.cjs');
+ checkCoverage(discovery.result.tools);
+ if(!process.argv.includes('--record-reviewed')){
+  assert.throws(()=>checkCoverage(list.filter(t=>t.name!=='get_office_sales')),/catalog: get_office_sales/);
+  assert.throws(()=>checkCoverage(list.map(t=>t.name==='get_office_sales'?{...t,annotations:{readOnlyHint:false}}:t)),/catalog: get_office_sales/);
+ }
  console.log('MCP integration passed: '+discovery.result.tools.length+' tools; auth/scopes/origin; encrypted redacted LLM profiles; optimistic concurrency; records and files; SSE handshake/messages/replay/idempotency/isolation/revocation.');
 })().catch(e=>{console.error(e);process.exit(1)});

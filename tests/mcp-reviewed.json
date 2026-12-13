@@ -1,0 +1,3526 @@
+{
+  "routes": {
+    "accounting": [
+      "accountingApi",
+      "c774f2432c00bf1d9516095b36358fb660943295cd6d85d27b1e6aec09ec7da0"
+    ],
+    "activation-code": [
+      "activationCodeApi",
+      "3d726858cfb6f00aa0d7a28efa868bf9574f025e4d7e98c09881b63d9c8df25f"
+    ],
+    "admin/daily-work": [
+      "dailyWork",
+      "67fac07cd04d4150bb2d1700f247232a85b7f5896dab160031453907af8de1e5"
+    ],
+    "admin/finnotech": [
+      "finSettingsApi",
+      "8c5130193f8aa67309719387d3bf0f6efd5e17c45080c96b1119194205fc7667"
+    ],
+    "admin/sms-panel": [
+      "provider credentials and live SMS test",
+      "530fa72b433acef2f1961bf8c145ae6fafb92a26e9319326a02a4a15d2847171"
+    ],
+    "admin/sms-report": [
+      "smsReport",
+      "289bad721240c374a9ba13f8c509ec48dd84f5d050ef4772ad6e20c1926ebdab"
+    ],
+    "admin/test-sales-orders": [
+      "test data cleanup only",
+      "1740c7d3337be5217eab9ae293e4292c7cb7631b59ee1a9ba9d782ad3bd25e94"
+    ],
+    "after-sales/agencies": [
+      "homeAgencyApi",
+      "b671c9178b4255424c3ebf61852a4b68d20d4402a0635e3a9791d6b536dec71e"
+    ],
+    "after-sales/agent-accounts": [
+      "serviceAgentAccounts",
+      "648991beee117f7f670168f0f6d9f576ecdb792d74ecbd1709539d8b21e8e819"
+    ],
+    "after-sales/catalog-import": [
+      "servicePartImport",
+      "83ff95a446cc87148046b4a992bcd7d0491d93309e2227ebea015711225f928a"
+    ],
+    "after-sales/commercial": [
+      "serviceCommercialApi",
+      "2963f0e1a4d7efc06f1e5747283512ccb959d8e7acf93bddd60b70cec60f6e11"
+    ],
+    "after-sales/contracts": [
+      "serviceContractsApi",
+      "f3db484ab03d569fddd939cad748065777139f1ff62cf5879d6b922913aeac1d"
+    ],
+    "after-sales/files": [
+      "serviceFiles",
+      "07e2f57402b758ef74dea244699e6c99902368dda12d15be66471e680c2a19b3"
+    ],
+    "after-sales/office/followup-sms": [
+      "officeFollowupSms",
+      "052d9e0e577da064ebee828537a0f9c5cafdbdd920e0ac572e92ebc3f408864c"
+    ],
+    "after-sales/office": [
+      "officeServiceApi",
+      "67eab7b865a708c7e2145ae1a249ecb91a3ce072a17122bfab5b8de2fc4dbdd5"
+    ],
+    "after-sales/part-repairs": [
+      "partRepairsApi",
+      "403b4fd8bc485efc4cd32cebd603feb4e3db3670acd41f8f6bbd9e7abf8f360b"
+    ],
+    "after-sales/parts": [
+      "servicePartsApi",
+      "e375579e84f9dba7fca253ee2eee8226199abebe7d2bed27b63dfacc0a926fa8"
+    ],
+    "after-sales/payments": [
+      "servicePaymentsApi",
+      "fcf5ae4d68e9a1b7fec1f2108bded68b593579656283c2fd5dffab57847aac19"
+    ],
+    "after-sales/print": [
+      "servicePrint",
+      "d0d2722ed30ef76672f0976f21d539a9549bb1b3109712553b07e75d025d0515"
+    ],
+    "after-sales/return-parcels/label": [
+      "returnParcelsLabelApi",
+      "908fe7bd6474ffed1d0a8ccbcd395ee8ad8db2b88fea927f26b24867c6b5290e"
+    ],
+    "after-sales/return-parcels": [
+      "returnParcelsApi",
+      "a1c7f2ebfb3a3d7bc81d28161e5171f1119ff3688f16629dde91716e86949167"
+    ],
+    "after-sales": [
+      "afterSales",
+      "482ed7be5608c717473fce201d9247b6802bc99c705146539cbf996960f3b8e0"
+    ],
+    "after-sales/warranty": [
+      "serviceWarrantyApi",
+      "9000e1de837b3c7fe5e9d146cc43c6aebf025de7c47bfd12077fe7543bd23a7d"
+    ],
+    "assets/confirm": [
+      "recipient signature link",
+      "536bd70929359ec935079a553d7a673987737713dcd2e1ddf49d2c3568be42de"
+    ],
+    "assets/declarations/files": [
+      "declarationFilesApi",
+      "fd2b9c152aa03df5fc3bc924b84e7704d1c0fc98a8de7f682cc5bb01277f8519"
+    ],
+    "assets/declarations": [
+      "assetDeclarationsApi",
+      "4d3566a706795b2ad765b777295f0bf685a88cf7ef9cb536847d1f338fd7fbf1"
+    ],
+    "assets/files": [
+      "assetsFiles",
+      "1f3b5c2d14c30815d033ed0673f207f8599247eaa7e5b8ec0c603a8a5b9aed4d"
+    ],
+    "assets/links": [
+      "assetLinksApi",
+      "f125cc802b828f6f6d3e97a1886aa968e56a9f75c3b0b5bec88e28be6a86a190"
+    ],
+    "assets/people": [
+      "assetPeopleApi",
+      "9b767269284c6223b69a594b3b3e62d94e24c6ca6e34c25a012e18a36688e222"
+    ],
+    "assets/photos": [
+      "assetPhotosApi",
+      "05050159ed8ca06d6fe13333f64339de695548128efa68ac71bef4299952b665"
+    ],
+    "assets/print": [
+      "assetPrintApi",
+      "b2ff8b994e0bcfc12e375149107bd067316f100c41b5c3dd17442e7788075b52"
+    ],
+    "assets/registration/print": [
+      "assetRegistrationPrintApi",
+      "31228105384a054744838592875123ade8d07a99a1762a82632803efbf54e9b9"
+    ],
+    "assets/registration": [
+      "assetRegistrationApi",
+      "4bd0d6123035db6c5ad56e6e1a6e8840b63fe63a55a1457f1412189fa8ebe3dd"
+    ],
+    "assets": [
+      "assetsApi",
+      "ff9cdd76f507582fd3eb01cbbe3687d740792148cf3428ab1b2c9264f93d8742"
+    ],
+    "assets/workflow": [
+      "assetWorkflowApi",
+      "fc14918994d5f6c607570c3bf0e711c286c5096ec188b7d6b7970f6e3c064dfe"
+    ],
+    "assistant/actions": [
+      "assistantActions",
+      "cc274fae2a6f06f88f0979b46085f15ef80d22306074821378b68b54578e4e5c"
+    ],
+    "assistant/forms": [
+      "browser wrapper around MCP calls",
+      "69ba915af450e82adc2dafa4bdd1a2fdc14812c0fd78aee8a41dfac4a5cf26d5"
+    ],
+    "assistant/profiles": [
+      "assistantProfiles",
+      "bc992856e95c574088b89cf5774c1dca67c5d3d3b47c003265d1b7dd724afc5c"
+    ],
+    "assistant": [
+      "assistant",
+      "19f9d4440cd7b24972749b2bbac1b106e0725a8034ecec75a83f0cf3f8b26862"
+    ],
+    "auth/credentials": [
+      "ownCredentialsApi",
+      "b7db117633992217c3d5b5b1a49af79b0d0a68e168683e877689924f6a29a1c2"
+    ],
+    "auth/login": [
+      "authentication",
+      "c3244ae1a27d2678345277f284d645c3ffa08044b9d009850c80d3541e773a18"
+    ],
+    "auth/logout": [
+      "session termination",
+      "4ae104cdc08d577ff9e88a87c4c2e577355fe24afec2974835521dd8d80d01c8"
+    ],
+    "auth/passkeys": [
+      "WebAuthn",
+      "2f169d62b4f7a33c10f4c92f74e5eb0e2c2c7b77cc92be9e25b2ad2a82725fcf"
+    ],
+    "auth/recovery": [
+      "account recovery",
+      "2f1d89cb8dbb06a95093fc18b9a4bc3e63eba05d40f2d0f61b6202d13d639fdf"
+    ],
+    "batch-files": [
+      "batchFiles",
+      "5d40c875f8376fb0638f5211ce756afa98daf7e09a6c403e705ee236df7875a1"
+    ],
+    "batch-labels": [
+      "batchLabels",
+      "5efed57775c666e9fa072dbdae4cbf8c1d2df5ea55eaa384812af4fdb89746b2"
+    ],
+    "batch-suggestion": [
+      "batches",
+      "4af4e5183f8e6d0b8c8c3b341434610f84840f541659133f893b4a9bf0593289"
+    ],
+    "bom-effectivity": [
+      "bomEffectivity",
+      "91775387d73a9f9d35a5d2ed5b2e4b3ec7cb8e166b8abb9d7102428ee609d2ff"
+    ],
+    "bom-import": [
+      "bomImport",
+      "11b912bce348beb5a275d4cb8971cf29b3ce1d4435d04d81c66323d610ebfe89"
+    ],
+    "build-intake/files": [
+      "buildIntakeFiles",
+      "9e74d92b4e29778388ccd6ad5d6b6168496d9cef04dcad9f2d3c38b6667fd0bd"
+    ],
+    "build-intake/oxygen-capacity": [
+      "oxygenCapacityApi",
+      "bc9198078fd7ad619b33f1961cf1194db7c1b267ef1d88956a4bdffb633458f2"
+    ],
+    "build-intake": [
+      "buildIntakeApi",
+      "85ddc1105e334e62b6890173f30249ed3a7a3662e9e79c0ec5be17984d3e0434"
+    ],
+    "build-projects": [
+      "buildProjectsApi",
+      "68f33d19b92012cdce2b68ed8493b814021f61012a392e6afa6d3eec50109f8a"
+    ],
+    "business-contracts": [
+      "businessContractsApi",
+      "174c5b7e8c0ab82034a7b89cbe6eae3cc3589d9f833b2715fce67e1874541e07"
+    ],
+    "costing": [
+      "costingApi",
+      "75c523f5ebc4dff330561bc04c7818c56c7f62beb4ff445e0ba79619a29e4dee"
+    ],
+    "custom-order-price": [
+      "customOrderPriceApi",
+      "842393bfc9fb43440fe4fc2fdfe53ef052d747f7508f611e4874cbd33e8d0e74"
+    ],
+    "custom-production": [
+      "customProductionApi",
+      "d83f91a06580b16a652c728da6db9fbc24a452630c985e559a4e75a0d2e2e70d"
+    ],
+    "daily-usd": [
+      "dailyUsdApi",
+      "2328b64a36bcf29801bf410dc4b5ccb67e5342546887ba71c33d76d438be11a5"
+    ],
+    "daily-work/signal": [
+      "browser activity telemetry",
+      "6a447dc81432195cb99b74ee612cf19364a3d5c2f8dcbaa9ae7ceb5cc4d0245b"
+    ],
+    "development": [
+      "development",
+      "121f9baca9eb30f02e781baae573b5a3832bfea78c21454ae2e806688f4c0d98"
+    ],
+    "device-analytics": [
+      "analytics",
+      "d7ed87b98c232e085ff6b773121f8b910c03aa34699de444e34aa8733bf233f8"
+    ],
+    "device-bom": [
+      "deviceBom",
+      "a2058df9558d9b6b5ca7f0fcbc37b65a3178e3334218d0cb29dbb6fce129663c"
+    ],
+    "device-pair": [
+      "devicePairApi",
+      "ef58eee81cf9f85002764d84c148707af31c6cb761d71541efaa76ed79bc5800"
+    ],
+    "distribution": [
+      "distribution",
+      "600f47ab6fa686bb7358c29410c1b32158f23830a11790ac6175392e020a6d4c"
+    ],
+    "employee-purchases": [
+      "employeePurchaseApi",
+      "27265d2aacdb6fce299a67323e2ace77e7aed5e8f1645ae3b9267bb9bc856f9c"
+    ],
+    "events/catalogs": [
+      "exhibitionCatalogUpload",
+      "a6126132baed67a58a0cfe97a7cc93a84716dd1ff80b46645ce497dea8b2a24a"
+    ],
+    "events": [
+      "exhibitionEvents",
+      "211fb5239e56e08596ff705dfde7a570949fc2dc4c2671a8743de890c74a0eab"
+    ],
+    "expense-register": [
+      "expenseRegisterApi",
+      "cc204aa6ae0780520f2273a5dbad654a4e9a6cd024c922b18e91cc0b69f94fd4"
+    ],
+    "finance/files": [
+      "financeFiles",
+      "50005161edc7f3f1d3edeb4ffb650976365d468c3eb2aefdba55798c5dbe9a68"
+    ],
+    "finance": [
+      "finance",
+      "ee7a277c66c80dd57410c758c1cc1d2bfece50832d138fba7fed64b38a6dadc3"
+    ],
+    "finished-packages": [
+      "finishedPackagesApi",
+      "c93c906373181cb66eb93e12aecaa12056b0c7fa248ee0ede2f0c40efa4a9601"
+    ],
+    "firmware/files": [
+      "firmwareFiles",
+      "b74ef59f48a671b63533ff338d1731610883012951f6b293c05fce76eea68139"
+    ],
+    "firmware": [
+      "firmware",
+      "eada1914597332ec352fb0f74de7bc682882b9ec3c5d5b36ec1930264ae56961"
+    ],
+    "fleet": [
+      "fleetApi",
+      "7f2fce4097e93a54438076d0594cc38482c004fb963e1bcec4081d5f45608a8b"
+    ],
+    "flow/estimate": [
+      "finishedEstimateApi",
+      "6ca79b79ee45aa51c0c34aaf09eeac344e7732a7645107db53748902fc8d331a"
+    ],
+    "flow": [
+      "flow",
+      "dd418d66aad76a80d4572e160a52bae49b4cb6e74c4ca6c5674454941194ee1d"
+    ],
+    "foreign-purchases/files": [
+      "foreignPurchaseFiles",
+      "11a7e931825b80824a4015929da9def7540618e0f29ff8d0e8d109f48d49d0fe"
+    ],
+    "foreign-purchases": [
+      "foreignPurchaseApi",
+      "ebe798f00d803473804a08f93e51dbf2ade8dc7caa4c0e75b90c6e2d9a56e0ea"
+    ],
+    "foreign-purchases/statements": [
+      "foreignStatementApi",
+      "26c3f35779e96a482cc9b3d76f45fd16fbb6291ecaf9af9721bdf018e053b40b"
+    ],
+    "form-controls/report": [
+      "formRecordApi",
+      "496d381533c33772b4f7027043f5f8a8f4b0ef61e2abaa49b7814d2c661a0cf8"
+    ],
+    "form-controls": [
+      "formControlsApi",
+      "ed2f4e05319f8c6abd67400afffe47bb10966da146ee68d495772a2a0c5a026a"
+    ],
+    "fulfillment/report": [
+      "shippingReport",
+      "54e254dea073667af054ed83b262bd464327f80782a077cd7374ef5b91f67ad8"
+    ],
+    "fulfillment": [
+      "fulfillment",
+      "c608c7129f24523adb2ed4a0e6e344297ca96968025f9df6318c4e4ac7e7b5d0"
+    ],
+    "guarantees/files": [
+      "guaranteeFilesApi",
+      "fe21d1d7c5706764844f21b5b8cee9aaef11e3fb4658aa6cd59af80b48abe0a5"
+    ],
+    "guarantees": [
+      "guaranteeApi",
+      "488c35663cb55a3e0cd8714658519b6ee16f22e42475bd6cc346de42e02f0975"
+    ],
+    "hospital-gas-survey": [
+      "hospitalGasSurveyApi",
+      "210edfd3d072994dcdfcd2a509f27ac2acd4d00baa7e4c32a1f8efab41e30c20"
+    ],
+    "hospital/accounts": [
+      "hospitalAccounts",
+      "3aa2907804584c5acac41af5873a10339e03dd0cb99fd52026806076d039aa50"
+    ],
+    "hospital/assistant": [
+      "hospitalAssistant",
+      "f377c0f82357a76b2fbfdc5766da4e1863e7a445316388a48cfbd8e4be50b5b0"
+    ],
+    "hospital/expenses/files": [
+      "expenseFiles",
+      "2074b16b219a978f6cdb04400cda02edccdc4b2b804c0e2a9e97113d1efd16cb"
+    ],
+    "hospital/expenses": [
+      "expenseApi",
+      "0ee4f2d71a56ea2ee53388b6dda7b3cdfcabaf36e96f95845cc69f00f2a1670b"
+    ],
+    "hospital/files": [
+      "hospitalFiles",
+      "9bb2d2bcfe34d13e325cbaa315e2b709a5dcfc8b1dafe1834095cebcf6840f6b"
+    ],
+    "hospital/import-review": [
+      "hospitalReviewApi",
+      "7857222670f7e4adcd593bf9877a46eb0a701be5a260929964e3ed5869b058c2"
+    ],
+    "hospital": [
+      "hospitalApi",
+      "c40b73fb86c9aca673cbd8f76706c02676f8ba2ccab0a14017cdff96b7fe71a9"
+    ],
+    "inbox/files": [
+      "inboxFiles",
+      "d86b270e3f1b751647c343ce678552ccbd6477139351a19eb047e5631426f036"
+    ],
+    "inbox/live": [
+      "notification stream",
+      "c5b6bb1fd093f987eb146321527ed06898dc1f5961b9d08d24f9d24de30c5f26"
+    ],
+    "inbox/push": [
+      "browser push subscription",
+      "f12cff6cc779b5c05087527c4af149c7dc0e25805c5efdee20b65fe76011b268"
+    ],
+    "inbox": [
+      "inbox",
+      "d3bfc7558a72969cc7efcb4f0a160fc7dec6ab72574eb4ad92cded1df4641edb"
+    ],
+    "incoming-qc": [
+      "incomingQcApi",
+      "790226a4b1f0cda0125c445b825262bfb7e0f4dafe5ecf02324a6ce483520f34"
+    ],
+    "integrations/bale/poll": [
+      "provider poll worker",
+      "9a43051ea669e33514238c7215e66435f07f497bef34f90314653647e62ec948"
+    ],
+    "integrations/bale": [
+      "baleApi",
+      "51a2f8681864b39bd51186595c0630fcabb117ebd64be43c6a2613fd6f19818e"
+    ],
+    "integrations/bale/safir": [
+      "provider credentials",
+      "a17062e5447e65de8c18801517c1cc50aee9a4e999a787bc87081a8570a935f8"
+    ],
+    "inventory-counts": [
+      "inventoryCountsApi",
+      "7595d6ad4053fea0f7e3c38b10d61a84fe7137dfd6cde7da9349528709dea82c"
+    ],
+    "label-templates": [
+      "labelTemplates",
+      "15bc025ffee8a84ec2e9572ca5cb96af0254366c61b1df44e4a4824a025456d6"
+    ],
+    "legacy-activations": [
+      "legacyActivationApi",
+      "66e4a67ef4f48c5ba69944cbfaab34650a7a7d3b12cab0ba5972d80b3cf46be9"
+    ],
+    "llm-config": [
+      "llm",
+      "fc37c5424ad43297462607ca3b66f1dbc69dd3316156c91c8acb5c3fa50524f4"
+    ],
+    "llm-config/test": [
+      "llmTest",
+      "8bec136f2aa98c19b1fb4f598abc4293f5c47c7dbcd7ff8605d0eeb66c729a24"
+    ],
+    "llm-usage": [
+      "llmUsageApi",
+      "9759278c41d7850932c0bb148d9090da872a45044c82d927f9281b41b1317762"
+    ],
+    "material-files": [
+      "materialFilesApi",
+      "91e414d78130b3687ef935fe2a403b39bfb548ab9ad4f04040b02084121ce3fe"
+    ],
+    "material-import": [
+      "materialImport",
+      "6e92337b9ebad705ca5739f2cb7c152832b33df3866b2ecc16b0226f5edf7298"
+    ],
+    "material-photos": [
+      "materialPhotosApi",
+      "029a197d9f152b01f4d370ff9e4994fcbfbb78e446aaadb244ec03ae90b9b3f5"
+    ],
+    "mcp-info": [
+      "MCP connection instructions",
+      "f5181f1ab3802ffdde7bcb92f434955e35fdf273aba0541b1c6b0f09963ba6d4"
+    ],
+    "mcp-tokens": [
+      "credential administration",
+      "7acecac03e72596fbcdd537ffb77c5a3a28e117bc75b1b85cd5b42f722103dfd"
+    ],
+    "member-contact": [
+      "memberContact",
+      "3ecbc3823250d44c38ca54ac078514b7e9cb6497ea4a0fb7c6822884cf645800"
+    ],
+    "personnel/attendance-month": [
+      "attendanceMonth",
+      "51cc7ded63f7da96415a8dfed624eda7767b267a09fbfb50b4ab358bcbd8dca6"
+    ],
+    "personnel/files": [
+      "personnelFiles",
+      "2e7d2ada0bd70a6a9acefc4e67e7e8461712c75e0324bfd26267dcd18ffe6921"
+    ],
+    "personnel/onboarding": [
+      "onboardingApi",
+      "20092cee694b6c25a42d8005fb25d0a0765c30b931883f2a436d4d236163c2bc"
+    ],
+    "personnel/payroll/export": [
+      "payrollExportApi",
+      "220923a1a3d1356636f946fe60768c757ead75fede2dca6d56ffaae8be58d589"
+    ],
+    "personnel/payroll/files": [
+      "payrollEvidenceApi",
+      "7a8eb478999e8a8d4d63965a0d48c63ba9d38565d5f2697db6c7c2177452a861"
+    ],
+    "personnel/payroll": [
+      "payrollReadApi",
+      "590abff1d5602e4074e9ca11e528c6dc59b80919d732fdabeaa447893da0fec6"
+    ],
+    "personnel/print": [
+      "personnelPrint",
+      "e7fc80a829c084736f910b6b16e7efd325f29be123436b74e1f008fd3638f35a"
+    ],
+    "personnel": [
+      "personnelApi",
+      "4f65658d3c8788344ae2ef544fe73e13df8322a702b27fbd99c100185f74161d"
+    ],
+    "personnel/stations/audio": [
+      "stationSounds",
+      "6664a3f7eb4ddd45a351eb5c7744019190837abcce45d173ae572d89f6ed73ce"
+    ],
+    "personnel/stations/audio/sound": [
+      "device playback",
+      "d821da4681d18622398d696045e198751c9c8fe1dffebdec0866d7e41b545cc8"
+    ],
+    "personnel/stations/faces": [
+      "biometric station protocol",
+      "350d7ebebfbd4d282a2aef3a2a7e7c0050bbe469aadcece4c1caa9a45680700b"
+    ],
+    "personnel/stations/link": [
+      "device pairing credentials",
+      "a3b8e3f4f37b635c5f19abdf71784ddbf64eb50a0fb54dfb7c40db1d24168caa"
+    ],
+    "personnel/stations/roster": [
+      "stationRoster",
+      "ea1a8957e1afd46b5dcce78928e7a1d846e68423048d2a76bcb3dd5ad3118b7a"
+    ],
+    "personnel/stations": [
+      "stations",
+      "c80a8096eaf6cbfb37cdf5fb308c123f3cee89879b93c23303a396ce61187540"
+    ],
+    "personnel/stations/sync": [
+      "device-authenticated attendance sync",
+      "72057b9c475fc64fcf3a5e447c6d982bccbb7c7772984cfe4daf48819be0b046"
+    ],
+    "phone-activation": [
+      "phoneActivationApi",
+      "6fa0b404b5a55e356e17858ffec3780ee3abd0c36443df9c2c33a56f35f2ad66"
+    ],
+    "premises/documents": [
+      "premisesFiles",
+      "6e2f7c4d7b016081c25124782afbd786d317befc19af36456a682d5668ce12b7"
+    ],
+    "premises": [
+      "premisesApi",
+      "55a013afed7b2830c2f563cd98952a7f01f2b3617741e5195a057409ae6554fb"
+    ],
+    "pricing": [
+      "pricingApi",
+      "7df4dafa8e2ed3a66aed9bc7fe9fa9e8f4c8073f09fb5bbb865361aa62f188b4"
+    ],
+    "print/contractor-receipt": [
+      "print shell for external recipient",
+      "dbe5ebd01d4f903a7c3dafb5c70dc3a863b3f8e050330c3e43e3532d08a23224"
+    ],
+    "product-photos": [
+      "productPhotosApi",
+      "e941dcdde1214b02736c5ae305e08d3dbb49748a35ee641686ea5ddab2658398"
+    ],
+    "production": [
+      "production",
+      "efa61a4fdb4c85586ffd70d3501482e18972460fbd2729d90f373366cd3f9fa7"
+    ],
+    "products/families": [
+      "productFamiliesApi",
+      "76d6b63c0c1936c8c12165a9d8e234de71b5bb759e969d02b0b447fcb4865775"
+    ],
+    "profile": [
+      "ownProfile",
+      "73352c1676a7af553ca9b4ca821ca0dd92040eb86a6f04b1fbd2472225902fd3"
+    ],
+    "project-execution": [
+      "projectExecutionApi",
+      "eca63a348c3732506c6865af48012875e442084206e093773cbff2e3bfb7589f"
+    ],
+    "project-work": [
+      "projectWorkApi",
+      "9182a2d5c7de50b724c38a9a43f61f41fb3251886d0531e9870a3d4cf994bd1e"
+    ],
+    "public-warranty": [
+      "public challenge and SMS gateway, internal use via get_phone_activation",
+      "c0b532256566cd257719b1af5d13cde8179b6c20468428e0ae0a755e16f152cb"
+    ],
+    "purchase-payables/files": [
+      "payableFilesApi",
+      "90a0d4f6333b9ad780c0b4c4ffc7e457293ae62e601b7883b1ea77776dabbaf9"
+    ],
+    "purchase-payables": [
+      "purchasePayablesApi",
+      "e359bab038de772fef7ac400abd06f73c625b16cb6a8ffca0a836ce47647a937"
+    ],
+    "purchase-returns": [
+      "purchaseReturnsApi",
+      "516646e556f3c3a4953230a7257acfa16569964214a7f199f67ee66dcb7cac95"
+    ],
+    "purchase-services/files": [
+      "purchaseServiceFiles",
+      "29ca76e9f82815a806a78f75e894e8e9645def9d2249759965fb4056cb7fd7d7"
+    ],
+    "purchase-services": [
+      "purchaseServicesApi",
+      "f34527b0ff0ddbaefc86979feaf178dc8ced60889c4533ca5c3bd9926bf27af7"
+    ],
+    "purchase-settlement/files": [
+      "settlementFilesApi",
+      "020561f75c195d07b9137568940a71b3ccfc6280fb4682567ec5cd37a20dbc9f"
+    ],
+    "purchase-settlement": [
+      "purchaseSettlementApi",
+      "d5a1a06fd8761c8b5651b0f150194258e8011ed1649f199c433599babd0d54c4"
+    ],
+    "purchase-shipments/files": [
+      "shipmentFilesApi",
+      "afeebc752f6f2a5a83e964bf767f7a800ad36a16c0abd6d70844eb8a266209ea"
+    ],
+    "purchase-shipments": [
+      "shipmentApi",
+      "c36ab3ad3d50140791a57ca00b6022309de5c33cc2beb38351050417ef3bb4a8"
+    ],
+    "qms/files": [
+      "qmsFiles",
+      "0d8f38e30d70f324b2168cd5664944178f6d7a41acd9f464aab90715e87b98ed"
+    ],
+    "qms": [
+      "qmsApi",
+      "3d9c816711a9c40024f9e90a8e11a1f6e9337128c212ce4710c59f095200e156"
+    ],
+    "qms/troubleshooting": [
+      "troubleshootingApi",
+      "22346b2324716fc7b21113140797a568ebacdb063cd20a8ccf1a4b574a73904f"
+    ],
+    "quality/files": [
+      "qualityFiles",
+      "5194645640571cf1ca11aec9c113bfad7df294d02ef044029639477db72cdd29"
+    ],
+    "quality/reports": [
+      "reports",
+      "5cf203ff52743d074b2baeb5726d795c3b255186f98a0984b0b7152cb43d99c3"
+    ],
+    "quality/templates": [
+      "templates",
+      "4ad6ade4bbe8f40faaba3681b631b0a547305ca5752ce63459f63a98b3e09fe9"
+    ],
+    "receipt-list": [
+      "receiptListApi",
+      "917d87b72d8fe4fb0383558caa7dee08a1e8400d8c19320d814b937bbe166d9e"
+    ],
+    "receipt-observations/files": [
+      "receiptEvidenceApi",
+      "d58649a8eaf1bdd276c32203ab1cab1b790274b7016088c731940e6b647aa0ae"
+    ],
+    "receipt-observations": [
+      "receiptNotesApi",
+      "daacba7863cb3a5bae67fe2d66c7a7f6a4e5b6289ad650d3f65b8d9a908d0a06"
+    ],
+    "receipt-report": [
+      "receiptReportApi",
+      "64ab22c2c4d15b66491e1490aa87d1679735dc77211d042b6631e0fbcfe3eef7"
+    ],
+    "records": [
+      "records",
+      "44a1fe19e426292f1c32d42f7a54f9ccf8a4cdee01c444a595836d3d387e3f29"
+    ],
+    "reminders/check": [
+      "reminderCheck",
+      "0131d6a60e1d8acb0dd4b8582f2256ac9756d6a7d5daed6d966e47b86d96d436"
+    ],
+    "reminders": [
+      "remindersApi",
+      "16f46626be7b997698b0c6846fdb7befe2673cc2bf958d797c4f76ff9b08f7d8"
+    ],
+    "replenishment": [
+      "replenishment",
+      "d1ba2190998a09de576d1579f06c37fcebdf5419143d62b3a87737b83dcf6a86"
+    ],
+    "representative-identity/files": [
+      "representativeIdentityFilesApi",
+      "04755181fe2d8ec4d190959b527d34f5efa2e5a453c526001a57f56421128471"
+    ],
+    "representative-identity": [
+      "representativeIdentityApi",
+      "f49fdee0f26732be25ef4d17b7cec754aaf03efe616a3f5c5af3651d9d2ac3db"
+    ],
+    "role-preview": [
+      "interactive session cookies, use execute_role_profile_action",
+      "3c6b2f2df00668b18bc310cad0a54a913c5b7706c19f19f5bdf4bf34bc283aef"
+    ],
+    "role-profiles": [
+      "roleProfilesApi",
+      "44e8aabb6ca92ec992a54e51564b59b42aa13f4b2827706055c721e6e4d0c719"
+    ],
+    "role-profiles/warehouse-setup": [
+      "retired HTTP 410",
+      "07c1e2f0e6e8633f780b48a8bd4bc2cf78c6e22ad687dbc5bbb9c957ca58af23"
+    ],
+    "routine-production/estimate": [
+      "routineEstimateApi",
+      "9df3d13542883f624d9748cfab43c36261939bbb2a73afe478ef97ea9d7e0351"
+    ],
+    "routine-production": [
+      "routineApi",
+      "9ec6033e555089a2dff30c532d0325877dad4411ce40d4e665aec39670ae661e"
+    ],
+    "sales/accounts": [
+      "salesAccountsApi",
+      "a77a1debf99bc8f03799ed4db7c0c6029cec8f09d038640e60c479a90cdd609a"
+    ],
+    "sales/bank": [
+      "salesBankApi",
+      "d592e99f12c918a8045fc095262b83ee16e5d8e76db69297d1658b4a7aee267a"
+    ],
+    "sales/calls": [
+      "salesCallsApi",
+      "1baad5790a46642b7438ba2f0f4e2071a3ee4cb0985cd202e4bf114b32ebdcc5"
+    ],
+    "sales/exhibitions": [
+      "exhibitionSalesApi",
+      "436fbb77331bc06521dd35fcf00430671f8ddd5cd1e5c40a88183627ef4284f3"
+    ],
+    "sales/files": [
+      "salesFilesApi",
+      "5500798e4f0b72e9078fd8eb7b31fcedb4eec886976052970d992336951d8931"
+    ],
+    "sales/leads": [
+      "salesLeadsApi",
+      "2902cbc012b63f465323644a6993e4c517703bdbc60f55edfddc193b3f0844bf"
+    ],
+    "sales/monitor": [
+      "salesMonitorApi",
+      "14a2334e03408adb2462321e38ffa4765909c8ac979f39827c2c581c6fbb970a"
+    ],
+    "sales/network": [
+      "salesNetworkApi",
+      "9e8640bf99db2568428c5556f28791c19b8073c21a6f870597bc266d86e38192"
+    ],
+    "sales/office": [
+      "officeSalesApi",
+      "adbc6087169fff8836d938ddcf85869ca89425211e0d4a8e475d1948f3484583"
+    ],
+    "sales/quote": [
+      "salesQuoteApi",
+      "9f92ba5ba8a37716170405fd35aada75c557ef9fc9b2483474d3bfbe2518da3a"
+    ],
+    "sales/resources": [
+      "salesResourcesApi",
+      "3019877d3f46e13b8e6c4e484a585f3775c7b8953d76f27b8871a8ec7f06db9e"
+    ],
+    "sales/returns": [
+      "salesReturnApi",
+      "e7148ee46867a166c8d82a505aaa4a5de98e0c14801352617f8f9ed0cd650add"
+    ],
+    "sales/rewards": [
+      "salesRewardsApi",
+      "086239c0884575f4f7a783fe04621d0b951c91866309a02d352bae40342e7749"
+    ],
+    "sales": [
+      "salesApi",
+      "64440ffc25f3d90c007e73a15f68834699eaddcbaa7e93fb1691f32b3337b43e"
+    ],
+    "sales/templates": [
+      "salesTemplatesApi",
+      "0293effafa0ab3f6c847030e153936ce89ca62c192496b7f913bd58c00d99d8b"
+    ],
+    "sales/word-template": [
+      "proformaWordApi",
+      "ba844f1c45ba276c12b10c0d0b7cc9939d2db4e46517068c5905570ea6c1a03d"
+    ],
+    "semi-bom": [
+      "semiBomApi",
+      "73d0bba707b79b4abde641bb0492a5eb393ad94774f99fd755355b2a56000bc7"
+    ],
+    "semi-master": [
+      "semiMasterApi",
+      "7d191f274db418d561a7b65ef77aafbfd05a66eeea5cac6e5a6cfb39c797c36f"
+    ],
+    "serials/print": [
+      "printing",
+      "762a3f53bc8f183595cce120bbedbbd9aec2879b5bf50b14bb8fbe768c5cd52c"
+    ],
+    "serials": [
+      "serials",
+      "ae98461856b341f8e46bb9d139c90940441ad3b34631a7d01c9ced4169615a13"
+    ],
+    "session": [
+      "get_session uses the authenticated principal",
+      "f6bcee8e4dddd8302c046707d9ca8b45c27e7128b99a3c76f559fcbbb196a027"
+    ],
+    "sourcing/domestic": [
+      "domesticSourcing",
+      "61d44f0a732d01f94df04fb00c7638cf42da66cf03bb58ccdaa79162c40a3172"
+    ],
+    "sourcing/order-print": [
+      "orderPrintApi",
+      "356571c49f0acd8664acb890273260b85e08cc8988aa947fd428ff82b546fc21"
+    ],
+    "sourcing/quote-files": [
+      "sourcingQuoteFiles",
+      "9ddb27992f97497fb0e7e837056e09b6342aaf19ac7c0f29c5dbd03b0714cda4"
+    ],
+    "sourcing": [
+      "sourcing",
+      "024b617c23d5b6a430ef94ccdb9b57100d39fdc3d53661572149a4d854d9cab9"
+    ],
+    "staff-missions/files": [
+      "staffMissionFilesApi",
+      "16bc7af4239b285df075a5cd7c211f46939fdcbb443f0ca4973569373cc01e78"
+    ],
+    "staff-missions": [
+      "staffMissionsApi",
+      "de74b538e5128179843710bd7ef695bda2ad1989d910223da1dbffc9395fc05b"
+    ],
+    "subcontracts/external-link": [
+      "subcontractLinkApi",
+      "62749c21820f2fcf0ac0f9fdf8499bcd3ca7912fa7712e0b3da87689ed396efc"
+    ],
+    "subcontracts/files": [
+      "subcontractFilesApi",
+      "0d8bc95a9e3423b824caaff64e1f29169947944062774f73148c82fa79f8edc1"
+    ],
+    "subcontracts/handover": [
+      "external contractor signed link",
+      "74d88e7c30252d43b541bf50a8149f7c5d35ebd472ddf1d8044748b28844edc0"
+    ],
+    "subcontracts/print": [
+      "subcontractPrintApi",
+      "2f0de9c6ead1972e56cae302604cf64d778dfba7930f665c40ca440fb2c9cea7"
+    ],
+    "subcontracts": [
+      "subcontractApi",
+      "e6c536cbe7b7eea737f392157f650df002cded6c65c4444fdbf2b8465fb55866"
+    ],
+    "suppliers/files": [
+      "supplierFiles",
+      "55740a76ca08f8eea7080ebf4c9c2fc2ac75310902c840944fd079aab15884d4"
+    ],
+    "suppliers/history": [
+      "supplierHistory",
+      "2272a0bac99ec3e27d903e9b1b7a573b2dd110f0a71cf74a1c34f015b8a3dfc0"
+    ],
+    "suppliers/import": [
+      "supplierImportApi",
+      "aa1423d0e71c42ca44bcb013146da3ba5e5b6899f61a97c88b95a01b77befc82"
+    ],
+    "suppliers/quality": [
+      "supplierQualityApi",
+      "ea74dec7204c09047cbfc9047daf49bf7f76cbcb9851c22ed7e30a60af5b8004"
+    ],
+    "suppliers": [
+      "suppliers",
+      "7e0d8626d98c0faf816cf4d2f529611fbc15ce836a2bfae4ca16a6304c1d3cdd"
+    ],
+    "system-reset/backup": [
+      "authenticated browser via get_system_reset_backup_links",
+      "f598af8a747291acabed59bd168facc0494e21f1af73d1e969d11fddd404a67c"
+    ],
+    "system-reset": [
+      "systemReset",
+      "7b6567a36efe6a3e05c67c08648cdd3921c91c5e0f13ccf71a454f7965e607eb"
+    ],
+    "tasks/files": [
+      "dutyFiles",
+      "4bab0dbfc9e8ea3822c5d8cb130329872c68ce97106dcce6c02f94ac4a2f1a67"
+    ],
+    "tasks/guide": [
+      "guidanceApi",
+      "cfb3046caf23cecb6c77b2da9052caa56bab477b717e955d2cf108092651e7f0"
+    ],
+    "tasks": [
+      "duties",
+      "1ce5c50bf3c9fed6d7385ec48a38519eae30bef191465b4e2579943a91b26966"
+    ],
+    "tasks/tick": [
+      "dutyTick",
+      "a87ccfb8e74e89ef82f0d2670b99a5faa362a64b125a241333a0ceb8d617fafd"
+    ],
+    "training/[...path]": [
+      "isolated training proxy",
+      "4cd5b70748e0bf49cebb920b088eeea988693596ed92b7453288e5314d75e178"
+    ],
+    "training": [
+      "isolated browser training",
+      "e59cd3824838ffd9f5edb9f50586a7884e13c4d86f4f4aca63c4737b01e14448"
+    ],
+    "transport/driver-workspace": [
+      "driverWorkspaceApi",
+      "2c9a10a869980a1f3403dd84d8cd1bbdbd9f7e6d20d26e8ad5daf86518078ac0"
+    ],
+    "transport/external-link": [
+      "transportExternalLink",
+      "1721c450797f1c71637d2ec7a93684d36dc87994e9ebd6c5cf5d80d9ab4c917a"
+    ],
+    "transport/files": [
+      "transportFiles",
+      "e4fb4b407a123cd77bd453f68ac4a08a7ed435193b0407b57128411880ed9c34"
+    ],
+    "transport/handover": [
+      "recipient signed link",
+      "510f246c62aec539a9446ed7ed9d35b62facb9eb76943171a7b34e38eb06dd3b"
+    ],
+    "transport/receipts/label": [
+      "driverReceiptLabelsApi",
+      "67cf467e372fa743aab09774648c1244b5526982322e5bdc5dc26ef778d01b1d"
+    ],
+    "transport/receipts": [
+      "driverReceiptsApi",
+      "2aaca9539e7154accf083d6f5d41ecc3b6e51dd98aff9c5028e22904dcc15a3d"
+    ],
+    "transport": [
+      "transport",
+      "7f158b14866d30539a51d1cbdb6811d29ee5eb0a40dda11c7a7fca3446f5ca23"
+    ],
+    "treasury/files": [
+      "treasuryFiles",
+      "0f32c20bfe0deac5a972ffb37f902aca9d78f6a07ce32f5515ef19d1b3e0ab58"
+    ],
+    "treasury": [
+      "treasuryApi",
+      "d43f2891ae4fcc62c42196c52f28b5f0ca9028a5ea607554929382fb47e04249"
+    ],
+    "treasury/sms-accounting": [
+      "smsAccountingApi",
+      "a0c67874a21501c06aaca617b5fe66aa160fa88e208ad29791f0dc891ad7422b"
+    ],
+    "users/roles": [
+      "memberRolesApi",
+      "06e73df8454ba4c098bb807ece7cade0b89b758ee6500586cf9155ad4b1786af"
+    ],
+    "users": [
+      "users",
+      "3ca1fb5d2ca479d01e7e1560e63d0c44a47ea31f34d96927628f26043c2a537e"
+    ],
+    "warehouse/definitions": [
+      "warehouseDefinitionsApi",
+      "82119af3dc6767925cc69d1b092514540042d30732febfadeab77faefdc6a520"
+    ],
+    "warehouse/dispatch": [
+      "warehouseDispatchApi",
+      "bb44644058bdad714352a81d66566a0437b706597d7bb0c1121babe5d0f9314a"
+    ],
+    "warehouse/floor": [
+      "floorApi",
+      "498b09a3acf89dc85f46607f13fe83d31c8504e0fb9d96b140c2e7fa3cfdf94a"
+    ],
+    "warehouse/history": [
+      "warehouseHistoryApi",
+      "0e20a9ccb057e2065a5c3fb6b595cdbb5278e7815d2f276e1ff0869c7a745273"
+    ],
+    "warehouse/movements": [
+      "warehouseMovementsApi",
+      "5d5f093527638528597e5b8be19b002a75be632bad96300a66fd9f0e245ead32"
+    ],
+    "warehouse": [
+      "warehouseWorkspaceApi",
+      "be2433063af225b8226ff282a1f8ac292487db246a7fda4c1393a810ab8bc6c4"
+    ],
+    "warehouse/service-repairs": [
+      "officeRepairDispatchApi",
+      "5790bf3896d8f5d5ff62f706cd8eb54d90eae7818e1b55d03bcef2014351dc51"
+    ],
+    "warehouse/stock": [
+      "warehouseStockApi",
+      "ab85707904d2501ec26e6be669c0e07fdc282224a5b00350a8bc56bad1be8cbf"
+    ],
+    "worker-inventory": [
+      "workerInventoryApi",
+      "0cddda70d489cbe87119a3ad5c97e2914ba15d248ca361d700d622610b889363"
+    ],
+    "workflow-scan": [
+      "workflowScanApi",
+      "7d1f7cbe60061644b2fe5bee667d18ef22b31057caf028683e246c0caa743dc3"
+    ]
+  },
+  "catalog": {
+    "accept_purchase_quality_concession": [
+      "write",
+      "af880ed609dd3ffbab86cb19c618ebb1355c8c4a174101ea020f0f3011b9bcae"
+    ],
+    "accounting_apply": [
+      "write",
+      "9f3a851215cca407b8cb5f0313cdc6e666b4a40745daaf053fe414b1e93bd3db"
+    ],
+    "acknowledge_development_request": [
+      "write",
+      "89121f80429357c1a77d46af2a30e9afa12a8324d640496bfaf4bd5ae61316f6"
+    ],
+    "acknowledge_purchase_payment": [
+      "write",
+      "b372f879ca7433f9a0cff501d67c0f07acafd3b6a107f7904c0b59d38d9ea4ad"
+    ],
+    "acknowledge_purchase_receipt": [
+      "write",
+      "a7418baec49afad8de25297b8b342bcc6fcfea5e92db04239ee4861a90145300"
+    ],
+    "acknowledge_transport_receipt": [
+      "write",
+      "879207f9873a989411d97f1eba2396398bd851b83410377c0da428eaee8da28d"
+    ],
+    "add_finance_note": [
+      "write",
+      "56d725e5bd2b3d9b5754ee42f6f7cf11c8af5b0da9f6c4487d1312a7523fa74c"
+    ],
+    "adjust_opening_inventory": [
+      "write",
+      "0cd3d0dcfa1b653bb8c339d66b39c859e8b7e2abceb0bbdf1f9f535ebddb4981"
+    ],
+    "after_sales_apply": [
+      "write",
+      "0135d330b4bfaafaf08d4ad13e665836df4da5f60343c2f94881f3a2e13941d6"
+    ],
+    "answer_purchase_payment": [
+      "write",
+      "bb922dc1006ebcad8794a963868deca925fef976dbe5422c5863b4864f039301"
+    ],
+    "answer_quote_review": [
+      "write",
+      "44659e89772cdd6e33bbf6f6d7664ecac22a0378dc48bf08f9a941d54131ff3e"
+    ],
+    "apply_asset_workflow": [
+      "write",
+      "271a6c844c946cd6a3d9e2a0678e3a1e9f952303d9ee95d7fe2301b411b7a075"
+    ],
+    "apply_bom_effectivity": [
+      "write",
+      "12d4643602cd1c0ab01ef1d081974517b491ccc840cfcc7147574ba3c5bb2310"
+    ],
+    "apply_company_fleet": [
+      "write",
+      "e24f363e9ad442003d12dbe5bcc367dd468b6ecbafc3b4ef79bb42effea138df"
+    ],
+    "apply_purchase_return": [
+      "write",
+      "58d1927dc26aed97831325a70fd9ed6588ca5206da789f7b709363b0bebe9837"
+    ],
+    "apply_qms_record": [
+      "write",
+      "18f2238aa3e9eb0dac11e9358bba4d83ce33a773acdb2b6b011a27d438272404"
+    ],
+    "apply_sales_return": [
+      "write",
+      "138a3dc0961559a2e6994f7880b91d5cd9ce131fe22d3b479b76b4fefaaa99ce"
+    ],
+    "apply_sales_reward": [
+      "write",
+      "abf0ce5e8aea113c730dcb91cb73fb6459f16084a2bfcd6d2b95bfbd4fbe495b"
+    ],
+    "apply_sms_accounting": [
+      "write",
+      "8cb6de51c3597bf0cbdeaab56ba2c1c2b1e9908e5491e14d7f40adeece40684f"
+    ],
+    "approve_order_terms": [
+      "write",
+      "b14e7844de2c7cf68e67e48fc18c240c90a864e05c4bdfcb038cc300d53f6456"
+    ],
+    "approve_pricing_proposal": [
+      "write",
+      "4a33ecef891c179302542f4e412cc631a7f5aa1499efc866dc7f4440e875ed00"
+    ],
+    "approve_sourcing_plan": [
+      "write",
+      "afc6eddf40dc6fb91d0e3e9d3a6ca6e0b4e5893f7e42bf05d0c38e8b7e2f80f8"
+    ],
+    "archive_supplier": [
+      "write",
+      "1f1362ed8e6f927ba1d52f3f4b69caaa5d6624b3a964b86d6ac1554ffa856797"
+    ],
+    "ask_assistant": [
+      "read",
+      "5ce02539d2e24c01ccf884a9371ec954616e76909a69824e201f97c07c32e346"
+    ],
+    "asset_declaration_apply": [
+      "write",
+      "42e203399f78e4c10612b399ba05151c11ba39592eae19a5fd3912e22580eeb5"
+    ],
+    "assets_apply": [
+      "write",
+      "348e14c6977a6c09d94472035d0567d024a6254726e0e7f19505e2412acc9878"
+    ],
+    "assign_attendance_event": [
+      "write",
+      "46506701a6fd8700fa6e58c36a52ae482194769098ce30062572e9a59a8c2915"
+    ],
+    "assign_receipt_quality": [
+      "write",
+      "27bbb8ae79279f4f0e5ece8128d7832d85b2770e95e43fd3ec5b7f751c3837ae"
+    ],
+    "assign_sales_buyer": [
+      "write",
+      "a21991eb93b81b3cdf650d6155bf4ef7328c0174ffb59709410615c9b03a94e6"
+    ],
+    "assign_serial_assembler": [
+      "write",
+      "aa4bddb54a7713152784b1c5ec81817e04e31339caa5ec9a5e67a73b58dc81b0"
+    ],
+    "assign_sourcing_owner": [
+      "write",
+      "da604557534cbaad7e11f9ef29acb672adb91cce339b809b68d4050d94b2f182"
+    ],
+    "assign_user_roles": [
+      "write",
+      "db37871a96a09bcd94300b48c2b39565e29ca2fc661d537520e0cf762a939e23"
+    ],
+    "attach_material_photo": [
+      "write",
+      "e48571880614d6240d0c9407d00f980d5488227c9e6112d535a1e852e0c2f638"
+    ],
+    "attach_product_photo": [
+      "write",
+      "8c4b74e11440c9c6b07db7c00cc1b2696c66fca4998bbef64288c993a36db99d"
+    ],
+    "attach_sourcing_bom": [
+      "write",
+      "338dc4b9084bdc7c778d47f012477aff02075972fe1222a36721256b4fa2800d"
+    ],
+    "award_sourcing_quote": [
+      "write",
+      "65a4853873c48917e3125be28183a875e200294b3c8fbe69343eda0f08d74273"
+    ],
+    "bale_connection_apply": [
+      "write",
+      "67f421665c454f9756981cfedf9c511c3c784a52c5cf9c38f47601840a069f4a"
+    ],
+    "build_intake_apply": [
+      "write",
+      "d5a43af794a67890dfc709d9bf61f5f5d390078af7e92be7aa8e430d676d5ec4"
+    ],
+    "build_project_apply": [
+      "write",
+      "86e60fd7293e2c663075d8c53827572764e264599110f6ad50db0d7338340a57"
+    ],
+    "calculate_sourcing_materials": [
+      "write",
+      "43755749894eed1b4ed411368a76be8a9ffaac0576d3651c654866411532d496"
+    ],
+    "cancel_finished_handoff": [
+      "write",
+      "3b3ada036f07b9ce956bca13adefd79c160de0b71dc61fb454e8dbc6174a8957"
+    ],
+    "cancel_finished_sale": [
+      "write",
+      "74889ff1e640ddd5fb238eba5e6d49336b59047105ef433bf7a1b43818e0d1ec"
+    ],
+    "cancel_sourcing_plan": [
+      "write",
+      "9f2ac70230f79f283f734e14059f5243582a4aa855d972ef13ab60039fd3d519"
+    ],
+    "cancel_sourcing_purchase": [
+      "write",
+      "92fce50c5730a817e488675416528eb0728d6e4627b63b8e16ef03e20ec80f30"
+    ],
+    "cancel_system_reset": [
+      "write",
+      "63d7e87605a1a41d5025be383fd125deef337f0b2761c9f6615987290974095d"
+    ],
+    "change_own_credentials": [
+      "write",
+      "320a93c6ad0ea80352ceb64c8ae54e4e2df49ef0e380e10723a165e98291c4c1"
+    ],
+    "claim_sourcing_work": [
+      "write",
+      "061d60466494a2ea24e4a768b241d3b273fe25d2e8bc64a52853f38b4705bd0e"
+    ],
+    "clarify_development_request": [
+      "write",
+      "36aa26328c26f09935990688d642d77db3bc2be049303631f2f8aee9724eb46b"
+    ],
+    "close_delivery_alert": [
+      "write",
+      "e923f762efd42fc20ac48f2db6f4325c44d2d1380dae9d5579221dd0c947efac"
+    ],
+    "close_development_request": [
+      "write",
+      "e37beb4a2dbbb629042b0c650f9ab45f966e875dd1f154cc6153e7ad1fb3bc49"
+    ],
+    "close_replenishment": [
+      "write",
+      "517a0b42727f4e03e4186a5aed67986fe8bea9e8a4faee0aff8f17d495e88c01"
+    ],
+    "close_sourcing_purchase": [
+      "write",
+      "1a9737f5a48f91e02023e5207c7f96c40556bcfd5156b58230d31cfc4ef4aeff"
+    ],
+    "commit_bom_import": [
+      "write",
+      "53d056fd4e79f4dff1c8c7241f271ee4593c4aaa7e2b824c2ed0d2e304bf9c22"
+    ],
+    "commit_material_accounting_import": [
+      "write",
+      "508300acc85a1a5158137ab303942155c0333fd52533bd0aca5699b2c585afa9"
+    ],
+    "commit_material_import": [
+      "write",
+      "537ae0b7d81b3b1169eca2fe9ae4fbb055b81cd84054dc55499e9b99ec1c48c3"
+    ],
+    "commit_supplier_material_links": [
+      "write",
+      "306622e32a0480bb0e044042b3fbeba7401364c62e75eb0b60f9bc3cb16b1958"
+    ],
+    "commit_supplier_workbook": [
+      "write",
+      "435cba0a73ff91c14cd5c65dab7a7d0468832c79f226a3f3ae0f31a4a9e998d1"
+    ],
+    "complete_procurement_exception": [
+      "write",
+      "6d8ee2ab373c679ce33795d75611532389f97fd1b6761b22347283662f5457cc"
+    ],
+    "complete_unlinked_receipt_purchase": [
+      "write",
+      "da3561531355909f55a37ce2fc8667f2ea59cccecf2513260e4431099745412b"
+    ],
+    "configure_replenishment": [
+      "write",
+      "8d8477ad54a5f3df695ae5d63c18ec43e7206996ad7f78f744ba3e2745d2b64a"
+    ],
+    "confirm_corrected_receipt_labels": [
+      "write",
+      "f3039480e0ab52fcae36a89f9537c4d02a586c170f147b617c2f9c80f00b4ddc"
+    ],
+    "confirm_pricing_cost_basis": [
+      "write",
+      "7c0bc0706b40291e8616ecf186a3dcde28858bdc0375c704276467ca1cd2f6b7"
+    ],
+    "confirm_production_material_need": [
+      "write",
+      "72fe941a3a2fc729283f5d8b0422755344c6beefdabb460d06705615564b3b78"
+    ],
+    "confirm_production_material_receipt": [
+      "write",
+      "7903e1f890797f4af35a83b26c5930ac39eb51aed6b403303a9855a8c6db70f7"
+    ],
+    "confirm_sourcing_purchase": [
+      "write",
+      "fe839cecbf92a2970e00c3d7664469539e72647f536ef691b836423851f76ae8"
+    ],
+    "confirm_stock_shortage": [
+      "write",
+      "a25f599a74d9486d44a3891b2e8f5d4affd9d179e4b1b8d23b2d403210f9ece9"
+    ],
+    "control_purchase_technical": [
+      "write",
+      "e9dd8df8715c85155df2359dcb1e0b948821b84b0b89d4ecad8c88d182c90a75"
+    ],
+    "coordinate_supplier_return": [
+      "write",
+      "90e9a35425631eb56785f8688114f2c213397c1584a4ec2b157551c8de9bf499"
+    ],
+    "correct_incoming_receipt_material": [
+      "write",
+      "70e948634b7a7bf180fcd0c9f7086aaede504d5034b49089bc1766846eaa18a2"
+    ],
+    "costing_apply": [
+      "write",
+      "5166baf4704e55790670047e12482c16204f3eb828d093756739899820fa3c07"
+    ],
+    "create_asset_confirmation_link": [
+      "write",
+      "d3427e4fa2dee4673cdf92cc36b140bd536ba90aac00b34a3e8b960db3ecf451"
+    ],
+    "create_daily_production_plan": [
+      "write",
+      "2f9e6e33879fe8e39514728c1274c121b41a1cf3cfb579516ed7f631c69b916c"
+    ],
+    "create_firmware": [
+      "write",
+      "dbb494fb8c60b1fc5e67f323afc10924e9ae68b7424e57b44536e16cccdefd69"
+    ],
+    "create_hospital_gas_survey": [
+      "write",
+      "14ef813e4c7c0051b7462ee24f0af9965835eaf2e8ea842fcefc41b4e80af8e6"
+    ],
+    "create_opening_labels": [
+      "write",
+      "dbcfa2f981ce79756dbc657ced8b40da7137d7333fa0ec2f47d27db4efc2968e"
+    ],
+    "create_password_user": [
+      "write",
+      "9ae87073cc0a353f342c25e98a16dc2aca1d2ccc25902a7269642bb399a7acf6"
+    ],
+    "create_production_position": [
+      "write",
+      "2e5516bb6708168dda20ab6dae99d19e7265d0e97aa9c3cdb28f954e7a3c8c67"
+    ],
+    "create_production_sheet": [
+      "write",
+      "8898c72d1315d99b3e8817b0c2fec9236930e9e1c2abf2b09351af0bd68342cd"
+    ],
+    "create_quality_template": [
+      "write",
+      "eafe2bf80fcd7cdff05f932b82fe68a904d51436155e40c9bb428f90b56bfcc3"
+    ],
+    "create_record": [
+      "write",
+      "8b14cbc586f969d765155bb060da76bf49617975cb626b0a5c59e8fc684254ea"
+    ],
+    "create_sales_agent_account": [
+      "write",
+      "d757cdb70c7e2a6db4cfd0d4648caab517b34f69c8816ecd540c28628069de61"
+    ],
+    "create_service_agent_account": [
+      "write",
+      "5b12a27e91b3dc7e13a5bc4834a78294ca492b36d95d7c5bb89b7e76fa69b2e9"
+    ],
+    "create_sourcing_plan": [
+      "write",
+      "5081ac0075273095f91385e2df948c6e1faa5535b0725481b4573765dad21dab"
+    ],
+    "create_supplier_capa": [
+      "write",
+      "1c97a352a13ff221476c60a3afc1322a1d7369d23a6370c5a73212e8eaf6e60f"
+    ],
+    "create_user": [
+      "write",
+      "0a7f8922386dd9ad03e6584599ef2f140a10a40879e3612284ec5c7dae8967d8"
+    ],
+    "custom_order_price_apply": [
+      "write",
+      "9ce25b9408d35729e0abf928a04c8aa7e6ddc91e1c188e603d4340714129c8f4"
+    ],
+    "custom_production_apply": [
+      "write",
+      "3cb82d9b0bcedb44643e9029cdaa682d6c3467d93a319d470e88e5f64e85580e"
+    ],
+    "decide_assistant_action": [
+      "write",
+      "54e8e6f1a3b74535a4648015bd3d821db5a612a9156a14e4702955c66e96e41d"
+    ],
+    "decide_procurement_escalation": [
+      "write",
+      "b493c6eac6284c7091246c36bf460bec388a09c4f9c4cf12380636f66bd86cad"
+    ],
+    "decide_procurement_exception": [
+      "write",
+      "fc541a2f5321acbce0d466bfcc5c4f91fe94fce99442c602d5f87c5faf0e4d34"
+    ],
+    "decide_purchase_payment": [
+      "write",
+      "d0f351f9bfc46dc29b7f3c5b9b7e938aa740f9d5b6e5a15ef62e1612cd003700"
+    ],
+    "delete_llm_config": [
+      "write",
+      "9c9c7f814e6c7c08bc25a2c0628d3782b96deede8f0433df14e077e4bffbaa35"
+    ],
+    "delete_material_master": [
+      "write",
+      "cc3aaab8102a03f0b3f0c87ea6578f710982eeb96e2ea609dd554eaccdff2c5a"
+    ],
+    "delete_material_warehouse": [
+      "write",
+      "0351e3b4b48dd59d44d81b50218527d90b50b2993285ba8bae03f704a96a0d33"
+    ],
+    "delete_purchase_request": [
+      "write",
+      "a08eb8e48e0154616ff6ab7c588ad77513292d7dde3fbe991e914881f09a9aa3"
+    ],
+    "delete_record": [
+      "write",
+      "ec5800917d4eae9a5847aece23d5d1c38be50a40908305dce9e1aab945480516"
+    ],
+    "delete_user": [
+      "write",
+      "af9b669f80fb42e14d7a7057db8c9221301c05fffdf1e05fa61e4cb25c0a7577"
+    ],
+    "device_analytics": [
+      "read",
+      "90cf2b7d3464a472af9f8689fadbe7573904696d5faf58ee58103d2b2080f639"
+    ],
+    "dispatch_finished_sale": [
+      "write",
+      "7e3dd862a2e9f10daff20abffdf2985b391a6f4195cde21ebd630b85a23fc2ce"
+    ],
+    "distribution_history": [
+      "read",
+      "04eee2efdd2b6133405783daacbb74b2323f31556437136d71755f93fe15741f"
+    ],
+    "download_asset_declaration_photo": [
+      "read",
+      "54e93fa979fee741b5928498a98cfff2821642d447a2b36cbed98d28398ff3ff"
+    ],
+    "download_asset_letter": [
+      "read",
+      "71737cb73e9f161f3fb0b88538879c64f2baf8327757223a657af4f26f983d50"
+    ],
+    "download_batch_file": [
+      "read",
+      "914a93b3c07169ac3f17109ad6f6d23e9a6b1402253f8645446a5a065be67265"
+    ],
+    "download_build_intake_file": [
+      "read",
+      "53f19e81a9ee3288372fd1f27dab7bff09a38a56abd72547fa0442b1db5df1c4"
+    ],
+    "download_exhibition_catalog": [
+      "read",
+      "48a5e6f753c4b3c16e74d813ef59eee4e1d9ad57dbc4837edca3199ba4552b2e"
+    ],
+    "download_finance_file": [
+      "read",
+      "8e87af4e1055d7619f2e7e30951dd9ba1c97f98c6b8d958fb14c84043b592250"
+    ],
+    "download_firmware_file": [
+      "read",
+      "75fbb786c1a0b6d69fc812f1964c1d547cbc23b6bcdfe5b2957ddb3e65ae31bf"
+    ],
+    "download_foreign_purchase_file": [
+      "read",
+      "11d0ecca396ec3f169832addd6e27154d1a38fbb50f8f99725aefacdd718ed68"
+    ],
+    "download_guarantee_file": [
+      "read",
+      "89f7ce8988b97d9f1723f842e3b3bbce9457e7ba23c8caa61a88afe1ebc0b4e7"
+    ],
+    "download_hospital_expense_file": [
+      "read",
+      "ba92006e7aa88220fcbb4e72ddd9a3c520de832ba611bd27b32783835368d374"
+    ],
+    "download_inbox_file": [
+      "read",
+      "5cfb6911c0de465c1ef53e75ba7ed32fc1e6ca67b753e2eba49e9223bb9a0484"
+    ],
+    "download_material_file": [
+      "read",
+      "41e3cff070d5dd09bced9903bddf51de7cc6b54d7d1badcc5ce7c5ccc423e882"
+    ],
+    "download_payroll_mission_evidence": [
+      "read",
+      "999246c9dab1de25ae3a424632be4a99b6f68cc4916459013e3ce5301caf3cc4"
+    ],
+    "download_personnel_file": [
+      "read",
+      "6f92038d41d0f2e91afa65c0214d701b2a57697282330da19b2b4778df5c3f87"
+    ],
+    "download_premises_document": [
+      "read",
+      "87747e726fa32f04c0fb429ad4689867b5701d7664f3c6ef0b51a1da148dfc56"
+    ],
+    "download_purchase_payable_file": [
+      "read",
+      "1ea6fc270dcad4217a8f63f2da132c3eac6ee5a5fe0bcc3d947e61b58c53af1d"
+    ],
+    "download_purchase_service_output": [
+      "read",
+      "99b8e6cb20da526e481abf128dd01710b07cc4b351bc33eccd25ca7ab621d1ad"
+    ],
+    "download_purchase_settlement_file": [
+      "read",
+      "0632f8e90f01b60ce3995952f18b56230dab89f08db92e1f70cc18ac0ad8f6a3"
+    ],
+    "download_purchase_shipment_file": [
+      "read",
+      "bfdd01cdd033378eecca02c96af44e0231d0d27328bba75dd5c438fbea9793c1"
+    ],
+    "download_qms_file_part": [
+      "read",
+      "0705f1954b0d93ea163a4d7d3656d1aa0c39a4f738b9eff1d4668d72139442cd"
+    ],
+    "download_quality_file": [
+      "read",
+      "c60146e0f2764b22f6aedd74b323485515d9b1c51b1a284f8a4e6a7f006887af"
+    ],
+    "download_representative_identity_file": [
+      "read",
+      "863f7cccf465d9552368915deb423e4c6ca33ddb550c34e8c02067115cd80228"
+    ],
+    "download_sales_bank_statement": [
+      "read",
+      "1b92fc6c42bce94e6c6f01dd07574b98fc8bc4cd9c8c86b4cede210de7b95631"
+    ],
+    "download_sales_resource": [
+      "read",
+      "33be7031cbd8e9c1260f5acb0c06e5c07728384463321cb0b538758332107e4c"
+    ],
+    "download_service_file": [
+      "read",
+      "78bcae544c66804df10d0a68daee6d60a68e72475237a17b7e63326693e83237"
+    ],
+    "download_sourcing_quote_file": [
+      "read",
+      "da1f64b0bd18da3ab01b9325abd8708b27c0aa6ae5ef11af4951aefe0fc94eb8"
+    ],
+    "download_staff_mission_file": [
+      "read",
+      "47c42983a6b5da8520d7216ae6c07bf81e6eb7e4439ff033454b5bb8cd916b29"
+    ],
+    "download_subcontract_file": [
+      "read",
+      "d0ac905a20eb72c2a83017d80ab92aa020ad4f75efb20098b5c20d9c6819034e"
+    ],
+    "download_supplier_history_file": [
+      "read",
+      "54762f86a1a784795f56f992d8cb5694daf5535988bb674975e161264885d4f7"
+    ],
+    "download_task_file": [
+      "read",
+      "31dc3bf59f620465b16e39b6ded8570dbc2194634328ce14658ad86a65893a5e"
+    ],
+    "download_transport_file": [
+      "read",
+      "f632d627d21d5fc4201572d8d59d303398e481523e1515f3282d03a3ca320b67"
+    ],
+    "download_treasury_file": [
+      "read",
+      "4f825c4e4674f186e5a696997baa23b2e94df2a7f4a82fb4958a5cb129208635"
+    ],
+    "driver_receipt_apply": [
+      "write",
+      "2d140c9d96f3e0ed94e5c92baf0deab91f8025804c6829e976c0e7b663ce66a5"
+    ],
+    "edit_incoming_receipt": [
+      "write",
+      "4e393367b78ac0a53bf482e08ee762f541e348049497c46b194ca5009b4e2f01"
+    ],
+    "employee_purchase_request_apply": [
+      "write",
+      "04bd5a0c0defcc5a5f0227b4567ca66a6ee9921db9f2868057e371610a4f57a8"
+    ],
+    "estimate_finished_production": [
+      "read",
+      "efa848e854ddda365075d37cd3ad2be93a1082cc3f82cf5af85dddba8cf11980"
+    ],
+    "estimate_hospital_oxygen": [
+      "read",
+      "579bc3451e24154e59eb8b54d5b42c216b406b87ee06474d82fca0e779af0d94"
+    ],
+    "estimate_routine_production": [
+      "read",
+      "fcfab511a1ec4c967b3c3d5e78bf2e02d1c50998adb4ba8dbe050871bc571355"
+    ],
+    "execute_procurement_operation": [
+      "write",
+      "27303959afe89ff076305135821fd8dcf72d95721e94f0ebf9810772d1c37f9a"
+    ],
+    "execute_role_profile_action": [
+      "write",
+      "11860109c944dd72fd168e7903f2c53147b82dc25aea46ca27ca11e547ab53aa"
+    ],
+    "execute_system_reset": [
+      "write",
+      "ebe2b15f37850a4b5ccdebdb1fc377b228367c9c3bb056113d62fcc6bdec7a4a"
+    ],
+    "expense_register_apply": [
+      "write",
+      "c74271cf9bd368da3777c0b70fbaca327587c1d9b2a86d995c723fa7993e472e"
+    ],
+    "export_material_accounting_codes": [
+      "read",
+      "cafab849a37a6edea647e6f53f8c1601c40de17865b8d043431c6db0b73feb72"
+    ],
+    "export_payroll_payment_list": [
+      "read",
+      "017908447a314e00a0920681867a9c094812ace63a361828bb28215f85a61b9c"
+    ],
+    "finalize_material_consumption": [
+      "write",
+      "7c0774075aa844af0cf96c8360b3325c4833627f9c235fba433d1f3d70a031ac"
+    ],
+    "finance_report_catalog": [
+      "read",
+      "515aac2ea8e03f5b643b50df4892bfb825f6d86d15b49638f0f835e27c29b6b9"
+    ],
+    "finish_replenishment": [
+      "write",
+      "40cbeebcf4b349909d3c5305a694c4d85a327aa81eee5f6b5b06af5c7516d91d"
+    ],
+    "followup_sourcing_plan": [
+      "write",
+      "18eafd4b9ac5030e5491eeb090dec775bde5591fe68cc1736a7ad2922499e96b"
+    ],
+    "foreign_purchase_apply": [
+      "write",
+      "5f919ea4b2bfaa4f1de80d8ce0700bf051b1e08ff3bc7b47ae0e49caa3a59ceb"
+    ],
+    "generate_activation_code": [
+      "write",
+      "60231a33e6f16f8ed6aed05fa4f7e9b6a0c18778ddc19c10824c87fef931154c"
+    ],
+    "generate_serials": [
+      "write",
+      "f02d9bde61b0455c1820a6a5d8ea85f0aef146e7da97097166dff7d7119f1c03"
+    ],
+    "get_accounting": [
+      "read",
+      "6bd8a10bfb9ab59bbedb4ba05281346fc1e6a8b4e26d362eabf013c0f8f42815"
+    ],
+    "get_accounting_product_codes": [
+      "read",
+      "cbf19e933800d4fa572f6a00c5fb4a5d1c7f548dd5685467e29ecb5f442db67d"
+    ],
+    "get_activation_code_history": [
+      "read",
+      "d81915a35d65d44718bd767d47c1217871e22ee773abc9a089c7c3c0ae05c864"
+    ],
+    "get_after_sales": [
+      "read",
+      "a3c830b3e758f4475d052a66168962b4e8641f49bee396978dfc17c2143ed45c"
+    ],
+    "get_after_sales_contract": [
+      "read",
+      "54ef4031f3703d1a9a74410af3d7b615297e9731e29dd8bbe38e78846b339bdc"
+    ],
+    "get_after_sales_report": [
+      "read",
+      "b9a607bc91c19b91193886b889a735934dc0063e597f5aa8c40f3af241299c75"
+    ],
+    "get_asset_confirmation_links": [
+      "read",
+      "423849fe72cb26c2adc578e6ab8d0e6df2bea2c7337f545dce25a2218148651d"
+    ],
+    "get_asset_custodian_work": [
+      "read",
+      "157259226d2e0e235e5266a185f1f0881ff204b3e8ba2fa015e69275c1abec95"
+    ],
+    "get_asset_declarations": [
+      "read",
+      "65651ce243e52233da4d345aa3b3454e93efa37ed938c512199e538c8d4c623a"
+    ],
+    "get_asset_photos": [
+      "read",
+      "ce2d4f1330d72fec61a320d995e5136cb20316edc19ccc7ce27809a049956808"
+    ],
+    "get_asset_registration": [
+      "read",
+      "7121a01aff85d36ad71fe1f9f127c97aa6cb63b18754204fd533d413195ba638"
+    ],
+    "get_asset_workflow": [
+      "read",
+      "bbbec3eb6e8171e1357a6c2310509904c03a953c61fdd993480702aa4bb8f74a"
+    ],
+    "get_assets_guide": [
+      "read",
+      "7978ec0cebe0824efd8daa5dca8ee813354bd7c83ac77ed22b9204d2a1112880"
+    ],
+    "get_assistant_chat": [
+      "read",
+      "8759f434c5b4d271fcc45e765ff607a6dcb2193629c8f21b9df013d052f07ff4"
+    ],
+    "get_attendance_sounds": [
+      "read",
+      "bb0b7ee41e23f58b3eca66e1663d3a41fbdcc4d1b6d412f79debf0f3620baf8a"
+    ],
+    "get_bale_connection": [
+      "read",
+      "d4567812dbb0e6717774c755f8543542115c820d6048a4e5a47bc72ece457c38"
+    ],
+    "get_batch_label_summary": [
+      "read",
+      "4cd9e813357f446a86217201cc0720f7b7c67026f91d0bda8f94b10e233c0991"
+    ],
+    "get_batch_reference_photo": [
+      "read",
+      "26fbec206633d8c6a2869b898c6b659a744a728a01208932bec3a9439175e011"
+    ],
+    "get_bom_effectivity": [
+      "read",
+      "1cd76d786be0a1a0b4f2f47374e0c388e215fe5ec41ca3ecccb8a362380dede7"
+    ],
+    "get_build_intakes": [
+      "read",
+      "d1160b5e1a313f834c3265b4efe672545c000981df75f991c500d81f1e473e8d"
+    ],
+    "get_build_projects": [
+      "read",
+      "49c0d303c6d097229d89c90715339e9686822bf7a4d643d03c6015d7f82af923"
+    ],
+    "get_build_projects_guide": [
+      "read",
+      "a06d7d519d32ed4644cc755bfebebc5c98e715e9100a5f6d9a8b2bc37f4806d5"
+    ],
+    "get_calendar_context": [
+      "read",
+      "0f80959a04d7a1159a92f160fc944b99da1c691dc355bb4718edef0b5c4f9ae9"
+    ],
+    "get_company_assets": [
+      "read",
+      "5d0b903f6a838a4e253abb50f288c39a44319b745f4da357bb5b0d3ef9afc3e2"
+    ],
+    "get_company_fleet": [
+      "read",
+      "a0baa27b02286dae411d356ddcbdcf4f097ba52b7338bf4a219f75525f95f196"
+    ],
+    "get_costing": [
+      "read",
+      "9b2c3ee40e4dd7baa479ba8383e88345a367f5bd4ce49d0375a912a94737a855"
+    ],
+    "get_costing_guide": [
+      "read",
+      "2e54f79b74e2782e7281f332b152aa3b2358638325a343be3322dc29346daaec"
+    ],
+    "get_custom_order_price": [
+      "read",
+      "aee70d65d7a5f7e4d2d2d3b6f45f1919c6c73da33aadc363af1ea8bb033191a7"
+    ],
+    "get_custom_production": [
+      "read",
+      "435683848a7abf87da0394198d4a8b43bf57baf543a731225952fdd14135ba03"
+    ],
+    "get_daily_system_work_report": [
+      "read",
+      "d4dde060d5fe7b47349302fdd917d6ce8de74db43a6844df08397a75eee2942f"
+    ],
+    "get_daily_usd_rates": [
+      "read",
+      "adc4586ee618fc58462617726384b921ef9e739b6555cf18aea8c92d62ddb533"
+    ],
+    "get_development_attention": [
+      "read",
+      "cd2ab04d4eaf4110ac12cedbc51289bb7871837e41fae76e0a9768ae4e611361"
+    ],
+    "get_development_guide": [
+      "read",
+      "2912074e60bac5d5cea4eee31e0b4c3fc2f040af45b767bff38c7bbbbb379fc2"
+    ],
+    "get_development_requests": [
+      "read",
+      "d287db4942778673072943464d15ea2f00ff043e379cb8fe2ffc33c0aea07edc"
+    ],
+    "get_device_bom": [
+      "read",
+      "2cad256ad640fd221154310d5f2d2e775a10633291d7d70dcd68089745aed6d2"
+    ],
+    "get_device_passport": [
+      "read",
+      "da2efa0af030504a5493e11f9e48b5e3ca176660f547df1006e9013aeb37e0a9"
+    ],
+    "get_domestic_sourcing_inbox": [
+      "read",
+      "b087b88bdeae8c5afda1d42dade623d25d80de05b99b832d7a495eb4a3735b61"
+    ],
+    "get_driver_receipt_label": [
+      "read",
+      "9347df2116b10d5d8da89d5c9445af52be334e888a14fb4ab3ce20efeb558cb4"
+    ],
+    "get_driver_receipts": [
+      "read",
+      "e80b8c7a89f462fb4a282160a3a122729fdffcc0f698eab027f31e864a00d61e"
+    ],
+    "get_driver_workspace": [
+      "read",
+      "5d700de370bdd003ec4d54ab6c8e81f2413ca34543c07a0ac2bc4a07d0282b41"
+    ],
+    "get_employee_purchase_requests": [
+      "read",
+      "918eb401e72f9a018f1e9d517e2e05cf594136d6599fa78b7a65768415041646"
+    ],
+    "get_engineering_work_inbox": [
+      "read",
+      "c561af45b366129e24c03b8b6c98682ddc917f836bbb2630bcb3ae187defc04d"
+    ],
+    "get_exhibition_events": [
+      "read",
+      "80ebc1e7aeedddf22952869268a9da02c3726066e2b6d2409f8546d973dde752"
+    ],
+    "get_expense_register": [
+      "read",
+      "9ce19a12772e677e922145d69ce405dba122395a5c10d0cd435c930b484606f9"
+    ],
+    "get_finance_period": [
+      "read",
+      "c05fa85c2f04736e949f8471960ec2840ba25ca46a848b42cbdb5a5acde9e58f"
+    ],
+    "get_financial_purchase_inbox": [
+      "read",
+      "0292c51ec1be91d896f0d6e5d13d2a01266d36dd235fd73587ebaec2ebef4e83"
+    ],
+    "get_finished_shipping_package": [
+      "read",
+      "32527bb28466a5fafe5a27e3ca1e8dda8630b0c835eee1dd2d63e544d4aebda2"
+    ],
+    "get_finnotech_registration": [
+      "read",
+      "bb5413dc30438ca7965aa50f88e05d74e1368843af047a9e07b93fa711c4c2da"
+    ],
+    "get_finnotech_status": [
+      "read",
+      "4ecc4285a275a689ab9de463b3741edb17e69a7b36f8baf52a154862fe0a09ca"
+    ],
+    "get_foreign_purchase_guide": [
+      "read",
+      "96a58585227b22b0ae3c48b6901b74aeaed7d67e53a76d37a921436d88c351cb"
+    ],
+    "get_foreign_purchases": [
+      "read",
+      "9c842211eda89133b72114c460f8a67504105abcf012367dc86bb1e16528ccab"
+    ],
+    "get_form_control_registry": [
+      "read",
+      "71ba62ae58f15bb792c0118b77c7b50d718f0aa3ceed3d712917abe18a6522cd"
+    ],
+    "get_formal_purchase_invoices": [
+      "read",
+      "f45c0d478c5fa8b728cb57508d5a334fef8e5277d1f777b23f079af9f9641237"
+    ],
+    "get_fulfillment": [
+      "read",
+      "b99c5c1f1841c43c09842dffbefd24f8ce87b197bf57c702eb06aba741a719ef"
+    ],
+    "get_guarantee_guide": [
+      "read",
+      "bd337e78651910e8199812129329b718d26e4370e645b0a93561418c8fe0fd7a"
+    ],
+    "get_guarantees": [
+      "read",
+      "e4a316c80177bde65dd3e589691a2bc5ca7aa647e7971612ae75fca4bfc68f38"
+    ],
+    "get_home_service_agencies": [
+      "read",
+      "d9f0a53a8e68fd6c7db5ccc4076782cd7109f36231f995005cccc247465d07b9"
+    ],
+    "get_hospital_expenses": [
+      "read",
+      "4be33ef0ce366316f6e29e77226d9938fbd1ace9a00089e6ae7f372d67131236"
+    ],
+    "get_hospital_import_review": [
+      "read",
+      "52cd34f3c518892e41d6b9876c32d71de0a7a073d34dbbe0d3aefb80737b9767"
+    ],
+    "get_inbox_contact_avatar": [
+      "read",
+      "42f49dcde5aea85872993d3bb0bf24b5956e0f88ca608774eb0e6152ef3a8880"
+    ],
+    "get_inbox_contract": [
+      "read",
+      "844c65c21298540eec2fc6a44bfca68cbc1addc273233009bf4086b90bbc8cae"
+    ],
+    "get_inbox_directory": [
+      "read",
+      "0317b480e099e575c63d48c726fb5c81c5bac26c6bc283acaada4e1850478315"
+    ],
+    "get_incoming_qc_for_label": [
+      "read",
+      "8fa961babf3cc130f0e4d6dfa866d46c284cd894df237f545b0f5bd903b2381c"
+    ],
+    "get_inventory_counts": [
+      "read",
+      "0f52eeae0d7ec8ec3c289dd68f7ffe488c42ed988b78a0572b0309bc08b2a8ae"
+    ],
+    "get_legacy_activations": [
+      "read",
+      "da06e3e006b752944b0cb30a75683b917db42e27bba0f4e5ff6f80d4b5fae66f"
+    ],
+    "get_llm_usage": [
+      "read",
+      "2fc38bc9ae92fd73c2db1107b302fb2e0154dfaa8030a83cde35af51d6bd9984"
+    ],
+    "get_material_flow": [
+      "read",
+      "d073a289a9791cd626d2ac6074e884c24dbcd394e29ca82bf08326fcceb05255"
+    ],
+    "get_material_photo": [
+      "read",
+      "5cc28a1ecd48be505b7e02ec0aa3933fa8aabfd01caab4d9936ed3ba5c15de05"
+    ],
+    "get_material_visual_candidates": [
+      "read",
+      "e3a268a40ba7075fb57854cebcbc175d1376f96b3d7f922f153df10991d9798f"
+    ],
+    "get_member_contact": [
+      "read",
+      "b0747e8804cb88fc7a5aa61db2610be8f04abfffe484255c5961d2273833eff4"
+    ],
+    "get_message_inbox": [
+      "read",
+      "23d85984c61418b200b50ef60cd884d43b9d4845333fc71ed12cd3bebc871063"
+    ],
+    "get_mobile_install_guide": [
+      "read",
+      "43eac42498673d180d4910dfa1db17dd5b892ce09280974e54f8f5e03f040ca2"
+    ],
+    "get_my_attendance_month": [
+      "read",
+      "004ff23a96e01dc5ab434e590e5f8f3dc7db67a0a277585030bb8ed3e42e4b78"
+    ],
+    "get_my_profile": [
+      "read",
+      "7c6caab5b58574d26bfd0f4f22e85b18a491f51b3e3dccb3804bc50683453219"
+    ],
+    "get_office_repair_warehouse_request": [
+      "read",
+      "dbea0a00d29217977677607d2e1a3dab8cde27737270013bb8a99e31075633bb"
+    ],
+    "get_office_sales": [
+      "read",
+      "894015ab303bed5494563f225176a332ef43e4bf810194f074602cd042b58d52"
+    ],
+    "get_office_service_devices": [
+      "read",
+      "c86c1e5261b571451ed0c26d5916b5460ea6dff6c309a4d0f2efe929b741c7d2"
+    ],
+    "get_open_warehouse_orders": [
+      "read",
+      "46a414d6e47a3b1a97c4445484b71dacd168e4f5571ea8b5aa1394b5dfc0767a"
+    ],
+    "get_opening_inventory": [
+      "read",
+      "7ca11fcc591396f6714374b0d79c9e1a549a4c6d9a3955d7e27ccfe25b136059"
+    ],
+    "get_part_repair_guide": [
+      "read",
+      "2602e3ebd4efd4298ad77cd7d621db483a2def2ecd8780422a285a417525db82"
+    ],
+    "get_part_repairs": [
+      "read",
+      "afe3c149fa8ba478ea61e4460e100db1c599282783535277b1a941803feea1a5"
+    ],
+    "get_passkey_guide": [
+      "read",
+      "fc2c55530c84e12e2da76f601bb4983003231b642ce719ac6864d9bbbbd8fb83"
+    ],
+    "get_payroll_workspace": [
+      "read",
+      "ca2cba23fe89d29e7852c714f51bf5c69db5598e40650e5093fc5ef5b888c88c"
+    ],
+    "get_person_asset_custody": [
+      "read",
+      "fe0bf2aff9e2840defa5af1473389cb352f319f733f817372111d6e937adae71"
+    ],
+    "get_personal_reminders": [
+      "read",
+      "a9d47d13546dfe33936e956fc9dd627e997e24446dd9fcee48922fafb890904d"
+    ],
+    "get_personnel": [
+      "read",
+      "cff545eaaae32c8b06db41a583f900e33a76c1fe7612edfb70c26a10cd1eaefb"
+    ],
+    "get_personnel_guide": [
+      "read",
+      "d10458e8853ea3aaaffb5245af30197a209ba08f5d05e9fd2e383bf6b8f1cde8"
+    ],
+    "get_personnel_onboarding": [
+      "read",
+      "93974a4d34b04652e0884d2756dfe4d5d76e2b6cf7135669cd7d058d6cb9fb06"
+    ],
+    "get_phone_activation": [
+      "read",
+      "f9864ced71254407d376f0c84aabcc584dabfb5be13b47cb4623cf00d66aa42a"
+    ],
+    "get_position_programs": [
+      "read",
+      "8ede48fa0d1aa86cbd499f712f34beff89b54a406637c36afeea99e2df98a9a7"
+    ],
+    "get_premises": [
+      "read",
+      "129d1c872041c93b9daab2d5e9491d597a56292c47b5d36811a06d8d34671104"
+    ],
+    "get_pricing_workspace": [
+      "read",
+      "138671791e137c875755d27fa68ed5c316869bb487d214de7a78fd3bb3aabf73"
+    ],
+    "get_process_history": [
+      "read",
+      "17db8b90f1c98508523d7ded26b598c50a5fdc92bc4994c5bc644de1ca60dfc7"
+    ],
+    "get_product_families": [
+      "read",
+      "6a203e08e58d9ad173cd77f6d86826c1609a940595fa70f431b91d428314aed8"
+    ],
+    "get_product_photo": [
+      "read",
+      "4ae47f0e50b3f814f287d8b4421e29be77ce141350327439bf7aeefd89445b9e"
+    ],
+    "get_product_troubleshooting": [
+      "read",
+      "ef1265e78b7dd3c263209bf632050136e8f54191fcacf843e8ad6856b1e7a256"
+    ],
+    "get_production_inbox": [
+      "read",
+      "06b3ceeed94b5be9799ef4e04cd0bc34bb479ca3cabff9315dcbc154b4d68c4a"
+    ],
+    "get_production_inventory": [
+      "read",
+      "4bff6f2f3ddf1975210976e9f61a2a510f483e775cc91f8a70b73c4bb470c62e"
+    ],
+    "get_project_daily_work": [
+      "read",
+      "e2d1179b4f71bc4e691df612f4986702ad70ea2ff3b071b0b55d80933c138dd6"
+    ],
+    "get_project_execution": [
+      "read",
+      "9eae72d8be0339c6506bb4cada98134689499f48dc2a891bb797615512772ee1"
+    ],
+    "get_purchase_payables": [
+      "read",
+      "3808528868ab61f1a0f1ea31050d838f5f738449042da8c212dcc00351e1ae52"
+    ],
+    "get_purchase_payables_guide": [
+      "read",
+      "5bc2f334ffffbeba2f708ceef55b79f002577d30498a6bb633ccc3536303883e"
+    ],
+    "get_purchase_returns": [
+      "read",
+      "942ea2d5fac28088f2d9df99cb9ef34e6184a7da0a5c6001ca03b443b470c1d0"
+    ],
+    "get_purchase_services": [
+      "read",
+      "5c3f5c0fe220ab8c39137b63ff5f01356a4a291efe12b68fdc06937b6ef5b5ef"
+    ],
+    "get_purchase_settlement_guide": [
+      "read",
+      "69d45fa2d3e09b051217529d6e31061508021cc2eefaadd4aa562156e09897cd"
+    ],
+    "get_purchase_settlements": [
+      "read",
+      "29a703ade96030424b82e023a045de201785e31284da712eef417be0ea0d81db"
+    ],
+    "get_purchase_shipments": [
+      "read",
+      "a6976728875b1e80f69381adaecd22a1f14c4c08afc552567a7de335ce9586d2"
+    ],
+    "get_qms_file_status": [
+      "read",
+      "a16ac75906312824ff4b58ae7d69160de92b6f8e24c76981d840a74b2f7b0939"
+    ],
+    "get_qms_guide": [
+      "read",
+      "1ef673b94f3e27cac908ec9a71b3e30742fc61897fcac0f1379a6192340189d2"
+    ],
+    "get_qms_workspace": [
+      "read",
+      "2faeddcdc74a377437cfd7e56110a68566c015db91ebd9089294601fc8676090"
+    ],
+    "get_quote_file_metadata": [
+      "read",
+      "50997dc4633666836934ee734a5fbce88ce20a1f97d8d9310fdeae3bd0fb27bf"
+    ],
+    "get_receipt_observations": [
+      "read",
+      "26cfae18e44562a5baaa7dacd37172ba33583a262810ea2670d4036660f96365"
+    ],
+    "get_record_schema": [
+      "read",
+      "32e3e92f578ace346b82f9e47351fa50ae13efe9b6cbeb0d625a6450dbd28085"
+    ],
+    "get_registered_form": [
+      "read",
+      "94b76c447ea98a98c397c15ce53ec8d6dbca14478e1043204536be86d8e844ff"
+    ],
+    "get_reminder_links": [
+      "read",
+      "e02b4d7859587180c88fb51f7b7d32bddf88aac3b45f6321b88da8cc7d6a3b38"
+    ],
+    "get_reminder_recipients": [
+      "read",
+      "ef70de3ef59813b0dc64e8c9d9bbb993c537b28f974a4157726965e260b18b12"
+    ],
+    "get_replenishment_status": [
+      "read",
+      "c3543d342b93c5bc9f96d420a085b528c3b905e702ae210076bb630ac53334c7"
+    ],
+    "get_representative_identity": [
+      "read",
+      "7e5a9caafe4f9c8c3e234cefec02d474f280a9b6a3b389182d5348cbb57cbf43"
+    ],
+    "get_representative_identity_file": [
+      "read",
+      "bb5cb1ccfb72aef1253d244cbe1aaccb38665579dd4bd5252cc337eb6b472302"
+    ],
+    "get_representative_locations": [
+      "read",
+      "4eb20d5fdfe7f5dd7ee02fafb38a13405ee0dd27f60cd3715979784784509989"
+    ],
+    "get_role_assignment": [
+      "read",
+      "1584f10fcd11ae32e8013b0f099f1033bedad5f60fbd90b3c4d06f886067c5c1"
+    ],
+    "get_role_profiles": [
+      "read",
+      "6c2cd0bbbddb42b8ec1985b69aa3bc3a01e34e17dca3b292073186434435fbf8"
+    ],
+    "get_routine_production": [
+      "read",
+      "0c3c9d784ae4541ac3d9c2fcc4abce87c420279dda59bb225361a4539a657c49"
+    ],
+    "get_routine_production_guide": [
+      "read",
+      "0825ff3bb8b53bf6acd9c607274e0b946f6d8d14e498f2a980c2fcb341544984"
+    ],
+    "get_sales": [
+      "read",
+      "02fbbbcaa8945fa576e99fe02eb3d8252a7e4087600cb41d7ae020a4c492fe0d"
+    ],
+    "get_sales_bank": [
+      "read",
+      "bce2e5e2587a6b8d2ac60a65e1e74ddac6ac2b54a7731252a85ed1a069d0552f"
+    ],
+    "get_sales_buyer_assignments": [
+      "read",
+      "725a73ba5809d8b61f3003ab004202786446794b383f934e4bb62bd0d7d0906b"
+    ],
+    "get_sales_calls": [
+      "read",
+      "9c6fa11d95d3e2488b9fb525c4b21b5bea3bd56ae903c0157c5d91e19487706c"
+    ],
+    "get_sales_exhibition_visits": [
+      "read",
+      "e02fedc6e2c1641ff0a166806ba3e15f945a54a97188028a42804d7ed3b056ae"
+    ],
+    "get_sales_file_link": [
+      "read",
+      "45c7b6b801dd08970ef690694ec664660fce43aeaa5859c10566eb6b305c7912"
+    ],
+    "get_sales_guide": [
+      "read",
+      "35a36001911610150b84c3850ac0bac8edbf830bdcbf9736df3cdc5a2e917e4a"
+    ],
+    "get_sales_lead_guide": [
+      "read",
+      "cd6835fbc8e6933a9652baabd937879f9bbd08d0b12c042933e986f6f79e39a2"
+    ],
+    "get_sales_leads": [
+      "read",
+      "c889795903e7d86b3115b19ad2eb2cb05815bd49af868bc845c83a56747dedb1"
+    ],
+    "get_sales_monitor": [
+      "read",
+      "b31d192bb0b5c7a2a380ff297560a309797ca023e862a9ca6c98f5944e258cd5"
+    ],
+    "get_sales_monitor_guide": [
+      "read",
+      "4416d19ac77b80d91a2bc2539d83d9f206e90630a91e18cf8e910b27bd562d08"
+    ],
+    "get_sales_network": [
+      "read",
+      "244a72ca5a4d88e71acb2aa8235da53a365ab1e835eda0098e1df1e9b36537d3"
+    ],
+    "get_sales_network_guide": [
+      "read",
+      "4bc2cd64e7f95f6f3d4baa16ba997c9ae8492251999e2a3d395034ce0abf41ea"
+    ],
+    "get_sales_resources": [
+      "read",
+      "c22ea80df5eba74a0e0c41c16306fe6611a2e43cc542717be0618be241c42941"
+    ],
+    "get_sales_returns": [
+      "read",
+      "33d565408846aee05975444852812138eb316b775bcf7060c0f4518f152fb79b"
+    ],
+    "get_sales_review_queue": [
+      "read",
+      "50636532c286d5d30bae2668a4db8a4ef4db83b4a68b9c4c78cf5a8c22e35528"
+    ],
+    "get_sales_rewards": [
+      "read",
+      "15508caf5825c4762750253023d88a5bb443bb98ccc5a49a8da4137a41840fb1"
+    ],
+    "get_sales_template_workspace": [
+      "read",
+      "c9533345f2cd15a075b592dec5c69db9643ce18521a85de11cfc8c5501c016d2"
+    ],
+    "get_sales_word_document": [
+      "write",
+      "5c9fa2f86c99bda45cd04f32cf2bac91874d754c87e44c0dec59874d8052fcad"
+    ],
+    "get_sales_word_templates": [
+      "read",
+      "0ecaa6727bcf8cfd431e66adfb7b745e5c614be0ad3d90004d5092d9bb04381a"
+    ],
+    "get_semi_finished_boms": [
+      "read",
+      "c06799011f4680901d7761126884cd05306fbb586efad5abac7b897dca055c9e"
+    ],
+    "get_semi_master": [
+      "read",
+      "9ce807b915ea70bef61eaf867f0688e6227a1c24f78b392a9f3843cd99450f13"
+    ],
+    "get_service_commercial_guide": [
+      "read",
+      "45e5d6c04c29e6565f9fd28627b0293a58202547fddbbd8a3a89949da299e3de"
+    ],
+    "get_service_commercial_workspace": [
+      "read",
+      "1177e0f04d1d419850e0102e75503b2dc2eace35c61dac6a87d0168685515c21"
+    ],
+    "get_service_contract_guide": [
+      "read",
+      "afd545a682debb549ac978d1bce65baabbe7d39fac6053a154027f3e6d7729b2"
+    ],
+    "get_service_contracts": [
+      "read",
+      "88c7e5b520e114c9adff4d8244882d1f5832f1d63f4b7499476c3aa993c35f3c"
+    ],
+    "get_service_parts_guide": [
+      "read",
+      "e89396c86acf902a24a63afbaf1f85fb4682f5123ac69f5c0ff8c80e586199c9"
+    ],
+    "get_service_parts_workspace": [
+      "read",
+      "dcab33a8d76d2b1a55abe882eb7e7ade45f919db19ff3238dabf068a67e19ca4"
+    ],
+    "get_service_payment_schedule": [
+      "read",
+      "31a84e6b340ccf6776ddcd58993377af3042d2b973ba53faf81cc6f9fd92498a"
+    ],
+    "get_service_payments": [
+      "read",
+      "d66877839f9a81b394d2ff5b11c29e441d0bac1ca767001ef5aa701fdbe485a0"
+    ],
+    "get_service_return_carton_label": [
+      "read",
+      "c48c884976928d498710b96cc93a30800a0327ec7189fb663d9f8b614f794936"
+    ],
+    "get_service_return_parcels": [
+      "read",
+      "e21a08721e1b1f54e297827ea4f12d46ce02b0baf5281a5ac9a87b59ee6ba575"
+    ],
+    "get_service_warranty": [
+      "read",
+      "d9e6c9f7c5501ed547fc1e9e7f580627de79ce224866e3896d7fcea5d107fccb"
+    ],
+    "get_session": [
+      "read",
+      "68ef5d323312118581940cd2e5561891f362c7aa4a32be0594175a6e218b65f2"
+    ],
+    "get_shipping_orders_report": [
+      "read",
+      "658c3b6768ff1d123e3fd8db920b2a77e57909f69e7bda8d7889e83fcebcc6ea"
+    ],
+    "get_sms_accounting": [
+      "read",
+      "2f943d46e770aa0520a8972e8d4fe0799e0b408a2682a23dfdcf9a6db48ec3a7"
+    ],
+    "get_sms_delivery_status": [
+      "read",
+      "82055214f96b7eff5e99f5c34b69a397be6343adaa16a311b3fb8b2d6b0fd7ba"
+    ],
+    "get_sourcing_order_print": [
+      "read",
+      "a0c4b8f9948f6a5a04a531950aad3712bf7a3ce24e2dd6b31915f68d56a20745"
+    ],
+    "get_sourcing_plan": [
+      "read",
+      "87a43fc593484f05550fa0bb8e6ba3d8d2635979cc1393041815ee7204a750f3"
+    ],
+    "get_staff_missions": [
+      "read",
+      "8b0df4d7a0895d8b730bee07bde237825581dde96359d4d03858f12192e9bd76"
+    ],
+    "get_subcontracts": [
+      "read",
+      "9d028f9bb9a5388b71e2b53648bca0c2293b13c879f5511a2dd65130baecb80b"
+    ],
+    "get_supplier_document_link": [
+      "read",
+      "d8c606e01527c78ee9dd1688cfe1447b0d58f7390dcd596da60545e8f248c38e"
+    ],
+    "get_supplier_guide": [
+      "read",
+      "0c3925c5227817089d79a9150be78954e19fb63e5bba7e72200b1e7fc5589253"
+    ],
+    "get_supplier_purchase_history": [
+      "read",
+      "6def636cc28672af3e4e2d5e57bbcbb20d8ea16b97d9de8aa0c77c3e77f5b739"
+    ],
+    "get_supplier_quality": [
+      "read",
+      "2c0a7fcc3a0a61e0effce1622c2c35e3c9cf12737501dc6c3fd72f7653a1221f"
+    ],
+    "get_supplier_quality_guide": [
+      "read",
+      "08f0daceef2b193ad6ea44c69c3b91f11df610e04d3bb2f05c572ed86f3b4b5e"
+    ],
+    "get_suppliers": [
+      "read",
+      "6a456d06a6a59eb1b4e8dbca5e4f1f3b78f0b050b192f9404a23aa70647b946f"
+    ],
+    "get_system_reset_backup_links": [
+      "read",
+      "a6dce857ddc821557db4d23cc2ccdc7f2a59274a31580fb0b3398eee3aa33f1d"
+    ],
+    "get_system_reset_status": [
+      "read",
+      "5bcf269960026034e570d621f61aadb8968a3b41f9e2ebfb61332300bacd4ebc"
+    ],
+    "get_task_inbox": [
+      "read",
+      "812b557a553f57bd8e5c6604ef362c5772e043a69199d9ee142b1b6dba734f3f"
+    ],
+    "get_transport": [
+      "read",
+      "458194e296dbc11765a04c49fae1b749652e9984c71583c8ee7b4d9cb03c333a"
+    ],
+    "get_transport_contract": [
+      "read",
+      "1d4e9dd1961b230866c75392e88adefd02a665380e3baddf69328530e43999e3"
+    ],
+    "get_treasury": [
+      "read",
+      "55788d6ac8a287565d3de5ca05ad298e01eb99a9b79073995de624dbc1ae1030"
+    ],
+    "get_treasury_guide": [
+      "read",
+      "7bffae60043ae5fe8be1e841458bda6b4153fe820dc517ea787a83c112496f62"
+    ],
+    "get_user_creation_guide": [
+      "read",
+      "e37d0ca22aec28d01e4ce153f0753f0d65f80dda8e2fc2e5bf78018448074b6d"
+    ],
+    "get_warehouse_floor": [
+      "read",
+      "ef07cbe474cf43a3e4ffb72c09198fc89faf5febbd799e45d53cf8e013cf25ff"
+    ],
+    "get_warehouse_item_history": [
+      "read",
+      "5de74e90a67c7654b5ef9cd78e5c80c414896e8dd4ff795c0fe836727e4f31f5"
+    ],
+    "get_warehouse_movements": [
+      "read",
+      "8613b8115a5c3f821a7e18d1c97a089d2be4a88a66bdb7e1908f25e9dc5d3ef7"
+    ],
+    "get_warehouse_receipt_report": [
+      "read",
+      "fcae67ca3d274e2da698c896c4855769388cb021e0f2fa7d98aea90c0bceafe6"
+    ],
+    "get_warehouse_settings": [
+      "read",
+      "dbd269ecf2d17f74fd9a4805eff3bbbb609f73dbaa4d1bacf40e7408b6a8dd38"
+    ],
+    "get_warehouse_stock": [
+      "read",
+      "3f5934172b6772e52d54a06f6ae9b94befeebf811ace17d919e82bc6a082e479"
+    ],
+    "get_warehouse_workspace": [
+      "read",
+      "dbc92d7cff1c29af5ffdf298f2f69ed1bb844017c36e16c8f59f9ce941071a1d"
+    ],
+    "get_worker_inventory": [
+      "read",
+      "1013246e0cf0e64625028211d0254500a4f598702c4089a2fa66f518ad158ec5"
+    ],
+    "get_workflow_guidance": [
+      "read",
+      "1a48b8a03438dcdd8b6ce6554035e77b47866f2b95fbd07d7ef585b9e9866461"
+    ],
+    "guarantee_apply": [
+      "write",
+      "b0db86903ca630672f3e646f980ec9af72a68aa6a0f016bed20051ab02dd796e"
+    ],
+    "hold_supplier_capa_purchase": [
+      "write",
+      "2189f00026eb0148d4638d99545b33dc3c3732989919d51bbd0f5acb4c48d983"
+    ],
+    "home_service_agency_apply": [
+      "write",
+      "7cd00b1303485338d990306e83b8b1fd3a1855275ae0bdcfd4347626c24873f4"
+    ],
+    "hospital_apply": [
+      "write",
+      "a6f3d723b75585ffcc7416ba198e9cb7545021c5533e17b2109d64b673543acc"
+    ],
+    "hospital_ask_device_assistant": [
+      "write",
+      "47cdf42a566d7deaa3b6f68fc58ffae4362238efa5bcb669a4b74ede5c743828"
+    ],
+    "hospital_create_center_account": [
+      "write",
+      "627f9af5a01a285a99b868a121781f8a7ce849924c854ea4fe661cca2ede2601"
+    ],
+    "hospital_download_file": [
+      "read",
+      "4fd7cd42f2a7f6fa4cf15420d6abc38944860402a0853847705ba94600bea813"
+    ],
+    "hospital_expense_apply": [
+      "write",
+      "5ba5aeaadf5c89520c2e64ad80a7135fcc4b90317f68e3d86b2a12500401842d"
+    ],
+    "hospital_get_workspace": [
+      "read",
+      "ea4273491637c936ef85562d9bca548e1c592f1b0dde67ca65c6ed0d0dd2da1b"
+    ],
+    "hospital_list_center_accounts": [
+      "read",
+      "8e2a1eb8b6de90267a33d8bcd5d404206f4180066593d380a2689c61ebfcff81"
+    ],
+    "hospital_upload_file": [
+      "write",
+      "2f55d5560f0fea53a95efd285ed471acce7a702e420d607fe126b8e13beafc15"
+    ],
+    "import_distribution": [
+      "write",
+      "74ce8a24b4e21bd461841d611d1f87dec77b5596bda3bccda08e3acfb2555b52"
+    ],
+    "import_foreign_broker_statement": [
+      "write",
+      "7740c61a69981db9f2a8c3e66cfcc839932e1fd1f624c5811e800b68ff757171"
+    ],
+    "import_hospital_gas_survey": [
+      "write",
+      "aff3f6fe2541f6e7b77ef782c460ec1aa782724b4ca062a8011a0c62bdd3831f"
+    ],
+    "import_legacy_activations": [
+      "write",
+      "17dbe0edfaec7caff40f4da40ff643b8d6a4adf273e14280b6b4b988297b1a75"
+    ],
+    "import_service_parts": [
+      "write",
+      "91a70cb4f64246d8c39b817df7fc4c48e8767b6bc48fcff81571ef44bcd28004"
+    ],
+    "inbox_apply": [
+      "write",
+      "cac91c99059e313e4e5f874bdd616ae42150bcba0bf988fed691eaf73ec169c1"
+    ],
+    "initialize_batch_stock": [
+      "write",
+      "5fa22efab64261eba1fc1c0e546b66fbf89496ffaa810462c767ec5ee05afb38"
+    ],
+    "initialize_hospital_import": [
+      "write",
+      "8e54b2e9c0eef9a96ecd9b6d169d4c8a493ab219c1b094ef77de4735bb5e32b4"
+    ],
+    "initialize_legacy_serials": [
+      "write",
+      "980ef992ed7aa17c5fb6d03fb7fda2d28c703ce68d28c318d24eaf2b2687ed68"
+    ],
+    "inspect_incoming_batch": [
+      "write",
+      "89503e65f6a08db42dcc14030ff2fbb47f778c57cd1af8cf9179d63078d18431"
+    ],
+    "inspect_material_warehouse_deletion": [
+      "read",
+      "89d88f2e16d84cb5e4aabc50fbcd998b99604e50c32da74efc8a83ca4f9f96de"
+    ],
+    "install_duty_starter": [
+      "write",
+      "846194ae8277ed01f35df8a5369a973f43ada042c70c26339b809357f850f4a4"
+    ],
+    "inventory_count_apply": [
+      "write",
+      "e3c80aaa9c9599989deb6dad9923f282a2885f07bd26f0750e00874342995407"
+    ],
+    "issue_office_repair_part": [
+      "write",
+      "996c23d753cce04a5c55cc1a25abb6d944dffe7185f6bd488941a7a7e86dc083"
+    ],
+    "issue_production_material": [
+      "write",
+      "aabc4a918d505f2f975ab8a4d716225d4f9b7b6d6f7413193606c9cfaf4b1706"
+    ],
+    "issue_sourcing_purchase": [
+      "write",
+      "15702d21c0a5461eeecac55d29d34e9eb097eeef973613ee27445d381ad46f15"
+    ],
+    "issue_transport_external_link": [
+      "write",
+      "94a59d7908e685ba7fc9c6cb79f46b4b9ec10eec2961b6918196966a71b3346a"
+    ],
+    "link_legacy_agency": [
+      "write",
+      "e5abd7fbb65157b9f0865300da1e455b027a39e666c6f5d58ed916cce33ae3ac"
+    ],
+    "link_material_supplier": [
+      "write",
+      "3203bb39daeb0125bd258363be53a750b80acc1cf14fb71e1a52bdc2fb720d7c"
+    ],
+    "link_user_personnel": [
+      "write",
+      "9bcfd2180b6813af7af7f2c5b9687ca929a469c1b236e9e6998d2dc7f90a23b5"
+    ],
+    "list_asset_purchase_documents": [
+      "read",
+      "4b0555ec41d5dfebb901e64e6d8e16bc9f6c124bafe02163e49c237ed729506a"
+    ],
+    "list_assistant_profiles": [
+      "read",
+      "348c1ca1544a3c149001d8571ad15155ec2ee0f4290c39181c67d5e6f1b49796"
+    ],
+    "list_attendance_station_staff": [
+      "read",
+      "27a8d739aebfc036d9826b4faa5ff4eb92ebf989622a7381b133a6241f38ef00"
+    ],
+    "list_attendance_stations": [
+      "read",
+      "0e0b0c147291b939856668e7132ddb7aa56d46440ff486e448374631e8104ec4"
+    ],
+    "list_batch_files": [
+      "read",
+      "bb35f64268dedfa6c7cdc570c78a5c96da9873ac3a6e3422911fba1c2eb88a5d"
+    ],
+    "list_finance_files": [
+      "read",
+      "2d917b3b7ba8a59fd0c29d261b2364c9174eb8ededb528540a2698b2ab8ab850"
+    ],
+    "list_firmware": [
+      "read",
+      "9ca8743306da174dfaa496b7beaa2a0609f7e207999181d7f4e0ba2bb5f2f3b8"
+    ],
+    "list_hospital_gas_surveys": [
+      "read",
+      "c4cd3f479836b3aa44635fc1b1dadaa9d34c53ae181389fd3054ec22e456f3b4"
+    ],
+    "list_inbox_files": [
+      "read",
+      "73a6e7aa474ec270ebcdb1238b363a6c1890fde6d1be3041ec90885db5e877c6"
+    ],
+    "list_label_templates": [
+      "read",
+      "7a5c80004fb19f19bfca4c4022ad6dcf2a7f9e1c8b7237a95b7de9911f17c7ef"
+    ],
+    "list_llm_configs": [
+      "read",
+      "b663a19bf0e3972f385d5ba51bf77b69dcd3a05004c46a5c165a8f567e952304"
+    ],
+    "list_material_files": [
+      "read",
+      "bab956dc87e893acf4acefa2da19842b7610c08305508bbc10fc0a31414e072b"
+    ],
+    "list_material_photos": [
+      "read",
+      "d1ebd192cfada2d1a17946f6800ed8e7d46e5a4e28067f8fc8ff281e00ace346"
+    ],
+    "list_product_photos": [
+      "read",
+      "667eb818e3034c3a737c7442be9920dab3d3539f31217befe62015a8a36f6f58"
+    ],
+    "list_quality_files": [
+      "read",
+      "de2dc35e241c84603c9a51bd651b5b11480c64935df6e21f08d338eb3741db0f"
+    ],
+    "list_quality_reports": [
+      "read",
+      "7c482fa73d7db98c003ca0e7bde7beb23dcfa7ba54ad87c2d62de8b0e95d7765"
+    ],
+    "list_quality_templates": [
+      "read",
+      "1319f128b4798a42a18e9009fb74ecf03adb223e8f3f5a6ace6064b02af13c3d"
+    ],
+    "list_records": [
+      "read",
+      "b17d9fe24bbd83381791fdebfbbb5c24764a280b071fb44d47232f8b66e463d7"
+    ],
+    "list_registered_forms": [
+      "read",
+      "863cbc40c02eaf5efd9bd8e7a70b2ab0f46954f72384f13ca0a67dca704e2852"
+    ],
+    "list_sales_agent_accounts": [
+      "read",
+      "387ce267cd3eedc7a12c4616854b87b970a8826783cc82a5d9e5aa5e6ee54d00"
+    ],
+    "list_serial_runs": [
+      "read",
+      "b86158c606dd0716342153bb59398266f5a2cd125e71a660786fbadd5967da8b"
+    ],
+    "list_service_agent_accounts": [
+      "read",
+      "afdccee01062a4abefba1fecccafa9a7f5d4e09bebfcbbe8508e0f56da25a040"
+    ],
+    "list_sms_attempt_reports": [
+      "read",
+      "7eaa15e2f8390bf086a0fc4b543320795dca6611b983c8af0b407ac33189d919"
+    ],
+    "list_task_files": [
+      "read",
+      "a59540d53ee9227aad9aca88b060f0c56037c5f17f00d9d2f7dbe40f10e274a5"
+    ],
+    "list_transport_files": [
+      "read",
+      "bc6db2e3e34b83d0087c46954fa5b2c74112a72bb8c48940beaec335123b408e"
+    ],
+    "list_users": [
+      "read",
+      "d61ca0d5c02755d96bfe8f18074e6b3e8fd59c842a8e2f4b4998b0948b3a3df1"
+    ],
+    "list_warehouse_receipts": [
+      "read",
+      "a402bd33640ac2e81a4652ba3c8466d4f58d7b1175670d253daacfca75c477d9"
+    ],
+    "manage_paired_workspace": [
+      "write",
+      "d014f864a2146c81e0a8443effac7311335f0cf7205e172fbb16040e1cad110f"
+    ],
+    "manage_qms_file": [
+      "write",
+      "0f2bfe46e79ac1c720961807c3839470ef387b6815caa462c8eb2d7646cbec7c"
+    ],
+    "mark_sourcing_ready": [
+      "write",
+      "81784c7eb8de7d5fdd06886118f6a11cda3ca17c74df3bfc07b92caa1c3cec7d"
+    ],
+    "move_batch_stock": [
+      "write",
+      "74a5204ef8e088dbeb1214efbd260ac8afc534caddeb166aa26ba44965fb87cc"
+    ],
+    "office_sales_apply": [
+      "write",
+      "222a5991546ebb7580a9ac270cf6a9934df64f5d23086602961433843d90f2ea"
+    ],
+    "offset_supplier_credit": [
+      "write",
+      "a01ac48e7dbcc293f00b8ce391c76ee154e3ec381962ac31e60c7fa33018136c"
+    ],
+    "pack_finished_sale": [
+      "write",
+      "27fb63c25045ef2fe30d72fbbae4791c2950c64eb4a2c4189284c348a6ce6be7"
+    ],
+    "parse_material_catalog_spreadsheet": [
+      "read",
+      "84794212bb90406a90806493ad6863770c7b97948693e472905e3729f0510f10"
+    ],
+    "parse_material_spreadsheet": [
+      "read",
+      "16031bb6e04bef7287eda9c198dcec0eaef4dca2858f689ef87c765c77acb82a"
+    ],
+    "part_repair_apply": [
+      "write",
+      "59d73e602d3bafc05fa5ecc6af79b1330f90ce2f373849b3ae15015aece5d868"
+    ],
+    "personal_reminder_apply": [
+      "write",
+      "44bcf0b744f435a81a7700ca09867e0951d7edb881f497211da11766953f74d7"
+    ],
+    "personnel_apply": [
+      "write",
+      "576fd51fd055a4c7e29bd6c5bf8c6df275090624debe32782c3f504b31602b49"
+    ],
+    "pickup_finished_package": [
+      "write",
+      "063074bab055394e44101fca8603bb8e2d4ce8d521c55594a52a72c957dc9e34"
+    ],
+    "place_premises_asset": [
+      "write",
+      "45107bd5b1fb61873740061805114c716290eadc20f0fb8fecf3ba385239f885"
+    ],
+    "prepare_device_materials": [
+      "write",
+      "fee116eb0624497a3370c38fcd2642a17ea2df9503a3b0ada42990d1e5046721"
+    ],
+    "prepare_revoke_hospital_gas_survey": [
+      "write",
+      "fd85dcc788244a835d50f8ddb94d1a56c3dc7b657386c7c9d909e55d517d15fc"
+    ],
+    "prepare_system_reset": [
+      "write",
+      "05bcc521cef88d0bd5eda3cb754f881bba9b1feb94285d3fea87b201416a2f23"
+    ],
+    "preview_bom_import": [
+      "read",
+      "7eff010050eb21676ef9ba30188d2b684034fc2762e4cf308d01bc2d0812dd6b"
+    ],
+    "preview_direct_purchase_stock": [
+      "read",
+      "345f1723c9eeb430cf0fd26fc8e352f3d885ac32117237b0b720a26917c182ab"
+    ],
+    "preview_distribution_import": [
+      "read",
+      "3712a72a2fbcaba9686609a35a878ade1077e98e61bcb23e542ba748718a85b5"
+    ],
+    "preview_hospital_periodic_quote": [
+      "read",
+      "e291ee6bb2143be7736b1d9699f09ba47310556737d07113c0276dbff72ec3eb"
+    ],
+    "preview_legacy_activations": [
+      "read",
+      "4e6060ab4a83f948675a0184b23ad35d38cbc02063313a717d560769b2756cf0"
+    ],
+    "preview_material_accounting_import": [
+      "read",
+      "3b36f1a4023aed36b89efc88461bf38eebce99dfbfb5c4256ad0fd4b35e34a86"
+    ],
+    "preview_material_import": [
+      "read",
+      "652d4cf423bd03e39849b5252ed69ef4413bfb1e4ef29c0192d6e85fb974e7c6"
+    ],
+    "preview_role_assignment": [
+      "read",
+      "b04218271d40dc7182ee1d229caee3d6743f2447c7c1f240052b9513f779f786"
+    ],
+    "preview_sales_bank_file": [
+      "read",
+      "c6fc994353ee2816e1046da30913cee1debee9ea071854b4329d44607da61f11"
+    ],
+    "preview_sales_order": [
+      "read",
+      "625433d0f9ecb4caf90f7fe72d66d7c2d63f3bfa8dd4e5b272438e55cb50ce3f"
+    ],
+    "preview_service_activations": [
+      "read",
+      "1d455235d70db6b5f3aae2b65e710937a991daab5cb99315ab7c51acc3f5f5b8"
+    ],
+    "preview_service_part_import": [
+      "read",
+      "b6001d28ea6762df5fe58a3d2b77ea3eb4efc1e8c3cc4023acecc1cf3cbeaa3d"
+    ],
+    "preview_supplier_material_links": [
+      "read",
+      "e0c41b66cc0d220bd0822d014c5bf233f2d0757d2c64c54335c7eb766f59dd93"
+    ],
+    "preview_supplier_workbook": [
+      "read",
+      "32b6d48213a1c041e88799f53ef933f0ddbc87a629cceee3e83e3ae45a5dc158"
+    ],
+    "preview_test_stock_removal": [
+      "read",
+      "4f153e98a90bc9b603e15d9dd6ffe671289b72529770810c66e986219071e16c"
+    ],
+    "print_asset_document": [
+      "read",
+      "1fcc74c7bf0df9bb6440e1696d3b8e9ecb39f7dc2aa944b353982f417f4a5e3c"
+    ],
+    "print_asset_registration": [
+      "read",
+      "d7840209df9d05d5b92223bc46c2e0a0e038391f7a5c86e6cf97828b2a3b198e"
+    ],
+    "print_batch_labels": [
+      "read",
+      "01fe42ee0596955566ce37b8c9ba1081c3925f2a35099fb67febd1f655d6b944"
+    ],
+    "print_personnel_document": [
+      "read",
+      "847cf1f3a7ca5dd115581be7d8d02dee5fe7e794267dc2e2867c3032d3aba891"
+    ],
+    "print_serials": [
+      "read",
+      "028d258975b9074e2f5b25f5df577704ea17929bdb2b2bdb11091c2bfb57a450"
+    ],
+    "print_service_document": [
+      "read",
+      "e0a8b8400897393622b2fa7668fc5ddd996f7b50d6606bf99a4a29781f4d09e7"
+    ],
+    "print_subcontract_receipt": [
+      "read",
+      "8bb22cd03793f7609d2e3ce46479e05d267e193f0b15660e5ea990d4f9f22408"
+    ],
+    "project_daily_work_apply": [
+      "write",
+      "6d9be89dd02bd4b510a02e69c73e921d56659c15075820c0f7f84af53d023a9c"
+    ],
+    "project_execution_apply": [
+      "write",
+      "f007c963a1c0e504d1a057bc941425b9296b98504240166f6456729a459ad08b"
+    ],
+    "propose_order_terms": [
+      "write",
+      "a86423593d314974abe47d669a2d78fe9bf81b2dadb8ae74e155261db90e2a89"
+    ],
+    "purchase_payables_apply": [
+      "write",
+      "b8046a89cd5ff43619e8fe7e230e9a39ba5d9da78e53351f553da6f48adb61e1"
+    ],
+    "purchase_service_apply": [
+      "write",
+      "5b5087f0bc64b38ff49854e884ad23b01ebafe3e084f70ad1b3de2bfbb029c4a"
+    ],
+    "purchase_settlement_apply": [
+      "write",
+      "f3b1ca81161bd89fff0b3198ac75f31cdcc7857bc7883f92d567c72b6069ee41"
+    ],
+    "purchase_shipment_apply": [
+      "write",
+      "cc33505630ebeb6ce8bb08d64e1d5465b41a422a964358ef2a262fd81791c5ec"
+    ],
+    "read_task_notice": [
+      "write",
+      "4649c8dc02ff3f267c7aa8717b88d431bd9968af47ab90e0c98232d1fd4c9208"
+    ],
+    "receive_counted_material": [
+      "write",
+      "4f114c8c2906f4bb23f3763347a351f8086f0fec834326e068621fab762b4512"
+    ],
+    "receive_finished_handoff": [
+      "write",
+      "98025bff3dc23146faa3448285c3716833723e4704f1657ebc31b270c30d8c5d"
+    ],
+    "receive_material_batch": [
+      "write",
+      "f97b57ded7b2a0c2334ec8ab9d0c44ea57501dcb6dabbfc61d8cc9fc22439be9"
+    ],
+    "receive_sourcing_purchase": [
+      "write",
+      "e0adfaefb801c80e50a46743e6214b9a7ebbdb17b174726f03c3fddecef4bfc0"
+    ],
+    "record_approved_purchase_payment": [
+      "write",
+      "381047d67a7ec41481120c62787b05d21d67c8580e97e99de2672df69cd87b3a"
+    ],
+    "record_customer_handover": [
+      "write",
+      "6c6a852f5602a7418ef3010e4d40b75839407f049396dbf6b2da8941156fc92b"
+    ],
+    "record_domestic_procurement_progress": [
+      "write",
+      "a274a3c3a914dce4b85602389c5401daaaef935c253e0a611344d84868a7cc40"
+    ],
+    "record_quality_report": [
+      "write",
+      "793ce4fd68f313f12cc5dc41ff21b696bdc1ffa25d5aa20c70c3cb109cc4ec61"
+    ],
+    "record_sales_call": [
+      "write",
+      "b77d78091e9fbd0c19fa1101a1c57a835fa1a8eecc185298b9a75c1153b45b2c"
+    ],
+    "record_serial_print": [
+      "write",
+      "a390597ed1bdf724e0f71bcfbd06ced48da25a15370edbd70c63612e44eab1f6"
+    ],
+    "record_transport_checklist": [
+      "write",
+      "07aabdb7a9633826792da7f712b9479b02672952b67e778077969d721f90f7a9"
+    ],
+    "record_transport_vehicle_report": [
+      "write",
+      "2594dd685f5977d69cb1adde3aba942f7d00fa56a711bea51a9fb6349988887a"
+    ],
+    "refresh_sourcing_suppliers": [
+      "write",
+      "6220ea0cc5c2cb75137a6775c697495f3ae2c95fb0cecb7280b3ba3daa13dfc6"
+    ],
+    "refund_supplier_credit": [
+      "write",
+      "8aefb97fbd60090f3acbf4e6f7fe4690ea13e1e8937d3f416dce3b6b6cc0afbb"
+    ],
+    "register_hospital_installation": [
+      "write",
+      "5ee87963020564ebfd3cb5dec50bf9f3852eb4716cd29086f8a08cf7637fb8a7"
+    ],
+    "register_office_device_history": [
+      "write",
+      "9adb06d9049309d4a718eafa30fec97cd364cdeee8105b272a14eb41b3f06855"
+    ],
+    "register_phone_activation": [
+      "write",
+      "5aa1dd626cbeadf3f7887a3e7af6e457b48974bb90fc1f0ee4d02b1b06186aa8"
+    ],
+    "register_supplier_credit": [
+      "write",
+      "9d66350b825dda86876113fe1554fd532bea7c9a0d455ffb940a8abd351200c1"
+    ],
+    "reject_line_material": [
+      "write",
+      "6f53cda8b5bbfbafa3865c7b41620b113737f85b03e7245ae85d65a54f668a17"
+    ],
+    "reject_sourcing_plan": [
+      "write",
+      "f24a411fb723ec00e1ce7bb158fc77beb256ebbdaa89a773466bde9fd6b3df5f"
+    ],
+    "reject_stock_shortage": [
+      "write",
+      "dcc52620ea12274dddbc806c5451b8d1206640c17a3f8a7c138d3f727868e10f"
+    ],
+    "release_sourcing_to_production": [
+      "write",
+      "b4059acda7bd385f3051d07c0556a3ef246638f151c3e7c6dfc0cb836a7ea656"
+    ],
+    "remove_attendance_sound": [
+      "write",
+      "5539e110ca3df44808501b4ee99dc5f1ab8e20f205f255181b725567a17ac119"
+    ],
+    "remove_draft_receipt_evidence": [
+      "write",
+      "81f4095b149a37f953af9f77d20c09da194ead66bec867d7427255aa461ffdb3"
+    ],
+    "remove_material_file": [
+      "write",
+      "6eb01c21389594851b1c10ff13cb321aa49f92fdcd3e31bb1fcae233131c1d04"
+    ],
+    "remove_material_photo": [
+      "write",
+      "1660682449751f9974668c10f4562083dfc4f8260179a554dcca48fd8bf8cb53"
+    ],
+    "remove_product_photo": [
+      "write",
+      "567ae43acb09c6d44320c5fff6da0868f485b9cf29eeea3a0a9494dad5ae5bb3"
+    ],
+    "remove_staged_quote_file": [
+      "write",
+      "42048086dccbbfd3182e903dde64b45f643ff35bd85e0c9163b5a78c6c007c50"
+    ],
+    "remove_test_stock": [
+      "write",
+      "10b84f55ecb52bd6c8bf5680a58f9f128520d2632e8f801f20772f8ffd55d0e9"
+    ],
+    "reopen_supplier_capa": [
+      "write",
+      "f7120c9e02106a450f4d08eac21e3d0f1c9cf5b8e0c333beeef2cb5add5e23dc"
+    ],
+    "repair_purchase_supplier": [
+      "write",
+      "335589257b47d884b2ec09064271521264ef149e5576a82bd50b76c87c2cdfb1"
+    ],
+    "replace_installed_component": [
+      "write",
+      "a9226bd560b2d55a988693056d5568974ef07c0171237cfe08cbe056f76bc303"
+    ],
+    "report_transport_blocker": [
+      "write",
+      "3ecd970744c79ab1f0b83200ea29a24e738155be60e324df7dd2186bae493b6a"
+    ],
+    "representative_identity_apply": [
+      "write",
+      "430480def8a8c80f8b3832610f8835394756facbf3543e1c01ccc302510bdc19"
+    ],
+    "request_delivery_extension": [
+      "write",
+      "4e1458ebe79236f85492fa899a01267ecf5ccf76da1274745f37b7250b4c4e89"
+    ],
+    "request_finished_handoff": [
+      "write",
+      "2eedc86aeb1c2f1c7077a359b2ee5727ad291614fb8c2c6158605c25a1d86c6c"
+    ],
+    "request_incoming_receipt_edit": [
+      "write",
+      "7ba2f6eb2e85aa217fc6ff621e0ea56748d28821222b79f21bcdb1b15d7fc7fb"
+    ],
+    "request_material_supply": [
+      "write",
+      "89856e273763158af6efda3b92f65ef4461326f3399edd44d8bb5a4d9c4090bb"
+    ],
+    "request_personnel_advance": [
+      "write",
+      "4f10ed072617db84bd8540bae14109a0710e18ab971ab2415837209498db5f1a"
+    ],
+    "request_procurement_exception": [
+      "write",
+      "9ea9cd5df74869b3dd5bcdd497c684c7f4559780a60a874afb134c979f4910ad"
+    ],
+    "request_production_material": [
+      "write",
+      "83b039261e42d7d26c1fdb87c44c2a4508a910ff25b5d860d2bebd501eb92047"
+    ],
+    "request_purchase_payment": [
+      "write",
+      "839a5a80ed72b380edfeaf82c947653a991341ffceb91127c2739e03f4ed001d"
+    ],
+    "request_replenishment": [
+      "write",
+      "3d94ef22021ebd6ea55b2d9f7806bbf30ca30e1624471408a518ac341ea16c9c"
+    ],
+    "resend_activation_sms": [
+      "write",
+      "a61f2721c3f3f9024d79a9b74f2727c6f98e582c5f3e5ba7ed5a3d11abdb109d"
+    ],
+    "reserve_finished_sale": [
+      "write",
+      "4fe11ab8b51bb6119a5fa58aaa296160d6f5ddc49467232605c40d4a2f90577e"
+    ],
+    "resolve_finished_handoff_shortage": [
+      "write",
+      "d6372a06caafdfa7a50c095ca01cbaf4a9e921726e75ed5ffd2bc5294c961f6a"
+    ],
+    "resolve_purchase_receipt_hold": [
+      "write",
+      "5dfb00d792e7bdf9bd2643ca39fe5dbec0fc3959801df22d2fb056a74d2f7586"
+    ],
+    "resolve_purchase_remainder": [
+      "write",
+      "6bc4e688472821763a1c237889c54542a7b76c5e9b274803ebebf4ef8d4d3fde"
+    ],
+    "resolve_sales_call_referral": [
+      "write",
+      "8e88710351447315068ee5cb9d8725286c643f77f5c2129ea0efc2c2372f4759"
+    ],
+    "resolve_transport_blocker": [
+      "write",
+      "86046c018cac7df4d13541fda62d4095a2f86648ae0cea03938d2a20ccbe1926"
+    ],
+    "resolve_workflow_label": [
+      "read",
+      "ece4c43a8dd7de552ea71ad43292924f1b19b6778800061e53850b52e8a69c00"
+    ],
+    "respond_development_request": [
+      "write",
+      "43ea54d544c09987f8d84114c21b8aed55f1951740a806ff9a3dc9cf2015e55c"
+    ],
+    "respond_receipt_observation": [
+      "write",
+      "b6ca8ad90a883b2725f1c3e4d4569028f11cbb69a4d79f7bfd119cf39017e894"
+    ],
+    "respond_supplier_capa": [
+      "write",
+      "f7290c2ee4c0f8d8087eed3296e9066e5ff660d6674282417cd463f414a97ded"
+    ],
+    "restore_supplier": [
+      "write",
+      "6e0b08e9205d0c112b2319b77a151b060e84505a46d424ace5a78bdc3f2ce95e"
+    ],
+    "restore_user": [
+      "write",
+      "bfa22665f0ebef9c85ffb9dde2ff9dbcaf78b781f69b2721b8a8967cb1925683"
+    ],
+    "resubmit_direct_material_supply": [
+      "write",
+      "74132260e2a9a650e5a2735f75c5ecd7e7694f216fd850d9c3dab3760ff73a7d"
+    ],
+    "resubmit_production_material_need": [
+      "write",
+      "8b502d76420629f36587b9520524cbd1bcd563d51f6ed66d9160f0059b473244"
+    ],
+    "return_material_need_to_warehouse": [
+      "write",
+      "efa6c99fe4e9e6948d3672b57d1a591ecf97b27b15c2cf20b247889982adb5b5"
+    ],
+    "return_production_material_need": [
+      "write",
+      "e1e8e703faa1d0b5755e3d266e09644624f33a45d84ee898b189c96ddc0475f3"
+    ],
+    "return_quote_review": [
+      "write",
+      "bbb789a6bb6d8920e5bd20e28fae98ea449f8a8efe65d841ec203b2cf7013dd5"
+    ],
+    "return_rejected_purchase": [
+      "write",
+      "a1797bd219837425eee58aad05524d43392d80eae9459ae0b2b558d48c958c19"
+    ],
+    "review_delivery_extension": [
+      "write",
+      "782620ac2c72200008f0469f735c2c95d2fc5135c9af77f1a79f75a60d6efcea"
+    ],
+    "review_development_request": [
+      "write",
+      "fb0da5e0128111b16c99df56426bc1dd4a3aca9dbd09e1179dd982f226c6f87c"
+    ],
+    "review_hospital_import": [
+      "write",
+      "1058152df98cdd669c2151b9a733e0a67efa62ad27c0b77ecbc08eed8c976d29"
+    ],
+    "review_line_material_request": [
+      "write",
+      "9e6288e99eef57458ad7c30e35dfdf6cc100a9ecccad3883fcbc1c1965dd9874"
+    ],
+    "review_material_supplier": [
+      "write",
+      "f722c71d912856a5429098771411fc2ba96d57d73ca8eba6bf35c93dbf895808"
+    ],
+    "review_order_terms": [
+      "write",
+      "03d15067e1da547ac81311e7c506d30de584a9c1576bc16614a0099cef33baab"
+    ],
+    "review_purchase_payment": [
+      "write",
+      "7c1d9889194c070b26f23217174953953429ed3e9b4903408dd7a80568cd2b7c"
+    ],
+    "review_sourcing_financial": [
+      "write",
+      "56062c73e82c3ee111631bb54c62a7b1b728200566d362659b04002a9e9399cf"
+    ],
+    "review_sourcing_quote": [
+      "write",
+      "2fba44acfb3d3e70f37480cc342b90caefdebf8e0e43692ea7c4ad07d2c1e29f"
+    ],
+    "review_supplier_document": [
+      "write",
+      "01eea5a4ae7e1acf4de1c0c04de5de75227cfbc77a88db282cef13e22522307a"
+    ],
+    "review_urgent_purchase_finance": [
+      "write",
+      "e0fb9d3d3e683c93d6bca58ddba9d9b16e302b8c62371ceb51e34ec4112852c8"
+    ],
+    "revise_approved_purchase_payment": [
+      "write",
+      "7c563dea876500ed45b9bb2cb1b688e86060e51dc13a3b2715e9c44197e79925"
+    ],
+    "revoke_asset_confirmation_link": [
+      "write",
+      "682a3a8b88aaaafa775128c41709265c9e824cece892d90e37cf0e53ad0d7d3a"
+    ],
+    "revoke_attendance_station": [
+      "write",
+      "c699187185bfc3c70cdd05455e5fa10d9a6a4bbc157d7813ec86621a48f6c5d3"
+    ],
+    "routine_production_apply": [
+      "write",
+      "b6cf2ecc8f39555153e3aa9fd79ee7bed957e6ce0fe9a4ee8ec8324cff32ac15"
+    ],
+    "run_task_scheduler": [
+      "write",
+      "45a0e3917271ba1b82df713481890bbfd136c269e96c50a4c42b70544e723298"
+    ],
+    "sales_apply": [
+      "write",
+      "1f0b6d8e759c5ef5c4d2778ed73763f6c61a1cb46547002b351f892f3872a769"
+    ],
+    "sales_bank_apply": [
+      "write",
+      "e89ec975d367e7f7d6ce86c9b3c292820cafa6204199614c829090787998ff12"
+    ],
+    "sales_lead_apply": [
+      "write",
+      "d6e14c44abe3b36f7d552d01fe9d602d30937b111934c5e4e0690a3bebd4636c"
+    ],
+    "sales_monitor_apply": [
+      "write",
+      "aefe292c801592ea0c40c644634ded49993214a6426513b789077f73b822f49d"
+    ],
+    "sales_network_apply": [
+      "write",
+      "dce3beb2825fa0a21bdf45954b9f810188a808079fb06639166dbea3018fa23a"
+    ],
+    "save_business_contract": [
+      "write",
+      "ca81021a58ea55737ad304ba930ecf3f154a38b043152de99f5fa8e6f7c44380"
+    ],
+    "save_daily_usd_rates": [
+      "write",
+      "a7ca69c180b902b4b06f6e7aa05af7ffe7aa457f805635c779773731dd5dcf65"
+    ],
+    "save_distribution": [
+      "write",
+      "d2d7560c60f23277ecc1848599e30e71914da10eb4fa5cfc809a906dc11760b2"
+    ],
+    "save_duty_template": [
+      "write",
+      "332a8e5f7bf98700c8b6d75ab186ac3cb6e2baf284385e4ce17ed26db8393123"
+    ],
+    "save_exhibition_event": [
+      "write",
+      "a76407205577c0e1955a8ad163e84dde2ea30f66f052f2c483d847815ba8d6c1"
+    ],
+    "save_exhibition_visit": [
+      "write",
+      "91c884cb16aa5d1a7ea0e292e045bfe105cb512a3639e6153aca6ee55531a1d0"
+    ],
+    "save_hospital_profile_template": [
+      "write",
+      "69a8efdfb5df74fc0ab3485abdcbcfb534575dc92ab9669d77da9e11554e7614"
+    ],
+    "save_hospital_service_contract": [
+      "write",
+      "975c361785ecd83e4342fd39922285cf28259937d5540dc7c6db495116016450"
+    ],
+    "save_hospital_service_kit": [
+      "write",
+      "38ce12434c0830ab92993930454233514fd882fdb9e99245bdb13da6d97737ad"
+    ],
+    "save_hospital_technical_profile": [
+      "write",
+      "ca879b89a233b0d8527493913320040682d2111c01fc6f31d7c891ce3ec8273d"
+    ],
+    "save_label_template": [
+      "write",
+      "4b6e5e0973762523635106eca6e69e55a44bf885aa1cd0eb7da9f2b2e2e8dd93"
+    ],
+    "save_llm_config": [
+      "write",
+      "5809afc08a5687d5f697358b92c4b93cb6e15f59a52db1d261dda0f49a639f44"
+    ],
+    "save_material_default_location": [
+      "write",
+      "00671fdab49a7a04eaa8ced9a47466a39bcf3389a496ee2ecba7188ff109a2b7"
+    ],
+    "save_material_master": [
+      "write",
+      "106e0c9092a31b2bd05ee37e63603f774d064d46fc4e38a43fce9d1e0b8cc099"
+    ],
+    "save_material_warehouse": [
+      "write",
+      "d4dca9c1d76513eb1c0657ad6fab808ea4a7e9e7cf416cf45e84e80c9eb2525f"
+    ],
+    "save_order_shipment": [
+      "write",
+      "ede08cbb0f74d79d1429dbc425a235d60ef9424dc980f3813d4481f400d4c5e9"
+    ],
+    "save_position": [
+      "write",
+      "4f4fb252ada7d473c347160814b4df80524782022dd23c7f679818755f89b6b2"
+    ],
+    "save_premises": [
+      "write",
+      "3837563d25ee871ab951bdaa219bf9a90e117528f0ac91d3c3b070a5c642dec4"
+    ],
+    "save_pricing_profit_policy": [
+      "write",
+      "016867bbfb8addba200548d9891080e708a79ca9c83fbc148dc6a860bafd52a3"
+    ],
+    "save_product_bom": [
+      "write",
+      "191d1a400565ea5324270d451e7d787d7bf822e6f3e63e6c06f52b246867b2ff"
+    ],
+    "save_sales_exhibition_visit": [
+      "write",
+      "ec89f660196772b930fa6953af822b31a9bc06c3d873aa63585c671eef61ed15"
+    ],
+    "save_semi_finished_bom": [
+      "write",
+      "f73ce5ff010a07e489347d1b47fa884f2e0447c96679c187dd515a6068f5210f"
+    ],
+    "save_semi_master": [
+      "write",
+      "41efdbc7ef9ea2d8d21556eb19010fec6311f13a7bbe793b0871720638427d7e"
+    ],
+    "save_sourcing_quote": [
+      "write",
+      "64ed2a3d9df2c4ca5675bef35339e8ba7f17e0fd441f5c8ac51024f49b8f0550"
+    ],
+    "save_supplier": [
+      "write",
+      "f416563c7d28713f6ecb40bb31aee49eb1f5f927adadb208999a8f965452f334"
+    ],
+    "save_supplier_purchase_history": [
+      "write",
+      "f11cb550c9173352a7d48434c67a5826de8156951dafb17ff9d73715630be4c2"
+    ],
+    "scan_replenishment": [
+      "write",
+      "55f99d953f8e510de518c14bcd5ddb6f2ea63a71d7112c118a190a4a5bfc3cbd"
+    ],
+    "search_asset_people": [
+      "read",
+      "f011947078c3be1aceffea59afd18679935e09022c4cbf6ca3f888ca8fd72e49"
+    ],
+    "send_group_activation_sms": [
+      "write",
+      "76d484e1ec0bd750d117805ca9d747c244d200125173b4ad95e85ea8628f90d1"
+    ],
+    "send_inbox_attachment": [
+      "write",
+      "564fd7712890b12d7c11537b18c5d933f5ed3cbc341dd8947b5dced044b4b976"
+    ],
+    "send_office_repair_followup_sms": [
+      "write",
+      "5a82afe4ca04e33807f834d5354a2d569f891d34fb1fa12a2382c5917d2e862a"
+    ],
+    "service_commercial_apply": [
+      "write",
+      "3ef59c7a3a245ef01bbdba0598da032d63540323c76f40e43e3cc8d89df98285"
+    ],
+    "service_contract_apply": [
+      "write",
+      "c9c9454e2bac9da17bc4658cfadc3f2eeb2e75615af719f2d371808f61a3b4d6"
+    ],
+    "service_parts_apply": [
+      "write",
+      "048ea2ae2f2ccd35868cac31a87f549372b4b0dc4ff20174472b2eda5bf7ccf7"
+    ],
+    "service_payment_apply": [
+      "write",
+      "072e78b12718cfccbe1b95fc23fddb91a0946bae052c6cadff0fb788963896b1"
+    ],
+    "service_return_parcel_apply": [
+      "write",
+      "8eb70d4e2aa5a64c2a0871fd13ccd6b099e00590436f76c7b8aa45a600846f98"
+    ],
+    "set_attendance_station_face_enrollment": [
+      "write",
+      "7e5f91d5feb9cf8384b0eea223c601fcef5fecd8ca4c85a9a77b49eb4a82564b"
+    ],
+    "set_daily_capacity": [
+      "write",
+      "56351f084c4a769b3ed1e78ea4cff50822680d80968c1b10f4861e11bca81fcf"
+    ],
+    "set_material_sourcing_routes": [
+      "write",
+      "7cadb83cb7c995b6a234cf175f2376c2359a560d1382e7ec1cb950b96d00c3ad"
+    ],
+    "set_my_profile_photo": [
+      "write",
+      "866383f17a46ba18ca5adf367f4ac06547c9d1be310401a83a3fb19f8c2e7c67"
+    ],
+    "set_opening_inventory_control": [
+      "write",
+      "441d6910657396160c7170f0e9601390a05338dad1e902dfcd0e0d227b099018"
+    ],
+    "set_opening_supplier": [
+      "write",
+      "323fcd08254971dec01cf101643f98d1c361f5d92853839ca13bc5ab3cb4b9ee"
+    ],
+    "set_primary_product_photo": [
+      "write",
+      "b949e9df49d5705410a1c3ecd63b4868d12734e37f3c99cbb5742d8f4d380190"
+    ],
+    "set_product_label_settings": [
+      "write",
+      "d5660f2b9140506a836e1941eac7b73b234b293c85624142162db2e164735593"
+    ],
+    "set_sales_followup_policy": [
+      "write",
+      "b9cabb12c940b1d8b07780caab3f391c53912ab8a718667b3abee8952e6b83cb"
+    ],
+    "set_sourcing_finance": [
+      "write",
+      "9b94e942410de1830bbc942681748c03bcbb340b9c5f321fc15d4ecd63b55c3c"
+    ],
+    "set_system_reset_password": [
+      "write",
+      "2370778fe0629c0bc9ede08996e039dc8a168b6a574c681827fd4dc0a7857942"
+    ],
+    "setup_personnel_profile": [
+      "write",
+      "678e8e95d774bc8918f07723238d12eb3009bac017ba27352aa6ca2863ad6775"
+    ],
+    "shelve_approved_batch": [
+      "write",
+      "215b65cb6df7e97176d83268de3724cfa0d46f565e4ef1b4a50785ee955c1d80"
+    ],
+    "staff_mission_apply": [
+      "write",
+      "eec380bef4ff84708934ae9c441526cd4084e2b1325471b6508d4234b90787e1"
+    ],
+    "start_incoming_receipt_qc": [
+      "write",
+      "371c18d3d14afacd9429bbefb5b3567f252a1129ea26d37f3b681827f9fafb15"
+    ],
+    "subcontract_apply": [
+      "write",
+      "0a5ec2cf80fe259f020fb1e13d2dc1a41a38a789364605e64a46d007c3feaa8d"
+    ],
+    "subcontract_issue_link": [
+      "write",
+      "a0ec555c1f70c8eb4b808d21261416b0afeab1bfa0bec91c2e413f9b147fc092"
+    ],
+    "submit_development_request": [
+      "write",
+      "1b53b8cfc3ac7a0a06878ea7a3f09d23ab6641ccbfbc55ba7cdd2039d94f117d"
+    ],
+    "suggest_batch_number": [
+      "read",
+      "5c744e789453577acec2dd721d97c030c4e9916160d212770311780a1c8a5a9f"
+    ],
+    "suggest_expense_classification": [
+      "read",
+      "e47d793a611176a29617429c887d5e5fd3e9365a279603d7e41fae13c8916f66"
+    ],
+    "suggest_service_agents": [
+      "read",
+      "42547f91cc19f3bddf8dc3cbc528dc8f3c6f704c1b3136de4cf0ae25707e3fbc"
+    ],
+    "sync_my_reminders": [
+      "write",
+      "e2af825bb431ce2608e78fe294e2be82c583d9218c5df6005fe0752d7d7f767d"
+    ],
+    "sync_rfq_suppliers": [
+      "write",
+      "a5437705c56142c49036266e6580bb5fde1e0d48ae0031a2de20dc16f6092fa4"
+    ],
+    "task_answer": [
+      "write",
+      "2089001d80035c4004b892c92375ee6264e89ff2b7401407ceb452e2a960d8d9"
+    ],
+    "task_approve": [
+      "write",
+      "66686e9376252d82bfec7b676904b673adeee49720694024c74e2a5374dace76"
+    ],
+    "task_blocked": [
+      "write",
+      "8d69667f275162f622dd2cb1ea8a6737e14c1db5827ed3b2891a24a75696c0f3"
+    ],
+    "task_cancel": [
+      "write",
+      "58b8fda77a14d398ab11a82a2a40c1ae2330de637e7ff0b30f385eaa1cb1232a"
+    ],
+    "task_extend": [
+      "write",
+      "5d161e169aab0b6630032af24686913592352126a969e3186d6af865ce1a6037"
+    ],
+    "task_reassign": [
+      "write",
+      "1677c215e974ac601b88b583f135516346363ee1ee0b2f42875a107b48dccb07"
+    ],
+    "task_request_extension": [
+      "write",
+      "07925b40d5aeeb770d829ff412c67ff23a7560aebe6d4b4f2d65dad688a14e16"
+    ],
+    "task_return": [
+      "write",
+      "edbd13a8e58aa8c293e26d9d466bf8e0b1bdd3cdf93def71a0fd13130a2c4fb8"
+    ],
+    "task_submit": [
+      "write",
+      "4e4acc95574a25640d89140cef21154623023feb6b225489b1c0f8bb877e5674"
+    ],
+    "test_llm_connection": [
+      "read",
+      "90da15de61cea5491e4e0c0f468a7cfa1a4464b1f3433741939319a4682ff12a"
+    ],
+    "track_sourcing_purchase": [
+      "write",
+      "ad9f7a5a4556864deb985ba07d3129dc522a82312b084757b0ecfcc71ac23f96"
+    ],
+    "transfer_finished_device": [
+      "write",
+      "7314b55ef94ed7b85d98a77a18dd6414450e0535539e24526661ad8fb7343292"
+    ],
+    "transport_apply": [
+      "write",
+      "ed07639a84a764e423791a62c6c3e216c8e645efa634b878970d3d5827ad30d8"
+    ],
+    "treasury_apply": [
+      "write",
+      "80d6f28e37d505b2dac3fc8cfec45c423a8badefd52ae3825053e4f6b54dd6ed"
+    ],
+    "update_member_contact": [
+      "write",
+      "f5bb3f5eeb2e55f9794d2549b276d8a0ca283cbb3158f1478ca71e27ea79c119"
+    ],
+    "update_password_user": [
+      "write",
+      "6d466c943ad6b8d771236ee3980657b139df60374abc5ab6fedd63b7260b4156"
+    ],
+    "update_record": [
+      "write",
+      "e6bcdf853de4a935b100802c17aa66104c41cb46b4cda5ab1f6ca6cec8ecf1ee"
+    ],
+    "update_user": [
+      "write",
+      "da554b465bc2361707713e6bb9cc562880673bab036f1726d9494209db87f430"
+    ],
+    "upload_asset_declaration_photo": [
+      "write",
+      "46cf5be304c434a17bd65564ec1a416b18f335fb0142620e334e20ba25b26d50"
+    ],
+    "upload_asset_letter": [
+      "write",
+      "0a7c9bae89bc6234558e675d19aa160a7a029a4835bf7a4d0bd493cd3a216095"
+    ],
+    "upload_asset_photo": [
+      "write",
+      "2290a116a18db0d845b22bd7116aee5e444fc7e724ab11855cb0777a8278320c"
+    ],
+    "upload_asset_purchase_document": [
+      "write",
+      "d414b8fc259569dd22a2bdca8dc315e0de327281ca56c58b63bde7e31d0c52fd"
+    ],
+    "upload_asset_transfer_photo": [
+      "write",
+      "a9653f379270ae166fa4bbba69343b91491a9d9d5182faac282da2791702c3dd"
+    ],
+    "upload_attendance_sound": [
+      "write",
+      "4a57ef91065c6929de323ec4c2a5f187d8f11cb62c9685fca2cd670f92a88e61"
+    ],
+    "upload_batch_file": [
+      "write",
+      "9b78e265e57c340f1b117949accb8cdaa43dbaf85b04669f6031ef8089991a9c"
+    ],
+    "upload_exhibition_catalog": [
+      "write",
+      "27f5ca6c5005455c4252751c785b17271ac51e2672acd347e09cdb9b184c99df"
+    ],
+    "upload_finance_file": [
+      "write",
+      "b8417badbbfad3f66a567f003071a2b284e618c079af1462211dbc0f7157e6a2"
+    ],
+    "upload_firmware_file": [
+      "write",
+      "6b087598f63d303b39e80851be7b2e8214a354ab0743032af3d7fa312f4848fb"
+    ],
+    "upload_foreign_purchase_file": [
+      "write",
+      "356535043586276c1795615c9d455b4e718a545243e60212cecb7cf4a91c8960"
+    ],
+    "upload_guarantee_file": [
+      "write",
+      "abdc58fda5fd7d147c00b0acbe6d0cd59ce1e7ee117bdda7edeca0945ad5e345"
+    ],
+    "upload_hospital_expense_file": [
+      "write",
+      "9dfeff36ae03dba45b6317090b22e01b07ece74b302f243bdb3639418c75f41c"
+    ],
+    "upload_inbox_file": [
+      "write",
+      "421be79d9da3e39a2e89c68a326e67c2f63d5d968f03594d857a73e38be8d7be"
+    ],
+    "upload_material_file": [
+      "write",
+      "98540f23d27799691ce2f1cb19b567a9ea8d14332e2d7d125262b7b8ab415139"
+    ],
+    "upload_personnel_file": [
+      "write",
+      "cd7e264a5c1fac666544f5a8a9ca983b88e838d7fb06a6e30c84b8b6b9d20b9f"
+    ],
+    "upload_premises_document": [
+      "write",
+      "8950d91c0cf5407e26b23c6480d018c940f6a008602865c3dc0badd3f650434a"
+    ],
+    "upload_purchase_payable_file": [
+      "write",
+      "0d906c41793b318b442b312a3b14a422be33dd08e29c38c938cb1c49e742d5e5"
+    ],
+    "upload_purchase_service_output": [
+      "write",
+      "e8a8a41b6d1df80b69830a6f19c595b72f16876c394316eb9af4dfa8857cc29f"
+    ],
+    "upload_purchase_settlement_file": [
+      "write",
+      "709eaaf3e3f779c48c0b880e3c4229eed55495800189c124c1efbb32c1407211"
+    ],
+    "upload_purchase_shipment_file": [
+      "write",
+      "2a2db9f3945d5cf68eefe89bde5af1f10419153192f4ad7387e2f8ea535fcde8"
+    ],
+    "upload_qms_file_part": [
+      "write",
+      "f8401a2009cff4f90bf920745d024e01adf5bb7631112e4281c5b1d4a565689d"
+    ],
+    "upload_quality_file": [
+      "write",
+      "fef09e7cb54d0a164858d5d391f63f460bae4e99520d83579c08e57a213129db"
+    ],
+    "upload_receipt_evidence": [
+      "write",
+      "fae08e57e9ff40a3ed186e19c2f7c8c4df1cfe0b4bc22f019aaa856db47afcd5"
+    ],
+    "upload_representative_identity_file": [
+      "write",
+      "0f39c818f015888d814d8080e1265a0158efed73857c3b8ee2d3461015f1ab90"
+    ],
+    "upload_sales_file": [
+      "write",
+      "2e9d239b1cf100ad2bbd734e35762217e29118d033c54fa10cb1cdf38421e80d"
+    ],
+    "upload_sales_resource": [
+      "write",
+      "0294468d55f9a2fb657594c23a34f515e1ac087b907d3f14bd4ed0251225992e"
+    ],
+    "upload_sales_word_template": [
+      "write",
+      "bff348186984c384ecb9d5df238a3e2469f51f91413cbcb817f2efca7fa42a36"
+    ],
+    "upload_service_file": [
+      "write",
+      "9b22e18edb695bbbfee20fb10c464026d5904b5bd104f10080dabb16861d41e9"
+    ],
+    "upload_sourcing_quote_file": [
+      "write",
+      "e43f74ce6da67380aa6658114da8952083c42bd01ff41c9d7d0ecb281358ac2e"
+    ],
+    "upload_staff_mission_file": [
+      "write",
+      "cb1f520ac116329269fd6b480ae4df176c2a4d148d795ac3db26133e6c3d5e4f"
+    ],
+    "upload_subcontract_file": [
+      "write",
+      "c4557655a8e6c0d3d3e3a8d96c2b23568bdcd199387046c6ddd3d6bcaa94e88e"
+    ],
+    "upload_supplier_document": [
+      "write",
+      "3a78b72041186944bbe272358f2ed7a7f46f278282eab5546ccb1a0af6bd643a"
+    ],
+    "upload_task_file": [
+      "write",
+      "9e5e25ecc700d72d4baf89a4c16dfc0b93f4988cc882c559a01360a1ed243046"
+    ],
+    "upload_transport_file": [
+      "write",
+      "be7d32301e60ba101cbe53fad389b75605e7cc010482b3e1a5d3be984fa525b6"
+    ],
+    "upload_treasury_file": [
+      "write",
+      "1cfd6fccc13fd083807cd2bc5495e8d147fad6161bdf7fe649b09c3994e9f458"
+    ],
+    "verify_supplier_capa": [
+      "write",
+      "8b98b831c5080162c2094b4a4386ae5e73e83af1f5b07db600d7dc99d13cee91"
+    ],
+    "warehouse_movement_apply": [
+      "write",
+      "c1a5690681f903eb31493df44cece235dd6cdacf98cd513f67012b41cdd847b9"
+    ],
+    "worker_inventory_apply": [
+      "write",
+      "6ce7534e5cf2e75bc2132cd520285ca4e574ce3d11adbeada55b5bc32fdeaf70"
+    ]
+  }
+}

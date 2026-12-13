@@ -307,7 +307,21 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  await ledger.accountingApply(admin,{id:crypto.randomUUID(),confirmed:true,mode:'period',title:'Period',start,end:today.slice(0,4)+'-12-31'});
  for(let i=0;i<5;i++)if(!(await ledger.drainAccountingQueue(20)).processed)break;
  const officeApi=load('app/api/sales/office/route.ts'),bank=load('lib/sales-bank.ts');
- const run=(mode,params,user=homeRetail,status=200)=>post(officeApi,'/api/sales/office',{mode,id:crypto.randomUUID(),confirmed:true,...params},user,status);
+ const run=async(mode,params,user=homeRetail,status=200)=>{
+  const args={mode,id:crypto.randomUUID(),confirmed:true,...params};
+  if(!process.argv.includes('--mcp'))return post(officeApi,'/api/sales/office',args,user,status);
+  let result;
+  try{
+   result=await load('lib/mcp/tools.ts').executeTool('office_sales_apply',JSON.parse(JSON.stringify(args)),base,{user,scope:'read_write',tokenId:null});
+  }catch(e){
+   if(status===200)throw e;
+   assert.doesNotMatch(e.message,/schema/,mode);
+   assert.equal(e.status,status,mode+' '+e.message);
+   return {error:e.message};
+  }
+  assert.equal(status,200,mode);
+  return {...result,body:args};
+ };
  const readOffice=async u=>context.run(u,async()=>{const r=await officeApi.GET(request('/api/sales/office'));return r.json()});
  seed('parand','material_warehouse',{name:'Factory',warehouseOwner:'warehouse',active:true,warehouseType:'storage'});
  const wid=crypto.randomUUID(),officeId='warehouse:'+wid;

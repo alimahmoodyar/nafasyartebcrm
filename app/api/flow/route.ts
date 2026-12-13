@@ -49,11 +49,16 @@ const needed=(s:unknown,max=200)=>{const v=text(s,max);if(!v)fail('فیلد ال
 const zero=(s:unknown)=>String(s)==='0'?0:scaled(s);
 const arr=(a:any,max=80)=>{if(!Array.isArray(a)||!a.length||a.length>max)fail('فهرست خالی یا بیش از حد مجاز است.');return a as any[]};
 const json=(data:unknown)=>Response.json(data,{headers:{'Cache-Control':'no-store'}});
+function warehouseSettingsDenied(u:Awaited<ReturnType<typeof requireAccess>>){
+ const preview=u.profileReview?'profile':u.rolePreview?'member':null;
+ if(u.isAdmin&&!preview)return;
+ return Response.json({preview,error:preview?'پیش‌نمایش نقش فعال است. برای تنظیم انبار به حساب مدیر سامانه برگردید.':'نشست فعلی دسترسی مدیریت انبار ندارد. صفحه را تازه کنید و حساب ورود را بررسی کنید.'},{status:403,headers:{'Cache-Control':'no-store'}});
+}
 async function previewGET(request?:Request){try{
  const purchaseMaterialId=request?new URL(request.url).searchParams.get('materialId')||'':'';if(purchaseMaterialId.length>200)fail('شناسه کالا معتبر نیست.');
- const u=await requireAccess();if(!['inventory','qc','production','procurement'].some(r=>flowRole(u,r))&&!materialCatalogEngineer(u)&&!u.isAdmin)fail('دسترسی گردش مواد ندارید.',403);const engineeringCatalogOnly=!u.isAdmin&&materialCatalogEngineer(u)&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r));const db=storage();if(!u.isAdmin&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r))){const ws=await materialWarehouses();if(!u.permissions.warehouseResponsibilities?.some(r=>ws.some(w=>w.id===r.warehouseId&&w.data.active))&&!engineeringCatalogOnly)fail('مسئولیت انبار فعالی ندارید.',403);}
+ const u=await requireAccess(),db=storage();
  if(request&&new URL(request.url).searchParams.get('view')==='warehouse-settings'){
-  if(!u.isAdmin)fail('تنظیمات انبار ویژه مدیر سامانه است.',403);
+  const denied=warehouseSettingsDenied(u);if(denied)return denied;
   const [warehouses,agents,stock]=await Promise.all([
    warehouseDirectory(),
    db.prepare("SELECT id,json_extract(data,'$.name') name,json_extract(data,'$.domain') domain,json_extract(data,'$.active') active FROM flow_entities WHERE type='as_agent' AND json_extract(data,'$.active')=1").all(),
@@ -62,6 +67,7 @@ async function previewGET(request?:Request){try{
   const keepers=(await db.prepare(`SELECT m.id,m.name,w.value wid FROM flow_entities a JOIN app_members m ON m.id=json_extract(a.data,'$.memberId'),json_each(a.data,'$.bindings') b,json_each(b.value,'$.warehouseIds') w WHERE a.type='member_role_assignment' AND m.status='active' AND json_extract(b.value,'$.profileId')='home-sales'`).all()).results;
   return json({warehouses:warehouses.map(w=>w.data.directOffice||w.data.officeSourceId?{...w,inventoryMembers:keepers.filter(k=>k.wid===w.id)}:w),serviceWarehouseOwners:agents.results,warehouseStock:stock.results,entities:[],roles:[],canManageWarehouses:true});
  }
+ if(!['inventory','qc','production','procurement'].some(r=>flowRole(u,r))&&!materialCatalogEngineer(u)&&!u.isAdmin)fail('دسترسی گردش مواد ندارید.',403);const engineeringCatalogOnly=!u.isAdmin&&materialCatalogEngineer(u)&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r));if(!u.isAdmin&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r))){const ws=await materialWarehouses();if(!u.permissions.warehouseResponsibilities?.some(r=>ws.some(w=>w.id===r.warehouseId&&w.data.active))&&!engineeringCatalogOnly)fail('مسئولیت انبار فعالی ندارید.',403);}
  const templateSync=await syncReceiptTemplates(u);if(templateSync.needsTaskSync)await syncMaterialTasks();
  const all=(await db.prepare("SELECT * FROM flow_entities WHERE type NOT GLOB 'qms_*' AND type<>'form_record' ORDER BY created DESC,id").all()).results.map(entity);
  const rows=(await db.prepare("SELECT * FROM records WHERE kind IN ('batch','product','device')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.payload),payload:undefined}));
@@ -96,6 +102,7 @@ async function previewGET(request?:Request){try{
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت گردش مواد ممکن نشد.'},{status:503})}}
 async function previewPOST(request:Request){try{
  checkOrigin(request);const u=await requireAccess();const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,180000)));const id=needed(b.id,80);if(!/^[a-f0-9-]{36}$/i.test(id))fail('شناسه عملیات معتبر نیست.');const mode=needed(b.mode,40),db=storage(),now=new Date().toISOString();
+ if(mode==='warehouse'){const denied=warehouseSettingsDenied(u);if(denied)return denied;}
  if(mode==='receipt'&&b.receiptVersion===2&&b.confirmed!==true)fail('تأیید ثبت دریافت لازم است.');
  const technicalMaterialEdit=['material','material_location'].includes(mode)&&materialCatalogEngineer(u);
  const role:Record<string,string>={warehouse:'inventory',remove_test_stock:'inventory',material_location:'inventory',material:'inventory',receipt:'inventory',start_incoming_qc:'qc',edit_receipt:'inventory',request_receipt_edit:'inventory',correct_receipt_material:'qc',confirm_receipt_relabel:'inventory',return_rejected_purchase:'inventory',incoming_qc:'qc',assign_qc:'inventory',shelve:'inventory',request:'production',request_edit:'production',confirm_material_request:'production',agree_line_quantity:'inventory',return_line_discrepancy:'inventory',issue:'inventory',confirm_line_receipt:'production',supply:'inventory',supply_close:'procurement',capacity:'production',plan:'production',assign:'production',prepare:'production',build:'production',reject:'production',repair:'production',print:'production'};

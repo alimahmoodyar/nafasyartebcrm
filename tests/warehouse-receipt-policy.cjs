@@ -41,6 +41,13 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  await updateDisabled({});
  assert.deepEqual(byId(disabled.id).data.stockCategories,['part','finished']);
  const saved=await op(admin,'warehouse',config('Receiving store','storage',true));const parent=entities('material_warehouse').find(w=>w.data.name==='Receiving store'),child=byId(parent.data.quarantineWarehouseId);
+ for(const [extra,preview] of [[{},null],[{profileReview:{id:'home-sales',warehouseIds:[]}},'profile'],[{rolePreview:{memberId:'test'}},'member']]){
+  const user={...admin,isAdmin:false,permissions:{read:[],write:[],eventStages:[]},...extra};
+  const denied=await context.run(user,()=>flow.GET(new Request('https://test.local/api/flow?view=warehouse-settings')));
+  assert.equal(denied.status,403);
+  const result=await denied.json();assert.equal(result.preview,preview);assert.equal(result.warehouses,undefined);
+  await op(user,'warehouse',config('Forbidden','storage',false),403);
+ }
  const settingsResponse=await context.run(admin,()=>flow.GET(new Request('https://test.local/api/flow?view=warehouse-settings')));
  const settings=await settingsResponse.json();assert.equal(settingsResponse.status,200,JSON.stringify(settings));
  assert.ok(settings.warehouses.some(w=>w.id===parent.id&&w.receiptQuarantine?.id===child.id));assert.equal(settings.entities.length,0);

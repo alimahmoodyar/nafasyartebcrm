@@ -6,6 +6,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "test:mcp": "node tests/mcp-integration.cjs && node tests/sales.cjs --mcp",
+    "mcp:install-hook": "node scripts/install-mcp-hook.mjs",
     "install:ci": "bash scripts/install-pnpm.sh",
     "dev": "node scripts/run-framework.mjs dev",
     "build": "node scripts/run-framework.mjs build",

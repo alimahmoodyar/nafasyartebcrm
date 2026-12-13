@@ -148,7 +148,7 @@ import {guaranteeModes,guaranteeHelp} from '@/lib/guarantees';
 import * as llmUsageApi from '@/app/api/llm-usage/route';
 import * as routineEstimateApi from '@/app/api/routine-production/estimate/route';
 import * as routineApi from '@/app/api/routine-production/route';
-import {warehouseTypes} from '@/lib/warehouse-receipt-policy';
+import {warehouseTypes,stockCategories} from '@/lib/warehouse-receipt-policy';
 import * as warehouseWorkspaceApi from '@/app/api/warehouse/route';
 import * as productFamiliesApi from '@/app/api/products/families/route';
 import {routineHelp} from '@/lib/routine-production';
@@ -490,7 +490,7 @@ api('get_production_inventory','Read permitted BOM versions, production sheets a
 api('save_product_bom','Save a versioned BOM for ONE device. Each partCode must already exist in the material passport; the server snapshots its canonical name and unit. Provide only material code and consumption quantity per device (decimal string, up to 3 places); never choose or invent a unit. The user must review the catalog items before explicit confirmation.',payload({id,productId:id,previousVersion:integer(0,100000),lines:list(obj({partCode:text('Exact existing material code from the catalog.',12),quantity:text('Consumption for ONE device; decimal string up to 3 places.',20)}),200)}),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'bom'}));
 api('get_semi_finished_boms','Read classified semi-finished materials and their immutable BOM versions, including component units and quantities per unit; no consumption-stage field is required.',obj({}),'/api/semi-bom','GET',semiBomApi.GET,{},[]);
 api('save_semi_finished_bom','After reading get_semi_finished_boms, save a new immutable BOM version for one material explicitly classified semi_finished. Every line uses an existing materialId, positive quantity per one unit, with no mandatory consumption stage. Units and canonical names are read from material passports. Must use fresh material revision and previousVersion. Does not move stock; R&D, manager or inventory product permissions required.',payload({id,materialId:id,revision:integer(1,1e9),previousVersion:integer(0,100000),lines:list(obj({materialId:id,quantity:text('Consumption per one semi-finished unit, maximum 3 decimals.',20)}),200)}),'/api/semi-bom','POST',semiBomApi.POST,{},[],a=>({...a,confirmed:true}));
-api('initialize_batch_stock','Admin: establish verified remaining stock ONCE through a configured receiving warehouse and its quarantine child. Only available while an administrator has opened initial-stock entry. Only to=quarantine is allowed. Uses the material master and queues existing batches for template setup or QC. Read get_production_inventory first. Original quantity is not assumed remaining stock.',payload({id,batchId:id,warehouseId:text('Exact active user-defined warehouse ID',200),quantity:text('',20),qcOwner:{...text('QC candidate in the receiving warehouse receiptQcMembers; required only when multiple exist',200),title:'مسئول کنترل کیفیت'},to:enumeration(['quarantine'])}),'/api/production','POST',production.POST,{admin:true},[],a=>({...a,mode:'opening'}));
+api('initialize_batch_stock','Admin: establish verified remaining stock ONCE through a configured receiving warehouse and its quarantine child. Only available while an administrator has opened initial-stock entry. Only to=quarantine is allowed. Uses the material master and queues existing batches for template setup or QC. Read get_production_inventory first. Original quantity is not assumed remaining stock.',obj({id,confirmed,materialId:id,manufacturerLot:id,batchId:id,warehouseId:text('Exact active user-defined warehouse ID',200),quantity:text('',20),qcOwner:{...text('QC candidate in the receiving warehouse receiptQcMembers; required only when multiple exist',200),title:'مسئول کنترل کیفیت'},to:enumeration(['quarantine'])},['id','confirmed','warehouseId','quantity','to']),'/api/production','POST',production.POST,{admin:true},[],a=>({...a,mode:'opening'}));
 api('move_batch_stock','Move legacy batch stock between inventory states. semi is a historical source only and cannot receive new stock. New workflow receipts use material-flow shelving and issue in user-defined warehouses. Negative stock forbidden. Reuse request UUID when retrying.',payload({id,batchId:id,quantity:text('',20),from:enumeration(['raw','semi','line','quarantine','nonconforming']),qcOwner:{...text('QC candidate in the receiving warehouse receiptQcMembers; required only when multiple exist',200),title:'مسئول کنترل کیفیت'},to:enumeration(['quarantine'])}),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'move'}));
 api('create_production_sheet','Create one device production sheet with frozen BOM and selected batches, without deducting stock. One batch per BOM line.',payload({id,deviceId:id,bomId:id,day:text('',10),operator:text('',200),notes:text(),allocations:list(obj({partCode:text('',12),batchId:id,warehouse:enumeration(['raw','line'])}),200)}),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'order'}));
 api('transfer_finished_device','Atomically deduct BOM materials and receive one device into finished warehouse. Each sheet transfers once; insufficient stock rolls back all changes.',payload({id,orderId:id}),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'finish'}));
@@ -514,9 +514,15 @@ api('get_material_flow','Read admin-only serviceWarehouseOwners (active agent ID
 const flowPost=(name:string,description:string,mode:string,properties:Record<string,Schema>)=>api(name,description,payload({id,...properties}),'/api/flow','POST',flow.POST,{},[],a=>({...a,mode}));
 api('inspect_material_warehouse_deletion','Admin read-only check of exact warehouse revision, stock, service reservations, open receipts/transfers/handoffs and child dependencies. includes lists the warehouse plus managed internal quarantine children that would be deleted together. No data changes. Read before confirming deletion.',obj({warehouseId:id}),'/api/warehouse/definitions','GET',warehouseDefinitionsApi.GET,{admin:true},['warehouseId']);
 api('delete_material_warehouse','Admin confirmed deletion of an EMPTY warehouse and empty managed internal quarantine children only. Read inspect_material_warehouse_deletion first and show includes/blockers. Preserve original name/ID/history as deleted tombstones; no inventory, ledger or attachments are erased. Exact current revision and explicit confirmation required. Rejects stock/reservations/open work/dependent ordinary child warehouses; rechecks transactionally. Reuse operation UUID only for the identical retry. Deleted warehouse cannot be edited or selected for new operations.',obj({id,confirmed,warehouseId:id,revision:integer(1,1e9)}),'/api/warehouse/definitions','POST',warehouseDefinitionsApi.POST,{admin:true},[],a=>a);
-api('save_material_warehouse','Admin confirmed warehouse definition. Explicit warehouseType: storage/production_line/quarantine/other. directReceiptEnabled is allowed only for storage; defaults OFF for unconfigured warehouses. Enabling atomically creates or binds an active internal quarantine child. Incoming raw materials automatically enter that quarantine and pending QC; never enter a production line directly. Existing stock/history stay unchanged. Name, optional locations, active and current revision. Optional parentId defines hierarchy, rejects cycles. Optional serviceDomain and serviceOwner link one existing service center uniquely, without moving stock. Omitted hierarchy/link fields preserve current values. No person names or warehouseOwner/qcOwner fields. Inventory/QC responsibility choices are automatically available in staff profiles through list_users and get_user_creation_guide. A shared role may be assigned to several staff. Creating a warehouse grants nobody access. No stock movement.',obj({id,confirmed,warehouseId:text('Blank for new',200),parentId:{...text('Optional parent warehouse ID; blank root. No implicit permissions.',200),title:'انبار مادر'},serviceDomain:{...enumeration(['','home','hospital']),title:'حوزه خدمات',enumLabels:{'':'بدون پیوند',home:'خدمات خانگی',hospital:'خدمات بیمارستانی'}},serviceOwner:{...text('office or exact active agent ID from get_material_flow.serviceWarehouseOwners; blank when unlinked',200),title:'مرکز خدمات'},warehouseType:{...enumeration(Object.keys(warehouseTypes)),title:'نوع انبار',enumLabels:warehouseTypes},directReceiptEnabled:{type:'boolean',title:'اجازه دریافت مستقیم مواد اولیه'},quarantineWarehouseId:{...text('Existing active quarantine child ID, or blank to create one atomically under this storage warehouse. Never a production-line destination.',200),title:'قرنطینه ورودی؛ خالی برای ساخت خودکار'},name:text('',200),locations:list(text('aisle-rack-level-bin',60),500),active:{type:'boolean'},revision:integer(0,1e9)},['id','confirmed','warehouseId','name','locations','active','revision']),'/api/flow','POST',flow.POST,{admin:true},[],a=>({...a,mode:'warehouse'}));
+api('save_material_warehouse','Admin confirmed warehouse definition. Explicit warehouseType: storage/production_line/quarantine/other. directReceiptEnabled is allowed only for storage; defaults OFF for unconfigured warehouses. Enabling atomically creates or binds an active internal quarantine child. Incoming raw materials automatically enter that quarantine and pending QC; never enter a production line directly. Existing stock/history stay unchanged. Name, optional locations, active and current revision. Optional parentId defines hierarchy, rejects cycles. Optional serviceDomain and serviceOwner link one existing service center uniquely, without moving stock. Omitted hierarchy/link fields preserve current values. Optional keeperChoice from get_role_assignment uses memberRevision as revision. Omit stockCategories to preserve legacy access. Direct office and postal dispatch are mutually exclusive. officeSourceId is for replenishment only. No stock movement.',obj({id,confirmed,warehouseId:text('Blank for new',200),parentId:{...text('Optional parent warehouse ID; blank root. No implicit permissions.',200),title:'انبار مادر'},serviceDomain:{...enumeration(['','home','hospital']),title:'حوزه خدمات',enumLabels:{'':'بدون پیوند',home:'خدمات خانگی',hospital:'خدمات بیمارستانی'}},serviceOwner:{...text('office or exact active agent ID from get_material_flow.serviceWarehouseOwners; blank when unlinked',200),title:'مرکز خدمات'},stockCategories:list(enumeration(Object.keys(stockCategories)),6),directOffice:{type:'boolean'},postalSales:{type:'boolean'},officeSourceId:id,
+ keeperChoice:obj({id,profileId:id,revision:integer(0,1e9),assignmentRevision:integer(0,1e9)}),warehouseType:{...enumeration(Object.keys(warehouseTypes)),title:'نوع انبار',enumLabels:warehouseTypes},directReceiptEnabled:{type:'boolean',title:'اجازه دریافت مستقیم مواد اولیه'},quarantineWarehouseId:{...text('Existing active quarantine child ID, or blank to create one atomically under this storage warehouse. Never a production-line destination.',200),title:'قرنطینه ورودی؛ خالی برای ساخت خودکار'},name:text('',200),locations:list(text('aisle-rack-level-bin',60),500),active:{type:'boolean'},revision:integer(0,1e9)},['id','confirmed','warehouseId','name','locations','active','revision']),'/api/flow','POST',flow.POST,{admin:true},[],a=>({...a,mode:'warehouse'}));
 flowPost('save_material_master','Inventory/admin may define inventory کالا, raw material مواد اولیه or service consumable; technical engineering may edit existing catalog items with exact code and revision. Omit code for new materials (revision 0); the server assigns the internal code. accountingCode is an optional external identifier that preserves leading zeroes. Engineering edit grants no stock, receiving, payment or independent QC permission. Existing unit/code and held-design guards remain enforced. kind is raw or semi_finished; legacy items default to raw. Shared production/service catalog, NOT manufactured product. Only technical engineering or full admin may define or change incoming QC criteria. Omit fields to preserve existing criteria. Never ask for warehouse/QC/procurement owner, location, reorder point or target stock on a material. Warehouse destination owns staff and storage locations; procurement comes only from BOM shortages of a CEO-approved production plan. Criterion key is internal: omit key for a new criterion; the server generates it. Preserve exact returned keys for existing criteria on edit, and never ask the user to enter one. For text criteria, optional textGuide is the inspection guidance shown to the inspector. No stock movement.', 'material',{code:text('',12),name:text('',200),kind:{...enumeration(['raw','semi_finished']),title:'نوع کالا',enumLabels:{raw:'مواد اولیه / قطعه خریدنی',semi_finished:'قطعه واسط (نیمه‌ساخته)'}},unit:enumeration(materialUnits),specs:text(),fields:list(obj({...qfield.properties,key:{...qfield.properties.key,description:'Internal identity: omit for new criteria; preserve the returned key on edit. Never ask the user.'}},qfield.required.filter((k:string)=>!['key','textGuide'].includes(k))),40),revision:integer(0,1e9)});
 const saveMaterialSchema=tools.find(tool=>tool.name==='save_material_master')!.inputSchema;
+Object.assign(saveMaterialSchema.properties,{
+ stockCategory:enumeration(Object.keys(stockCategories).filter(k=>k!=='finished')),
+ serviceConsumable:{type:'boolean'},serviceWithoutLabor:{type:'boolean'},
+ sourcingRoutes:list(enumeration(['domestic','foreign']),2)
+});
 saveMaterialSchema.properties.accountingCode=text('Optional accounting item code, kept as text.',80);
 saveMaterialSchema.required=saveMaterialSchema.required.filter((key:string)=>!['code','fields'].includes(key));
 flowPost('receive_material_batch','Receive a NEW lot into quarantine with a generated meaningful batch code. Does not copy previous QC decisions or lot-specific attachments.', 'receipt',{differentPurchase:{type:'boolean',description:'Explicit actual-item mismatch with selected order; receipt remains held in quarantine until supply resolves against a financially controlled matching order.'},externalLabel:text('Original unknown supplier QR as inert evidence only; never an item identity or authorization',3000),qcOwner:text('Exact active QC member from selected receiving warehouse receiptQcMembers (linked child quarantine staff). Required with multiple candidates; omit for one or zero. One auto-assigns, zero remains unassigned. Never choose an arbitrary QC user.',200),materialId:id,warehouseId:text('Receiving parent warehouse with canReceive=true and an active receiptQuarantine; read get_material_flow first. Exactly one eligible parent may be selected automatically. Unconfigured, disabled, line, and arbitrary quarantine destinations are rejected. The server routes the lot into its linked child quarantine and pending QC.',200),day:text('',10),quantity:text('Actual warehouse count',20),invoiceQuantity:text('Invoice quantity for this delivery; blank if genuinely unavailable',20),purchaseOrderId:text('Exact selected ID from get_material_flow.purchaseOrders for this material. A sole order may be proposed for confirmation; multiple orders require user selection. Blank explicitly unlinked; server never silently chooses',200),discrepancyNotes:text('Warehouse explanation required for invoice mismatch or cumulative over-receipt'),supplier:text('Exact selected order supplier, or blank to derive it; actual supplier required for an unlinked receipt',200),maker:text('',200),manufacturerLot:text('',200),purchase:text('',200),specs:text(),notes:text(),expiry:text('',10)});
@@ -831,7 +837,7 @@ add({name:'export_payroll_payment_list',description:'Read the authorized monthly
 add({name:'download_payroll_mission_evidence',description:'Read an immutable private mission file linked to a currently authorized payslip. Finance gets approved slips; treasury and unrelated employees are denied. Bounded chunks, actual bytes only.',inputSchema:obj({slipId:id,id,offset:integer(0,10485760),length:integer(1,65536)},['slipId','id']),write:false,run:async(a,o)=>{const r=await payrollEvidenceApi.GET(req(o,'/api/personnel/payroll/files','GET',undefined,{slipId:a.slipId,id:a.id}));if(!r.ok)return result(r);const bytes=new Uint8Array(await r.arrayBuffer()),offset=a.offset||0,end=Math.min(bytes.length,offset+(a.length||65536));if(offset>bytes.length)throw new AccessError('Invalid offset',400);return {base64:btoa(String.fromCharCode(...bytes.slice(offset,end))),offset,nextOffset:end<bytes.length?end:null,totalBytes:bytes.length};}});
 
 api('get_attendance_sounds','HR only. Show configured entry and exit recording filenames.',obj({}),'/api/personnel/stations/audio','GET',stationSounds.GET);
-api('remove_attendance_sound','HR only. Remove selected attendance recording.',obj({kind:enumeration(['in','out'])}),'/api/personnel/stations/audio','DELETE',stationSounds.DELETE);
+api('remove_attendance_sound','HR only. Remove selected attendance recording.',obj({confirmed,id,kind:enumeration(['in','out','pending'])},['kind','confirmed']),'/api/personnel/stations/audio','DELETE',stationSounds.DELETE);
 api('list_attendance_stations','HR only. List registered attendance stations, or read the status of one station by exact ID.',obj({after:text('',220),stationId:text('',100)},[]),'/api/personnel/stations','GET',stations.GET,{},['after','stationId']);
 api('list_attendance_station_staff','HR only. List active personnel for a linked station.',obj({stationId:text('',100),after:text('',220)},['stationId']),'/api/personnel/stations/roster','GET',stationRoster.GET,{},['stationId','after']);
 api('set_attendance_station_face_enrollment','HR only. Enable or disable face enrollment and replacement on an attendance station.',obj({id:text('',100),enabled:{type:'boolean'}},['id','enabled']),'/api/personnel/stations','PATCH',stations.PATCH,{},[],args=>({...args,action:'face_enrollment'}));
@@ -843,7 +849,7 @@ api('save_exhibition_event','Create an event or update public catalogs and compa
  publicSettings:obj({enabled:{type:'boolean'},contact:obj({name:text('',80),mobile:text('',30),landline:text('',30),email:text('',120),website:text('',160)},[]),catalogIds:list(id,24)},['enabled','catalogIds'])
 },['confirmed','mode','event']),'/api/events','POST',exhibitionEvents.POST);
 api('save_exhibition_visit','Save a booth visit through the same scoped handler as the booth home. A presentation needs a valid mobile number. A presentation can be recorded on a draft with just a mobile number. Use the actual visit ID and current revision for edits.',obj({
- confirmed,event:id,id,revision:integer(0,1000000000),draft:{type:'boolean'},presented:{type:'boolean'},fields:obj({person:text('',200),phone:text('',200),city:text('',200),company:text('',200),position:text('',200),specialty:text('',200),roles:text('',200),subject:text('',200),note:text('',2000),action:text('',200),assignee:id,due:text('',10)},[])
+ confirmed,event:id,id,revision:integer(0,1000000000),draft:{type:'boolean'},presented:{type:'boolean'},fields:obj({person:text('',200),phone:text('',200),phoneCountry:text('',20),city:text('',200),company:text('',200),position:text('',200),specialty:text('',200),roles:text('',200),subject:text('',200),note:text('',2000),action:text('',200),assignee:id,due:text('',10)},[])
 },['confirmed','event','id','revision','draft','fields']),'/api/events','POST',exhibitionEvents.POST,{},[],a=>({...a,mode:'visit'}));
 add({name:'upload_exhibition_catalog',description:'Stage a user-provided PDF for a sales manager’s event. Send the actual PDF bytes, max 10 MiB. The file becomes public only when the manager separately saves enabled event settings containing its ID.',inputSchema:obj({confirmed,event:id,id,title:text('',160),filename:text('',180),base64:text('PDF bytes',14000000)},['confirmed','event','id','title','filename','base64']),write:true,run:async(a,o)=>{
  const form=new FormData();form.set('event',a.event);form.set('id',a.id);form.set('title',a.title);
@@ -1060,3 +1066,199 @@ import * as baleApi from '@/app/api/integrations/bale/route';
 
 api('get_bale_connection','Own Bale connection and send status; manage=1 is administrator-only. Never returns provider token or chat IDs.',obj({manage:enumeration(['1'])},[]),'/api/integrations/bale','GET',baleApi.GET,{},['manage']);
 api('bale_connection_apply','Confirmed Bale infrastructure actions. invite: own link, or admin supplierId; id UUID reused for the same invitation. poll: receive pending links. confirm: exact linkId, revision and pending inviteId after user verifies name. unlink: exact linkId/revision. test: fixed test text to own verified account only; reuse id UUID on retry. configure: admin enabled/revision only; provider token must be entered in the secure browser settings, never chat. No arbitrary messages, attachments or chat destinations.',obj({id,confirmed,mode:enumeration(['invite','confirm','unlink','poll','test','configure']),supplierId:id,linkId:id,inviteId:id,revision:integer(0,1e9),enabled:{type:'boolean'}},['id','confirmed','mode']),'/api/integrations/bale','POST',baleApi.POST,{},[],a=>a);
+
+
+import * as officeSalesApi from '@/app/api/sales/office/route';
+import * as productPhotosApi from '@/app/api/product-photos/route';
+import * as floorApi from '@/app/api/warehouse/floor/route';
+import * as premisesApi from '@/app/api/premises/route';
+import * as premisesFiles from '@/app/api/premises/documents/route';
+import * as supplierHistory from '@/app/api/suppliers/history/route';
+import * as legacyActivationApi from '@/app/api/legacy-activations/route';
+import * as phoneActivationApi from '@/app/api/phone-activation/route';
+import * as hospitalReviewApi from '@/app/api/hospital/import-review/route';
+import * as exhibitionSalesApi from '@/app/api/sales/exhibitions/route';
+import * as orderPrintApi from '@/app/api/sourcing/order-print/route';
+import {premisesUses,premisesOwnership} from '@/lib/premises-contract';
+
+api('get_warehouse_settings','Warehouse settings, scoped keepers and stock. Read get_role_assignment for member and binding revisions before assignment.',obj({}),'/api/flow?view=warehouse-settings','GET',flow.GET);
+api('get_warehouse_floor','Read authorized floor placement and stock for the selected warehouse.',obj({warehouseId:id}),'/api/warehouse/floor','GET',floorApi.GET,{},['warehouseId']);
+api('get_office_sales','Select a permitted sales warehouse. sell: consumers and stock; manage: negotiation rules; finance: credit; store: supply; postal: dispatch. Optional buyer ID.',obj({
+ view:enumeration(['sell','manage','finance','store','postal']),officeId:id,buyer:id
+},['view']),'/api/sales/office','GET',officeSalesApi.GET,{},['view','officeId','buyer']);
+const officeActions={
+ rule:'Manager sets full/part discount caps and min cash in basis points, max days, exact rule revision (0 new).',
+ request:'Request replenishment from the configured independent supply warehouse.',
+ ship:'Source keeper ships the requested serials.',receive:'Destination keeper confirms receipt.',withdraw:'Withdraw a pending replenishment request.',
+ order:'Reserve and quote a consumer order using current rule revision. Choose existing agentId OR customer name/mobile. National ID required. pct and off in basis points, amount exact rial string. Online requires onlineRef; send requires address.',
+ payment:'Report the actual bank payment with account and reference.',approve:'Finance confirms credit with evidence.',
+ cancel:'Cancel the selected order.',exit:'Record physical dispatch or pickup with scanned serials. Include tracking for shipments.',
+ post:'Authorized postal keeper dispatches reserved serials with tracking.',deliver:'Confirm actual delivery to customer.'
+};
+api('office_sales_apply',Object.entries(officeActions).map(([m,d])=>m+': '+d).join(' ')+' Read get_office_sales first. Reuse UUID v4 id only for identical retries.',obj({
+ mode:enumeration(Object.keys(officeActions)),id,confirmed,officeId:id,requestId:id,orderId:id,productId:id,revision:integer(0,1e9),
+ full:integer(0,9000),part:integer(0,9000),min:integer(100,10000),max:integer(1,365),quantity:integer(1,10),
+ customer:obj({name:text('',200),mobile:text('',30)}),agentId:id,nationalId:text('',10),channel:enumeration(['online','phone','in_person']),
+ onlineRef:text('',100),delivery:enumeration(['pickup','send']),address:text('',2000),pct:integer(100,10000),days:integer(0,365),
+ off:integer(0,9000),amount:text('',30),codes:list(id,10),accountId:id,reference:id,evidence:text('',1000),tracking:id
+},['mode','id','confirmed']),'/api/sales/office','POST',officeSalesApi.POST,{},[],a=>a);
+
+api('list_product_photos','Product gallery with primary flag, exact photo IDs and revisions.',obj({productId:id}),'/api/product-photos','GET',productPhotosApi.GET,{},['productId']);
+add({name:'get_product_photo',description:'Read the primary JPEG or an exact gallery photo. Set thumbnail for a smaller image.',write:false,
+ inputSchema:obj({productId:id,photoId:id,thumbnail:{type:'boolean'}},['productId']),run:async(a,o)=>{
+ const r=await productPhotosApi.GET(req(o,'/api/product-photos','GET',undefined,{productId:a.productId,...(a.photoId?{id:a.photoId}:{primary:1}),thumb:a.thumbnail?1:0}));
+ if(!r.ok)return result(r);
+ const bytes=new Uint8Array(await r.arrayBuffer());
+ if(r.headers.get('content-type')!=='image/jpeg'||bytes.length>MAX_MATERIAL_PHOTO_BYTES)throw new AccessError('Invalid JPEG response.',422);
+ let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ return {mimeType:'image/jpeg',imageBase64:btoa(raw)};
+}});
+for(const [name,method] of [['set_primary_product_photo','PATCH'],['remove_product_photo','DELETE']] as const){
+ api(name,'Confirm the exact product, photo and revision from list_product_photos before changing the gallery.',obj({confirmed,productId:id,photoId:id,revision:integer(1,1e9)}),'/api/product-photos',method,productPhotosApi[method],{},['productId'],a=>({photoId:a.photoId,revision:a.revision,confirmed:a.confirmed}));
+}
+
+api('get_premises','Authorized premises directory or one place dossier including registered assets.',obj({place:id},[]),'/api/premises','GET',premisesApi.GET,{},['place']);
+api('save_premises','Register or edit a property using the current revision. Editing a property does not transfer assets.',obj({
+ confirmed,id,revision:integer(0,1e9),title:id,address:text('',500),ownership:enumeration(Object.keys(premisesOwnership)),
+ usages:list(enumeration(Object.keys(premisesUses)),6),state:enumeration(['active','inactive']),parcel:id,deed:id,constructionYear:text('',4),
+ acquisitionDay:text('',10),landArea:text('',32),buildingArea:text('',32)
+},['confirmed','title','address','ownership','usages','state']),'/api/premises','POST',premisesApi.POST);
+api('place_premises_asset','Confirm placement or removal of one asset by code at this place.',obj({confirmed,mode:enumeration(['attach','detach']),place:id,code:id}),'/api/premises','POST',premisesApi.POST);
+api('get_supplier_purchase_history','Commercial staff: foreign supplier purchase history by exact supplier-material link.',obj({link:id,page:integer(0,100000)},['link']),'/api/suppliers/history','GET',supplierHistory.GET,{},['link','page']);
+api('get_sourcing_order_print','Authorized printable order for the selected purchase.',obj({id}),'/api/sourcing/order-print','GET',orderPrintApi.GET,{},['id']);
+api('get_sales_exhibition_visits','Authorized sales visits, event team and current actor.',obj({event:id},[]),'/api/sales/exhibitions','GET',exhibitionSalesApi.GET,{},['event']);
+const visitTool=tools.find(t=>t.name==='save_exhibition_visit')!;
+api('save_sales_exhibition_visit','Save a visit for an existing sales event with current revision.',visitTool.inputSchema,'/api/sales/exhibitions','POST',exhibitionSalesApi.POST);
+api('get_hospital_import_review','Review imported centers, devices and possible destination matches.',obj({}),'/api/hospital/import-review','GET',hospitalReviewApi.GET);
+api('review_hospital_import','Edit or approve one imported center or device. Read current revision and resolve destination first.',obj({
+ confirmed,action:enumeration(['edit','approve']),centerId:integer(0,1e9),revision:integer(0,1e9),deviceId:integer(0,1e9),
+ destination:obj({id:text('',250),name:text('',250),city:id},[]),device:obj({name:text('',500),kind:text('',500),plate:text('',2000)},['name'])
+},['confirmed','action','centerId','revision']),'/api/hospital/import-review','POST',hospitalReviewApi.POST);
+api('get_phone_activation','Authorized internal serial lookup, history and activation reports. For lookup supply serial and purpose. No SMS.',obj({
+ view:enumeration(['report','report-day','history','history-agencies','products','group-device','resend']),serial:id,
+ purpose:enumeration(['activate','board','legacy-correction']),query:id,day:text('',10),source:id,page:integer(1,100000),q:id
+},[]),'/api/phone-activation','GET',phoneActivationApi.GET,{},['view','serial','purpose','query','day','source','page','q']);
+api('register_phone_activation','Use the exact lookup snapshot and serial. Confirm customer, purpose, device code and SMS choice before submission.',obj({
+ id,confirmed,serial:id,snapshot:id,purpose:enumeration(['activate','board','legacy-correction']),deviceCode:id,productId:id,
+ customer:obj({name:id,mobile:id,nationalId:id,postalCode:id,referrer:id},[]),reference:id,warrantyStartDay:text('',10),sendSms:{type:'boolean'},group:{type:'boolean'}
+},['confirmed','id','serial','purpose','snapshot','deviceCode']),'/api/phone-activation','POST',phoneActivationApi.POST,{},[],a=>a);
+api('resend_activation_sms','Only after explicit approval to resend to the registered customer. Use the exact resend lookup proof and a stable operation ID.',obj({
+ id,confirmed,serial:id,token:text('Resend proof from lookup',1024),deviceCode:id
+},['id','confirmed','serial','token']),'/api/phone-activation','POST',phoneActivationApi.POST,{},[],a=>({...a,mode:'resend'}));
+const legacyRowsSchema=list(obj({
+ activeId:id,activeDate:id,status:id,channel:id,serial:id,deviceSetSerial:id,setId:id,setSerial:id,agencyId:id,agencyCode:id,agencyName:id,
+ details:{type:'object',additionalProperties:text('',2000),maxProperties:60}
+},['activeId','activeDate','status','channel','serial','deviceSetSerial','setId','setSerial','agencyId','agencyCode','agencyName']),160);
+for(const [name,mode,inputSchema] of [
+ ['get_legacy_activations','read',obj({view:enumeration(['history','serial-recovery']),after:id,page:integer(1,100000),q:id},[])],
+ ['preview_legacy_activations','preview',obj({rows:legacyRowsSchema})],
+ ['import_legacy_activations','import',obj({confirmed,file:text('',300),rows:legacyRowsSchema})],
+ ['link_legacy_agency','link',obj({confirmed,legacyId:id,salesId:id,revision:integer(0,1e9)})],
+ ['initialize_legacy_serials','initialize-serials',obj({confirmed})]
+] as const){
+ add({name,description:'Legacy warranty records: '+mode+'. Use current account only. Preview before importing, up to 160 rows per batch.',inputSchema,write:!['read','preview'].includes(mode),run:async(a,o,p)=>{
+  const read=mode==='read';
+  const r=req(o,'/api/legacy-activations',read?'GET':'POST',read?undefined:{...a,mode},read?a:{});
+  r.headers.set('x-assistant-account',p.user.userId);
+  return result(await (read?legacyActivationApi.GET(r):legacyActivationApi.POST(r)));
+ }});
+}
+
+const mcpDocument=text('Actual file bytes as base64 without data URL',14000000);
+function documentBytes(encoded:string){
+ if(!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw new AccessError('Invalid file encoding.',400);
+ return Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+}
+add({name:'upload_premises_document',description:'Attach a user-provided property document to an authorized place.',write:true,
+ inputSchema:obj({confirmed,place:id,name:id,base64:mcpDocument}),run:async(a,o)=>{
+ const url=new URL('/api/premises/documents',o);
+ url.searchParams.set('place',a.place);url.searchParams.set('name',a.name);
+ return result(await premisesFiles.POST(new Request(url,{method:'POST',headers:{origin:o},body:documentBytes(a.base64)})));
+}});
+add({name:'save_supplier_purchase_history',description:'Record historical foreign supplier purchase, optionally with up to three real files. Stable UUID id.',write:true,
+ inputSchema:obj({confirmed,id,linkId:id,reference:id,quantity:id,unit:id,price:id,currency:id,day:id,deliveredOn:id,
+ quality:text('',1000),notes:text('',2000),files:list(obj({filename:id,base64:mcpDocument}),3)
+ },['confirmed','id','linkId','reference','quantity','unit','price','currency','day','deliveredOn']),
+ run:async({confirmed,files,...metadata},o)=>{
+ const form=new FormData();form.append('metadata',JSON.stringify(metadata));
+ for(const f of files||[])form.append('file',new Blob([documentBytes(f.base64)]),f.filename);
+ return result(await supplierHistory.POST(new Request(new URL('/api/suppliers/history',o),{method:'POST',headers:{origin:o},body:form})));
+}});
+for(const [name,path,key,handler] of [
+ ['download_sourcing_quote_file','/api/sourcing/quote-files','id',sourcingQuoteFiles.GET],
+ ['download_premises_document','/api/premises/documents','id',premisesFiles.GET],
+ ['download_supplier_history_file','/api/suppliers/history','file',supplierHistory.GET]
+] as const){
+ add({name,description:'Download a bounded chunk of a private document by ID. Offset in bytes.',write:false,
+ inputSchema:obj({id,offset:integer(0,10485760)},['id']),run:async(a,o)=>{
+  const response=await handler(req(o,path,'GET',undefined,{[key]:a.id}));
+  return mcpBinaryChunk(response,a.offset);
+ }});
+}
+add({name:'attach_product_photo',description:'Upload one real product JPEG and thumbnail, using UUID v4 id for retries.',inputSchema:obj({id,confirmed,productId:id,imageBase64:text('Actual JPEG bytes in base64, no data URL',355000),thumbBase64:text('Actual JPEG thumbnail in base64',33000),filename:text('Original filename',160),caption:text('Optional human description',500)},['id','confirmed','productId','imageBase64','thumbBase64','filename']),write:true,run:async(a,o)=>{if(a.confirmed!==true)throw new AccessError('تأیید بارگذاری لازم است.',400);const decode=(s:string,max:number)=>{if(!/^[A-Za-z0-9+/]+={0,2}$/.test(s))throw new AccessError('Base64 معتبر لازم است.',400);const b=Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(b.length>max)throw new AccessError('حجم عکس بیش از حد مجاز است.',413);return b;};const form=new FormData();form.append('file',new Blob([decode(a.imageBase64,MAX_MATERIAL_PHOTO_BYTES)],{type:'image/jpeg'}),a.filename);form.append('thumb',new Blob([decode(a.thumbBase64,MAX_MATERIAL_THUMB_BYTES)],{type:'image/jpeg'}),'preview.jpg');form.append('confirmed','true');form.append('caption',a.caption||'');return result(await productPhotosApi.POST(new Request(o+'/api/product-photos?productId='+encodeURIComponent(a.productId)+'&requestId='+encodeURIComponent(a.id),{method:'POST',headers:{origin:o},body:form})));}});
+
+import * as finSettingsApi from '@/app/api/admin/finnotech/route';
+add({name:'get_finnotech_registration',description:'Admin only. Check public IPv4 egress through ipify and AWS. A sample does not guarantee fixed egress. Web and return addresses follow the admin form.',admin:true,write:false,inputSchema:obj({}),run:async(_,origin)=>{
+ const values:any=await result(await finSettingsApi.POST(req(origin,'/api/admin/finnotech?registration=1','POST')));
+ const site=new URL(origin).origin;
+ return {website:site,returnUrl:site,ips:values.ips,checks:values.checks};
+}});
+add({name:'get_finnotech_status',description:'Admin only. Redacted configuration status without credentials or identity values.',admin:true,write:false,inputSchema:obj({}),run:async(_,origin)=>{
+ const v:any=await result(await finSettingsApi.GET(req(origin,'/api/admin/finnotech')));
+ return {mode:v.mode,unit:v.unit,hasClient:!!v.clientId,hasSecret:v.hasSecret,hasNid:v.hasNid};
+}});
+api('get_sales_review_queue','Read the authorized sales review queue.',obj({}),'/api/sales?reviewQueue=1','GET',salesApi.GET);
+api('get_opening_inventory','Read opening inventory, lookup a scanned item or inspect material labels.',obj({openingMaterial:id,openingScan:id},[]),'/api/production?view=opening','GET',production.GET,{},['openingMaterial','openingScan']);
+api('set_opening_inventory_control','Change the opening inventory window or labels stage with current revision.',obj({
+ id,confirmed,open:{type:'boolean'},revision:integer(0,1e9),stage:enumeration(['labels'])
+},['confirmed','id','open','revision']),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'opening_control'}));
+api('create_opening_labels','Issue opening labels for authorized bins. Reuse UUID for identical retries.',obj({
+ id,confirmed,materialId:id,locations:list(obj({warehouseId:id,location:text('',100),manufacturerLot:id},['warehouseId']),20)
+}),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'opening_labels'}));
+api('set_opening_supplier','Link an opening batch to a supplier, preserving the previous supplier check.',obj({
+ id,confirmed,batchId:id,supplierId:id,previousSupplierId:id
+}),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'opening_supplier'}));
+api('adjust_opening_inventory','Correct a recorded opening quantity with current revision and reason.',obj({
+ id,confirmed,batchId:id,revision:integer(1,1e9),quantity:text('',24),reason:text('',500)
+}),'/api/production','POST',production.POST,{},[],a=>({...a,mode:'opening_adjust'}));
+
+api('delete_material_master','Admin only. Confirm permanent removal of one unused material using the current revision.',obj({materialId:id,confirmed,revision:integer(1,1e9)}),'/api/flow','DELETE',flow.DELETE,{admin:true},[],a=>a);
+api('remove_staged_quote_file','Remove your own unattached quote file only.',obj({id,confirmed}),'/api/sourcing/quote-files','DELETE',sourcingQuoteFiles.DELETE,{},[],a=>a);
+api('get_quote_file_metadata','Read an authorized quote attachment description.',obj({id}),'/api/sourcing/quote-files?metadata=1','GET',sourcingQuoteFiles.GET,{},['id']);
+
+async function mcpBinaryChunk(response:Response,offset=0){
+ if(!response.ok)return result(response);
+ const bytes=new Uint8Array(await response.arrayBuffer()),part=bytes.subarray(offset,offset+300000);
+ let raw='';for(let i=0;i<part.length;i+=8192)raw+=String.fromCharCode(...part.subarray(i,i+8192));
+ return {offset,total:bytes.length,base64:btoa(raw),next:offset+part.length<bytes.length?offset+part.length:null};
+}
+
+api('initialize_hospital_import','Initialize only the previously approved hospital import. The server verifies the exact source digest.',obj({
+ confirmed,centers:list(obj({id:integer(0,1e9),name:text('',500),city:id,devices:list(obj({id:integer(0,1e9),name:text('',500),kind:text('',500),plate:text('',2000)}))}))
+}),'/api/hospital/import-review','POST',hospitalReviewApi.POST,{},[],a=>({action:'initialize',centers:a.centers}));
+api('send_group_activation_sms','Confirm SMS for previously issued group receipts from this operator only.',obj({
+ confirmed,devices:list(obj({receiptId:id,deviceCode:id}),30)
+}),'/api/phone-activation','POST',phoneActivationApi.POST,{},[],a=>({...a,mode:'group-sms'}));
+api('assign_attendance_event','HR confirms a station and event. Empty eventId ends the assignment.',obj({confirmed,id,eventId:id}),'/api/personnel/stations','PATCH',stations.PATCH,{},[],a=>({id:a.id,eventId:a.eventId,action:'event_assignment'}));
+add({name:'upload_attendance_sound',description:'HR attaches a real attendance sound file to the selected slot.',write:true,
+ inputSchema:obj({confirmed,id,kind:enumeration(['in','out','pending']),filename:id,base64:mcpDocument},['confirmed','kind','filename','base64']),
+ run:async(a,o)=>{
+ const form=new FormData();form.append('kind',a.kind);if(a.id)form.append('id',a.id);
+ form.append('file',new Blob([documentBytes(a.base64)]),a.filename);
+ return result(await stationSounds.PUT(new Request(new URL('/api/personnel/stations/audio',o),{method:'PUT',headers:{origin:o},body:form})));
+}});
+api('get_sales_word_templates','Read permitted Word templates by product or sales order.',obj({productId:id,orderId:id},[]),'/api/sales/word-template','GET',proformaWordApi.GET,{},['productId','orderId']);
+add({name:'export_material_accounting_codes',description:'Admin only. Read a bounded byte chunk of the material accounting codes Excel export.',admin:true,write:false,inputSchema:obj({offset:integer(0,10485760)},[]),
+ run:async a=>mcpBinaryChunk(await materialImport.GET(),a.offset)});
+add({name:'download_exhibition_catalog',description:'Download a bounded chunk of a published exhibition PDF.',write:false,
+ inputSchema:obj({event:id,catalog:id,offset:integer(0,1e9)},['event','catalog']),
+ run:async(a,o)=>mcpBinaryChunk(await exhibitionCatalogUpload.GET(req(o,'/api/events/catalogs','GET',undefined,{event:a.event,catalog:a.catalog})),a.offset)});
+
+import * as reminderCheck from '@/app/api/reminders/check/route';
+api('sync_my_reminders','Confirm checking and synchronizing reminder tasks for the current actor only.',obj({confirmed}),'/api/reminders/check','POST',reminderCheck.POST);
+
+api('preview_test_stock_removal','Admin preview of a disconnected test batch. No removal or inventory mutation.',obj({id,batchId:id}),'/api/flow','POST',flow.POST,{admin:true,write:false},[],a=>({...a,mode:'remove_test_stock',previewOnly:true}));
+api('remove_test_stock','Admin only after exact preview and explicit approval of batch code, balances and reason. Never use on operational stock.',obj({
+ id,confirmed,batchId:id,code:id,revision:integer(1,1e9),reason:text('',500),
+ balances:list(obj({warehouse:enumeration(['raw','quarantine','rejected','scrap']),quantity:integer(1,Number.MAX_SAFE_INTEGER)}),4)
+}),'/api/flow','POST',flow.POST,{admin:true},[],a=>({...a,mode:'remove_test_stock'}));

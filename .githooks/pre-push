@@ -1,0 +1,26 @@
+#!/bin/sh
+# Hamnafas MCP gate v1
+set -eu
+check=no
+while read -r local_ref oid remote_ref remote_oid; do
+  case "$oid" in *[!0]*) ;; *) continue ;; esac
+  case "$remote_ref" in
+    refs/heads/sites/nafasyar-trace) ;;
+    *) git cat-file -e "$oid:lib/mcp/tools.ts" 2>/dev/null || continue ;;
+  esac
+  git cat-file -e "$oid:tests/mcp-reviewed.json" 2>/dev/null || {
+    echo 'Push blocked: missing MCP coverage review in outgoing tree.' >&2; exit 1;
+  }
+  # Check the same sources that will be pushed, including staged changes.
+  git diff --quiet "$oid" -- app components lib tests scripts drizzle package.json pnpm-lock.yaml || {
+    echo 'Push blocked: check out the outgoing tree with clean sources before running MCP tests.' >&2; exit 1;
+  }
+  check=yes
+done
+if [ "$check" = yes ]; then
+  if [ -n "$(git ls-files --others --exclude-standard -- app components lib tests scripts drizzle)" ]; then
+    echo 'Push blocked: untracked files could change the MCP test result.' >&2; exit 1
+  fi
+  node tests/mcp-integration.cjs
+  node tests/sales.cjs --mcp
+fi

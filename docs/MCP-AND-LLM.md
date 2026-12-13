@@ -58,3 +58,14 @@ Chat privacy: `get_assistant_chat` and `ask_assistant` return the authenticated 
 
 ### Persian dates (۱۴۰۵/۰۷/۱۱)
 All user-facing dates use the Persian (Solar Hijri/Jalali) calendar and Asia/Tehran. `get_calendar_context({dates: []})` returns today; supply year-first Persian strings (Persian/Arabic/Latin digits) or ISO days for validated conversion. Never guess conversion. APIs/storage and optimistic `previous` snapshots remain ISO; do not reformat snapshots before a write. The assistant uses this read-only tool for conversion and relative dates, while its confirmation cards render dates in Persian. Distribution and service activation imports additionally accept Persian date text. Uploaded documents and free-text notes are not rewritten.
+
+## MCP parity before every push
+
+Install the repository hook once per clone with `node scripts/install-mcp-hook.mjs`. Linked worktrees share the Git hook. It skips unrelated applications and deleted refs. If a custom hooksPath or a different pre-push hook is present, chain the checked-in gate explicitly. Preserve any other checks.
+
+1. For a business change, review both UI entry points and the domain handler. Exercise each new action through the authenticated MCP handler, including access denial, stale revisions and replay where relevant. Check actor attribution and the read-only token boundary.
+2. Run `node tests/mcp-integration.cjs`. It discovers the actual tools with isolated SQLite fixtures and compares them with `tests/mcp-reviewed.json`. Every API route needs a referenced handler or a reason in `tests/mcp-coverage.cjs`. Keep device identity, biometrics, credentials, recipient links and training isolation out of the model.
+3. Investigate every difference. For intentional changes, add the tools and tests, then run `node tests/mcp-integration.cjs --record-reviewed`. Inspect the diff of the review file together with the route, tool and tests. Never refresh the file just to clear an error. If a route changed without a tool change, explain why the existing contract still covers it in the review queue.
+4. Run `npm run test:mcp` on Node 22.13+ and the affected domain suites. Commit the reviewed inventory with the code. The local hook checks the outgoing source against the working tree and runs the normal integration test and sales workflow through MCP. It never writes the review file. Do not bypass the hook.
+
+The manifest records normalized route content, handler references, and discovered tool contracts including annotations. It detects drift, missing routes and dropped or altered tools. It cannot infer business semantics from UI-only or internal library changes. Add targeted tests for those changes and review coverage manually. Discovery counts do not measure granted permissions. Server roles and token scopes still apply. Existing browser-only credential management stays outside MCP.
