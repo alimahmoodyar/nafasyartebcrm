@@ -5,8 +5,9 @@ export const isPartnerBuyer=(a:any)=>['representative','reseller'].includes(a?.d
 export const monthKey=(iso:string)=>new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit'}).format(new Date(iso));
 export function buyerCredit(rows:any[],agent:any,today:string,exclude=''){
  const a=salesAccounts(rows,agent.id,today);
- const held=rows.filter(x=>x.type==='sales_order'&&x.data.agentId===agent.id&&x.id!==exclude&&x.data.state==='sales_approved').reduce((n,x)=>n+rial(x.data.amount),BigInt(0));
- const net=agent.data.kind==='representative'?rial(salesSecuredCredit(rows,agent.id,today,exclude).netAvailable):rial(agent.data.creditLimit)-rial(a.balance)-held;
+ const held=rows.filter(x=>x.type==='sales_order'&&x.data.agentId===agent.id&&x.id!==exclude&&(x.data.state==='sales_approved'||x.data.state==='approved'&&x.data.invoiceOnDispatch)).reduce((n,x)=>n+rial(x.data.invoiceOnDispatch?x.data.securedHold:x.data.amount),BigInt(0));
+ const security=salesSecuredCredit(rows,agent.id,today,exclude);
+ const net=agent.data.kind==='representative'?rial(security.netAvailable):rial(agent.data.creditLimit)+rial(security.importedLimit)-rial(a.balance)-held;
  return {overdue:a.overdue,available:String(net>BigInt(0)?net:BigInt(0)),net:String(net)};
 }
 export function quotaFor(rows:any[],agent:any,productId:string,now:string){

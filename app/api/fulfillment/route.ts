@@ -1,3 +1,7 @@
+import {buyerEvents} from '@/lib/sale-accounting';
+import {salesRows} from '@/lib/sales';
+import {allocationPlan,termsPlan} from '@/lib/sales-network-contract';
+import {salesAccounts} from '@/lib/sales-contract';
 import {addPaymentDays} from '@/lib/sales-payment-terms';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {productionStageStatements} from '@/lib/production-payment-stage';
@@ -168,7 +172,7 @@ async function post(request:Request){try{
   const order=await get(primary.data.salesOrderId,'sales_order');
   if(order.data.deliveryOnly)fail('این تعهد قدیمی فاقد قیمت توافقی است. پیش از ارسال با حسابداری فروش تطبیق دهید.',409);
   if(order.data.invoiceOnDispatch)dispatchInvoice='shipment:'+id;
-  if(order.data.securedPolicy&&(order.data.state!=='approved'||!order.data.invoiceId))fail('ابتدا مالی فاکتور سفارش را صادر کند.',409);
+  if((order.data.securedPolicy||order.data.partnerAllocation)&&(order.data.state!=='approved'||(!order.data.invoiceId&&!order.data.invoiceOnDispatch)))fail('ابتدا مالی فاکتور سفارش را صادر کند.',409);
   if(order.data.productionTerms){const source=await customSource(order.id),progress=customPaymentProgress(order,source.rows);if(!progress.stages.find(p=>p.stage==='dispatch')?.ready)fail('شرط مالی پیش از ارسال کامل نشده است؛ وصول بانکی تخصیص‌یافته به همین سفارش لازم است.',409);for(const r of source.rows.filter(r=>r.data.agentId===order.data.agentId))guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',r.id,r.revision);}
  }
  const related=b.includeOrder===true&&primary.data.salesOrderId?(await list('sale')).filter(line=>line.id!==primary.id&&line.data.salesOrderId===primary.data.salesOrderId&&line.data.state==='reserved'):[];
@@ -202,16 +206,45 @@ async function post(request:Request){try{
   const order=await get(primary.data.salesOrderId,'sales_order');
   statements.push(...await productionStageStatements(db,id,order.id,'dispatch',now));
   if(dispatchInvoice){
-   const d=order.data,line=d.lines[0],quantity=shipped.reduce((sum,p)=>sum+p.deviceIds.length,0);
-   if(d.state!=='approved'||d.lines.length!==1||!line.unitPrice||BigInt(line.unitPrice)<=BigInt(0)||!Number.isInteger(d.termDays)||d.termDays<0||
-      shipped.some(p=>p.productId!==line.productId)||quantity+d.invoicedQuantity>line.quantity)fail('تعداد یا شرایط تعهد انتقالی معتبر نیست.',409);
-   const buyer=await get(d.agentId,'sales_agent'),day=tehranDay(new Date(now)),amount=String(BigInt(line.unitPrice)*BigInt(quantity));
-   const reference='MID-SH-'+id;
+
+   const d=order.data,buyer=await get(d.agentId,'sales_agent'),day=tehranDay(new Date(now));
+   if(d.state!=='approved'||!buyer.data.active||!Number.isInteger(d.termDays)||d.termDays<0)fail('شرایط تعهد معتبر نیست.',409);
+   const counts=new Map<string,number>(),billed={...d.billedByProduct};
+   for(const p of shipped)counts.set(p.productId,(counts.get(p.productId)||0)+p.deviceIds.length);
+   const lines=Array.from(counts,([productId,quantity])=>{
+    const line=d.lines.find((l:any)=>l.productId===productId);
+    billed[productId]=(billed[productId]||0)+quantity;
+    if(!line?.unitNet||BigInt(line.unitNet)<=BigInt(0)||billed[productId]>line.quantity)fail('قیمت یا تعداد محموله معتبر نیست.',409);
+    const gross=BigInt(line.unitPrice)*BigInt(quantity),net=BigInt(line.unitNet)*BigInt(quantity);
+    return {...line,quantity,gross:String(gross),net:String(net),discount:String(gross-net)};
+   });
+   const amount=String(lines.reduce((sum,l)=>sum+BigInt(l.net),BigInt(0)));
+   const discount=String(lines.reduce((sum,l)=>sum+BigInt(l.discount),BigInt(0)));
+   const reference='SH-'+id;
    guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='sales_invoice' AND json_extract(data,'$.reference')=?)",reference);
-   put(dispatchInvoice,'sales_invoice',{agentId:d.agentId,orderId:order.id,reference,day,openingId:'',dispatchBatchId:id,province:buyer.data.province,
-    lines:[{...line,quantity,gross:amount,net:amount}],amount,discount:'0',terms:d.notes,termDays:d.termDays,
-    installments:[{id:'1',amount,due:addPaymentDays(day,d.termDays),dispatchDay:day,shipments:shipped}]});
-   put(order.id,'sales_order',{...d,invoicedQuantity:d.invoicedQuantity+quantity,invoiceIds:[...d.invoiceIds,dispatchInvoice]},order);
+   const plan=d.salesTerms?termsPlan(amount,d.salesTerms,day):[{id:'1',amount,due:addPaymentDays(day,d.termDays)}];
+   const invoice={agentId:d.agentId,orderId:order.id,reference,day,openingId:'',dispatchBatchId:id,province:buyer.data.province,
+    lines,amount,discount,terms:d.notes,termDays:d.termDays,salesTerms:d.salesTerms||null,referral:d.referral||null,
+    installments:plan.map(p=>({...p,dispatchDay:day,shipments:shipped}))};
+   put(dispatchInvoice,'sales_invoice',invoice);
+   const reserved=d.partnerAllocation?BigInt(d.securedHold)-BigInt(amount):BigInt(0);
+   if(reserved<BigInt(0))fail('ارزش خروج بیش از تعهد است.',409);
+   const updated={...d,billedByProduct:billed,securedHold:String(reserved),invoicedQuantity:d.invoicedQuantity+lines.reduce((n,l)=>n+l.quantity,0),invoiceIds:[...d.invoiceIds,dispatchInvoice]};
+   put(order.id,'sales_order',updated,order);
+   const rows:any[]=(await salesRows()).filter(r=>r.data.agentId===d.agentId&&r.id!==order.id);
+   rows.push({...order,data:updated},{id:dispatchInvoice,type:'sales_invoice',data:invoice,created:now});
+   const initialCount=rows.length;
+   let seq=0;
+   for(const credit of salesAccounts(rows,d.agentId,day).credits.filter(c=>BigInt(c.available)>BigInt(0))){
+    const allocation=allocationPlan(rows,d.agentId,credit.id,day);
+    for(const [type,items] of [['sales_allocation',allocation.allocations],['sales_check_recovery',allocation.recoveries]] as const){
+     for(const item of items){
+      const key=id+':apply:'+seq++,data={...item,agentId:d.agentId,creditId:credit.id,policy:allocation.policy,by:u.userId};
+      put(key,type,data);rows.push({id:key,type,data,created:now});
+     }
+    }
+   }
+   statements.push(...buyerEvents(db,rows.slice(initialCount),rows,u.userId,day));
   }else if(order.data.dispatchPaymentDays!==undefined){
    const invoice=await get(needed(order.data.invoiceId),'sales_invoice');
    if(invoice.data.orderId!==order.id)fail('فاکتور به سفارش ارسال مرتبط نیست.',409);

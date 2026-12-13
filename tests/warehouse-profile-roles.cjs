@@ -19,7 +19,21 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
 const users=load('app/api/users/route.ts'),sync=load('lib/material-tasks.ts').syncMaterialTasks,permission=load('lib/permissions.ts'),navigation=load('lib/navigation-access.ts');
 const userRow=id=>sql.prepare('SELECT * FROM app_members WHERE id=?').get(id);
 const current=id=>({userId:'local:'+id,email:id+'@test.local',name:id,isAdmin:false,permissions:permission.storedAccessPermissions(userRow(id).permissions)});
-async function profile(admin,id,roles,status='active',jobRoles=[]){const row=userRow(id),permissions={read:[],write:[],eventStages:[],roleAssignment:{roles:jobRoles,warehouseResponsibilities:roles}};const r=await context.run(admin,()=>users.PATCH(request('/api/users','PATCH',{id,revision:row.revision,name:id,email:row.email,unit:'Staff',status,permissions})));const data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;}
+// Seed pre-existing authorized accounts in the isolated SQLite fixture.
+// The account editor cannot grant roles. The role assignment API is covered in member-role-assignments.cjs.
+async function profile(admin,id,roles,status='active',jobRoles=[]){
+ const scope=roles.flatMap(x=>{
+  const q=entities('material_warehouse').find(w=>w.data.quarantineFor===x.warehouseId);
+  return x.role==='qc'&&q?[x,{warehouseId:q.id,role:'qc'}]:[x];
+ });
+ const grants=permission.validatePermissions({read:[],write:[],eventStages:[],roleAssignment:{roles:jobRoles,warehouseResponsibilities:scope}});
+ sql.prepare('UPDATE app_members SET permissions=?,status=?,revision=revision+1 WHERE id=?').run(JSON.stringify(grants),status,id);
+}
+function seedMember(id,grants){
+ const time=new Date().toISOString();
+ sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) VALUES(?,?,?,'Staff','active',?,1,?,?)").run(id,id+'@test.local',id,JSON.stringify(grants),time,time);
+ return {id,permissions:JSON.parse(userRow(id).permissions)};
+}
 (async()=>{
  identity=owner;const admin=await auth.session(),now=new Date().toISOString();
  for(const id of ['i1','i2','q1','q2','q3'])sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) VALUES(?,?,?,'Staff','active',?,1,?,?)").run(id,id+'@test.local',id,JSON.stringify({read:[],write:[],eventStages:[]}),now,now);
@@ -29,8 +43,9 @@ async function profile(admin,id,roles,status='active',jobRoles=[]){const row=use
  // The named warehouse role and the physical checkboxes are one scope, not two required pickers.
  for(const role of ['inventory','warehouse_supervisor']){
   const selected=[{warehouseId:a.id,role:'inventory'},{warehouseId:b.id,role:'inventory'}],permissions={read:[],write:[],eventStages:[],roleAssignment:{roles:[role],warehouseResponsibilities:selected}};
-  const created=await context.run(admin,()=>users.POST(request('/api/users','POST',{email:role+'@test.local',name:role,unit:'Staff',status:'active',permissions}))),data=await created.json();assert.equal(created.status,201,JSON.stringify(data));
-  const member=data.member;assert.deepEqual(member.permissions.roleAssignment.warehouseResponsibilities,selected);assert.equal(member.permissions.warehouses,undefined);assert.equal(member.permissions.flowRoles.includes('qc'),false);
+  const denied=await context.run(admin,()=>users.POST(request('/api/users','POST',{email:role+'@test.local',name:role,unit:'Staff',status:'active',permissions})));assert.equal(denied.status,400);assert.match((await denied.json()).error,/پرونده شخص/);
+  const member=seedMember(role,permission.validatePermissions(permissions));
+  assert.deepEqual(member.permissions.roleAssignment.warehouseResponsibilities,selected);assert.equal(member.permissions.warehouses,undefined);assert.equal(member.permissions.flowRoles.includes('qc'),false);
   const listed=await (await context.run(admin,()=>users.GET())).json(),roundTrip=listed.members.find(m=>m.id===member.id);assert.deepEqual(roundTrip.permissions.roleAssignment.warehouseResponsibilities,selected);
   await profile(admin,member.id,selected,'active',[role]);const row=userRow(member.id);
   for(const scope of [[],[{warehouseId:a.id,role:'qc'}]]){
@@ -39,7 +54,7 @@ async function profile(admin,id,roles,status='active',jobRoles=[]){const row=use
   }
  }
  const legacy=permission.validatePermissions({roleAssignment:{roles:['inventory'],warehouses:['raw']}});assert.equal(JSON.stringify(legacy.warehouses),'["raw"]');
- const legacyCreated=await context.run(admin,()=>users.POST(request('/api/users','POST',{email:'legacy-role@test.local',name:'Legacy role',unit:'Staff',status:'active',permissions:legacy}))),legacyData=await legacyCreated.json();assert.equal(legacyCreated.status,201,JSON.stringify(legacyData));
+ const legacyData={member:seedMember('legacy-role',legacy)};
  const legacyList=await (await context.run(admin,()=>users.GET())).json(),legacyMember=legacyList.members.find(m=>m.id===legacyData.member.id);assert.equal(JSON.stringify(legacyMember.permissions.roleAssignment.roles),'["inventory"]');assert.equal(legacyMember.permissions.roleAssignment.warehouseResponsibilities,undefined,'Reading a legacy profile must not manufacture an explicit removal');
  const legacyEdit=await context.run(admin,()=>users.PATCH(request('/api/users','PATCH',{id:legacyMember.id,revision:legacyMember.revision,email:legacyMember.email,name:'Legacy renamed',unit:'Staff',status:'active',permissions:legacyMember.permissions})));assert.equal(legacyEdit.status,200,JSON.stringify(await legacyEdit.json()));
  const migrated=permission.validatePermissions({roleAssignment:{roles:['inventory'],warehouses:['raw'],warehouseResponsibilities:[{warehouseId:a.id,role:'inventory'}]}});assert.equal(JSON.stringify(migrated.warehouses),'["raw"]','Exact warehouse assignments must not widen an existing category limit');
@@ -71,12 +86,17 @@ async function profile(admin,id,roles,status='active',jobRoles=[]){const row=use
  // Old direct owners are compatibility defaults; explicit profile removal overrides them.
  const oldW='warehouse:old';sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'material_warehouse',?,1,?,?)").run(oldW,JSON.stringify({name:'Old',active:true,locations:[],qcOwner:'legacy'}),now,now);sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES('legacy','legacy@test.local','Legacy','Staff','active',?,?,?)").run(JSON.stringify({read:[],write:[],eventStages:[],flowRoles:['qc']}),now,now);
  const warehouseModule=load('lib/material-warehouses.ts');let dir=await warehouseModule.warehouseDirectory();assert.ok(dir.find(w=>w.id===oldW).qcMembers.some(m=>m.id==='legacy'));await profile(admin,'legacy',[]);dir=await warehouseModule.warehouseDirectory();assert.equal(dir.find(w=>w.id===oldW).qcMembers.length,0);
- const getUsers=await context.run(admin,()=>users.GET());const userData=await getUsers.json();assert.ok(userData.warehouses.some(w=>w.id===a.id));assert.deepEqual(userData.members.find(m=>m.id==='q1').permissions.warehouseResponsibilities.map(r=>r.warehouseId),[a.id]);
+ const getUsers=await context.run(admin,()=>users.GET());const userData=await getUsers.json();assert.ok(userData.warehouses.some(w=>w.id===a.id));assert.deepEqual(userData.members.find(m=>m.id==='q1').permissions.warehouseResponsibilities.map(r=>r.warehouseId),[a.id,a.data.quarantineWarehouseId]);
  const bad=userRow('q1');const badUpdate=await context.run(admin,()=>users.PATCH(request('/api/users','PATCH',{id:'q1',revision:bad.revision,name:'q1',email:bad.email,unit:'Staff',status:'active',permissions:{read:[],write:[],eventStages:[],roleAssignment:{roles:[],warehouseResponsibilities:[{warehouseId:'missing',role:'qc'}]}}})));assert.equal(badUpdate.status,409);assert.equal(userRow('q1').revision,bad.revision);
  token=(await mint('read_write')).token;const mc=await call('save_material_warehouse',{id:crypto.randomUUID(),confirmed:true,...definition('MCP no people')});assert.ok(!mc.error,JSON.stringify(mc));const guide=await call('get_user_creation_guide');assert.ok(guide.warehouseResponsibilities.some(w=>w.warehouseId===a.id));
  const mcpPermissions={read:[],write:[],eventStages:[],roleAssignment:{roles:['warehouse_supervisor'],warehouseResponsibilities:[{warehouseId:a.id,role:'inventory'},{warehouseId:b.id,role:'inventory'}]}},mcpFields={name:'MCP warehouse supervisor',email:'mcp-supervisor@test.local',unit:'Staff',status:'active',permissions:mcpPermissions,confirmed:true};
- const mcpCreated=await call('create_user',mcpFields);assert.ok(!mcpCreated.error,JSON.stringify(mcpCreated));const mcpMember=mcpCreated.member;assert.deepEqual(mcpMember.permissions.roleAssignment.warehouseResponsibilities,mcpPermissions.roleAssignment.warehouseResponsibilities);
- const mcpUpdated=await call('update_user',{...mcpFields,id:mcpMember.id,revision:mcpMember.revision,permissions:{...mcpPermissions,roleAssignment:{roles:['warehouse_supervisor'],warehouseResponsibilities:[{warehouseId:b.id,role:'inventory'}]}}});assert.ok(!mcpUpdated.error,JSON.stringify(mcpUpdated));
+ const mcpCreated=await call('create_user',mcpFields);assert.ok(mcpCreated.error,'No account creation without a personnel dossier');
+ const mcpMember=seedMember('mcp-supervisor',permission.validatePermissions(mcpPermissions));
+ const narrower=[{warehouseId:b.id,role:'inventory'}];
+ const mcpUpdated=await call('update_user',{...mcpFields,id:mcpMember.id,revision:1,permissions:{...mcpPermissions,roleAssignment:{roles:['warehouse_supervisor'],warehouseResponsibilities:narrower}}});
+ assert.ok(mcpUpdated.error,'Account edit cannot change grants');
+ assert.equal(userRow(mcpMember.id).revision,1);
+ await profile(admin,mcpMember.id,narrower,'active',['warehouse_supervisor']);
  const mcpDirectory=await load('lib/material-warehouses.ts').warehouseDirectory();assert.ok(!mcpDirectory.find(w=>w.id===a.id).inventoryMembers.some(m=>m.id===mcpMember.id));assert.ok(mcpDirectory.find(w=>w.id===b.id).inventoryMembers.some(m=>m.id===mcpMember.id));assert.ok(mcpDirectory.every(w=>!w.qcMembers.some(m=>m.id===mcpMember.id)));
  await op(admin,'receipt',receipt(a.id,{qcOwner:'q1'}));const pending=entities('receipt').find(r=>r.data.state==='pending_qc'),assignArgs={id:crypto.randomUUID(),confirmed:true,receiptId:pending.id,qcOwner:'q2'};assert.ok(!(await call('assign_receipt_quality',assignArgs)).error);assert.ok((await call('assign_receipt_quality',assignArgs)).repeated);assert.equal(entities('receipt').find(r=>r.id===pending.id).data.qcOwner,'q2');
  const assistantPolicy=load('lib/assistant-policy.ts');assert.ok(assistantPolicy.assistantWriteNames.has('save_material_warehouse'));assert.equal(assistantPolicy.actionSection('assign_receipt_quality',{}),'flow');

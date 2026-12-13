@@ -1,5 +1,5 @@
 import {Barcode,Boxes,CalendarDays,ChevronLeft,ClipboardList,FolderKanban,PackageCheck,RotateCcw,Users} from 'lucide-react';
-import {useId,useRef,type ReactNode} from 'react';
+import {useId,useRef,useState,type ReactNode} from 'react';
 import type {RoleProfile} from '@/lib/role-profiles';
 import {lineWarehouseLinks} from '@/lib/line-warehouse-home';
 import {WorkflowScanButton} from './workflow-scan-button';
@@ -57,7 +57,21 @@ export function LineWarehouseHome(props:Props){
   </OperationalRoleHome>;
 }
 
+const warehouseFilters=['همه','ارسال و خدمات','ورود و انتقال','برگشتی','تأمین و شمارش','سایر'];
+function warehouseFilter(item:Work){
+ const path=[item.section,item.target,item.title].join(' ');
+ if(/return|scrap|برگشت|داغی|ضایعات/.test(path))return 3;
+ if(/inventory-counts|supply|sourcing|تأمین|شمارش/.test(path))return 4;
+ if(/dispatch|service-orders|ارسال|قطعات خدمات/.test(path))return 1;
+ if(/receipt|handoff|requests|shelving|transfer|جانمایی|دریافت|تحویل|انتقال|رسید|لیبل/.test(path))return 2;
+ return 5;
+}
+
 export function OperationalRoleHome({profile,work,loading,error,limited,onExit,exitLabel='بازگشت به خانهٔ من',onNavigate,children,headerActions,groupLabel=profile.group,queueTitle}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string;queueTitle?:string}){
+  const central=profile.id==='central-store';
+  const [category,setCategory]=useState(0);
+  const groups=central?work.map(warehouseFilter):[];
+  const visible=central?(category?work.filter((_,i)=>groups[i]===category):work):work.slice(0,3);
   const titleId=useId(),cartableId=useId();
   const cartable=useRef<HTMLElement>(null),navigation=useHospitalCartableNavigation();
   const hospital=profile.id===hospitalManagerProfileId?navigation:null;
@@ -74,22 +88,29 @@ export function OperationalRoleHome({profile,work,loading,error,limited,onExit,e
     {children}
     <section ref={cartable} aria-labelledby={cartableId}>
       <div className="line-manager-heading">
-        <h2 id={cartableId}>{queueTitle||'کارتابل نقش'}</h2>
+        <h2 id={cartableId}>{central?'کارتابل انبار':queueTitle||'کارتابل نقش'}</h2>
         <button type="button" className="btn" data-hospital-return-fallback={hospital?'':undefined} onClick={()=>onNavigate('tasks')}>مشاهده همهٔ کارها</button>
       </div>
       <div className="line-manager-queue">
-        {!queueTitle&&<h3>کارهای منتظر اقدام</h3>}
+        {central&&<div className="tools" role="group" aria-label="فیلتر کارهای انبار">
+          {warehouseFilters.map((label,i)=>{
+            const count=i?groups.filter(group=>group===i).length:work.length;
+            return i===5&&!count&&category!==i?null:<button type="button" className={category===i?'btn primary':'btn'} aria-pressed={category===i} key={label} onClick={()=>setCategory(i)}>{label} {count.toLocaleString('fa-IR')}</button>;
+          })}
+        </div>}
+        {!central&&!queueTitle&&<h3>کارهای منتظر اقدام</h3>}
         {loading&&<p role="status">در حال دریافت کارتابل…</p>}
         {error&&<p role="alert">{error}</p>}
         {!loading&&!error&&!work.length&&<p>کاری در انتظار اقدام نیست.</p>}
-        {work.slice(0,3).map(item=><div className="line-manager-job" key={item.id}>
+        {central&&!loading&&!error&&work.length>0&&visible.length===0&&<p>در این گروه کاری باقی نمانده است.</p>}
+        {visible.map(item=><div className="line-manager-job" key={item.id}>
           <div><strong>{item.title}</strong>{(item.reference||item.context)&&<small>{[item.context,item.reference].filter(Boolean).join(' · ')}</small>}</div>
           <button type="button" className="btn" data-hospital-return-row={hospital?item.id:undefined} onClick={()=>{
            if(item.section==='hospital'&&item.target&&hospital?.open(item.target,{view:'role',rowId:item.id}))return;
            onNavigate(item.section||'tasks',item.target);
           }} aria-label={'باز کردن کار: '+item.title}>باز کردن کار</button>
         </div>)}
-        {(limited||queueTitle&&work.length>3)&&<p className="subtle">بقیهٔ کارها در کارتابل نقش در دسترس‌اند.</p>}
+        {(limited||!central&&queueTitle&&work.length>3)&&<p className="subtle">بقیهٔ کارها در کارتابل نقش در دسترس‌اند.</p>}
       </div>
     </section>
   </section>;

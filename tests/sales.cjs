@@ -172,6 +172,11 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  assert.equal((await get(staff,c)).accounts[0].credit,'0');await op('payment_review',{agentId:c,paymentId:cp.id,revision:version(cp.id),approved:true},staff,403);
  assert.equal(entity(co.id).data.state,'sales_approved');
  await op('invoice',{agentId:c,orderId:co.id,revision:version(co.id),reference:'OFFLINE-INV',installments:[{due:today,amount:cq.amount}]});
+ assert.ok(entity(co.id).data.invoiceOnDispatch);
+ assert.ok(!all('sales_invoice').some(r=>r.data.orderId===co.id));
+ // Exercise assignment using a previously issued invoice, independent of the unshipped order.
+ seed('offline-due','sales_invoice',{agentId:c,day:today,amount:cq.amount,reference:'OLD-DUE',lines:[],installments:[{id:'1',due:today,amount:cq.amount}]});
+ await load('lib/sales-tasks.ts').syncSalesTasks();
  const offlineDue=sql.prepare("SELECT * FROM duty_runs WHERE assignee='staff' AND json_extract(data,'$.salesAgentId')=? AND template_id LIKE 'sales:due:%' AND state='open'").get(c);assert.ok(offlineDue);assert.equal(offlineDue.supervisor,'manager');
  const summary=await get(manager,c);assert.ok(summary.tasks.some(t=>t.assignee==='staff'));assert.ok(summary.tasks.some(t=>t.assignee==='finance'));assert.ok(!JSON.stringify(summary.tasks).includes('answer'));assert.ok((await get(staff,c)).tasks.every(t=>t.assignee==='staff'||t.supervisor==='staff'));assert.ok(!(await get(rep)).tasks.some(t=>t.agentId===c));
  sql.prepare("UPDATE app_members SET status='inactive' WHERE id='staff'").run();await load('lib/sales-tasks.ts').syncSalesTasks();assert.ok(sql.prepare("SELECT id FROM duty_runs WHERE assignee='manager' AND json_extract(data,'$.salesAgentId')=? AND state='open'").get(c));sql.prepare("UPDATE app_members SET status='active' WHERE id='staff'").run();await load('lib/sales-tasks.ts').syncSalesTasks();
@@ -284,7 +289,7 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  assert.equal(entity(nextOrder.id).data.state,'sales_approved');
  const nextInvoice=await op('invoice',{orderId:nextOrder.id,revision:version(nextOrder.id),reference:'NEXT-REPLACEMENT',installments:[{due:future,amount:nextQuote.amount}],creditException:true,exceptionReason:'Verified'},finance);
  assert.equal(entity(linkedSale).data.salesOrderId,nextOrder.id);
- assert.equal(entity(linkedSale).data.invoiceId,nextInvoice.body.id);
+ assert.equal(entity(linkedSale).data.invoiceId,'');assert.equal(entity(nextOrder.id).data.invoiceOnDispatch,true);
  assert.equal(entity(replacementSale).data.salesOrderId,'');
  assert.equal((await get()).deliveries.filter(d=>d.orderId===nextOrder.id&&d.id===linkedSale).length,0,'Replacement cannot satisfy a charged order line');
  await nextApply('dispatch',{},staff,409);

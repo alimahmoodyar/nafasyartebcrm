@@ -1,6 +1,7 @@
 import {accessPermissions,type Session} from './permissions';
 import {moneyMicro,moneyText} from './costing';
 export const accountingKinds={
+ sale_opening:'انتقال مانده فروش',sale_receipt:'وصول وجه فروش',sale_apply:'تخصیص دریافت فروش',sale_unreceive:'برگشت وصول فروش',sale_unapply:'برگشت تخصیص فروش',
  sale_revenue:'شناسایی درآمد فروش تحویل‌شده',sale_credit:'اعتبار فروش برگشتی',
  repair_revenue:'درآمد صورت‌حساب تعمیرات',repair_receipt:'دریافت وجه تعمیرات',
  sms_purchase:'خرید اعتبار پیامک',sms_consumption:'هزینه مصرف ماهانه پیامک',obligation_accrual:'شناسایی هزینه قبوض و اجاره',obligation_payment:'گردش مالی تعهدات',loan_draw:'دریافت تسهیلات بانکی',loan_cost:'شناسایی مخارج تأمین مالی تسهیلات',loan_payment:'بازپرداخت قسط تسهیلات',payroll_accrual:'شناسایی بدهی حقوق و دستمزد',payroll_payment:'پرداخت حقوق تطبیق‌شده',inventory_reclassification:'انتقال بهای موجودی و مصرف',reversal:'برگشت اثر حسابداری',purchase_advance:'پیش‌پرداخت خرید',purchase_advance_recovery:'بازیافت پیش‌پرداخت خرید',purchase_credit_offset:'تهاتر طلب برگشت با بدهی خرید',purchase_receipt:'دریافت دارای ارزش',purchase_invoice:'شناسایی فاکتور خرید',purchase_allocation:'تخصیص پیش‌پرداخت',purchase_payment:'پرداخت فاکتور',purchase_variance:'تعدیل ارزش خرید',purchase_return:'برگشت خرید',purchase_exchange:'دریافت جایگزین',purchase_refund:'دریافت وجه برگشت'} as const;
@@ -39,6 +40,10 @@ export const obligationAccountTemplates=[
  ['54','هزینه قبوض و اجاره','general','expense','5'],['5401','هزینه قبوض','subsidiary','expense','54',''],['5402','هزینه اجاره','subsidiary','expense','54',''],['5403','کسورات ودیعه اجاره','subsidiary','expense','54',''],['5303','کارمزد ضمانت‌نامه بانکی','subsidiary','expense','53',''],
 ] as const;
 export const operatingAccountTemplates=[
+ ['1102','صندوق فروش','subsidiary','asset','11'],
+ ['1904','وصول فروش در انتظار تطبیق بانک','subsidiary','asset','19','party'],
+ ['1905','واسط انتقال مانده فروش','subsidiary','asset','19','party'],
+ ['2406','پیش‌دریافت خریداران','subsidiary','liability','24','party'],
  ['1205','پیش‌پرداخت اعتبار پیامک','subsidiary','asset','12'],
  ['19','مطالبات و دریافت‌های عملیاتی','general','asset','1'],
  ['1901','مطالبات فروش','subsidiary','asset','19','party'],
@@ -73,11 +78,14 @@ export const accountingAccountTemplates=[
 ] as const;
 const obligationAccounts={obligationPrepaid:'account:1204',billExpense:'account:5401',rentExpense:'account:5402',rentDeduction:'account:5403',
  billPayable:'account:2401',rentPayable:'account:2402',rentDeposit:'account:1801',guaranteeDeposit:'account:1802',guaranteeFee:'account:5303',guaranteeClearing:'account:2403'};
-const operatingAccounts={salesReceivable:'account:1901',salesRevenue:'account:4101',salesReturns:'account:4102',salesRefundPayable:'account:2405',
+const operatingAccounts={salesCash:'account:1102',salesClearing:'account:1904',salesOpening:'account:1905',salesAdvance:'account:2406',salesReceivable:'account:1901',salesRevenue:'account:4101',salesReturns:'account:4102',salesRefundPayable:'account:2405',
  repairReceivable:'account:1902',repairClearing:'account:1903',repairPartsRevenue:'account:4201',repairLaborRevenue:'account:4202',
  smsPrepaid:'account:1205',smsClearing:'account:2404',smsExpense:'account:5501'};
 export const defaultPostingAccounts={...obligationAccounts,...operatingAccounts,loanPrincipal:'account:2301',loanCostPayable:'account:2302',loanInterest:'account:5301',loanFee:'account:5302',loanAsset:'account:1701',payrollExpense:'account:5201',salaryPayable:'account:2201',insurancePayable:'account:2202',salaryTaxPayable:'account:2203',staffReceivable:'account:1601',deductionPayable:'account:2204',bank:'account:1101',advance:'account:1201',inventory:'account:1301',wip:'account:1302',finished:'account:1303',replacement:'account:1401',claim:'account:1402',payable:'account:2101',grni:'account:2102',cogs:'account:5101',expense:'account:5102',tax:'account:1501',returnDifference:'account:5102'};
 const operatingPostingKeys:Record<string,string[]>={
+ sale_opening:['salesOpening','salesAdvance','salesReceivable'],
+ sale_receipt:['bank','salesCash','salesClearing','salesAdvance'],sale_unreceive:['bank','salesCash','salesClearing','salesAdvance'],
+ sale_apply:['salesAdvance','salesReceivable'],sale_unapply:['salesAdvance','salesReceivable'],
  sale_revenue:['salesReceivable','salesRevenue'],sale_credit:['salesReceivable','salesReturns','salesRefundPayable'],
  repair_revenue:['repairReceivable','repairPartsRevenue','repairLaborRevenue'],
  repair_receipt:['repairReceivable','repairClearing'],
@@ -91,7 +99,7 @@ export function postingAccountKeys(kind:string){
  if(kind==='obligation_payment')return ['bank','obligationPrepaid','billPayable','rentPayable','rentDeposit','guaranteeDeposit','guaranteeFee','guaranteeClearing'];
  if(kind==='loan_draw')return ['bank','loanPrincipal','loanFee'];if(kind==='loan_cost')return ['loanInterest','loanFee','loanAsset','loanCostPayable'];if(kind==='loan_payment')return ['loanPrincipal','loanCostPayable','bank'];return kind==='payroll_accrual'?payrollPostingKeys:kind==='payroll_payment'?['salaryPayable','bank']:Object.keys(defaultPostingAccounts).filter(k=>!payrollPostingKeys.includes(k)&&!k.startsWith('loan')&&!Object.hasOwn(obligationAccounts,k)&&!Object.hasOwn(operatingAccounts,k));}
 export const detailSources:Record<string,string>={partyId:'party',bankId:'bank',projectId:'project',contractId:'contract',employeeId:'employee',assetId:'asset'};
-export const defaultDetailSources:Record<string,(string|null)[]>={salesReceivable:['partyId',null,null],salesRevenue:['partyId',null,null],salesReturns:['partyId',null,null],salesRefundPayable:['partyId',null,null],obligationPrepaid:['partyId',null,null],billPayable:['partyId',null,null],rentPayable:['partyId',null,null],rentDeposit:['partyId',null,null],salaryPayable:['employeeId',null,null],staffReceivable:['employeeId',null,null],bank:['bankId',null,null],advance:['partyId',null,null],replacement:['partyId',null,null],claim:['partyId',null,null],payable:['partyId',null,null],grni:['partyId',null,null]};
+export const defaultDetailSources:Record<string,(string|null)[]>={salesOpening:['partyId',null,null],salesAdvance:['partyId',null,null],salesClearing:['partyId',null,null],salesReceivable:['partyId',null,null],salesRevenue:['partyId',null,null],salesReturns:['partyId',null,null],salesRefundPayable:['partyId',null,null],obligationPrepaid:['partyId',null,null],billPayable:['partyId',null,null],rentPayable:['partyId',null,null],rentDeposit:['partyId',null,null],salaryPayable:['employeeId',null,null],staffReceivable:['employeeId',null,null],bank:['bankId',null,null],advance:['partyId',null,null],replacement:['partyId',null,null],claim:['partyId',null,null],payable:['partyId',null,null],grni:['partyId',null,null]};
 export function accountingDimensions(payload:any):Record<string,string>{
  const sourceDimensions:Record<string,string>={};
  for(const [field,dimension] of Object.entries({partyId:'party',bankId:'bankAccount',employeeId:'employee',
@@ -105,7 +113,14 @@ export function eventLines(kind:AccountingKind,p:any,m:Record<string,string>,map
  const sourceDimensions=accountingDimensions(p);
  const add=(key:string,amount:string,side:'debit'|'credit',dimensions:Record<string,string>={})=>{if(accountingMoney(amount)===BigInt(0))return;const sources=mapping[key]||[null,null,null];if(!validDetailArray(sources)||sources.some(source=>source&&!detailSources[source]))throw Error('منبع تفصیل قاعده معتبر نیست.');const details=detailSlots.map(i=>{const source=sources[i];return source?(p[source]||p.dimensions?.[source.replace(/Id$/,'')]||null):null;});if(key==='bank'&&!p.bankId)throw Error('حساب بانک مبدأ مشخص نیست.');lines.push({accountId:m[key],debit:side==='debit'?amount:'0',credit:side==='credit'?amount:'0',details,dimensions:{...sourceDimensions,...dimensions},description:p.description||''});};
  const pair=(debit:string,credit:string,amount=p.amount)=>{accountingMoney(amount);add(debit,amount,'debit');add(credit,amount,'credit');};
- if(kind==='sale_revenue')pair('salesReceivable','salesRevenue');
+ if(kind==='sale_opening'){
+  if(p.side==='debt')pair('salesReceivable','salesOpening');else pair('salesOpening','salesAdvance');
+ }else if(kind==='sale_receipt'||kind==='sale_unreceive'){
+  const source=p.bankId?'bank':p.method==='cash'?'salesCash':'salesClearing';
+  if(kind==='sale_receipt')pair(source,'salesAdvance');else pair('salesAdvance',source);
+ }else if(kind==='sale_apply')pair('salesAdvance','salesReceivable');
+ else if(kind==='sale_unapply')pair('salesReceivable','salesAdvance');
+ else if(kind==='sale_revenue')pair('salesReceivable','salesRevenue');
  else if(kind==='sale_credit'){
   if(accountingMoney(p.offset)+accountingMoney(p.payable)!==accountingMoney(p.amount))throw Error('مبلغ اعتبار فروش متوازن نیست.');
   add('salesReturns',p.amount,'debit');

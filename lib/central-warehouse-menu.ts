@@ -2,7 +2,7 @@ import {canAccessSection,warehouseNavigation} from './navigation-access';
 import type {Session} from './permissions';
 import {warehouseTarget} from './warehouse-workspace';
 
-export type WarehouseMenuLink={title:string;section:string;target:string};
+export type WarehouseMenuLink={entryKey?:string;title:string;section:string;target:string};
 export type WarehouseMenu={id:string;title:string;links:WarehouseMenuLink[]};
 
 export function centralWarehouseMenus(user:Session):WarehouseMenu[]{
@@ -10,7 +10,7 @@ export function centralWarehouseMenus(user:Session):WarehouseMenu[]{
  const byKey=new Map(entries.map(entry=>[entry.key,entry]));
  const entry=(key:string,title?:string,target=''):WarehouseMenuLink|undefined=>{
   const route=byKey.get(key);
-  return route&&{title:title||route.title,section:'warehouse',target:warehouseTarget(route.source,target,route.view)};
+  return route&&{entryKey:key,title:title||route.title,section:'warehouse',target:warehouseTarget(route.source,target,route.view)};
  };
  const routine=canAccessSection(user,'routine-production')&&byKey.has('material-stock');
  const count=(title:string,target:string)=>routine?{title,section:'routine-production',target}:undefined;

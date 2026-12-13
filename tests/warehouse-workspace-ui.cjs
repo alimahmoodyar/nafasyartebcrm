@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),React=require('react'),{webcrypto}=require('node:crypto');
 const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,calls=[];
-const react={...React,useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef:init=>{const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect:(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old[j]))effects.push(fn);slots[i]=deps}};
+const react={...React,useId:()=> 'fixture',useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef:init=>{const i=cursor++;if(!(i in slots))slots[i]={current:init};return slots[i]},useEffect:(fn,deps)=>{const i=cursor++,old=slots[i];if(!old||deps.some((v,j)=>v!==old[j]))effects.push(fn);slots[i]=deps}};
 function leaf(name){return leaves[name]||(leaves[name]=function TestLeaf(){return null})}
-function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});if(n.includes('components/')||n.startsWith('./')&&/(warehouse-(hub|returns-panel|stock-panel)|personal-home|production-panel)\.tsx$/.test(file))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(fs.existsSync(p+'.ts')?p+'.ts':p+'.tsx')},fetch:async (url,options={})=>{calls.push({url,...options});return reply},crypto:webcrypto,Date,Intl,JSON,Map,Set,BigInt,console,window:{dispatchEvent(){}},Event,localStorage:{getItem:()=>JSON.stringify(['sales','flow','inventory','batch','fulfillment','personnel']),setItem(){}}},{filename:file});return exports;}
+function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n.endsWith('.css'))return {};if(n==='./hospital-cartable-navigation')return {useHospitalCartableNavigation:()=>null,useRestoreCartableRow:()=>{}};if(n==='./workflow-scan-button')return {};if(n==='cloudflare:workers')return {env:{}};if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});if(n.includes('components/')||n.startsWith('./')&&/(warehouse-(hub|returns-panel|stock-panel)|personal-home|production-panel)\.tsx$/.test(file))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(fs.existsSync(p+'.ts')?p+'.ts':p+'.tsx')},fetch:async (url,options={})=>{calls.push({url,...options});return reply},crypto:webcrypto,Date,Intl,JSON,Map,Set,BigInt,console,window:{dispatchEvent(){}},Event,localStorage:{getItem:()=>JSON.stringify(['sales','flow','inventory','batch','fulfillment','personnel']),setItem(){}}},{filename:file});return exports;}
 
 const stockHelpers=load('lib/warehouse-stock.ts');
 const nav=load('lib/navigation-access.ts'),policy=load('lib/permissions.ts'),contract=load('lib/warehouse-workspace.ts');
@@ -53,10 +53,45 @@ function go(id,key){return nodes(menu(id)).find(n=>n.type===leaves.SubprogramNav
  await mount('home');assert.deepEqual(nodes(tree()).filter(n=>n.type==='button'&&n.props.className==='personal-app-open').map(n=>n.props.title),['فروش','انبار','پرسنلی'],'Existing personal order collapses four retired entries into one warehouse in place');
  const stockData={materialCatalog:[],boms:[],balances:[],initialized:[{batch_id:'b1'}],orders:[],materials:[],operations:[]};
  await mount('production:report',admin,'',stockData);assert.ok(!nodes(tree()).some(n=>n.type==='form'),'Stock report never shows opening or transfer forms');
- await mount('production:opening',admin,'',stockData);let options=nodes(tree()).flatMap(n=>n.props.title==='بچ کالا'?n.props.choices.map(c=>c.name):n.type==='option'?[text(n)]:[]);assert.ok(options.some(t=>t.includes('B2')));assert.ok(!options.some(t=>t.includes('B1')),'Opening excludes batches already initialized');
+ await mount('production:opening',admin,'',{...stockData,opening:{open:true},physicalWarehouses:[{id:'WH',canReceive:true}]});const choose=nodes(tree()).find(n=>n.type==='select'&&n.props.value==='new');assert.ok(choose);choose.props.onChange({target:{value:'existing'}});let options=nodes(tree()).flatMap(n=>n.props.title==='بچ کالا'?n.props.choices.map(c=>c.name):n.type==='option'?[text(n)]:[]);assert.ok(options.some(t=>t.includes('B2')));assert.ok(!options.some(t=>t.includes('B1')),'Opening excludes batches already initialized');
  await mount('production:transfer',inv,'',stockData);options=nodes(tree()).flatMap(n=>n.props.title==='بچ کالا'?n.props.choices.map(c=>c.name):n.type==='option'?[text(n)]:[]);assert.ok(options.some(t=>t.includes('B1')));assert.ok(!options.some(t=>t.includes('B2')),'Transfer cannot turn an uninitialized batch into opening stock');
  await mount('production:opening',inv,'',stockData);assert.ok(!nodes(tree()).some(n=>n.type==='form'),'Non-admin cannot open stock initialization');
  const profilePolicy=load('lib/profile-review.ts'),profiles=load('lib/role-profiles.ts').roleProfiles,physical=[{id:'central',data:{active:true,warehouseType:'storage'}},{id:'quarantine',data:{active:true,warehouseType:'quarantine'}},{id:'line',data:{active:true,warehouseType:'production_line'}}];
+ const {centralWarehouseMenus}=load('lib/central-warehouse-menu.ts');
+ const {CentralWarehouseMenu}=load('components/trace/central-warehouse-menu.tsx');
+ const {OperationalRoleHome}=load('components/trace/line-manager-home.tsx');
+ const keeper=profilePolicy.profileSession(admin,'central-store',physical);
+ const menus=centralWarehouseMenus(keeper),allLinks=menus.flatMap(m=>m.links);
+ assert.equal(menus.length,7);assert.equal(allLinks.length,21);
+ assert.equal(centralWarehouseMenus(admin).flatMap(m=>m.links).length,22);
+ let activeId='',last;
+ const onNavigate=(section,target)=>{last=[section,target]};
+ const renderMenu=(list=menus)=>CentralWarehouseMenu({menus:list,activeId,onSelect:v=>activeId=v,onNavigate});
+ const buttons=t=>nodes(t).filter(n=>n.type==='button');
+ for(const m of menus){
+  buttons(renderMenu()).find(b=>text(b)===m.title).props.onClick();
+  assert.equal(activeId,m.id);
+  for(const l of m.links){
+   buttons(renderMenu()).find(b=>text(b)===l.title).props.onClick();
+   assert.deepEqual(last,[l.section,l.target]);
+  }
+ }
+ for(const [label,key] of [['ثبت رسید','receipts'],['تولید بچ آغازین','opening'],['اسکن و خروج کالا','dispatch'],['جست‌وجوی موجودی','material-stock']]){
+  const l=allLinks.find(v=>v.entryKey===key);
+  buttons(renderMenu()).find(b=>text(b)===label).props.onClick();
+  assert.deepEqual(last,[l.section,l.target]);
+  assert.ok(!buttons(renderMenu(menus.map(m=>({...m,links:m.links.filter(x=>x.entryKey!==key)})))).some(b=>text(b)===label));
+ }
+ const work=['dispatch','requests','supply','returns','other'].map((target,i)=>({id:String(i),title:target,section:'warehouse',target}));
+ slots=[];
+ const renderHome=()=>{cursor=0;return OperationalRoleHome({profile:{id:'central-store'},work,onNavigate,children:renderMenu()})};
+ const jobs=()=>buttons(renderHome()).filter(b=>b.props['aria-label']?.startsWith('باز کردن کار'));
+ assert.equal(jobs().length,5);
+ buttons(renderHome()).find(b=>b.props['aria-pressed']===false&&text(b).startsWith('برگشتی')).props.onClick();
+ assert.equal(jobs().length,1);jobs()[0].props.onClick();assert.deepEqual(last,['warehouse','returns']);
+ buttons(renderHome()).find(b=>text(b).startsWith('همه ')).props.onClick();
+ assert.equal(jobs().length,5);
+ console.log('PASS central home: all groups, authorized leaves, 4 shortcuts, filtered task routing and fallback.');
  for(const profile of profiles){const scoped=profilePolicy.profileSession(admin,profile.id,physical);for(const link of profile.links){assert.equal(nav.canOpenSection(scoped,link.section),true,profile.id+': '+link.title);if(link.section==='warehouse'){await mount('hub',scoped,link.target);assert.equal(menu('warehouse').props.direct,true,profile.id+': '+link.title+' resolves its real form');}}}
  console.log('PASS every role profile launcher: all declared sections authorized, warehouse stock/supply/shelving aliases, QC builds, production plans and line requests resolve to their actual form without admin grants.');
  console.log('PASS warehouse UI: five daily groups plus lower settings, combined tasks, correct leaf renderers, legacy deep links, treasury denial, stock owner/stage isolation, physical return confirmation and retry-safe revisions without financial actions.');

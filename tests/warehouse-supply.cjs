@@ -25,16 +25,18 @@ const stock=(id,wh)=>sql.prepare('SELECT quantity FROM inventory_balances WHERE 
 let batchTail=Promise.resolve();const rawBatch=db.batch.bind(db);db.batch=stmts=>{const next=batchTail.then(()=>rawBatch(stmts));batchTail=next.catch(()=>{});return next};
 const sourcing=load('app/api/sourcing/route.ts'),context=load('lib/mcp/context.ts').mcpActor;
 const current=id=>entities('sourcing_plan').find(p=>p.id===id);
-const actor=role=>({userId:role+'User',email:role+'@test.local',name:role,isAdmin:false,permissions:{read:[],write:[],eventStages:[],supplyRoles:[role],flowRoles:role==='inventory'?['inventory']:[],warehouses:role==='inventory'?['quarantine','raw']:[]}});
+const actor=role=>({userId:role+'User',email:role+'@test.local',name:role,isAdmin:false,permissions:{read:[],write:[],eventStages:[],supplyRoles:[role],flowRoles:role==='inventory'?['inventory']:[],warehouseResponsibilities:role==='inventory'?[{warehouseId:'warehouse:receipt-fixture',role:'inventory'}]:[],warehouses:role==='inventory'?['quarantine','raw']:[]}});
 async function source(mode,b={},status=200,user){const body={id:crypto.randomUUID(),mode,...(b.planId?{revision:current(b.planId).revision}:{}),...b};const go=()=>sourcing.POST(request('/api/sourcing','POST',body));const r=user?await context.run(user,go):await go(),d=await r.json();assert.equal(r.status,status,mode+': '+JSON.stringify(d));return {...d,operationId:body.id};}
 async function detail(id,user){const go=()=>sourcing.GET(request('/api/sourcing?id='+id));const r=user?await context.run(user,go):await go();assert.equal(r.status,200);return r.json();}
 
 (async()=>{
  identity=owner;await auth.session();const now=new Date().toISOString(),future=new Date(Date.now()+20*86400000).toISOString().slice(0,10);
+ require('./helpers/receiving-warehouse.cjs')(sql);
  for(const role of ['inventory','engineering','domestic','ceo']){const a=actor(role);sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,revision,created,updated) VALUES(?,?,?,'test','active',?,?,1,?,?)").run(a.userId,a.email,a.name,a.userId,JSON.stringify(a.permissions),now,now);}
  const p=await create('product',{code:'WH-SUP',name:'Warehouse product',group:'سایر تجهیزات پزشکی',model:'M',productionMode:'routine',warrantyMonths:'12',status:'فعال'});
+ sql.prepare("UPDATE records SET payload=json_set(payload,'$.status','فعال','$.productionMode','routine') WHERE id=?").run(p.id);
  await op('material',{code:'01',name:'Supply part',unit:'عدد',specs:'V1',fields:[{key:'visual',label:'Visual',type:'text',unit:'',min:'',max:'',required:true}],revision:0});let m=entities('material')[0];await source('routes',{materialId:m.id,revision:m.revision,routes:['domestic']});m=entities('material')[0];
- const direct={id:crypto.randomUUID(),mode:'direct_request',confirmed:true,materialId:m.id,materialRevision:m.revision,quantity:'3',needPriority:'planned',needBy:future,reference:'WH-1',notes:'independent replenishment'};
+ const direct={id:crypto.randomUUID(),mode:'direct_request',warehouseId:'warehouse:receipt-fixture',confirmed:true,materialId:m.id,materialRevision:m.revision,quantity:'3',needPriority:'planned',needBy:future,reference:'WH-1',notes:'independent replenishment'};
  const post=async(body,user=actor('inventory'))=>{const r=await context.run(user,()=>sourcing.POST(request('/api/sourcing','POST',body)));return {status:r.status,data:await r.json()}};
  assert.equal((await post(direct,actor('domestic'))).status,403);assert.equal((await post({...direct,confirmed:false})).status,400);assert.equal((await post({...direct,materialRevision:0})).status,409);
  const saved=await post(direct);assert.equal(saved.status,200,JSON.stringify(saved));const directId=saved.data.planId;assert.equal(current(directId).data.manualRequest,true);assert.equal(current(directId).data.lines[0].shortage,3000);assert.equal((await post(direct)).data.repeated,true);assert.equal(entities('purchase_order').length,0);assert.equal(sql.prepare('SELECT COUNT(*) n FROM inventory_entries').get().n,0);

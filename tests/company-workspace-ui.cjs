@@ -8,6 +8,7 @@ const modules={
  '@/components/trace/activation-center':{ActivationCenter:leaf('ActivationCenter'),activationEntries:['activation-code','phone-activation','activation-history','activation-report','analytics'].map(id=>({id}))},
  '@/lib/hospital-import-review':{hospitalImportEnabled:true,hospitalImportTarget:'hospital-legacy-review'},
  '@/lib/daily-work-contract':{dailyWorkTitle:'کارکرد روزانه'},
+ '@/lib/save-product-edit':{saveProductEdit:()=>{throw Error('Unexpected product edit')}},
  '@/lib/release-number':{releaseNumber:136},
  '@/lib/accounting-contract':{accountingRoles:()=>({})},
  '@/lib/device-pair-scope':{pairScopeKey:()=>'',pairWorkspaceAvailable:()=>false,pairRoleLabel:()=>''},

@@ -36,6 +36,12 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  const call=(user,decision,fields={},status=200)=>op('cutover',{decision,revision:entity('cutover:'+a)?.revision||0,...fields},user,status);
  const input={asOf:today,orders:[{productId:'product',quantity:4,terms:'60 days',termDays:60,unitPrice:'500'}],purchases:[{productId:'product',quantity:85,amount:'25000'}],balances:[{kind:'debt',amount:'5000',due:past},{kind:'credit',amount:'200',due:''},{kind:'check',amount:'600',due:future}],guarantees:[{kind:'bank',reference:'ABC',amount:'9000',until:future}]};
  await call(rep,'submit',input,403);
+ const first={amount:'300',reference:'۰۰۱۲',due:today},second={...first,reference:'0013'};
+ const withChecks=checks=>({...input,balances:[{...input.balances[0],checks},...input.balances.slice(1)]});
+ await call(staff,'submit',withChecks([first,{...second,reference:'0012'}]),409);
+ await call(staff,'submit',withChecks([first,{...second,amount:'4701'}]),400);
+ await call(staff,'submit',withChecks([{...first,reference:''}]),400);
+ input.balances[0].checks=[first,second];
  await call(staff,'draft',input);
  await call(staff,'submit',{...input,orders:[{...input.orders[0],unitPrice:'0'}]},400);
  await call(staff,'submit',{...input,orders:[input.orders[0],{...input.orders[0],unitPrice:'800'}]});
@@ -52,9 +58,14 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  assert.ok((await get(finance)).tasks.some(x=>x.title.includes('تطبیق سوابق')&&x.agentId===a));
  assert.equal((await get(rep)).cutovers[0].data.state,'finance');
  assert.equal((await balance()).debt,'0');
- await call(finance,'approve',{amount:'5000',side:'debt'},409);
+ await call(finance,'approve',{amount:'5000',side:'debt',guaranteeDecisions:['approve']},409);
  assert.equal(all('sales_invoice').length,0);
- await call(finance,'approve',{amount:'4800',side:'debt'});
+ await call(finance,'approve',{amount:'4800',side:'debt',guaranteeDecisions:['approve']});
+ const linked=all('sales_payment').filter(x=>x.data.checkInvoiceId);
+ assert.equal(linked.length,2);
+ assert.ok(linked.every(x=>x.data.checkInvoiceId===all('sales_invoice')[0].id&&x.data.state==='received'));
+ assert.equal((await balance()).uncollectedChecks,'1200');
+ assert.equal((await balance()).securedCredit.ceiling,'9000');
  assert.equal((await balance()).debt,'4800');
  assert.equal((await balance()).overdue,'4800');
  assert.equal((await get(rep)).orders[0].data.lines[0].quantity,4);
@@ -63,7 +74,7 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  const target=load('lib/sales-contract.ts').salesTargetProgress;
  const progress=start=>target({data:{agentId:a,start,end:future,productIds:[],basis:'units',tiers:[]}},[...all('sales_cutover'),...all('sales_invoice')],today).progress;
  assert.equal(progress('2000-01-01'),'85');assert.equal(progress(future),'0');
- await call(finance,'approve',{amount:'4800',side:'debt'},409);
+ await call(finance,'approve',{amount:'4800',side:'debt',guaranteeDecisions:['approve']},409);
  assert.equal(all('sales_invoice').length,1);
 
  const order=all('sales_order')[0];
@@ -93,5 +104,17 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  assert.equal(tracking([current],[acct],delivered,'').history.length,1);
  assert.equal(progress('2000-01-01'),'89');
  assert.equal((await get(rep)).reports.netSales,'2000');
+ const ch=linked[0],invoice=entity(ch.data.checkInvoiceId);
+ const older={...invoice,id:'earlier',data:{...invoice.data,day:'2001-01-01'}};
+ const cleared={...ch,data:{...ch.data,state:'cleared'}};
+ const plan=load('lib/sales-network-contract.ts').allocationPlan([older,invoice,cleared],a,ch.id,today);
+ assert.equal(plan.allocations[0].invoiceId,invoice.id);
+ const original=BigInt((await balance()).debt);
+ await op('check_status',{paymentId:ch.id,revision:version(ch.id),state:'cleared'});
+ assert.equal(BigInt((await balance()).debt),original-300n);
+ assert.equal((await balance()).uncollectedChecks,'900');
+ assert.equal(all('sales_allocation').find(x=>x.data.creditId===ch.id).data.invoiceId,invoice.id);
+ await op('check_status',{paymentId:ch.id,revision:version(ch.id),state:'bounced'});
+ assert.equal(BigInt((await balance()).debt),original);
  console.log('PASS cutover, partial dispatch, retry and payment terms');
 })().catch(e=>{console.error(e);process.exitCode=1});

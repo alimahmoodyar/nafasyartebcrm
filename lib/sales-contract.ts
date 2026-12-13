@@ -52,12 +52,14 @@ export function salesAccounts(rows:any[],agentId:string,today:string){
 }
 export function salesSecuredCredit(rows:any[],agentId:string,today:string,excludeOrderId=''){
  const account=salesAccounts(rows,agentId,today);
- const ceiling=total(account.payments.filter(row=>row.data.state==='check_collateral'),row=>row.data.disposition?.amount);
- const held=total(rows.filter(row=>row.type==='sales_order'&&row.id!==excludeOrderId&&row.data.agentId===agentId&&row.data.state==='sales_approved'),row=>row.data.securedHold);
+ const imported=rows.filter(r=>r.type==='sales_cutover'&&r.data.agentId===agentId&&r.data.state==='approved').flatMap(r=>r.data.guarantees||[]).filter(g=>g.accepted&&g.until>=today);
+ const importedLimit=total(imported,g=>g.amount);
+ const ceiling=importedLimit+total(account.payments.filter(row=>row.data.state==='check_collateral'),row=>row.data.disposition?.amount);
+ const held=total(rows.filter(row=>row.type==='sales_order'&&row.id!==excludeOrderId&&row.data.agentId===agentId&&(row.data.state==='sales_approved'||row.data.state==='approved'&&row.data.invoiceOnDispatch)),row=>row.data.securedHold);
  const used=rial(account.debt)+held;
  const bouncedHold=total(account.payments.filter(p=>p.data.method==='check'&&p.data.state==='bounced'&&p.data.disposition?.state!=='approved'),p=>checkRecovery(p,rows).remaining);
  const funded=ceiling+rial(account.credit),net=funded-used-bouncedHold;
- return {ceiling:String(ceiling),held:String(held),debt:account.debt,available:String(net>BigInt(0)?net:BigInt(0)),netAvailable:String(net),bouncedHold:String(bouncedHold),cashCredit:account.credit};
+ return {importedLimit:String(importedLimit),ceiling:String(ceiling),held:String(held),debt:account.debt,available:String(net>BigInt(0)?net:BigInt(0)),netAvailable:String(net),bouncedHold:String(bouncedHold),cashCredit:account.credit};
 }
 
 export function salesCheckPosition(payment:any, account:ReturnType<typeof salesAccounts>, today:string){

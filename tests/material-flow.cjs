@@ -32,7 +32,9 @@ sql.prepare("INSERT INTO app_members(id,email,subject,name,unit,status,permissio
  auth.checkOrigin(new Request('http://127.0.0.1:3000/api/flow',{headers:{origin:'https://company.test','x-forwarded-host':'company.test','x-forwarded-proto':'https'}}));
  assert.throws(()=>auth.checkOrigin(new Request('http://127.0.0.1:3000/api/flow',{headers:{origin:'https://evil.test','x-forwarded-host':'company.test','x-forwarded-proto':'https'}})),e=>e.status===403);
  const noApproval=await flow.POST(request('/api/flow','POST',{id:crypto.randomUUID(),mode:'plan',confirmed:true,productId:'unapproved',count:1,design:'test'}));assert.equal(noApproval.status,400);
-const p=await create('product',{code:'FLOW',name:'FlowDevice',group:'سایر تجهیزات پزشکی',model:'M',warrantyMonths:'12',status:'فعال'});
+const p=await create('product',{productionMode:'routine',code:'FLOW',name:'FlowDevice',group:'سایر تجهیزات پزشکی',model:'M',warrantyMonths:'12',status:'فعال'});
+ // Planning requires an activated product, independent of the product creation workflow.
+ sql.prepare("UPDATE records SET payload=json_set(payload,'$.status','فعال','$.productionMode','routine') WHERE id=?").run(p.id);
  sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES('flow-product-version','product_version',?,1,'2026-01-01','2026-01-01')").run(JSON.stringify({productId:p.id,version:1,design:'1',firmware:'',effectiveFrom:'2026-01-01'}));
  const fields=[{key:'purity',label:'Purity',type:'number',unit:'%',min:'90',max:'96',required:true}];
  const tr=await templateApi.POST(request('/api/quality/templates','POST',{productId:p.id,title:'QC',fields,previousVersion:0}));assert.equal(tr.status,201);const template=(await tr.json()).template;

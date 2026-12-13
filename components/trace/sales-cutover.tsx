@@ -39,11 +39,14 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  const edit=!role.agent&&role.staff&&(!saved||['draft','returned'].includes(saved.state));
  const finance=!role.agent&&role.finance&&saved?.state==='finance',review=role.agent&&saved?.state==='buyer';
  const [form,set]=useState<any>(()=>Object.fromEntries([['asOf',saved?.asOf||data.today],['comment',saved?.comment||''],...sections.map(s=>[s.key,saved?.[s.key]?.length?saved[s.key]:edit?[s.empty]:[]])]));
+ const [decisions,decide]=useState<string[]>(()=>Array(saved?.guarantees?.length||0).fill(''));
  const [error,warn]=useState(''),[busy,wait]=useState(false),[notes,note]=useState(''),[amount,amountSet]=useState(''),[side,sideSet]=useState('debt'),[sheet,paste]=useState('');
  if(!saved&&!edit)return <p className="notice">هنوز سوابقی برای تطبیق ارسال نشده است.</p>;
  const change=(k:string,v:any)=>{dirty(true);set({...form,[k]:v});warn('')};
  const rows=(key:string)=>form[key].filter((r:any)=>Object.entries(r).some(([k,v])=>!(k==='kind'&&key==='balances')&&v!==''&&v!=null));
  const balances=rows('balances'),amountOf=(kind:string)=>sum(balances.filter((r:any)=>r.kind===kind),'amount');
+ const linkedAmount=sum(balances.flatMap((x:any)=>x.checks||[]),'amount');
+ const uncovered=amountOf('debt')-linkedAmount;
  const net=amountOf('debt')-amountOf('credit'),gap=net-(side==='credit'?-BigInt(1):BigInt(1))*BigInt(amount||0);
  const commitments=rows('orders');
  const missing=commitments.some((x:any)=>!BigInt(x.unitPrice||0)||x.termDays==null||x.termDays>3650);
@@ -55,8 +58,20 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
   warn('');
   if(decision==='return'&&!notes.trim()){warn('شرح مغایرت را بنویسید.');return}
   if(edit&&sheet.trim()){warn('ابتدا ردیف‌های اکسل را اضافه یا پاک کنید.');return}
+  if(decision==='submit'){
+   const seen=new Set<string>();
+   for(const row of balances){
+    for(const c of row.checks||[]){
+     const ref=numeric(c.reference).toLowerCase();
+     if(!ref||!c.due||!BigInt(c.amount||0)){warn('شماره، مبلغ و سررسید هر چک را کامل کنید.');return}
+     if(seen.has(ref)){warn('شماره چک یا شناسه صیادی تکراری است.');return}
+     seen.add(ref);
+    }
+    if(sum(row.checks||[],'amount')>BigInt(row.amount||0)){warn('جمع چک‌ها از مبلغ بدهی بیشتر است.');return}
+   }
+  }
   if(decision==='submit'&&missing){warn('برای هر تعهد قیمت توافقی و مهلت تسویه از صفر تا ۳۶۵۰ روز وارد کنید.');return}
-  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount}:decision==='return'?{notes}:{};
+  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount,guaranteeDecisions:decisions}:decision==='return'?{notes}:{};
   wait(true);
   try{await run({id:crypto.randomUUID(),mode:'cutover',agentId:buyer.id,revision:record?.revision||0,decision,confirmed:true,...payload});dirty(false)}
   catch(e:any){warn(e.message)}finally{wait(false)}
@@ -81,13 +96,16 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  <div className="sc-head"><h3><Icon size={19}/> {title}</h3>{edit&&<button type="button" className="btn" onClick={()=>change(key,[...form[key],empty])}><Plus size={16}/>افزودن ردیف</button>}</div>
  {!form[key].length&&<p>موردی ثبت نشده است.</p>}
  {form[key].map((r:any,i:number)=>{
-  const update=(k:string,v:any)=>change(key,form[key].map((x:any,index:number)=>i===index?{...x,[k]:v}:x));
+  const update=(k:string,v:any)=>change(key,form[key].map((x:any,index:number)=>i===index?{...x,[k]:k==='checks'&&!v.length?undefined:v}:x));
+  const checks:any[]=r.checks||[];
+  const left=BigInt(r.amount||0)-sum(checks,'amount');
+  const updateCheck=(index:number,k:string,v:string)=>update('checks',checks.map((c,j)=>j===index?{...c,[k]:v}:c));
   const field=(k:string,label:string,type='text',list?:Record<string,string>)=>{
    const value=r[k],num=type==='money'||type==='count';
    const display=list?list[value]:type==='date'?value&&formatDate(value):num?fmt(value):value;
    if(!edit)return <div className="field">{label}<strong>{display||'—'}</strong></div>;
    if(type==='date')return <SolarDate label={label} value={value||''} onChange={v=>update(k,v)}/>;
-   return <label className="field">{label}{list?<select value={value} onChange={e=>update(k,e.target.value)}><option value="">انتخاب کنید</option>{options(list)}</select>:<input inputMode={num?'numeric':'text'} dir={num?'ltr':'rtl'} value={num?fmt(value):value} onChange={e=>{
+   return <label className="field">{label}{list?<select disabled={key==='balances'&&k==='kind'&&checks.length>0} value={value} onChange={e=>update(k,e.target.value)}><option value="">انتخاب کنید</option>{options(list)}</select>:<input inputMode={num?'numeric':'text'} dir={num?'ltr':'rtl'} value={num?fmt(value):value} onChange={e=>{
     if(!num)return update(k,e.target.value);
     const v=numeric(e.target.value);if(/^\d*$/.test(v)&&v.length<=(type==='count'?7:18))update(k,type==='count'?(v?Number(v):null):v);
    }}/> }</label>;
@@ -98,7 +116,25 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
    {key==='balances'&&<>{field('kind','نوع مانده','select',kinds)}{field('amount',r.kind==='check'?'مبلغ چک (ریال)':'مانده (ریال)','money')}{field('due',r.kind==='credit'?'سررسید (اختیاری)':'سررسید','date')}</>}
    {key==='purchases'&&<>{field('quantity','تعداد خالص خرید امسال','count')}{field('amount','مبلغ خالص خرید امسال (ریال)','money')}</>}
    {key==='guarantees'&&<>{field('kind','نوع تضمین','select',security)}{field('reference','شماره سند')}{field('amount','مبلغ تضمین (ریال)','money')}{field('until','پایان اعتبار','date')}</>}
+   {key==='guarantees'&&finance&&<label className="field">اثر بر اعتبار خرید<select value={decisions[i]} onChange={ev=>decide(decisions.map((v,j)=>j===i?ev.target.value:v))}><option value="">انتخاب کنید</option><option value="approve" disabled={r.until<data.today}>تأیید تا پایان اعتبار</option><option value="exclude">بدون افزایش اعتبار</option></select></label>}
+   {key==='guarantees'&&saved?.state==='approved'&&<span>{r.accepted&&r.until>=data.today?'در اعتبار خرید منظور شده':'خارج از اعتبار خرید'}</span>}
    {edit&&<button className="btn" type="button" aria-label={'حذف ردیف '+(i+1)+' '+title} onClick={()=>change(key,form[key].filter((_:any,j:number)=>i!==j))}><Trash2 size={16}/></button>}
+   {key==='balances'&&r.kind==='debt'&&<div style={{gridColumn:'1 / -1'}}>
+    <div className="sc-head">
+     <strong>چک‌های بدهی ردیف {(i+1).toLocaleString('fa-IR')}</strong>
+     {edit&&<button type="button" className="btn" onClick={()=>update('checks',[...checks,{reference:'',amount:'',due:''}])}><Plus size={16}/>افزودن چک</button>}
+    </div>
+    {checks.map((c,j)=><div className="sc-row" key={j}>
+     {edit?<><label className="field">شماره چک یا شناسه صیادی<input dir="ltr" maxLength={64} value={c.reference} onChange={e=>updateCheck(j,'reference',latinDigits(e.target.value))}/></label>
+      <label className="field">مبلغ چک (ریال)<input dir="ltr" inputMode="numeric" value={fmt(c.amount)} onChange={e=>{const v=numeric(e.target.value);if(/^[0-9]{0,18}$/.test(v))updateCheck(j,'amount',v)}}/></label>
+      <SolarDate label="سررسید چک" value={c.due} onChange={v=>updateCheck(j,'due',v)}/>
+      <button className="btn" type="button" aria-label={'حذف چک '+(j+1)} onClick={()=>update('checks',checks.filter((_,idx)=>idx!==j))}><Trash2 size={16}/>حذف چک</button>
+     </>:<><span>شماره چک یا شناسه صیادی <bdi>{c.reference}</bdi></span><span>{fmt(c.amount)} ریال</span><span>سررسید {formatDate(c.due)}</span></>}
+    </div>)}
+    {checks.length>0&&<div className={left<BigInt(0)?'notice error':'notice'} aria-live="polite">
+     در جریان وصول {fmt(sum(checks,'amount'))} ریال · {left<BigInt(0)?'مازاد بر بدهی '+fmt(-left):'مانده بدون چک '+fmt(left)} ریال
+    </div>}
+   </div>}
   </div>
  })}
  {key==='orders'&&commitments.length>0&&<div className="notice" aria-live="polite">
@@ -110,7 +146,10 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  </section>)}
  {edit?<label className="field">توضیحات کارشناس (اختیاری)<textarea value={form.comment} onChange={e=>change('comment',e.target.value)}/></label>:<p>{form.comment}</p>}
  <div className="notice" aria-live="polite">
- مانده ارسال {fmt(sum(form.orders,'quantity'))} دستگاه · {net<BigInt(0)?'بستانکاری':'بدهی'} {fmt(net<BigInt(0)?-net:net)} ریال · چک وصول‌نشده {fmt(amountOf('check'))} ریال
+ مانده ارسال {fmt(sum(form.orders,'quantity'))} دستگاه · {net<BigInt(0)?'بستانکاری':'بدهی'} {fmt(net<BigInt(0)?-net:net)} ریال · چک وصول‌نشده {fmt(amountOf('check')+linkedAmount)} ریال
+ {linkedAmount>BigInt(0)&&uncovered>=BigInt(0)&&<> · مانده بدون چک مرتبط {fmt(uncovered)} ریال</>}
+ {amountOf('check')>BigInt(0)&&<p>چک‌های مستقل به مبلغ {fmt(amountOf('check'))} ریال به بدهی مشخصی وصل نیستند. آن‌ها را دوباره زیر بدهی ثبت نکنید.</p>}
+ <p>چک را زیر بدهی مربوط ثبت کنید. تا زمان وصول، مبلغ چک از بدهی کسر نمی‌شود.</p>
  <br/>خرید خالص امسال {fmt(sum(form.purchases,'quantity'))} دستگاه · {fmt(sum(form.purchases,'amount'))} ریال · تضمین معتبر {fmt(sum(form.guarantees.filter((g:any)=>g.until>=form.asOf),'amount'))} ریال
  </div>
  {targets.map((t:any)=>{
@@ -130,7 +169,7 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  {edit&&<><button type="button" className="btn" disabled={busy} onClick={()=>submit('draft')}>ذخیره پیش‌نویس</button><button type="button" className="btn primary" disabled={busy} onClick={()=>submit('submit')}>ارسال برای تطبیق با خریدار</button></>}
  {(review||finance)&&<button type="button" className="btn" disabled={busy} onClick={()=>submit('return')}>برگشت برای اصلاح</button>}
  {review&&<button type="button" className="btn primary" disabled={busy||missing} onClick={()=>submit('agree')}>تأیید و ارسال به مالی</button>}
- {finance&&<button type="button" className="btn primary" disabled={busy||!amount||gap!==BigInt(0)||missing} onClick={()=>submit('approve')}>تأیید مانده و انتقال سوابق</button>}
+ {finance&&<button type="button" className="btn primary" disabled={busy||decisions.includes('')||!amount||gap!==BigInt(0)||missing} onClick={()=>submit('approve')}>تأیید مانده و انتقال سوابق</button>}
  </div>
  </div>
 }
@@ -143,7 +182,7 @@ export function BuyerFinancialProfile({account,orders,record,today,productName}:
  const invoices=account.invoices.filter((r:any)=>!r.data.openingId&&r.data.day>=start&&r.data.day<=today);
  const credits=account.returns.filter((r:any)=>r.data.state==='credited'&&invoices.some((i:any)=>i.id===r.data.invoiceId));
  const net=(list:any[])=>list.reduce((v:bigint,r:any)=>v+BigInt(r.data.amount)-sum(credits.filter((c:any)=>c.data.invoiceId===r.id).map((c:any)=>c.data),'amount'),BigInt(0));
- const pending=orders.filter((o:any)=>o.data.invoiceOnDispatch&&o.data.state==='approved'&&o.data.lines[0].quantity>o.data.invoicedQuantity).map((o:any)=>{
+ const pending=orders.filter((o:any)=>o.data.invoiceOnDispatch&&!o.data.partnerAllocation&&o.data.state==='approved'&&o.data.lines[0].quantity>o.data.invoicedQuantity).map((o:any)=>{
   const l=o.data.lines[0],qty=l.quantity-o.data.invoicedQuantity;
   return {id:o.id,productId:l.productId,qty,price:l.unitPrice,amount:BigInt(qty)*BigInt(l.unitPrice),days:o.data.termDays};
  });

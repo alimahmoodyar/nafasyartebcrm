@@ -56,7 +56,7 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  const part=entity(entity(key).data.parts[0]);assert.equal(part.data.state,'sales_approved');
  assert.equal(part.data.code,entity(key).data.code);
  await op('invoice',{orderId:part.id,revision:version(part.id),reference:'PART1',installments:[{due:future,amount:'2000'}]});
- assert.ok(all('sale').every(r=>r.data.invoiceId));
+ assert.ok(all('sale').every(r=>!r.data.invoiceId));assert.ok(entity(part.id).data.invoiceOnDispatch);
  supply(3,3);await advancePartnerQueue();
  assert.equal(entity(key).data.state,'ready');
  const stale=await decide(key,'preview');
@@ -65,7 +65,7 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  const revised=await decide(key,'preview');assert.equal(revised.amount,'1200');
  await decide(key,'accept',{quoteHash:revised.quoteHash});assert.equal(entity(key).data.state,'allocated');
  assert.equal(entity(key).data.parts.length,2);
- assert.equal(all('sales_invoice').length,1);
+ assert.equal(all('sales_invoice').length,0);
  const policy={productId:'product',enabled:true,representative:5,reseller:4,revision:0};
  await op('partner_quota',policy,rep,403);await op('partner_quota',policy,manager);
  assert.equal((await quote()).quotas[0].left,1);

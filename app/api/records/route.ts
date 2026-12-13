@@ -6,7 +6,14 @@ import {storage} from "@/lib/storage";
 import {registerProduct} from '@/lib/product-registration';
 import {validateProductFamily} from '@/lib/product-family-catalog';
 import {fields,validate,editable,adminBatchEditable,type Kind} from "@/lib/model";
-async function previewGET(){try{const user=await requireAccess();const readable=user.permissions.read;if(!readable.length)return Response.json({accountId:user.userId,records:[]},{headers:{"Cache-Control":"no-store"}});const db=storage();const rows=await db.prepare("SELECT * FROM records WHERE kind IN ("+readable.map(()=>"?").join(",")+") ORDER BY created DESC, id").bind(...readable).all();return Response.json({accountId:user.userId,records:rows.results.map((r:any)=>({id:r.id,kind:r.kind,created:r.created,data:JSON.parse(r.payload)}))},{headers:{"Cache-Control":"no-store"}});}catch(e){console.error(e);const denied=accessResponse(e);if(denied)return denied;return Response.json({error:"دریافت اطلاعات ممکن نشد؛ دوباره تلاش کنید."},{status:503});}}
+async function previewGET(request?:Request){try{const user=await requireAccess();const readable=user.permissions.read;if(!readable.length)return Response.json({accountId:user.userId,records:[]},{headers:{"Cache-Control":"no-store"}});const db=storage();
+ const productId=request?.url?new URL(request.url).searchParams.get("productId"):null;
+ if(productId!==null){
+  if(!readable.includes("product"))throw new AccessError("دسترسی به محصول مجاز نیست.",403);
+  const row=await db.prepare("SELECT * FROM records WHERE kind='product' AND id=?").bind(productId).first<any>();
+  return Response.json({accountId:user.userId,records:row?[{id:row.id,kind:row.kind,created:row.created,data:JSON.parse(row.payload)}]:[]},{headers:{"Cache-Control":"no-store"}});
+ }
+ const rows=await db.prepare("SELECT * FROM records WHERE kind IN ("+readable.map(()=>"?").join(",")+") ORDER BY created DESC, id").bind(...readable).all();return Response.json({accountId:user.userId,records:rows.results.map((r:any)=>({id:r.id,kind:r.kind,created:r.created,data:JSON.parse(r.payload)}))},{headers:{"Cache-Control":"no-store"}});}catch(e){console.error(e);const denied=accessResponse(e);if(denied)return denied;return Response.json({error:"دریافت اطلاعات ممکن نشد؛ دوباره تلاش کنید."},{status:503});}}
 async function previewPOST(request:Request){
  try{checkOrigin(request);const body=await request.json() as {kind:Kind;data:Record<string,string>;requestId?:string};const kind=body.kind as Kind;if(kind==="distribution"||kind==="firmware")throw new AccessError("ثبت این اطلاعات از بخش اختصاصی آن انجام می‌شود.",400);const actor=await requireAccess(kind,"write");const data=body.data;if(data?.serviceCase)throw new AccessError("سوابق خدمات یکپارچه فقط از پرونده خدمات ثبت می‌شوند.",400); if(!data||typeof data!=="object"||Array.isArray(data)||Object.values(data).some(v=>typeof v!=="string"))throw new Error("اطلاعات معتبر نیست.");
  if(kind==="product"){

@@ -1,3 +1,4 @@
+import {buyerEvents,reconcileBuyers} from '@/lib/sale-accounting';
 import {buyerCredit,quotaFor,monthKey,liveOffer,isPartnerBuyer,publicTerms,remainder,requestView,type Demand} from '@/lib/partner-allocation';
 import {readyItems,availableDevices} from '@/lib/partner-queue';
 import {salesPaymentDays,salesPaymentMaxDays} from '@/lib/sales-payment-terms';
@@ -78,6 +79,7 @@ async function get(request:Request){try{
   const bankMatchMissing=salesRep(u)&&claim.method==='bank'&&claim.state==='pending'&&!!claim.receivingAccountId&&bankPaymentReviewDue(payment,bankPeriods,today)&&!readyBankRowForPayment(payment,all);
   return {...payment,isTerminalPayment,bankMatchMissing};
  }),returns:account.returns.map(publicReturn),credits:account.credits.map(publicReturn),securedCredit:salesSecuredCredit(rows,a.id,today)};});
+ if(salesFinance(u)&&!salesRep(u)&&!trainingContext.getStore())await reconcileBuyers(storage(),accounts,rows);
  const allMembers=!salesRep(u)?(await storage().prepare("SELECT id,name,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>{const p=storedAccessPermissions(m.permissions),s={isAdmin:false,permissions:p} as any;return {id:m.id,name:m.name,sales:salesStaff(s),manager:salesManager(s),finance:salesFinance(s)};}).filter(m=>m.sales||m.finance):[];
  const deliveries=await salesDelivery(rows,ids),mid=await memberId(u);
  const homeExpert=await enrollmentExpert(storage(),u);
@@ -111,7 +113,8 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  const get=async(eid:string,type:string)=>{const e=await salesEntity(eid,type);if(agent&&e.data.agentId!==agent.id)fail('رکورد متعلق به این نماینده نیست.',404);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',e.id,e.revision);return e;};
  const revision=(e:any)=>{if(e.revision!==b.revision)fail('نسخه پرونده تغییر کرده است؛ تازه‌سازی کنید.',409);};
  const submission=mode==='payment'?salesPaymentSubmission(u,agent!.id,b.requestSource,now):salesProxyModes.includes(mode)?salesSubmission(u,agent!.id,b.requestSource,now,mode!=='order'):null;
- const put=(eid:string,type:string,data:any,old?:any)=>{const updated={...data,...(submission?{submission:old?.data.submission||submission,lastSubmission:submission}:{}),history:[...(old?.data.history||[]),{mode,actor:u.userId,actorName:u.name,at:now,notes:txt(b.notes||'',4000),...(submission?{submission}:{})}]};stmts.push(old?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(updated),now,eid,old.revision):db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(eid,type,JSON.stringify(updated),now,now));const at=rows.findIndex(r=>r.id===eid),virtual={id:eid,type,data:updated,revision:(old?.revision||0)+1,created:old?.created||now,updated:now};if(at<0)rows.push(virtual);else rows[at]=virtual;return updated;};
+ const effects=new Map<string,any>();
+ const put=(eid:string,type:string,data:any,old?:any)=>{const updated={...data,...(submission?{submission:old?.data.submission||submission,lastSubmission:submission}:{}),history:[...(old?.data.history||[]),{mode,actor:u.userId,actorName:u.name,at:now,notes:txt(b.notes||'',4000),...(submission?{submission}:{})}]};stmts.push(old?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(updated),now,eid,old.revision):db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(eid,type,JSON.stringify(updated),now,now));const at=rows.findIndex(r=>r.id===eid),virtual={id:eid,type,data:updated,revision:(old?.revision||0)+1,created:old?.created||now,updated:now};effects.set(eid,{...virtual,old:effects.has(eid)?effects.get(eid).old:old});if(at<0)rows.push(virtual);else rows[at]=virtual;return updated;};
  const state=(e:any,states:string[])=>{if(!states.includes(e.data.state))fail('وضعیت این پرونده برای اقدام انتخابی معتبر نیست.',409);};
  const notes=()=>req(b.notes,4000);const own=()=>{if(!agent)fail('نماینده لازم است.');return agent!;};const account=()=>salesAccounts(rows,own().id,today);
  async function member(mid:string,role:'sales'|'finance'|'manager'){if(!mid)return '';const r:any=await db.prepare("SELECT permissions FROM app_members WHERE id=? AND status='active'").bind(mid).first();const actor={isAdmin:false,permissions:r?storedAccessPermissions(r.permissions):{}} as any;if(!r||!(role==='sales'?salesStaff(actor):role==='manager'?salesManager(actor):salesFinance(actor)))fail('مسئول فعال با دسترسی این مرحله انتخاب کنید.');guard("EXISTS(SELECT 1 FROM app_members WHERE id=? AND status='active' AND permissions=?)",mid,r.permissions);return mid;}
@@ -374,7 +377,17 @@ async function post(request:Request,retry=true):Promise<Response>{try{
    put(order.id,'sales_order',{...order.data,state:'approved',invoiceId:'',consignmentApprovedBy:u.userId,consignmentApprovedAt:now,approvedBy:u.userId,approvedAt:now},order);
   }else{
    if(order.data.deliveryMode==='consignment'||agent!.data.kind==='branch')fail('سفارش شعبه امانی فاکتور فروش قطعی ندارد؛ از تأیید ارسال امانی استفاده کنید.');
-   state(order,['sales_approved']);if(order.data.lines.some((l:any)=>l.productionMode==='project')&&!order.data.productionTerms)fail('ابتدا برنامه پرداخت تولید سفارشی را تعیین کنید.');if(!own().data.active)fail('نمایندگی غیرفعال است.');const a=account(),exposure=rial(a.balance)+rial(order.data.amount),limit=rial(order.data.securedPolicy?salesSecuredCredit(rows,own().id,today,order.id).ceiling:agent!.data.creditLimit);const exception=order.data.securedPolicy?rial(a.overdue)>BigInt(0):exposure>limit||rial(a.overdue)>BigInt(0);if(order.data.securedPolicy&&(!canHold(order.data,order.id)||exception&&!order.data.overdueApprovedBy))fail('شرایط مالی یا سقف ضمانت تغییر کرده است؛ سفارش نیاز به بررسی دارد.',409);if(!order.data.securedPolicy&&exception&&(b.creditException!==true||!txt(b.exceptionReason||'',2000)))fail('سقف اعتبار یا بدهی معوق مانع تأیید است؛ تصمیم استثنای مستند مالی لازم است.');
+   state(order,['sales_approved']);
+   if(partner&&order.data.partnerAllocation&&order.data.deliveryMode!=='consignment'){
+    const held=(await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesOrderId')=? AND json_extract(data,'$.state')='reserved'").bind(order.id).all()).results;
+    for(const l of order.data.lines){
+     const count=held.reduce((n,r)=>{const d=JSON.parse(String(r.data));return n+(d.productId===l.productId?d.count:0)},0);
+     if(count!==l.quantity)fail('رزرو سفارش کامل نیست.',409);
+    }
+    for(const r of held)guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)",r.id,r.revision);
+    put(order.id,'sales_order',{...order.data,state:'approved',invoiceOnDispatch:true,invoicedQuantity:0,invoiceIds:[],invoiceId:'',securedHold:order.data.amount,approvedBy:u.userId,approvedAt:now},order);
+   }else{
+   if(order.data.lines.some((l:any)=>l.productionMode==='project')&&!order.data.productionTerms)fail('ابتدا برنامه پرداخت تولید سفارشی را تعیین کنید.');if(!own().data.active)fail('نمایندگی غیرفعال است.');const a=account(),exposure=rial(a.balance)+rial(order.data.amount),limit=rial(order.data.securedPolicy?salesSecuredCredit(rows,own().id,today,order.id).ceiling:agent!.data.creditLimit);const exception=order.data.securedPolicy?rial(a.overdue)>BigInt(0):exposure>limit||rial(a.overdue)>BigInt(0);if(order.data.securedPolicy&&(!canHold(order.data,order.id)||exception&&!order.data.overdueApprovedBy))fail('شرایط مالی یا سقف ضمانت تغییر کرده است؛ سفارش نیاز به بررسی دارد.',409);if(!order.data.securedPolicy&&exception&&(b.creditException!==true||!txt(b.exceptionReason||'',2000)))fail('سقف اعتبار یا بدهی معوق مانع تأیید است؛ تصمیم استثنای مستند مالی لازم است.');
    const priceIntakes=(await db.prepare("SELECT data FROM flow_entities WHERE type='build_intake' AND json_extract(data,'$.orderId')=?").bind(order.id).all()).results.map((r:any)=>JSON.parse(r.data));const activePriceIntakes=priceIntakes.filter((d:any)=>!['draft','returned'].includes(d.state));if(order.data.reviewedCustomPricing&&!activePriceIntakes.some((d:any)=>d.reviewedPricing&&currentCustomPrice(d,order))||activePriceIntakes.some((d:any)=>d.reviewedPricing&&!currentCustomPrice(d,order)))fail('قیمت مشخصات سفارشی پیش از فاکتور باید تأیید شود.');const reference=req(b.reference,300);if(rows.some(r=>r.type==='sales_invoice'&&r.data.reference===reference))fail('شماره فاکتور تکراری است.');const dispatchPaymentDays=order.data.dispatchPaymentDays;
    const plan=order.data.productionTerms?productionInstallments(order.data.amount,order.data.productionTerms.stages):order.data.salesTerms||dispatchPaymentDays!==undefined
     ?termsPlan(order.data.amount,order.data.salesTerms||{cashBps:0,days:dispatchPaymentDays},today)
@@ -392,10 +405,11 @@ async function post(request:Request,retry=true):Promise<Response>{try{
     }
    }
    put(order.id,'sales_order',{...order.data,state:'approved',invoiceId:id,approvedBy:u.userId,approvedAt:now},order);
+   }
    const replacements=(await db.prepare("SELECT * FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesAgentId')=? AND json_extract(data,'$.replacementReturnId') IS NOT NULL AND json_extract(data,'$.state')='reserved' AND COALESCE(json_extract(data,'$.replacementReady'),0)=0 AND COALESCE(json_extract(data,'$.salesOrderId'),'')='' ORDER BY created,id").bind(own().id).all()).results.map(row=>({id:String(row.id),revision:Number(row.revision),created:String(row.created),data:JSON.parse(String(row.data))}));
    if(order.data.deliveryMode!=='consignment')for(const sale of replacements){
     guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)",sale.id,sale.revision);
-    put(String(sale.id),'sale',{...sale.data,salesOrderId:order.id,invoiceId:id,recipient:order.data.recipient,replacementReady:true},sale);
+    put(String(sale.id),'sale',{...sale.data,salesOrderId:order.id,invoiceId:order.data.partnerAllocation?'':id,recipient:order.data.recipient,replacementReady:true},sale);
     const returned=await get(sale.data.replacementReturnId,'sales_return');stmts.push(...await returnTaskStatements(returned.id,returned.data,own().data,'attached'));
    }
   }
@@ -423,6 +437,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   if(b.method==='check'&&!file)fail('تصویر چک همین نماینده لازم است.');
   if(receivingAccountId&&reference&&rows.some(r=>r.type==='sales_payment'&&r.id!==old?.id&&r.data.receivingAccountId===receivingAccountId&&bankCode(r.data.reference||r.data.normalizedReference||'')===normalizedReference))fail('این تراکنش برای حساب مقصد قبلاً ثبت شده است.',409);
   if(b.method==='bank'&&reference&&rows.some(r=>r.type==='sales_payment'&&r.id!==old?.id&&r.data.bankRowId&&bankCode(r.data.reference||'')===bankCode(reference)&&(!receivingAccountId||r.data.receivingAccountId===receivingAccountId)))fail('این پیگیری قبلاً به وصول بانکی متصل شده است؛ سابقه بانک را بررسی کنید.',409);
+  if(b.checkPurpose==='collateral'&&rows.some(r=>r.type==='sales_cutover'&&r.data.agentId===own().id&&r.data.state==='approved'&&r.data.guarantees.some((g:any)=>g.accepted&&bankCode(g.reference)===bankCode(reference))))fail('این تضمین قبلاً در انتقال سوابق تأیید شده است.',409);
   const checkDue=b.method==='check'?sday(b.checkDue):'';const cashOrderId=txt(b.cashOrderId||'',200),checkInvoiceId=txt(b.checkInvoiceId||'',200);if(cashOrderId){if(b.method==='check')fail('وجه نقد خرید جدید نمی‌تواند چک باشد.');const o=await get(cashOrderId,'sales_order');state(o,['sales_approved','approved']);if(!o.data.salesTerms)fail('خرید فاقد شرایط مصوب است.');if(!rows.some(r=>r.type==='sales_invoice'&&r.data.orderId===o.id))fail('ابتدا فاکتور خرید جدید صادر شود تا وجه نقد به قسط مصوب متصل شود.');}if(b.method==='check'&&b.checkPurpose==='collateral'&&checkInvoiceId)fail('چک ضمانت به فاکتور پرداخت متصل نمی‌شود.');if(checkInvoiceId)await get(checkInvoiceId,'sales_invoice');target=old?.id||id;put(target,'sales_payment',{agentId:own().id,method:b.method,receivingAccountId,amount,day,bank,normalizedBank,reference,normalizedReference,fileId:file?.id||'',checkDue,cashOrderId,checkInvoiceId,...(b.method==='check'?{checkVerification:{}}:{}),state:'pending',checkPurpose:b.method==='check'&&b.checkPurpose==='collateral'?'collateral':'payment',submittedBy:u.userId,notes:txt(b.notes||'',4000)},old);
   if(b.method==='bank'&&receivingAccountId){
    const all=await bankEntities(rows);
@@ -488,7 +503,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   }
   if(mode==='check_status'){if(p.data.method!=='check')fail('این پرداخت چک نیست.');if(!['cleared','bounced'].includes(b.state))fail('وضعیت چک معتبر نیست.');state(p,b.state==='cleared'?['received']:['received','cleared','check_collateral']);if(b.state==='cleared'&&salesCheckPosition(p,account(),today).requiresReview)fail('مبلغ چک بیشتر از مانده فاکتور است؛ ابتدا چک را تعیین تکلیف کنید.',409);if(p.data.checkDue>today)fail('تاریخ وصول چک هنوز نرسیده است.');next=b.state;}
   if(p.data.bankRowId)fail('وصول متصل به بانک را از بخش پوز و تطبیق دریافت‌ها بررسی یا برگشت بزنید.');
-  if(mode==='payment_reverse'){state(p,['cleared']);next='reversed';}
+  if(mode==='payment_reverse'){if(p.data.method==='opening')fail('اصلاح مانده انتقالی از مسیر برگشت دریافت مجاز نیست.');state(p,['cleared']);next='reversed';}
   const events=[...(p.data.financialEvents||[])];if(next==='cleared'||p.data.state==='cleared')events.push({id,day:today,at:now,delta:next==='cleared'?p.data.amount:String(-rial(p.data.amount)),state:next});
   put(p.id,'sales_payment',{...p.data,financialEvents:events,state:next,...(checkVerification?{checkVerification}:{}),...(next==='check_collateral'?{disposition:{kind:'collateral',state:'approved',amount:p.data.amount,reviewedBy:u.userId,reviewedAt:now}}:{}),reviewedBy:u.userId,reviewedAt:now,reviewNotes:notes()},p);
  }else if(mode==='allocate'){
@@ -520,6 +535,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   const credits=salesAccounts(rows,agent.id,today).credits.sort((a,b)=>a.created.localeCompare(b.created)||a.id.localeCompare(b.id));
   for(const [ci,c] of credits.entries()){const plan=allocationPlan(rows,agent.id,c.id,today);plan.allocations.forEach((l,i)=>put(id+':auto:'+ci+':'+i,'sales_allocation',{agentId:agent.id,creditId:c.id,...l,policy:plan.policy,by:u.userId}));plan.recoveries.forEach((r,i)=>put(id+':recovery:'+ci+':'+i,'sales_check_recovery',{agentId:agent.id,creditId:c.id,...r,by:u.userId}));}
  }
+ stmts.push(...buyerEvents(db,[...effects.values()],rows,u.userId,today));
  try{await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'sales_'+mode,signature,u.userId,now),...checks,...stmts,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,target,'sales_'+mode,signature,now)]);}catch(error){
   if(retry&&['agent','rep_enrollment_approve'].includes(mode)&&/unique.*password_accounts.username|check constraint.*guard/i.test(String(error)))return post(new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(b)}),false);
   throw error;

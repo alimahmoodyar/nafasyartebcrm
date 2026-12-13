@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');
 const moduleCache={};
-function load(file,imports={}){file=path.resolve(root,file);if(moduleCache[file])return moduleCache[file];const exports={};moduleCache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;vm.runInNewContext(source,{exports,require:name=>{if(name in imports)return imports[name];if(name==='cloudflare:workers')return {env};if(name==='next/headers')return {cookies:async()=>({get:()=>undefined})};if(name==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(name.startsWith('@/')||name.startsWith('.')){const p=name.startsWith('@/')?path.join(root,name.slice(2)):path.resolve(path.dirname(file),name);return load(p+(path.extname(p)?'':'.ts'),imports)}return require(name)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout,clearTimeout,console:{error(){}}},{filename:file});return exports;}
+function load(file,imports={}){file=path.resolve(root,file);if(moduleCache[file])return moduleCache[file];const exports={};moduleCache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;vm.runInNewContext(source,{exports,require:name=>{if(name in imports)return imports[name];if(name==='cloudflare:workers')return {env};if(name==='next/headers')return {cookies:async()=>({get:()=>undefined})};if(name==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(name.startsWith('@/')||name.startsWith('.')){const p=name.startsWith('@/')?path.join(root,name.slice(2)):path.resolve(path.dirname(file),name);return load(p+(path.extname(p)?'':'.ts'),imports)}return require(name)},Response,Request,AbortSignal,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout,clearTimeout,console:{error(){}}},{filename:file});return exports;}
 const sql=new DatabaseSync(':memory:');for(const file of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',file),'utf8'));
 const db={prepare(query){let args=[];return{bind(...values){args=values;return this},async first(){return sql.prepare(query).get(...args)||null},async all(){return{results:sql.prepare(query).all(...args)}},async run(){return{meta:{changes:sql.prepare(query).run(...args).changes}}}}},async batch(statements){sql.exec('BEGIN');try{const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results}catch(e){sql.exec('ROLLBACK');throw e}}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',DB:db};
@@ -41,7 +41,41 @@ const user=(id,email)=>({userId:id,email,displayName:id});
  const reserve=()=>serials.POST(request('POST',{productId:p.id,count:1,requestId:crypto.randomUUID()}));
  async function blocked(pattern){const reply=await reserve();assert.equal(reply.status,400,await reply.clone().text());assert.match((await reply.json()).error,pattern);}
  await blocked(/فعال کنید/);
- await update({status:'فعال'});
+ const {saveProductEdit}=load('lib/save-product-edit.ts',imports);
+ const account=(await (await records.GET()).json()).accountId;
+ async function simulate(mode,extra){
+  let writes=0,reads=0;
+  const prior=sql.prepare("SELECT count(*) n FROM access_audit WHERE action='update_record' AND target=?").get(p.id).n;
+  const run=saveProductEdit(p,{...p.data,...extra},account,async(path,init)=>{
+   const url=new URL(path,'https://test.local');
+   assert.match(url.searchParams.get('trace'),/^PRD-/);
+   if(init.method==='PATCH'){
+    writes++;
+    if(mode==='reject')return Response.json({error:'invalid'},{status:400});
+    if(mode==='offline'||mode==='conflict'||(mode==='before'&&writes===1))throw Error('Failed to fetch');
+    const reply=await records.PATCH(request('PATCH',JSON.parse(init.body)));
+    assert.equal(reply.status,200,await reply.clone().text());
+    if(mode==='after')throw Error('Failed to fetch');
+    return reply;
+   }
+   reads++;
+   if(mode==='offline')throw Error('offline');
+   const reply=await records.GET(new Request(url));
+   assert.equal((await reply.clone().json()).records.length,1);
+   if(mode==='conflict')return Response.json({accountId:account,records:[{...p,data:{...p.data,name:'Other'}}]});
+   return reply;
+  });
+  const success=['before','after'].includes(mode);
+  if(success)p=(await run).record;
+  else await assert.rejects(run,mode==='reject'?/invalid/:mode==='offline'?/PRD-/:/تغییر کرده/);
+  assert.equal(writes,mode==='before'?2:1);
+  assert.equal(reads,mode==='reject'?0:1);
+  assert.equal(sql.prepare("SELECT count(*) n FROM access_audit WHERE action='update_record' AND target=?").get(p.id).n,prior+Number(success));
+ }
+ for(const mode of ['offline','conflict','reject','after'])await simulate(mode,{status:'فعال'});
+ const original=p.data;
+ await simulate('before',{model:'sa10',name:'سوشیا 10 لیتری',accountingCode:'3010009',warrantyMonths:'24',packageCapacity:''});
+ await update({...original,model:'',warrantyMonths:''});
  await blocked(/روش تولید/);
  await update({productionMode:'routine'});
  await blocked(/مدل/);
