@@ -24,7 +24,12 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
   const t=await inboxAccess(id,u),offset=Math.max(0,Math.min(10000,Number(q.get('offset'))||0));
   const recentPage=!!u.inboxChannel&&q.get('page')==='recent';
   const pageSize=recentPage?20:50;
-  const messageQuery="SELECT id,created,data,revision FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY created DESC,id DESC LIMIT ? OFFSET ?";
+  // A thread's write revision survives clock rollback. Apply it before LIMIT,
+  // including the attachment subquery, so new arrivals cannot fall off page one.
+  const order=inboxQuotableThread(t.data)
+   ?"json_extract(data,'$.sentRevision') DESC,created DESC,id DESC"
+   :"created DESC,id DESC";
+  const messageQuery="SELECT id,created,data,revision FROM flow_entities WHERE type='inbox_message' AND json_extract(data,'$.thread')=? ORDER BY "+order+" LIMIT ? OFFSET ?";
   const fileQuery="SELECT id,data FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=?";
   const attachments=recentPage
    ?db.prepare(fileQuery+" AND id IN (SELECT substr(id,14) FROM ("+messageQuery+") WHERE id LIKE 'inbox-upload:%')").bind(id,id,pageSize,offset)
@@ -45,7 +50,7 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
  const direct=u.inboxChannel?await directInboxList(mailbox.id,u.inboxChannel,availability):null;
  if(availability)return json({available:direct!.available});
  const d=direct?{threads:direct.threads,limited:direct.limited}:await inboxList(u);
- const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
+ const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.inboxChannel==='direct'?{serverNowUtc:new Date().toISOString()}:{}),...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت صندوق ممکن نشد؛ دوباره تلاش کنید.'},{status:503})}}
 export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();const changing=mode==='edit_message'||mode==='delete_message';if(mode==='ceo-consent')return json({tokens:await ceoConsent(u,id,b.enabled)});
  if(!/^[a-f0-9-]{36}$/i.test(id)||!(changing?u.inboxChannel==='direct':inboxModes[mode]))fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);

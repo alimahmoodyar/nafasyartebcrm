@@ -400,7 +400,19 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
   seed(file,'inbox_file',{thread:sharedId,filename:file+'.png'});
   seed('inbox-upload:'+file,'inbox_message',{thread:sharedId,mode:'attachment',author:'alice'});
  }
+ // An arrival after a server rollback must survive pagination ahead of 25 older messages.
+ const oldInstant=new Date(Date.now()-210*60000).toISOString();
+ const marker='rollback-file';
+ seed(marker,'inbox_file',{thread:sharedId,filename:'rollback.png'});
+ seed('inbox-upload:'+marker,'inbox_message',{thread:sharedId,mode:'attachment',author:'alice',sentRevision:100});
+ sql.prepare('UPDATE flow_entities SET created=? WHERE id=?').run(oldInstant,'inbox-upload:'+marker);
+ const beforeClockRead=Date.now();
+ const serverNow=(await get(a,'','&channel=direct')).data.serverNowUtc;
+ assert.ok(Date.parse(serverNow)>=beforeClockRead&&Date.parse(serverNow)<=Date.now());
  const recentPage=(await get(a,sharedId,'&channel=direct&page=recent')).data;
+ assert.equal(recentPage.messages.at(-1).id,'inbox-upload:'+marker);
+ assert.equal(recentPage.messages.at(-1).created,oldInstant);
+ assert.equal((await get(a,sharedId)).data.messages.at(-1).sentRevision,100);
  assert.equal(recentPage.messages.length,20);
  assert.equal(recentPage.nextOffset,20);
  const olderPage=(await get(a,sharedId,'&channel=direct&page=recent&offset=20')).data;

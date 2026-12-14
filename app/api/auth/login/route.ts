@@ -1,8 +1,9 @@
+import {recordFailure} from '@/lib/mcp/read-protection';
 import {storage} from '@/lib/storage';
 import {checkOrigin,accessResponse} from '@/lib/authorization';
 import {profileReviewCookie} from '@/lib/profile-review';
 import {bootstrapAdmin,username,verifyPassword,digest,newToken,cookieName} from '@/lib/password-auth';
-export async function POST(request:Request){try{checkOrigin(request);const b=await request.json() as any;const name=username(b.username);if(typeof b.password!=='string'||b.password.length>128)throw new Error('نام کاربری یا رمز عبور صحیح نیست.');const db=storage(),now=new Date().toISOString(),reset=new Date(Date.now()+15*60000).toISOString();
+export async function POST(request:Request){const started=Date.now();let storageStage=false;try{checkOrigin(request);const b=await request.json() as any;const name=username(b.username);if(typeof b.password!=='string'||b.password.length>128)throw new Error('نام کاربری یا رمز عبور صحیح نیست.');storageStage=true;const db=storage(),now=new Date().toISOString(),reset=new Date(Date.now()+15*60000).toISOString();
  await db.prepare('DELETE FROM login_attempts WHERE reset<=?').bind(now).run();
  const ip=request.headers.get('cf-connecting-ip')||'unknown';
  for(const [value,max] of [['user:'+name,10],['ip:'+ip,60]] as const){const k=await digest(value);const counter:any=await db.prepare('INSERT INTO login_attempts(key,count,reset) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN reset<=? THEN 1 ELSE count+1 END,reset=CASE WHEN reset<=? THEN excluded.reset ELSE reset END RETURNING count').bind(k,reset,now,now).first();if(counter.count>max)return Response.json({error:'تعداد تلاش‌ها زیاد است؛ ۱۵ دقیقه دیگر امتحان کنید.'},{status:429,headers:{'Retry-After':'900'}});}
@@ -12,4 +13,10 @@ export async function POST(request:Request){try{checkOrigin(request);const b=awa
   ['Set-Cookie',cookieName+'='+token+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800'],
   ['Set-Cookie',profileReviewCookie+'=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax'],
  ]});
- }catch(e){return accessResponse(e)||Response.json({error:e instanceof Error&&!/D1|SQLITE/.test(e.message)?e.message:'ورود ممکن نشد؛ دوباره تلاش کنید.'},{status:400});}}
+ }catch(e){
+  const known=accessResponse(e);
+  if(storageStage)recordFailure('login',e,started);
+  if(known)return known;
+  if(storageStage)return Response.json({error:'سرویس ورود موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید.'},{status:503,headers:{'Cache-Control':'no-store'}});
+  return Response.json({error:e instanceof Error&&!(e instanceof SyntaxError)?e.message:'درخواست ورود معتبر نیست.'},{status:400});
+ }}

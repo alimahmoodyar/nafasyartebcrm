@@ -147,6 +147,7 @@ async function test(){
  const url=new URL('https://reports.example/api/admin/daily-work?day=2026-11-30');
  const route=(requireAdmin)=>load('app/api/admin/daily-work/route.ts',name=>({
   '@/lib/authorization':{...auth,requireAdmin},
+  '@/lib/mcp/read-protection':{recordFailure(){ }},
   '@/lib/daily-work':{...work,dailyWorkReport:(db,query)=>work.dailyWorkReport(db,query,at('20:40:00'))},
   '@/lib/storage':{storage:()=>db},
  })[name]);

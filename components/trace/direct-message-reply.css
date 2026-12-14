@@ -1,3 +1,11 @@
+.direct-messenger .direct-clock-warning {
+  flex: none;
+  margin: 4px 8px;
+  padding: 8px;
+  max-height: 20dvh;
+  overflow: auto;
+}
+
 .direct-reply-quote {
   display: grid;
   gap: 2px;

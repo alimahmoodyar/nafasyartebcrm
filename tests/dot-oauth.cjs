@@ -99,7 +99,7 @@ module.exports=async({sql,load,auth,http,request,rpc,existing})=>{
   const report=async args=>JSON.parse((await invoke('dot_find_reports',args)).result.content[0].text);
   const known=require('../lib/dot-reports.json');
   assert.equal((await report({})).total,known.length);
-  for(const name of ['get_payroll_workspace','get_personnel','get_accounting','get_treasury','get_warehouse_settings'])
+  for(const name of ['get_payroll_workspace','get_personnel','get_accounting','get_treasury','get_warehouse_settings','get_inventory_activity_counts','get_supplier_link_counts'])
    assert.equal((await report({query:name})).name,name);
   await require('./ceo-inbox-grant.cjs')({load,sql,invoke,dotRow,now,insert,request,auth});
   const session=await invoke('dot_read_report',{report:'get_session'});

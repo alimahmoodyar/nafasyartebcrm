@@ -1,3 +1,5 @@
+import {reads,recordFailure} from '@/lib/mcp/read-protection';
+import {AccessError} from '@/lib/authorization';
 import {discoverTools,executeTool} from '@/lib/mcp/tools';
 import reports from '@/lib/dot-reports.json';
 import {access,issuer,scope,json} from '@/lib/dot-oauth';
@@ -65,15 +67,19 @@ export async function POST(request:Request){
  if(method==='ping')return reply({});
  if(method==='tools/list')return reply({tools});
  if(method!=='tools/call')return json(rpcError(id,-32601,'Method not found'));
+ const started=Date.now();
+ let authenticating=false;
  try{
-  const actor=await access(request);
+  authenticating=true;
+  const actor=await reads.authorize(params?.name==='dot_read_report'?params.arguments?.report:params?.name,()=>access(request));
+  authenticating=false;
   if(!actor)return challenge();
   const args=params?.arguments??{};
   const invalid=()=>json(rpcError(id,-32602,'Invalid report or arguments'));
   if(typeof args!=='object'||Array.isArray(args))return invalid();
   const name=params?.name,offset=args.offset??0;
   let result:unknown;
-  if(names.includes(name)&&!Object.keys(args).length)result=await report(name);
+  if(names.includes(name)&&!Object.keys(args).length)result=await reads.run(name,()=>report(name));
   else {
    if(!actor.id.startsWith('dot:reports:'))return challenge();
    if(!Number.isSafeInteger(offset)||offset<0)return invalid();
@@ -92,5 +98,16 @@ export async function POST(request:Request){
   await storage().prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'dot_read',?,?)")
    .bind(crypto.randomUUID(),actor.subject,actor.id,JSON.stringify({tool:params.name}),new Date().toISOString()).run();
   return reply({content:[{type:'text',text:JSON.stringify(result)}]});
- }catch{return reply({isError:true,content:[{type:'text',text:'Report unavailable'}]});}
+ }catch(error){
+  if(error instanceof AccessError&&error.status===429){
+   const response=json({error:'temporarily_unavailable'},429);
+   response.headers.set('Retry-After','60');
+   return response;
+  }
+  if(!(error instanceof SyntaxError)&&(!(error instanceof AccessError)||error.status>=500)){
+   recordFailure(authenticating?'dot_auth':'dot_report',error,started);
+   if(authenticating)reads.failure();
+  }
+  return reply({isError:true,content:[{type:'text',text:'Report unavailable'}]});
+ }
 }

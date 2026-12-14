@@ -1,4 +1,5 @@
 'use client';
+import {WarehouseHelpers} from './warehouse-helpers';
 import {PersonnelAdminPanel} from './personnel-admin-panel';
 import {AssetsPanel} from './assets-panel';
 import {IncomingQcScanner} from './incoming-qc-scanner';
@@ -129,6 +130,11 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   onNavigate={onNavigate} onExit={assigned?.exit}
   firstTask={assigned?.tasks?.[0]?.title??snapshot.work[0]?.title}
   loading={assigned?!!assigned.loading:loading} error={assigned?assigned.error:error}/>;
+ if(!assigned&&id==='central-store-helper'&&snapshot?.profile.id===id&&!choosing)return <section dir="rtl">
+  <button type="button" className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button>
+  <p className="notice">پیش‌نمایش ابزارهای کمک‌انباردار مرکزی است. موجودی، صف واقعی بچ و ثبت عملیات فقط در حساب فرد دارای نقش در دسترس است.</p>
+  <WarehouseHelpers central preview/>
+ </section>;
  const hospitalProfile=isHospitalServiceProfile(id);
  if((hospitalProfile||['line-manager','central-store','line-store','office-manager','treasurer'].includes(id))&&snapshot?.profile.id===id&&!choosing){
   const treasuryProfile=id==='treasurer';

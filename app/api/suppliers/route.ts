@@ -1,3 +1,4 @@
+import {recordFailure} from '@/lib/mcp/read-protection';
 import {requireAccess,checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -10,12 +11,30 @@ import {supplierFields,supplierRegistrationFields,supplierStates,supplierRisks,s
 import {sourcingPage,sourcingPageSize} from '@/lib/sourcing-list-page';
 const json=(v:any,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'private, no-store'}});
 const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
-export async function GET(request:Request){try{
+export async function GET(request:Request){const started=Date.now();try{
  const u=await requireAccess();if(!supplierRead(u))fail('دسترسی تأمین‌کنندگان ندارید.',403);
  const query=new URL(request.url).searchParams,route=query.get('route')||'',materialId=query.get('material')||'';
  if(route&&!['domestic','foreign'].includes(route))fail('مسیر تأمین معتبر نیست.');
  if(route&&!supplierRoute(u,route))fail('دسترسی مسیر تأمین ندارید.',403);
  const view=query.get('view')||'',supplierId=query.get('supplier')||'';
+ if(view==='link-counts'){
+  const routes=['domestic','foreign'].filter(r=>(!route||r===route)&&supplierRoute(u,r));
+  if(!routes.length)fail('دسترسی مسیر تأمین ندارید.',403);
+  const counts=await storage().prepare(`SELECT COUNT(*) AS links,
+    COUNT(DISTINCT s.id) AS suppliers,COUNT(DISTINCT m.id) AS materials,
+    COUNT(DISTINCT NULLIF(trim(json_extract(m.data,'$.code')),'')) AS materialCodes,
+    COUNT(CASE WHEN json_extract(l.data,'$.status')='approved' THEN 1 END) AS approvedLinks
+    FROM flow_entities l
+    JOIN flow_entities s ON s.id=json_extract(l.data,'$.supplierId') AND s.type='supplier'
+    JOIN flow_entities m ON m.id=json_extract(l.data,'$.materialId') AND m.type='material'
+    WHERE l.type='supplier_material'
+    AND json_extract(s.data,'$.route') IN (SELECT value FROM json_each(?))
+    AND coalesce(json_extract(s.data,'$.deletedAt'),'')=''
+    AND coalesce(json_extract(m.data,'$.deletedAt'),'')=''
+    AND coalesce(json_extract(l.data,'$.deletedAt'),'')=''`).bind(JSON.stringify(routes)).first();
+  if(!counts)throw new Error('Supplier counts unavailable');
+  return json({routes,asOf:new Date().toISOString(),allLinkStatuses:true,excludesArchived:true,...counts});
+ }
  if(view&&!route)fail('مسیر تأمین برای این نما لازم است.');
  if(view&&!['list','detail','materials','similar'].includes(view))fail('نمای تأمین‌کنندگان معتبر نیست.');
  const permissions={canWriteHistory:supplierHistoryWrite(u),canImportVendors:u.isAdmin&&!u.profileReview&&route!=='foreign',canManage:route?supplierIdentityWrite(u,route):supplierManage(u),canQuality:supplierQuality(u),technicalAuthorities:technicalAuthorities(u),help:supplierHelp};
@@ -61,6 +80,12 @@ export async function GET(request:Request){try{
   const summaries=rows.slice(0,sourcingPageSize).map(row=>supplierView({...row,data:JSON.parse(row.data)}));
   return json({...permissions,suppliers:summaries,materials:[],links:[],orders:[],hasMore:rows.length>sourcingPageSize});
  }
+ // Legacy MCP requests build the full catalog even for a single material.
+ // Check a bounded index prefix before loading any supplier histories or attachments.
+ if(!view&&query.get('bounded')==='1'){
+  const large=await storage().prepare("SELECT 1 FROM flow_entities WHERE type='material' LIMIT 1 OFFSET 200").first();
+  if(large)fail('Use get_supplier_link_counts for totals or get_suppliers with route and view=list (page) or view=detail (supplier). Do not scan by material.',413);
+ }
  const scoped=view==='detail';
  const suppliers=scoped
   ?(await supplierRows('supplier',"entity.id=? AND json_extract(entity.data,'$.route')=?",supplierId,route))
@@ -82,7 +107,7 @@ export async function GET(request:Request){try{
  const items=await Promise.all(links.map(async l=>{const s=suppliers.find(s=>s.id===l.data.supplierId)!,m=materials.find(m=>m.id===l.data.materialId),commercial=supplierCommercial(u,s.data.route),rs=reviews.filter(r=>r.data.linkId===l.id);return {...l,data:l.data&&s.data.route==='foreign'&&!commercial?{...l.data,notes:undefined,commercialDetails:undefined}:l.data,documents:documents.filter(d=>d.data.supplierId===s.id&&(!d.data.linkId||d.data.linkId===l.id)&&d.data.state==='approved'&&(!d.data.expiresOn||d.data.expiresOn>=dayAt())&&(d.data.visibility!=='commercial'||commercial)).map(d=>({id:d.id,title:d.data.title,version:d.data.version})),metrics:supplierMetricsFrom(l,allOrders,allReceipts),block:m?(qualification(l,s,m)||await supplierEvidenceBlock(l)):'کالا موجود نیست',reviews:rs.map(r=>commercial?r:{...r,data:{...r.data,scores:undefined,score:undefined,supplierSnapshot:s.data.route==='foreign'?undefined:r.data.supplierSnapshot}}),commercial};}));
  const orders=allOrders.filter(o=>links.some(l=>l.id===o.data.supplierLinkId)).map(o=>supplierCommercial(u,o.data.route)?o:{id:o.id,created:o.created,data:{supplierLinkId:o.data.supplierLinkId,state:o.data.state,quantity:o.data.quantity,unit:o.data.unit,eta:o.data.promisedEta||o.data.eta}});
  return json({...permissions,suppliers:suppliers.map(supplierView),links:items,orders,materials:materials.map(m=>({id:m.id,...m.data,revision:m.revision}))});
- }catch(e){return accessResponse(e)||json({error:'دریافت تأمین‌کنندگان انجام نشد.'},503)}}
+ }catch(e){recordFailure('supplier_query',e,started);return accessResponse(e)||json({error:'دریافت تأمین‌کنندگان انجام نشد.'},503)}}
 export async function POST(request:Request){try{
  checkOrigin(request);const u=await requireAccess();if(!supplierRead(u))fail('دسترسی ندارید.',403);const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,40000))),db=storage(),id=req(b.id,80),mode=req(b.mode,30),now=new Date().toISOString();
  if(!/^[0-9a-f-]{36}$/i.test(id)||b.confirmed!==true)fail('شناسه و تأیید صریح عملیات لازم است.');

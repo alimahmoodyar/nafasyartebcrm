@@ -10,7 +10,7 @@
     ],
     "admin/daily-work": [
       "dailyWork",
-      "67fac07cd04d4150bb2d1700f247232a85b7f5896dab160031453907af8de1e5"
+      "44ef0dbbc0e8834a7578dad1b63023177c7b1e7a36ba4818ed5876aa33d4eef7"
     ],
     "admin/finnotech": [
       "finSettingsApi",
@@ -162,7 +162,7 @@
     ],
     "auth/login": [
       "authentication",
-      "c3244ae1a27d2678345277f284d645c3ffa08044b9d009850c80d3541e773a18"
+      "60d30456597ee4d1f739f209c7f2ca0516d3858a5b8362986cb31bd3f6f042ea"
     ],
     "auth/logout": [
       "session termination",
@@ -386,7 +386,7 @@
     ],
     "inbox": [
       "inbox",
-      "4694aafa95c5aad6a9809cbcff9c6acbe5ddaaac5f785fb7aea4000004cbdd7e"
+      "1b2a0ae7b1255d0d0f4295524d6a616005704efa38d04342d9ce1f818913f14e"
     ],
     "incoming-qc": [
       "incomingQcApi",
@@ -762,7 +762,7 @@
     ],
     "session": [
       "get_session uses the authenticated principal",
-      "f6bcee8e4dddd8302c046707d9ca8b45c27e7128b99a3c76f559fcbbb196a027"
+      "17740df86dd391e2ae22b73cd16b21ff3d19ff2a33a95c99d99da3eaf5040734"
     ],
     "sourcing/domestic": [
       "domesticSourcing",
@@ -826,7 +826,7 @@
     ],
     "suppliers": [
       "suppliers",
-      "7e0d8626d98c0faf816cf4d2f529611fbc15ce836a2bfae4ca16a6304c1d3cdd"
+      "fa2facaad945ae284f1e9bd6fbfc0aa52f33a3d7d80393fee9c0a6cf4cd2718c"
     ],
     "system-reset/backup": [
       "authenticated browser via get_system_reset_backup_links",
@@ -1648,7 +1648,7 @@
     ],
     "get_calendar_context": [
       "read",
-      "0f80959a04d7a1159a92f160fc944b99da1c691dc355bb4718edef0b5c4f9ae9"
+      "1a1466c5e52b11c92d85bad8633130c35a041366b8841c98619db732b6bb04c7"
     ],
     "get_company_assets": [
       "read",
@@ -1814,6 +1814,10 @@
       "read",
       "8fa961babf3cc130f0e4d6dfa866d46c284cd894df237f545b0f5bd903b2381c"
     ],
+    "get_inventory_activity_counts": [
+      "read",
+      "2ac02ff69921baf7f0f7f222af90b3e6d8d8c308b0f12acd1f95b5f7f18c26d0"
+    ],
     "get_inventory_counts": [
       "read",
       "0f52eeae0d7ec8ec3c289dd68f7ffe488c42ed988b78a0572b0309bc08b2a8ae"
@@ -1836,7 +1840,7 @@
     ],
     "get_material_visual_candidates": [
       "read",
-      "e3a268a40ba7075fb57854cebcbc175d1376f96b3d7f922f153df10991d9798f"
+      "c23a9f2e4e3b2e5e5b40aa7803271f43f899eb01a1760bae3fac7378cbd86cf8"
     ],
     "get_member_contact": [
       "read",
@@ -2230,6 +2234,10 @@
       "read",
       "0c3925c5227817089d79a9150be78954e19fb63e5bba7e72200b1e7fc5589253"
     ],
+    "get_supplier_link_counts": [
+      "read",
+      "082bb38fd4cd09e930c1524f369df88beb1ce958de8e4cf4b89bc618b324d6e9"
+    ],
     "get_supplier_purchase_history": [
       "read",
       "6def636cc28672af3e4e2d5e57bbcbb20d8ea16b97d9de8aa0c77c3e77f5b739"
@@ -2244,7 +2252,7 @@
     ],
     "get_suppliers": [
       "read",
-      "6a456d06a6a59eb1b4e8dbca5e4f1f3b78f0b050b192f9404a23aa70647b946f"
+      "8d2f3560e34717c976238c0c24b90d6eb4f330c4aa3643e3d32a20215d2a0d04"
     ],
     "get_system_reset_backup_links": [
       "read",

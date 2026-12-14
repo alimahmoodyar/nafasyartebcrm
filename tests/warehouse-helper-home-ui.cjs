@@ -17,4 +17,11 @@ for(let k=0;k<4;k++){
  if(!k)assert.ok(nodes.some(x=>x.type?.name==='OpeningQueue'));
  nodes.find(x=>x.type==='button'&&typeof x.props.children==='string'&&x.props.children.startsWith('بازگشت')).props.onClick();
 }
+slots.length=0;
+function preview(){i=0;return flat(out.WarehouseHelpers({central:true,preview:true}))}
+assert.equal(nav(preview()).length,4);
+nav(preview())[1].props.onClick();
+assert.ok(preview().some(x=>x.type==='button'&&x.props.disabled&&x.props.className==='btn primary'));
+assert.ok(!preview().some(x=>x.type==='CameraCodeScanner'));
+assert.match(require('fs').readFileSync('components/trace/role-testing-panel.tsx','utf8'),/!assigned&&id==='central-store-helper'[\s\S]{0,650}<WarehouseHelpers central preview/);
 console.log('PASS helper: all four groups, opening queue, no keeper review, return');

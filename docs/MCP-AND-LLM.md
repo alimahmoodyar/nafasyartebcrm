@@ -1,5 +1,19 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 213 application time
+
+The Vite server transform scopes Date to application modules and primes it on route entry. No OS, browser or historical data changes. The first request and refreshes after five minutes sample HTTPS Date headers at Google, Apple and AWS using HEAD with a random cache buster and no application data. Require two responses within two seconds and a correction within 24 hours. Timeout is 2.5 seconds per parallel request. A failed refresh retries on demand after a minute. A warm instance can extrapolate for six hours from its last sample using performance.now(). With no valid sample the host clock is used and marked unverified. Results depend on worker reuse, timer behavior and outbound HTTPS. Keep host time synchronization enabled. This does not correct OS, database defaults, TLS or client-generated timestamps.
+Real administrators can check get_calendar_context.clock and the workspace banner. Browser polling while visible uses the existing authenticated session route. The clock field shows positive seconds for a slow host. No new write operations. The helper preview renders the existing groups without requesting inventory or bypassing role checks.
+
+## Safe reporting and time checks (2026-12-14)
+
+- Compare `get_calendar_context({dates:[]}).nowUtc` with independent UTC before a time-sensitive report, and after a restart. Its Tehran display, ISO day and UTC are derived from the same clock. A mismatch cannot establish which system component caused it. Stop using relative date filters when the clock is suspect.
+- Prefer `get_supplier_link_counts` over reading a full catalog per material. The default counts across permitted routes, including all link statuses except archived rows. Use `approvedLinks` for approved links. For pages use `get_suppliers` with material="", route and view=list, page. Use view=detail with a supplier ID for one supplier. The legacy unpaged MCP view refuses catalogs over 200 materials. Existing browser screens retain their normal handlers.
+- Use `get_inventory_activity_counts` for a uniquely matched employee (administrator, no preview/training). Counts distinct codes from retained evidence, with active photos, historical nonempty placement and opening-label issue/reissue. Placement and issue must match warehouse for the intersection. Check `labelHistoryPartial`. Issuance cannot establish physical printing. Don't fetch thumbnail pages for counts.
+- Each loaded protection instance admits up to two concurrent reads, including one designated costly read. Protected auth checks count against admission. Two detected service failures in 30 seconds pause report admission for 60 seconds. Stop on 429, 503 or timeouts. Avoid parallel scans and repeated reads after failures. Authenticated ping remains independent. Enforcement is local to the loaded instance and depends on runtime reuse. It cannot cancel an in-flight database operation or enforce a cluster-wide limit.
+- The new aggregates use the existing protected domain handlers. Both are on the expanded Dot report allowlist only, subject to the same checks. No change to narrow grants, credentials or message privileges. The direct message sort uses sent revision before pagination for unlinked personal threads, retaining stored times. The application clock warning is informational.
+- See [incident review](quality-reviews/2026-12-14-mcp-incident.md).
+
 ## Entry points and identity
 - `POST /mcp`: stateless Streamable HTTP, JSON responses. Protocol negotiation supports 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. `GET /mcp` returns 405 (optional standalone stream not offered there).
 - `GET /sse?token=REFERENCE_TOKEN`: legacy HTTP+SSE. Sends `endpoint`, `message`, event IDs and 15-second heartbeat comments. Clients POST JSON-RPC to the returned `/mcp/messages?sessionId=...&token=...` URI.

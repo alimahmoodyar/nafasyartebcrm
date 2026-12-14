@@ -3,7 +3,8 @@ const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'.
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
-const testConsole={...console,error:(err,...rest)=>{if(err?.status===403||err?.message==='اطلاعات هویتی و ارتباطات رکورد قابل تغییر نیست.')console.info('Rejected operation:',err.message);else console.error(err,...rest)}};
+const logEvents=[];
+const testConsole={...console,error:(err,...rest)=>{if(typeof err==='string'&&err.startsWith('{"event":')){logEvents.push(err);return;}if(err?.status===403||err?.message==='اطلاعات هویتی و ارتباطات رکورد قابل تغییر نیست.')console.info('Rejected operation:',err.message);else console.error(err,...rest)}};
 const cache={};function load(file){file=path.resolve(root,file);if(file.endsWith('dot-reports.json'))return {default:require(file)};if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console:testConsole},{filename:file});return exports;}
 const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
@@ -54,7 +55,7 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.equal(typeof saleRead.enabled,'boolean',saleRead.error);
  const mobileGuide=await call('get_mobile_install_guide');assert.equal(mobileGuide.section,'mobile-install');assert.equal(mobileGuide.internetRequired,true);assert.equal(mobileGuide.canInstallFromChat,false);
  assert.equal((await call('get_session')).userId,'owner');assert.ok((await call('list_llm_configs')).profiles[0].hasToken);assert.ok((await call('delete_llm_config',{id,revision:2,confirmed:true})).error);
- const cal=await call('get_calendar_context',{dates:['۱۴۰۵/۰۷/۱۱','۱۴۰۴/۱۲/۳۰']});assert.equal(cal.timeZone,'Asia/Tehran');assert.equal(cal.dates[0].iso,'2026-10-03');assert.equal(cal.dates[0].persian,'1405/07/11');assert.ok(cal.dates[1].error);
+ const cal=await call('get_calendar_context',{dates:['۱۴۰۵/۰۷/۱۱','۱۴۰۴/۱۲/۳۰']});assert.equal(cal.timeZone,'Asia/Tehran');assert.ok(Math.abs(Date.parse(cal.nowUtc)-Date.now())<10000);assert.equal(cal.today.iso,load('lib/persian-date.ts').localDay(cal.nowUtc));assert.equal(cal.dates[0].iso,'2026-10-03');assert.equal(cal.dates[0].persian,'1405/07/11');assert.ok(cal.dates[1].error);
  const product={code:'TEST1',name:'Test',group:'اکسیژن‌ساز',model:'M1',warrantyMonths:'12',status:'فعال'};
  assert.ok((await call('create_record',{kind:'product',data:product,confirmed:true})).error);assert.equal(sql.prepare('SELECT count(*) AS n FROM records').get().n,0);
  identity=owner;const write=await mint('read_write');token=write.token;identity=null;
@@ -146,6 +147,9 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  identity=owner;assert.equal((await tokens.DELETE(request('/api/mcp-tokens?id='+write.id,'DELETE'))).status,200);identity=null;assert.equal((await http.POST(request('/mcp','POST',rpc('tools/list'),{authorization:'Bearer '+token}))).status,401);assert.equal((await sse.openStream(request('/sse?token='+token))).status,401);
  assert.equal(sql.prepare('SELECT count(*) AS n FROM mcp_streams WHERE token_id=?').get(write.id).n,0);
  assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM access_audit').all()).includes(write.token));
+ await require('./mcp-read-protection.cjs')({sql,load,call,restricted,http,request,rpc,token:read.token,db});
+ assert.ok(logEvents.some(e=>e.includes('"stage":"mcp_auth"')&&e.includes('"kind":"db_busy"')));
+ assert.ok(!logEvents.some(e=>e.includes('private-fixture')||e.includes(read.token)));
  const checkCoverage=require('./mcp-coverage.cjs');
  checkCoverage(discovery.result.tools);
  if(!process.argv.includes('--record-reviewed')){

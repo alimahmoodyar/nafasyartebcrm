@@ -1,3 +1,7 @@
+# Operational reads after the 2026-12-14 incident
+
+Use aggregate MCP tools first for counts. Never iterate full catalogs per material or fetch images to count. Read one bounded page at a time. Stop bulk reads on timeout, 429 or 503, and investigate before retrying. After restarts or before time-sensitive reporting, compare the application clock with independent UTC. Flag discrepancies and avoid assuming timestamp order, adding a fixed offset or rewriting live history. See docs/quality-reviews/2026-12-14-mcp-incident.md.
+
 # Unified real employee home and release order (2026-11-22)
 
 For Hamnafas role-home designs and previews, use the standard in the «استاندارد طراحی خانهٔ نقش» section of docs/process-design/UNIFIED-EMPLOYEE-HOME.fa.md. Use OperationalRoleHome and its green gradient role header as the visual reference.

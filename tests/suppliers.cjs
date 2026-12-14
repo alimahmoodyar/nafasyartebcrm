@@ -36,9 +36,10 @@ async function supplier(mode,b={},status=200,user=actor('domestic')){const body=
 (async()=>{
  identity=owner;await auth.session();
  const today=load('lib/duties.ts').dayAt(),later=new Date(Date.now()+10*86400000).toISOString().slice(0,10),future=new Date(Date.now()+20*86400000).toISOString().slice(0,10),now=new Date().toISOString();
- for(const role of ['sales','ceo','inventory','engineering','finance','domestic','foreign']){const a=actor(role);sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,revision,created,updated) VALUES(?,?,?,'test','active',?,?,1,?,?)").run(a.userId,a.email,a.name,a.userId,JSON.stringify(a.permissions),now,now);}
+ for(const role of ['sales','ceo','commerce_manager','inventory','engineering','finance','domestic','foreign']){const a=actor(role);sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,revision,created,updated) VALUES(?,?,?,'test','active',?,?,1,?,?)").run(a.userId,a.email,a.name,a.userId,JSON.stringify(a.permissions),now,now);}
  sql.prepare("UPDATE app_members SET permissions=? WHERE id='inventoryUser'").run(JSON.stringify({...actor('inventory').permissions,warehouseResponsibilities:[{warehouseId:receivingFixture.id,role:'inventory'}]}));
  const p=await create('product',{code:'SUP',name:'SupplierTest',group:'سایر تجهیزات پزشکی',model:'M',productionMode:'project',warrantyMonths:'12',status:'فعال'});
+ sql.prepare("UPDATE records SET payload=json_set(payload,'$.status','فعال','$.productionMode','project') WHERE kind='product' AND id=?").run(p.id);
  await op('material',{code:'01',name:'Part',unit:'عدد',specs:'V1',defaultLocation:'A-1-1-1',reorderPoint:'0',targetStock:'0',fields:[{key:'quality',label:'Quality',type:'number',unit:'%',min:'90',max:'100',required:true}],qcOwner:'',warehouseOwner:'',procurementOwner:'',revision:0});
  const material=entities('material')[0];
  await source('routes',{materialId:material.id,revision:material.revision,routes:['domestic']},200,actor('engineering'));
@@ -71,18 +72,21 @@ async function supplier(mode,b={},status=200,user=actor('domestic')){const body=
  await source('quote',quote,200,actor('domestic'));let q=entities('sourcing_quote')[0];assert.equal(q.data.supplier,'Factory A');assert.equal(q.data.freight.amountRial,null);assert.equal(q.data.freight.status,'pending');assert.equal(q.data.validityDays,20);assert.equal(q.data.quoteDate,today);assert.equal(q.data.validUntil,load('lib/quote-validity.ts').quoteValidity(today,20).validUntil);
  await source('quote',quote,409,actor('domestic'));
  await source('technical',{planId:pid,quoteId:q.id,quoteRevision:q.revision,result:'pass',notes:'matches'},200,actor('engineering'));
- await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},400,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},409,actor('commerce_manager'));
  assert.equal((await detail(pid,actor('domestic'))).work.filter(w=>w.role==='domestic').length,1);
  await source('quote',{planId:pid,partCode:'01',route:'domestic',supplierLinkId:l2.id,unavailable:true,reason:'No response after follow up'},200,actor('domestic'));
- await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},400,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},409,actor('commerce_manager'));
  q=entities('sourcing_quote').find(x=>x.id===q.id);
  await source('financial_review',{planId:pid,quoteId:q.id,quoteRevision:q.revision,result:'pass',notes:'cost verified'},403,actor('engineering'));
  await source('financial_review',{planId:pid,quoteId:q.id,quoteRevision:q.revision,result:'pass',notes:'cost verified'},200,actor('finance'));
  let link=entities('supplier_material').find(l=>l.id===l1.id);
+ const chosen=entities('sourcing_quote').find(x=>x.id===q.id);
+ const exception=(await source('request_exception',{planId:pid,partCode:'01',kind:'sole_source',title:'Only eligible supplier',evidence:'Single source report 123',quoteId:q.id,quoteRevision:chosen.revision,notes:'No other response',confirmed:true},200,actor('domestic'))).operationId;
+ await source('decide_exception',{planId:pid,exceptionId:exception,decision:'approve',notes:'Authorized exact quote',confirmed:true},200,actor('ceo'));
  await supplier('review',{...review,revision:link.revision,status:'conditional',restrictions:'Trial order',maxQuantity:'1'},200,qc);
- await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},409,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},409,actor('commerce_manager'));
  link=entities('supplier_material').find(l=>l.id===l1.id);await supplier('review',{...review,revision:link.revision},200,qc);
- await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},200,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:q.id,notes:'Choose qualified supplier'},200,actor('commerce_manager'));
  const order=entities('purchase_order')[0];assert.equal(order.data.supplierLinkId,l1.id);assert.equal(order.data.promisedEta,later);
  await source('finance',{planId:pid,status:'approved',budgetRial:'100000',availableOn:today,notes:'funded'},200,actor('finance'));
  link=entities('supplier_material').find(l=>l.id===l1.id);await supplier('review',{...review,revision:link.revision,status:'suspended'},200,qc);
@@ -115,6 +119,10 @@ async function supplier(mode,b={},status=200,user=actor('domestic')){const body=
  assert.equal(current(pid2).data.lines[0].round,oldRound+1);assert.equal((await detail(pid2,actor('domestic'))).work.filter(w=>w.role==='domestic').length,2);
  assert.ok(entities('sourcing_quote').some(q=>q.data.planId===pid2&&q.data.round===oldRound));
  const guide=await catalog.executeTool('get_supplier_guide',{},base,{user:actor('domestic'),scope:'read',tokenId:null});assert.ok(guide.workflow);
+ const domesticPrincipal={user:actor('domestic'),scope:'read',tokenId:null};
+ const totals=await catalog.executeTool('get_supplier_link_counts',{},base,domesticPrincipal);
+ assert.deepEqual(Array.from(totals.routes),['domestic']);
+ await assert.rejects(()=>catalog.executeTool('get_supplier_link_counts',{route:'foreign'},base,domesticPrincipal),e=>e.status===403);
  const result=await catalog.executeTool('get_suppliers',{material:material.id},base,{user:actor('domestic'),scope:'read',tokenId:null});assert.equal(result.links.length,2);
  await assert.rejects(()=>catalog.executeTool('link_material_supplier',{id:crypto.randomUUID(),supplierId:s1.id,materialId:material.id,supplierCode:'',notes:'',confirmed:true},base,{user:actor('domestic'),scope:'read',tokenId:null}),/read-only/);
  await source('refresh_suppliers',{planId:pid,notes:'blocked by active purchase'},400,actor('engineering'));
