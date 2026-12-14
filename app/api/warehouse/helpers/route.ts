@@ -3,6 +3,8 @@ import {storage} from '@/lib/storage';
 import {warehouseDirectory,warehouseMember} from '@/lib/material-warehouses';
 import {internalWarehouseUser,storedAccessPermissions} from '@/lib/permissions';
 import {assistantRequest,assignmentActive} from '@/lib/warehouse-assistance';
+import {helperOpening,openingGuard} from '@/lib/helper-opening';
+import {POST as production} from '../../production/route';
 import {boundedBody} from '@/lib/firmware-storage';
 import {scaled} from '@/lib/production';
 import {validWarehouseLocation} from '@/lib/warehouse-floor';
@@ -65,7 +67,7 @@ export async function GET(request:Request){try{
  .filter(j=>role.keeper||j.data.by===c.u.userId||role.acting&&j.data.state==='pending')
  .map(({id,revision,data:d})=>({id,revision,...d,own:d.by===c.u.userId,canReview:d.state==='pending'&&(role.keeper||role.acting)&&d.by!==c.u.userId&&d.memberId!==c.me?.id}));
  const w=c.ws.find(w=>w.id===wid)!;
- return json({...summary,grants,work,locations:w.data.locations||[],keepers:w.inventoryMembers.map((m:any)=>m.name),
+ return json({...summary,grants,work,opening:await helperOpening(c.db,w),locations:w.data.locations||[],keepers:w.inventoryMembers.map((m:any)=>m.name),
  staff:c.u.isAdmin?crew.map(({id,name})=>({id,name})):[],destinations:c.ws.filter(w=>w.id!==wid).map(w=>({id:w.id,name:w.data.name})),
  ...await stock(c,wid,request)});
  }catch(e){return accessResponse(e)||jsonError()}}
@@ -117,6 +119,23 @@ export async function POST(request:Request){try{
   }
  }
  const actor={by:u.userId,memberId:me?.id||'',byName:u.name,at:now,warehouseId:wid};
+ if(b.mode==='opening_labels'){
+  const materialId=str(b.materialId);
+  const queue=await helperOpening(db,w);
+  if(!queue?.enabled)fail('لیبل‌گذاری آغازین در این انبار باز نیست.',409);
+  const item=queue.items.find(i=>i.id===materialId);
+  if(!item)fail('این کالا در صف نیست یا بچ آن قبلاً صادر شده است. فهرست را تازه کنید.',409);
+  if(!Array.isArray(b.locations)||!b.locations.length||b.locations.length>20)fail('محل ثبت‌شده را انتخاب کنید.',400);
+  const locations=b.locations.map((v:any)=>{
+   const location=str(v.location,100);
+   if(!item.locations.includes(location))fail('محل انتخابی متعلق به این کالا نیست.',400);
+   guard(openingGuard,wid,wid,wid,materialId,location);
+   return {warehouseId:wid,location,manufacturerLot:v.manufacturerLot?str(v.manufacturerLot,200):''};
+  });
+  const next=new Request(request.url,{method:'POST',headers:{origin:request.headers.get('origin')||new URL(request.url).origin,'Content-Type':'application/json'},
+   body:JSON.stringify({id,confirmed:true,mode:'opening_labels',materialId,locations})});
+  return production(assistantRequest(next,u,wid,commit));
+ }
  if(upload){
   const materialId=str(b.materialId);
   const linked="EXISTS(SELECT 1 FROM flow_entities r LEFT JOIN flow_slots s ON s.batch_id=r.id AND s.quantity>0 WHERE r.type='receipt' AND json_extract(r.data,'$.materialId')=? AND (CASE WHEN instr(s.location,'|')>0 THEN substr(s.location,1,instr(s.location,'|')-1) WHEN s.location IS NOT NULL THEN json_extract(r.data,'$.warehouseId') WHEN json_extract(r.data,'$.state') IN ('pending_qc','awaiting_qc_template','awaiting_relabel','awaiting_warehouse') THEN json_extract(r.data,'$.quarantineWarehouseId') END)=?)";

@@ -1,10 +1,11 @@
+let bwip;
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='@bwip-js/generic')return bwip;if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
 const base='https://test.local';const owner={userId:'owner',email:'owner@example.com',displayName:'Owner',fullName:null};
 const request=(path,method='GET',body,headers={})=>new Request(base+path,{method,headers:{origin:base,...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});
@@ -27,6 +28,7 @@ const read=u=>context.run(u,async()=>{const r=await moves.GET();assert.equal(r.s
 const send=async(u,body,status=200)=>{const r=await context.run(u,()=>moves.POST(request('/api/warehouse/movements','POST',body)));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d;};
 const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args});
 (async()=>{
+ bwip=await import('@bwip-js/generic');
  identity=owner;const admin=await auth.session(),now=new Date().toISOString();
  const insert=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),now,now);
  for(const id of ['a','b','c']){insert(id,'material_warehouse',{name:'Warehouse '+id,locations:['A-1-1-1'],active:true});sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) VALUES(?,?,?,'Staff','active',?,1,?,?)").run(id,id+'@test.local',id,JSON.stringify({read:[],write:[],eventStages:[],warehouses:['raw','line','quarantine','finished'],warehouseResponsibilities:[{warehouseId:id,role:'inventory'}]}),now,now);}
@@ -96,7 +98,7 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  assert.equal(stock('batch','raw'),5000);
  sql.prepare("UPDATE flow_entities SET data=?,revision=revision+1 WHERE id='b'").run(destination.data);
  const wh=require('./helpers/receiving-warehouse.cjs')(sql,{inventorySubjects:[a.userId]});
- sql.prepare("UPDATE app_members SET permissions='{}',revision=revision+1 WHERE id='c'").run();
+ sql.prepare("UPDATE app_members SET permissions=?,revision=revision+1 WHERE id='c'").run(JSON.stringify({read:[],write:[],eventStages:[]}));
  const plain=current('c');
  await post(admin,{...grant('c',0),warehouseId:wh.id});
  await post(plain,{warehouseId:wh.id,mode:'submit',kind:'receipt',materialId:'material:11',quantity:'3',day:'2026-11-06'});
@@ -104,4 +106,47 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  await post(a,{warehouseId:wh.id,mode:'approve',jobId:receiptJob.id,revision:1});
  assert.equal(entities('receipt').length,2);
  console.log('Destination receipt and regular staff receiving passed');
+ const location='F-01-03';
+ for(const code of ['12','13','14','15','16','17']){
+  const mid='material:'+code;
+  insert(mid,'material',{name:'Item '+code,code,unit:'عدد',defaultLocations:code==='13'?{}:{[code==='14'?'b':wh.id]:location}});
+  if(code!=='15')insert('photo-'+code,'material_photo',{materialId:mid,active:code!=='16'});
+ }
+ insert('second-photo','material_photo',{materialId:'material:12',active:true});
+ const fake=sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)");
+ fake.run('elsewhere',JSON.stringify({openingLabel:true,warehouseId:'b',partCode:'12',code:'elsewhere'}),now);
+ fake.run('already',JSON.stringify({openingLabel:true,warehouseId:wh.id,partCode:'17',code:'already'}),now);
+ const queue=async()=> (await get(plain,wh.id)).opening;
+ assert.deepEqual((await queue()).items.map(x=>x.code),['12']);
+ const order={mode:'opening_labels',materialId:'material:12',warehouseId:wh.id,locations:[{location}]};
+ await post(plain,order,409);
+ insert('warehouse:opening-control','opening_stock_control',{labelsOpen:true});
+ await post(plain,{...order,locations:[{location:'F-01-04'}]},400);
+ await post(plain,{...order,materialId:'material:15'},409);
+ await post(b,order,403);
+ const before=stock('batch','raw');
+ insert('photo11','material_photo',{materialId:'material:11',active:true});
+
+ // A storage warehouse must have receiving enabled. Exercise multiple bins with a real receipt slot.
+ const more=entities('receipt').find(r=>r.id!=='batch');
+ sql.prepare("INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?)").run(wh.id+'|F-01-05',more.id,1000);
+ sql.prepare("INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?)").run(wh.id+'|F-01-06',more.id,1000);
+ const multi=(await queue()).items.find(x=>x.id==='material:11');
+ assert.equal(multi.locations.length,2);
+ const multiple=await post(plain,{...order,materialId:multi.id,locations:multi.locations.map(location=>({location}))});
+ assert.equal(multiple.batches.length,2);
+ const labels=await post(plain,order);
+ assert.equal(labels.batches.length,1);
+ assert.equal((await queue()).items.length,0);
+ assert.equal((await queue()).recent[0].id,labels.batches[0].id);
+ await post(plain,order,409);
+ assert.equal(stock('batch','raw'),before);
+ const print=async id=>context.run(plain,()=>load('app/api/batch-labels/route.ts').GET(request('/api/batch-labels?id='+encodeURIComponent(id))));
+ await post(admin,{...grant('c',1,{enabled:false}),warehouseId:'b'});
+ assert.equal((await print('elsewhere')).status,403);
+ const page=await print(labels.batches[0].id);
+ assert.equal(page.status,200,(await page.clone().text()).slice(0,120));
+ await post(admin,{...grant('c',1,{enabled:false}),warehouseId:wh.id});
+ assert.equal((await print(labels.batches[0].id)).status,403);
+ console.log('Opening queue: active photos, warehouse placement, exclusion, print scope and zero-stock issuance passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

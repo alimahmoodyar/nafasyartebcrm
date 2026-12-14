@@ -182,7 +182,7 @@
     ],
     "batch-labels": [
       "batchLabels",
-      "5efed57775c666e9fa072dbdae4cbf8c1d2df5ea55eaa384812af4fdb89746b2"
+      "2b41abc08fd62ea54de93544a8551ae1cc7bf7cff38fd4671dc3eabd691db722"
     ],
     "batch-suggestion": [
       "batches",
@@ -538,7 +538,7 @@
     ],
     "production": [
       "production",
-      "efa61a4fdb4c85586ffd70d3501482e18972460fbd2729d90f373366cd3f9fa7"
+      "0b96ccddfc9df218d51ac8122fd6349ea749d24d61cae64ed34470f68d4bf637"
     ],
     "products/families": [
       "productFamiliesApi",
@@ -922,7 +922,7 @@
     ],
     "warehouse/helpers": [
       "warehouseHelpersApi",
-      "ab64e15cc3569ebd7bab27407fbec18b9fdc5676d88a04057ff5e127b28f0cbc"
+      "afdb83d64c7351ceee0587db84a8c247d8f372f55624515dd7a89acae38ad8f9"
     ],
     "warehouse/history": [
       "warehouseHistoryApi",
@@ -2284,7 +2284,7 @@
     ],
     "get_warehouse_helpers": [
       "read",
-      "5a4b1cd63a806d2c40df526f62b04cd9743c7ded0a6aa4df9f3ff4e07384a9f3"
+      "f5e87dbaefa40e0ce17e68c2ff7e0e4db1e0ae9bef8a989bd59393da48b9a4d7"
     ],
     "get_warehouse_item_history": [
       "read",
@@ -3528,7 +3528,7 @@
     ],
     "warehouse_helper_action": [
       "write",
-      "37fec97241a7250428458de32aa7a02db30c847a59ef904d12528fa801d2c377"
+      "4a31af586d5e4defe5d3c9840dc986f7ee8855da04f0c1799594d2073dd36750"
     ],
     "warehouse_movement_apply": [
       "write",
