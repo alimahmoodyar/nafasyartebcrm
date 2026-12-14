@@ -1633,7 +1633,7 @@ toolOptions["get_finished_shipping_package"]={...toolOptions["get_finished_shipp
 toolOptions["sales_apply"]={...toolOptions["sales_apply"],
 "custodyKind":{...toolOptions["sales_apply"]?.["custodyKind"],"demo":"دستگاه نمایشی","equipment":"تجهیزات","other":"سایر"},
 "condition":{...toolOptions["sales_apply"]?.["condition"],"good":"سالم","damaged":"آسیب‌دیده","repair":"نیازمند تعمیر"},
-"checkEvidence":{...toolOptions["sales_apply"]?.["checkEvidence"],"physical":"مدرک فیزیکی","registry":"استعلام ثبت‌شده"},
+"checkEvidence":{...toolOptions["sales_apply"]?.["checkEvidence"],"physical":"مدرک فیزیکی","registry":"استعلام ثبت‌شده","both":"دریافت اصل چک و بررسی سامانه"},
 "mode":{...toolOptions["sales_apply"]?.["mode"],"custody_issue":"ثبت تحویل امانی","custody_recall":"شروع جمع‌آوری امانت‌ها","custody_cancel_recall":"لغو جمع‌آوری امانت‌ها","custody_return":"ثبت دریافت امانت","order_finance_review":"بررسی مالی سفارش دارای بدهی معوق","check_disposition_request":"درخواست تعیین تکلیف چک","check_disposition_review":"رسیدگی مالی به چک"},
 "checkPurpose":{...toolOptions["sales_apply"]?.["checkPurpose"],"payment":"ثبت پرداخت","collateral":"تضمین"},
 "disposition":{...toolOptions["sales_apply"]?.["disposition"],"return":"برگشت برای اصلاح","collateral":"تضمین"},

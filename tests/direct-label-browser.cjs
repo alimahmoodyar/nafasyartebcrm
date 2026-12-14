@@ -79,6 +79,11 @@ function load(file) {
     }else{
       await document.querySelector('[data-connect]').onclick();
       const send=document.querySelector('[data-send]');
+      if(document.querySelector('[data-printer-settings]')){
+        const settings=document.querySelector('[data-printer-settings]');
+        if(send.closest('details')||!send.getClientRects().length||!settings.querySelector('[data-install]')||!settings.querySelector('[data-printer]')||!settings.querySelector('[data-test]')||!settings.querySelector('[data-x]')||!settings.querySelector('[data-y]'))throw Error('Missing direct print controls');
+        if(!document.querySelector('.settings #roll-settings')||!document.querySelector('.pdf-options #batch-pdf-submit'))throw Error('Missing roll or PDF controls');
+      }
       if(${changedCopies}){
         const form=document.getElementById('label-options');
         const copies=form.elements.namedItem('copies'),width=form.elements.namedItem('width');

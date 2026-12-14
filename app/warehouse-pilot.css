@@ -134,3 +134,21 @@
 .wh-help label{display:grid;gap:6px;min-width:0;margin-block:7px}
 .wh-help input,.wh-help select{padding:9px;min-height:44px;width:100%;border:1px solid #cddbe7;border-radius:9px;min-width:0;font:inherit;background:white}
 .wh-help article .btn{margin:6px}
+
+.wh-help summary svg{float:left;max-width:22%}
+.wh-help summary:has(svg){display:flow-root;padding:18px;background:linear-gradient(112deg,#183653,#076953);font-size:20px}
+.wh-help summary small,.wh-help nav.helper-groups small{display:block;font-weight:400;font-size:13px;margin-top:5px}
+.wh-help label[hidden]{display:none}
+.wh-help nav.helper-groups{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wh-help nav.helper-groups button{display:flex;gap:12px;align-items:center;text-align:right;padding:16px;background:white}
+.wh-help nav.helper-groups svg{flex:none}
+.wh-help nav.helper-groups button:hover{background:#edf9f5}
+@media(max-width:550px){.wh-help nav.helper-groups{grid-template-columns:1fr}}
+
+.policy-editor{width:min(94vw,790px)!important;max-width:790px!important}
+.policy-editor h4{font-size:15px;margin:6px 0;color:#145c50}
+.policy-editor .policy-total{background:#e8f7ef;color:#075744;border-radius:10px;padding:12px;gap:6px}
+.policy-editor output{font-size:18px;font-weight:700}
+.policy-editor .policy-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.policy-editor .policy-terms section,.policy-editor details{border:1px solid #dce5ef;padding:12px;border-radius:12px}
+.policy-editor summary{cursor:pointer;color:#145c50;font-weight:600}

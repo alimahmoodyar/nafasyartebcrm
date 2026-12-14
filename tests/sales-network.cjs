@@ -23,7 +23,7 @@ const get=async(u=rep,agent='',status=200)=>{const r=await context.run(u,()=>sal
 const balance=async()=>((await get()).accounts[0]);
 const quote=(qty=3,u=rep)=>post(quoteApi,'/api/sales/quote',{agentId:a,items:[{productId:'product',quantity:qty}]},u);
 const version=id=>entity(id).revision;
-async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUID(),agentId:a,confirmed:true,title:'Evidence',...extra},form=new FormData();form.set('metadata',JSON.stringify(meta));form.set('file',new File(['%PDF-test'],'receipt.pdf'));const r=await context.run(u,()=>files.POST(new Request(base+'/api/sales/files',{method:'POST',headers:{origin:base},body:form})));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return {...d,meta};}
+async function upload(u=rep,extra={},status=201,image=false){const meta={id:crypto.randomUUID(),agentId:a,confirmed:true,title:'Evidence',...extra},form=new FormData();form.set('metadata',JSON.stringify(meta));form.set('file',image?new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')],'test.png',{type:'image/png'}):new File(['%PDF-test'],'receipt.pdf'));const r=await context.run(u,()=>files.POST(new Request(base+'/api/sales/files',{method:'POST',headers:{origin:base},body:form})));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return {...d,meta};}
 const network=load('app/api/sales/network/route.ts'),contract=load('lib/sales-network-contract.ts');
 const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network',{id:crypto.randomUUID(),mode,...(mode==='template'?{effectiveFrom:today,productPrices:[{productId:'product',unitPrice:'1000'}]}:{}),...(mode==='agent'&&!extra.agentId?{nationalId:String(++representativeSequence),mobile:'09123456789'}:{}),confirmed:true,agentId:a,notes:'Actual recorded decision',...extra},u,status);
 (async()=>{
@@ -166,6 +166,21 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  assert.equal(entity(decision.requestId).data.state,'proposal');
  await op('partner_decide',decision,staff,403);
  await op('partner_decide',decision,rep,409);
+ await upload(finance,{checkImage:true},400);
+ const original=await upload(staff,{checkImage:true},201,true);
+ const supplemental=await upload(finance,{checkImage:true},201,true);
+ const proofCheck=await op('payment',{method:'check',checkPurpose:'collateral',day:today,checkDue:future,amount:'1',bank:'Test bank',reference:'PROOF-CHECK',fileId:original.id},rep);
+ const both={paymentId:proofCheck.id,revision:1,approved:true,checkEvidence:'both',notes:'',fileId:supplemental.id};
+ await op('payment_review',both,finance,400);
+ await op('payment_review',{...both,approved:false},finance,400);
+ await op('payment_review',{...both,registryNotGuarantee:true,fileId:original.id},finance,400);
+ await op('payment_review',{...both,registryNotGuarantee:true},finance);
+ const verified=entity(proofCheck.id).data;
+ assert.equal(verified.state,'check_collateral');assert.equal(verified.fileId,original.id);
+ assert.deepEqual(verified.financeCheckPhotoIds,[supplemental.id]);
+ assert.ok(verified.checkVerification.physical&&verified.checkVerification.registry&&verified.checkVerification.registryNotGuarantee);
+ const picture=await context.run(finance,()=>files.GET(new Request(base+'/api/sales/files?preview=1&id='+original.id)));
+ assert.equal(picture.headers.get('content-type'),'image/png');
  const collateralFile=await upload(rep);
  const collateral=await op('payment',{method:'check',checkPurpose:'collateral',day:today,checkDue:future,amount:q.amount,bank:'Test bank',reference:'NETWORK-COLLATERAL',fileId:collateralFile.id},rep);
  await op('payment_review',{paymentId:collateral.id,revision:1,approved:true,checkEvidence:'physical'},finance);

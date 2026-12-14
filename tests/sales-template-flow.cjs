@@ -696,6 +696,17 @@ async function fundWithCollateral(quoted) {
   const otherRewards=await context.run(resellerReader,()=>rewardsApi.GET(new Request(base+rewardsRoute)));
   assert.deepEqual((await otherRewards.json()).rewards,[]);
   console.log('PASS independent quarterly and annual rewards, finance queue, stale approval, cash allocations and device conversion');
+  const sharedInput=(unitPrice,source='')=>({effectiveFrom:duties.dayAt(),consumerBase:true,baseSources:{'product-fixed':source},days:20,maxDays:40,productPrices:[{productId:'product-fixed',unitPrice}]});
+  const firstShared=await saveTemplate('representative',sharedInput('12000'));
+  await saveTemplate('branch',sharedInput('15000'),409);
+  const nextShared=await saveTemplate('branch',{...sharedInput('15000',firstShared.body.id),discountBps:2000});
+  const afterChange=await post(quoteApi,'/api/sales/quote',{agentId:'buyer-representative',items:[{productId:'product-fixed',quantity:1}]},staff);
+  assert.equal(afterChange.lines[0].unitPrice,'15000');
+  assert.equal(afterChange.lines[0].termsTemplateId,firstShared.body.id);
+  assert.equal(afterChange.lines[0].priceTemplateId,nextShared.body.id);
+  assert.equal(afterChange.lines[0].baseDiscountBps,1000);
+  assert.equal(entity(firstShared.body.id).data.productPrices[0].unitPrice,'12000');
+  console.log('PASS shared consumer prices and independent category terms, immutable history, stale base rejection');
   sql.prepare("UPDATE app_members SET status='inactive' WHERE id='manager'").run();
   const revoked = templateBody();
   await post(network, '/api/sales/network', revoked, manager, 403);

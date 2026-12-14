@@ -9,7 +9,7 @@ import {salesAccounts,rial} from './sales-contract';
 import type {Session} from './permissions';
 import {trainingContext} from './training-context';
 import {isIsoDay} from './persian-date';
-import {latestSalesTemplate,selectFixedSalesTemplate,promotionEndDay,overlappingSalesPromotion} from './sales-template';
+import {consumerPriceAt,latestSalesTemplate,selectFixedSalesTemplate,promotionEndDay,overlappingSalesPromotion} from './sales-template';
 import {maxSalesPaymentDays} from './sales-payment-terms';
 export async function networkActor(u:Session){const members=await leadMembers();if(trainingContext.getStore())fail('این بخش در اطلاعات شرکت اجرا می‌شود.',403);if(!u.isAdmin&&!u.profileReview){const m=members.find(m=>m.status==='active'&&(m.subject===u.userId||'local:'+m.id===u.userId));if(!m)fail('دسترسی فعال لازم است.',403);u={...u,permissions:storedAccessPermissions(m.permissions)};}if(!salesRead(u))fail('دسترسی فروش لازم است.',403);return {u,members};}
 export async function readBuyerAssignments(actor:Session){
@@ -42,6 +42,14 @@ export async function applyNetwork(actor:Session,b:any){const {u,members}=await 
   }
   const templateType=b.templateType??'fixed';if(!['fixed','promotion'].includes(templateType))fail('نوع الگوی فروش معتبر نیست.');
   const effectiveFrom=sday(b.effectiveFrom);if(!isIsoDay(effectiveFrom))fail('تاریخ شروع معتبر لازم است.');
+  if(b.consumerBase===true){
+   if(effectiveFrom<today)fail('تاریخ شروع قیمت مصرف‌کننده نمی‌تواند در گذشته باشد.');
+   for(const p of productPrices){
+    const current=consumerPriceAt(rows,p.productId,effectiveFrom);
+    if((current?.template.id||'')!==b.baseSources?.[p.productId])fail('قیمت مصرف‌کننده تغییر کرده است. الگو را دوباره بررسی کنید.',409);
+    if(templateType==='promotion'&&current&&p.unitPrice!==current.unitPrice)fail('برای پروموشن، قیمت مصرف‌کننده را ثابت نگه دارید و تخفیف را تغییر دهید.');
+   }
+  }
   let period:{}|{durationDays:number,effectiveTo:string}={};
   if(templateType==='promotion'){
    const durationDays=integer(b.durationDays,1,Number.MAX_SAFE_INTEGER),effectiveTo=promotionEndDay(effectiveFrom,durationDays);if(!effectiveTo)fail('مدت پروموشن باید تاریخ پایان معتبر ایجاد کند.');
@@ -58,7 +66,9 @@ export async function applyNetwork(actor:Session,b:any){const {u,members}=await 
   const baselines=productPrices.map(p=>selectFixedSalesTemplate(rows,b.kind,effectiveFrom,p.productId)),rates=new Set(baselines.map(t=>t?.data.discountBps??0));
   if(b.discountBps===undefined&&rates.size>1)fail('تخفیف پایه کالاهای انتخابی متفاوت است؛ درصد تخفیف این الگو را مشخص کنید.');
   const discountBps=integer(b.discountBps??baselines[0]?.data.discountBps??0,0,9000);
-  put(b.id,'sales_template',{kind:b.kind,title:sreq(b.title),templateType,effectiveFrom,...period,productPrices,discountBps,cashBps,minCashBps,maxCashBps:10000,...term,version:(previous?.data.version||0)+1,previousId:previous?.id||''});
+  if(b.consumerBase===true&&cashBps===10000&&(!('days' in term)||term.days!==0))fail('مهلت پرداخت کاملاً نقدی باید صفر روز باشد.');
+  if(productPrices.some(p=>BigInt(p.unitPrice)*BigInt(10000-discountBps)<BigInt(10000)))fail('مبلغ پس از تخفیف باید حداقل یک ریال باشد.');
+  put(b.id,'sales_template',{...(b.consumerBase===true?{consumerBase:true}:{}),kind:b.kind,title:sreq(b.title),templateType,effectiveFrom,...period,productPrices,discountBps,cashBps,minCashBps,maxCashBps:10000,...term,version:(previous?.data.version||0)+1,previousId:previous?.id||''});
  }
  else if(b.mode==='assign'){
   if(a!.revision!==b.revision)fail('نسخه خریدار تغییر کرده؛ فهرست تخصیص را تازه‌سازی کنید.',409);

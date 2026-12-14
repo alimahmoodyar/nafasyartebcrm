@@ -56,8 +56,18 @@ export function resolveSalesOrderTemplates<T extends TemplateRow>(rows:T[],kind:
 export function salesTemplateProductPrice(template:any,productId:string):SalesTemplateProductPrice|undefined {
  const prices=templateData(template)?.productPrices;return Array.isArray(prices)?prices.find(p=>p?.productId===productId):undefined;
 }
+// A shared consumer price is effective by date, independently of buyer-specific terms.
+export function consumerPriceAt<T extends TemplateRow>(rows:T[],productId:string,day:string){
+ const source=rows.filter(r=>r.type==='sales_template'&&r.data.consumerBase===true&&salesTemplateType(r)==='fixed'&&salesTemplateStatus(r,day)==='active'&&salesTemplateProductPrice(r,productId))
+  .sort((a,b)=>b.data.effectiveFrom.localeCompare(a.data.effectiveFrom)||b.created.localeCompare(a.created)||b.id.localeCompare(a.id))[0];
+ if(source)return {template:source,unitPrice:salesTemplateProductPrice(source,productId)!.unitPrice};
+}
 export function selectSalesTemplatePrice<T extends TemplateRow>(rows:T[],kind:string,today:string,productId:string):{template:T,unitPrice:string}|undefined {
  const active=selectSalesTemplate(rows,kind,today,productId),activePrice=salesTemplateProductPrice(active,productId);
+ if(active&&activePrice&&active.data.consumerBase===true){
+  const shared=consumerPriceAt(rows,productId,today);
+  if(shared)return shared;
+ }
  if(active&&activePrice)return {template:active,unitPrice:activePrice.unitPrice};
  if(active&&salesTemplateType(active)==='promotion'){
   const fixed=selectFixedSalesTemplate(rows,kind,today,productId),fixedPrice=salesTemplateProductPrice(fixed,productId);

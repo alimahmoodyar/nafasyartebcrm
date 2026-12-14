@@ -20,6 +20,8 @@ export function WarehouseHelpers({central=false}:{central?:boolean}){
  const [home,setHome]=useState<any>(),[wid,setWid]=useState(''),[data,setData]=useState<any>(),[tab,setTab]=useState('stock');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
  const [selected,setSelected]=useState(''),[printed,setPrinted]=useState<any[]>([]);
+ const [group,setGroup]=useState('خانه');
+ const groups:Record<string,string[]>={'تکمیل اطلاعات کالا':['opening_labels','photo','relocate'],'گردش کالا':['receipt','send','receive'],'کنترل موجودی':['stock','count','discrepancy'],'پیگیری کارها':['history','review']};
  const seq=useRef(0);
  async function load(id:string){
   const n=++seq.current;
@@ -61,15 +63,20 @@ export function WarehouseHelpers({central=false}:{central?:boolean}){
   }catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
  return <details open={central||undefined} className="wh-help" dir="rtl" onToggle={e=>{if(e.currentTarget.open&&!wid)setWid(home.warehouses[0].id)}}>
- <summary>{central?'کمک‌انباردار انبار مرکزی':'بررسی و تأیید کارهای انبار'}</summary>
+ <summary>{central&&<svg aria-hidden="true" viewBox="0 0 200 140" width="82" height="58" fill="none" stroke="#baf8df" strokeWidth="3" strokeLinejoin="round"><path d="M10 56L100 10 190 56V128H10Z M32 128V63H168V128 M32 76H168 M32 88H168"/><path fill="#22876d" d="M48 98h32v30H48zM80 98h32v30H80zM112 98h32v30h-32zM80 68h32v30H80z"/><path d="M64 98v10m32-10v10m32-10v10M96 68v10"/></svg>}{central?'کمک‌انباردار انبار مرکزی':'بررسی و تأیید کارهای انبار'}{central&&<small>ثبت و آماده‌سازی · تأیید نهایی با انباردار</small>}</summary>
  <fieldset disabled={busy}>
- <label>انبار<select value={wid} onChange={e=>{clear();setData(null);setWid(e.target.value)}}>
+ <label hidden={central&&home.warehouses.length===1}>انبار<select value={wid} onChange={e=>{clear();setData(null);setWid(e.target.value)}}>
  {home.warehouses.map((w:any)=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
  <button type="button" className="btn" onClick={()=>load(wid)}>تازه‌سازی</button>
  {error&&<p role="alert" className="notice error">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {data&&role&&<>
  <p>{role.keeper?'مسئول بررسی':'کمک‌انباردار'} · انباردار اصلی {data.keepers.join('، ')||'تعیین نشده'}</p>
- <nav>{tabs.filter(([k])=>k!=='review'||role.keeper).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
+  {central&&group==='خانه'?<nav className="helper-groups">{Object.entries(groups).map(([name,keys],index)=>{
+ const Icon=[PackageCheck,ArrowDownToLine,Boxes,History][index];
+ return <button key={name} type="button" onClick={()=>{clear();setGroup(name);setTab(keys[0])}}><Icon size={24}/><span>{name}<small>{keys.filter(k=>k!=='review'||role.keeper).map(k=>tabs.find(t=>t[0]===k)?.[1]).join(' · ')}</small></span></button>
+ })}</nav>:<>
+ {central&&<div className="tools"><button type="button" className="btn" onClick={()=>{clear();setGroup('خانه')}}>بازگشت به خانهٔ نقش</button><strong>{group}</strong></div>}
+ <nav>{tabs.filter(([k])=>!central||groups[group]?.includes(k)).filter(([k])=>k!=='review'||role.keeper).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
  {tab==='opening_labels'?<OpeningQueue key={wid} queue={data.opening} query={query} setQuery={setQuery} selected={selected} choose={setSelected} printed={printed} send={send}/>:['history','review'].includes(tab)?<>
  {jobs.length===0&&<p>موردی برای نمایش وجود ندارد.</p>}
  {jobs.map((j:any)=><article key={j.id}><strong>{title(j.kind)} · {states[j.state]}</strong><p>{j.title||j.materialId} {j.quantity} {j.unit} {j.sourceLocation?.split('|').pop()} {j.destination} {j.location} {j.notes}</p>
@@ -96,6 +103,7 @@ export function WarehouseHelpers({central=false}:{central?:boolean}){
  {tab==='count'&&<small>شمارش برای بررسی انباردار ثبت می‌شود و موجودی را تغییر نمی‌دهد.</small>}</>}
  <button className="btn primary">{tab==='relocate'?'ثبت جابه‌جایی در انبار':tab==='photo'?'ثبت عکس':'ارسال برای بررسی'}</button>
  </form>}</>}
+ </>}
  </>}
  </fieldset></details>
 }

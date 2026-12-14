@@ -86,8 +86,15 @@ run().then(()=>q('#result')!.textContent='PASS').catch(e=>q('#result')!.textCont
  let ws;
  try{
   const marker=path.join(out,'DevToolsActivePort');
-  for(let i=0;i<100&&!fs.existsSync(marker);i++)await wait(60);
-  const port=fs.readFileSync(marker,'utf8').split('\n')[0];
+  let port;
+  for(let i=0;i<150&&!port;i++){
+    try{
+      const lines=fs.readFileSync(marker,'utf8').split(/\r?\n/);
+      if(lines[1]&&/^\d+$/.test(lines[0]))port=lines[0];
+    }catch(error){if(!['ENOENT','EBUSY'].includes(error.code))throw error;}
+    if(!port)await wait(60);
+  }
+  if(!port)throw new Error('Browser did not finish writing its startup marker');
   const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   ws=new WebSocket(pages.find(page=>page.type==='page').webSocketDebuggerUrl);
   await new Promise((ok,fail)=>{ws.onopen=ok;ws.onerror=fail;});

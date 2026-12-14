@@ -698,7 +698,7 @@
     ],
     "sales/files": [
       "salesFilesApi",
-      "5500798e4f0b72e9078fd8eb7b31fcedb4eec886976052970d992336951d8931"
+      "099277248cdfb006a14b152e429c3c548573396fd0c3eed35fa9c05ddef5d199"
     ],
     "sales/leads": [
       "salesLeadsApi",
@@ -734,7 +734,7 @@
     ],
     "sales": [
       "salesApi",
-      "8f37a0edad7d0ed71e05c9a4d4c3e38a942e330ba77e70aa116b14770500a56b"
+      "2dcec0d8f3b2b49a6c45232de4db99a67691c55a1e49284af212c0aaeb5784c3"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -3052,7 +3052,7 @@
     ],
     "sales_apply": [
       "write",
-      "5a0ce260b382caae7f03e126a34952079e0f10e1ea7dee7b01c7f5470776f409"
+      "8f0ee74a3321a11e12c4c40a0b55cfe0d2481f758d52b2e7370a188fd30027ab"
     ],
     "sales_bank_apply": [
       "write",
@@ -3068,7 +3068,7 @@
     ],
     "sales_network_apply": [
       "write",
-      "dce3beb2825fa0a21bdf45954b9f810188a808079fb06639166dbea3018fa23a"
+      "df9f0421b1591443e906d78ea0b3c2a198ac4f7d3ce33695949fbfd15b1b0ba5"
     ],
     "save_business_contract": [
       "write",

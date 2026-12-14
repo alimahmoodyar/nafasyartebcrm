@@ -111,6 +111,17 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  for(const profile of profiles.filter(p=>p.operational&&!['central-store-helper','sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const d=await draft([binding],'replace'),projection=await preview(d),real={...target,permissions:projection.after};const homes=homePolicy.employeeWorkspaces(real,[profile.id]);assert.equal(homes.length,1,profile.id+' must have a real role home');assert.equal(homes[0].title,profile.title);assert.ok(homes[0].links.every(l=>!l.taskOnly));}
  assert.equal(homePolicy.employeeWorkspaces({...target,permissions:empty},['personnel-hr','custodian']).length,0,'metadata alone grants no HR or custody launcher');
  b=await draft([{profileId:'personnel-hr'},{profileId:'custodian'}],'replace');p=await preview(b);assert.deepEqual(Array.from(homePolicy.employeeWorkspaces({...target,permissions:p.after},['personnel-hr','custodian']),w=>w.id),['personnel-hr','custodian']);
+ const legal=await preview(await draft([{profileId:'legal-manager'}],'replace'));
+ const legalHomes=homePolicy.employeeWorkspaces({...target,permissions:legal.after},['legal-manager']);
+ assert.equal(legalHomes[0].title,'مسئول واحد حقوقی');
+ assert.equal(legal.after.treasuryWorkflowRoles?.length||0,0);
+ assert.equal(legal.after.financialRead?.length||0,0);
+ assert.equal(legal.after.financialWrite?.length||0,0);
+ assert.equal(legal.after.write.length,0);
+ const legalRoles=profiles.filter(p=>p.id==='legal-manager');
+ const routeLegal=load('lib/member-cartable.ts').taskRoles;
+ assert.deepEqual(Array.from(routeLegal({positionName:'مسئول واحد حقوقی'},legalRoles)),['legal-manager']);
+ assert.equal(routeLegal({positionName:'مدیر مالی'},legalRoles).length,0);
  // Real external accounts remain organization-bound; preview/sample agents never become real scopes.
  const ext=actor('external',{salesRoles:['agent'],salesAgentId:'real-agent'});seed('real-agent','sales_agent',{name:'Real agency',kind:'representative',active:true});seed('second-agent','sales_agent',{name:'Other agency',kind:'representative',active:true});
  assert.deepEqual(Array.from(homePolicy.employeeWorkspaces(ext,['sales-representative','custodian']),w=>w.id),['sales-representative']);

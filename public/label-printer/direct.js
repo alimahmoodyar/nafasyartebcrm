@@ -21,7 +21,16 @@
     const [x,y] = JSON.parse(localStorage.getItem(offsetsKey()) || '[0,0]');
     get('x').value = x; get('y').value = y;
   }
+  const settings = get('printer-settings');
+  function reflectPrinter(){
+    if(!settings)return;
+    const ready=!get('controls').hidden && !!printer.value;
+    get('current-printer').textContent=ready?printer.value:'چاپگر متصل نیست';
+    get('send').disabled=!ready;
+    if(ready && printer.options.length>1 && printer.value!==localStorage.getItem(key))settings.open=true;
+  }
   printer.onchange = () => {
+    reflectPrinter();
     if(printer.value)localStorage.setItem(key,printer.value);
     loadOffsets();
   };
@@ -37,6 +46,7 @@
   let connecting;
   async function discover() {
     get('connect').disabled = true;
+    if(settings)get('send').disabled=true;
     printer.disabled = true;
     get('controls').hidden = true;
     printer.replaceChildren(new Option('در حال شناسایی…',''));
@@ -64,7 +74,7 @@
       printer.disabled=true;
       printer.replaceChildren(new Option('رابط چاپ در دسترس نیست',''));
       status.textContent = 'ارتباط برقرار نشد. رابط ویندوز را نصب کنید و اجازهٔ دسترسی مرورگر به دستگاه محلی را بدهید.';
-    } finally { get('connect').disabled = false; }
+    } finally { get('connect').disabled = false; reflectPrinter(); }
   };
   function connect(){
     if(!connecting)connecting=discover().finally(()=>{connecting=null;});
@@ -76,6 +86,7 @@
     if(get('controls').hidden)await connect();
     if(get('controls').hidden||!printer.value)return;
     if(printer.options.length>1 && printer.value!==localStorage.getItem(key)){
+      if(settings)settings.open=true;
       printer.focus();
       status.textContent='چاپگر را انتخاب کنید و دکمهٔ ارسال را بزنید.';
       return;
@@ -187,6 +198,6 @@
     }
   }
   get('test').onclick=()=>send(true);
-  get('send').onclick=()=>send(false);
+  get('send').onclick=()=>settings?panel.requestPrint(false):send(false);
   void connect();
 })();
