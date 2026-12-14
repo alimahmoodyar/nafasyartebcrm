@@ -24,10 +24,15 @@ const request=path=>new Request('https://test.local'+path);
 (async()=>{
  assert.equal((await templates.GET(request('/?product=product:P'))).status,401);assert.equal((await reports.GET(request('/?device=device:D'))).status,401);
  identity=user('owner','owner@example.com');
- for(const code of ['P','OTHER']){const r=await records.POST(json({kind:'product',data:{code,name:'محصول',group:'اکسیژن‌ساز',model:'M',warrantyMonths:'24',status:'فعال'}}));assert.equal(r.status,201,await r.clone().text());}
- assert.equal((await records.POST(json({kind:'device',data:{code:'D',product:'product:P',design:'1',date:'2026-09-14'}}))).status,201);
+ const productIds={};
+ for(const code of ['P','OTHER']){const r=await records.POST(json({kind:'product',data:{code,name:'محصول',group:'اکسیژن‌ساز',productionMode:'routine',model:'M',warrantyMonths:'24',status:'فعال'}}));assert.equal(r.status,201,await r.clone().text());productIds[code]=(await r.json()).record.id;
+  // This suite starts from approved products. Creation now always starts a draft.
+  sql.prepare("UPDATE records SET payload=json_set(payload,'$.status','فعال','$.productionMode','routine','$.model','M','$.warrantyMonths','24') WHERE id=? AND kind='product'").run(productIds[code]);
+ }
+ const created=await records.POST(json({kind:'device',data:{code:'D',product:productIds.P,design:'1',date:'2026-09-14'}}));
+ assert.equal(created.status,201,await created.clone().text());
  const fields=[{key:'purity',label:'خلوص',type:'number',unit:'%',min:'90',max:'96',required:true},{key:'appearance',label:'ظاهر',type:'result',unit:'',min:'',max:'',required:true},{key:'comment',label:'توضیح',type:'text',unit:'',min:'',max:'',required:false}];
- const body={productId:'product:P',title:'کنترل نهایی',fields,previousVersion:0};
+ const body={productId:productIds.P,title:'کنترل نهایی',fields,previousVersion:0};
  assert.equal((await templates.POST(json(body,'https://foreign.test'))).status,403);
  assert.equal((await templates.POST(json({...body,fields:[fields[0],fields[0]]}))).status,400);
  let r=await templates.POST(json(body));assert.equal(r.status,201);const first=(await r.json()).template;
@@ -42,15 +47,16 @@ const request=path=>new Request('https://test.local'+path);
  assert.equal((await reports.POST(json(report))).status,200);assert.equal(sql.prepare('SELECT count(*) n FROM quality_reports').get().n,1);assert.equal(sql.prepare("SELECT count(*) n FROM records WHERE id LIKE 'qc-event:%'").get().n,1);
  failNextBatch=true;assert.notEqual((await reports.POST(json({...report,requestId:crypto.randomUUID()}))).status,201);assert.equal(sql.prepare('SELECT count(*) n FROM quality_reports').get().n,1);
  const retry={...report,requestId:crypto.randomUUID()};throwAfterCommit=true;assert.notEqual((await reports.POST(json(retry))).status,201);assert.equal((await reports.POST(json(retry))).status,200);assert.equal(sql.prepare('SELECT count(*) n FROM quality_reports').get().n,2);
- const other=(await (await templates.POST(json({...body,productId:'product:OTHER'}))).json()).template;assert.equal((await reports.POST(json({...report,templateId:other.id,requestId:crypto.randomUUID()}))).status,400);
+ const other=(await (await templates.POST(json({...body,productId:productIds.OTHER}))).json()).template;assert.equal((await reports.POST(json({...report,templateId:other.id,requestId:crypto.randomUUID()}))).status,400);
  const fileId=crypto.randomUUID(),url='https://test.local/api/quality/files?report='+saved.id;
  function upload(){const f=new FormData();f.set('file',new File(['QC record'],'برگه.pdf'));return new Request(url+'&requestId='+fileId,{method:'POST',headers:{Origin:'https://test.local'},body:f});}
  assert.equal((await files.POST(upload())).status,201);assert.equal((await files.POST(upload())).status,200);
  r=await files.GET(new Request(url+'&id='+fileId));assert.equal(await r.text(),'QC record');assert.match(r.headers.get('content-disposition'),/^attachment;/);
- await users.POST(json({email:'reader@example.com',name:'Reader',unit:'QC',status:'active',permissions:{read:['device','event'],write:[],eventStages:[]}}));identity=user('reader','reader@example.com');
+ const staff=({email,name,unit,permissions})=>sql.prepare("INSERT INTO app_members(id,email,subject,name,unit,status,permissions,created,updated) VALUES(?,?,?,?,?,'active',?,?,?)").run(name,email,email.split('@')[0],name,unit,JSON.stringify(permissions),new Date().toISOString(),new Date().toISOString());
+ staff({email:'reader@example.com',name:'Reader',unit:'QC',status:'active',permissions:{read:['device','event'],write:[],eventStages:[]}});identity=user('reader','reader@example.com');
  assert.equal((await reports.GET(request('/?device=device:D'))).status,200);assert.equal((await files.GET(new Request(url))).status,200);assert.equal((await files.POST(upload())).status,403);assert.equal((await reports.POST(json(report))).status,403);assert.equal((await templates.POST(json(body))).status,403);
- identity=user('owner','owner@example.com');await users.POST(json({email:'assembly@example.com',name:'Assembly',unit:'تولید',status:'active',permissions:{read:['device','event','batch'],write:['event'],eventStages:['مونتاژ']}}));identity=user('assembly','assembly@example.com');assert.equal((await reports.POST(json(report))).status,403);assert.equal((await files.POST(upload())).status,403);
- identity=user('owner','owner@example.com');await users.POST(json({email:'noqc@example.com',name:'No QC',unit:'فروش',status:'active',permissions:{read:['device'],write:[],eventStages:[]}}));identity=user('noqc','noqc@example.com');assert.equal((await reports.GET(request('/?device=device:D'))).status,403);assert.equal((await files.GET(new Request(url+'&id='+fileId))).status,403);
+ identity=user('owner','owner@example.com');staff({email:'assembly@example.com',name:'Assembly',unit:'تولید',status:'active',permissions:{read:['device','event','batch'],write:['event'],eventStages:['مونتاژ']}});identity=user('assembly','assembly@example.com');assert.equal((await reports.POST(json(report))).status,403);assert.equal((await files.POST(upload())).status,403);
+ identity=user('owner','owner@example.com');staff({email:'noqc@example.com',name:'No QC',unit:'فروش',status:'active',permissions:{read:['device'],write:[],eventStages:[]}});identity=user('noqc','noqc@example.com');assert.equal((await reports.GET(request('/?device=device:D'))).status,403);assert.equal((await files.GET(new Request(url+'&id='+fileId))).status,403);
  assert.equal(sql.prepare('PRAGMA integrity_check').get().integrity_check,'ok');assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);
  console.log('Quality checks passed: version preservation, numeric normalization/limits, required fields, wrong-product rejection, atomic event/report writes, retry recovery, files and role/stage permissions.');
 })().catch(e=>{console.error(e);process.exitCode=1});

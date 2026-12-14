@@ -5,7 +5,7 @@ import {serviceRead} from '@/lib/service-access';
 import {syncServiceContractTasks} from '@/lib/service-contract-tasks';
 import {serviceContractRights} from '@/lib/service-contracts-contract';
 import {withRepresentativeSample} from '@/lib/representative-sample';
-import {runServiceRolePreview} from '@/lib/service-role-preview';
+import {runServiceRolePreview,serviceRolePreview} from '@/lib/service-role-preview';
 import {staffMissionProfileWork} from '@/lib/staff-mission-tasks';
 import {salesManager} from '@/lib/sales-access';
 import {profileWork,handoffShortageWork,warehouseRoleWork} from '@/lib/profile-work';
@@ -159,12 +159,12 @@ async function post(request:Request){try{checkOrigin(request);const u=await requ
 const getWithSample=withRepresentativeSample(get);
 export async function GET(request?:Request){try{
  const u=await session();
- if(u.profileReview&&['technical','finance-director'].includes(u.profileReview.id)){
+ if(u.profileReview?.id==='home-service-representative'&&!u.profileReview.buyerId)return json({profileReview:u.profileReview,positionWork:[],pendingQuality:0,accountId:u.userId,memberId:null,isAdmin:false,receiptNotesAvailable:false,canPurchaseServices:false,tasks:[],limited:false,notifications:[],managementNotifications:[],definitions:[],ownPositions:[],starterInstalled:true,members:[],scheduler:null,requiresServiceScope:true});
+ if(serviceRolePreview(u)){
   // Mission lookup verifies the signed-in administrator before entering the narrowed preview scope.
   const missions=await staffMissionProfileWork(u);
   return runServiceRolePreview(u,()=>get(request,missions));
  }
- if(u.profileReview?.id==='home-service-representative'&&!u.profileReview.buyerId)return json({profileReview:u.profileReview,positionWork:[],pendingQuality:0,accountId:u.userId,memberId:null,isAdmin:false,receiptNotesAvailable:false,canPurchaseServices:false,tasks:[],limited:false,notifications:[],managementNotifications:[],definitions:[],ownPositions:[],starterInstalled:true,members:[],scheduler:null,requiresServiceScope:true});
  return getWithSample(request);
 }catch(e){return accessResponse(e)||Response.json({error:'دریافت کارتابل انجام نشد.'},{status:500});}}
 export const POST=withRepresentativeSample(post);

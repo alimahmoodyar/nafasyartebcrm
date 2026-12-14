@@ -6,7 +6,7 @@ export function premisesUseKeys(record:{usage?:string;usages?:string[]}):string[
  return record.usages??(record.usage?[record.usage]:[]);
 }
 export type PremisesSearch={query:string;usage:string;ownership:string;state:string;documents:''|'with'|'without'};
-const normalizedSearch=(value:string)=>latinDigits(value.normalize('NFKC')).toLowerCase()
+export const normalizedSearch=(value:string)=>latinDigits(value.normalize('NFKC')).toLowerCase()
  .replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,' ').trim();
 export function matchesPremises(row:{data:{title:string;address?:string;deed?:string;parcel?:string;constructionYear?:string;usage?:string;usages?:string[];ownership:string;state:string};documents:{filename:string}[]},filters:PremisesSearch){
  const {data,documents}=row;

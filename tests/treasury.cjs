@@ -43,7 +43,7 @@ function verifyRentEntry(){
   react:{useEffect(){},useState(initial){const i=index++;if(!(i in slots))slots[i]=initial;return[slots[i],v=>{slots[i]=typeof v==='function'?v(slots[i]):v;}];}},
   'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'Fragment'},
   '@/components/ui/dialog':Object.fromEntries(['Dialog','DialogContent','DialogDescription','DialogTitle'].map(name=>[name,name])),
-  '@/components/ui/combobox':Object.fromEntries(['Combobox','ComboboxInput','ComboboxContent','ComboboxEmpty','ComboboxList','ComboboxItem'].map(name=>[name,name])),
+  '@/lib/premises-contract':load('lib/premises-contract.ts'),
   '@/lib/daily-form-request':{},'@/lib/persian-date':load('lib/persian-date.ts'),
   '@/lib/treasury-obligations-contract':load('lib/treasury-obligations-contract.ts'),
   './treasury-sms-accounting':{TreasurySmsAccounting:'TreasurySmsAccounting'},'./guarantees-panel':{GuaranteesPanel:'GuaranteesPanel'},
@@ -76,16 +76,33 @@ function verifyRentEntry(){
  assert.ok(dateFields().includes('موعد پرداخت ودیعه'));
  assert.ok(dateFields().includes('موعد استرداد ودیعه'));
  workspace.obligations.records=[{id:'leased-site',type:'treasury_property',data:{registry:1,state:'active',ownership:'leased',title:'ملک اجاره‌ای نمونه'}}];
- assert.ok(walk(render()).some(n=>n.type==='option'&&n.props.value==='leased-site'));
+ const site=workspace.obligations.records[0];
+ site.data.address='خیابان مرکزی، واحد ۴۳';
+ for(const [id,extra] of [['owned',{ownership:'owned'}],['group',{kind:'group'}],['inactive',{state:'inactive'}],['second',{title:'دفتر تهران',address:'واحد ۵۲'}]])
+  workspace.obligations.records.push({...site,id,data:{...site.data,...extra}});
+ const choices=(inside=true)=>walk(render()).filter(n=>n.type==='button'&&Array.isArray(n.props.children)&&n.props.children[1]?.props?.children&&(inside?typeof n.props['aria-pressed']==='boolean':n.props.children[1].props.children==='ثبت اجاره‌نامه'));
+ const search=(value,inside=true)=>walk(render()).filter(n=>n.type==='input'&&n.props.type==='search')[inside?1:0].props.onChange({target:{value}});
+ assert.equal(choices().length,2);
+ assert.equal(submit().props.disabled,true);
+ search('43 مركزي');
+ assert.equal(choices().length,1);
+ choices()[0].props.onClick();
+ assert.equal(choices().filter(x=>x.props['aria-pressed']).length,1);
  assert.equal(submit().props.disabled,false);
+ walk(render()).find(n=>n.type==='Dialog').props.onOpenChange(false);
+ assert.equal(choices(false).length,2);
+ search('تهران ٥٢',false);assert.equal(choices(false).length,1);
+ choices(false)[0].props.onClick();
+ assert.equal(choices().find(x=>x.props['aria-pressed']).props.children[0].props.children[0].props.children,'دفتر تهران');
+ assert.equal(submit().props.disabled,false);
+ search('',false);
  workspace.obligations.records.push({id:'prior-lease',revision:4,type:'treasury_rent',data:{state:'active',propertyId:'leased-site',
   title:'ملک اجاره‌ای نمونه',party:'آرش نمونه',reference:'۹۲',destination:'IR-SAMPLE',destinationHolder:'آرش نمونه',amount:'120',
   from:'2026-01-01',to:'2026-12-31',due:'2026-01-08',notice:7,deposit:'300',depositDue:'2026-01-01',refundDue:'2027-01-01',rentNote:'یادداشت قبلی'}});
  button(render(),'تمدید اجاره').props.onClick();
  assert.equal(submit().props.disabled,true);
- const picker=walk(render()).find(n=>n.type==='Combobox');
- assert.equal(picker.props.items.length,1);
- picker.props.onValueChange(picker.props.items[0]);
+ assert.equal(choices().length,1);
+ choices()[0].props.onClick();
  assert.equal(field('party').props.value,'آرش نمونه');
  assert.equal(field('destination').props.value,'IR-SAMPLE');
  assert.equal(field('reference').props.value,'۹۲');

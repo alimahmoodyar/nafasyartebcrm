@@ -159,7 +159,16 @@ const quoteResponse=await ctx.run(admin,()=>load('app/api/sales/quote/route.ts')
 const quote=await quoteResponse.json();
 assert.equal(quoteResponse.status,200,JSON.stringify(quote));
 const sampleOrderId=crypto.randomUUID();
-const orderResponse=await ctx.run(admin,()=>load('app/api/sales/route.ts').POST(request('/api/sales',{mode:'order',id:sampleOrderId,agentId:sampleId,items,quoteHash:quote.quoteHash,confirmed:true})));
+const submitSample=()=>ctx.run(admin,()=>load('app/api/sales/route.ts').POST(request('/api/sales',{mode:'order',id:sampleOrderId,agentId:sampleId,items,quoteHash:quote.quoteHash,confirmed:true})));
+const blockedSample=await submitSample();
+assert.equal(blockedSample.status,409);
+assert.match(await blockedSample.text(),/بدهی معوق/);
+sql.prepare("UPDATE training_flow_entities SET data=json_set(data,'$.installments[0].due',?) WHERE id=?").run(load('lib/duties.ts').addDay(bankDay,14),sampleId+':finance-demo:invoice:2');
+const insufficient=await submitSample();
+assert.equal(insufficient.status,409);
+assert.match(await insufficient.text(),/کسری اعتبار/);
+addBankExample('training-credit','sales_cutover',bankDay,{state:'approved',agentId:sampleId,guarantees:[{accepted:true,amount:'100000000',until:load('lib/duties.ts').addDay(bankDay,30)}]});
+const orderResponse=await submitSample();
 assert.equal(orderResponse.status,200,await orderResponse.text());
 assert.equal(sql.prepare('SELECT id FROM flow_entities WHERE id=?').get(sampleOrderId),undefined);
 assert.equal(sql.prepare('SELECT id FROM training_flow_entities WHERE id=?').get(sampleOrderId).id,sampleOrderId);

@@ -1,4 +1,5 @@
 'use client';
+import {WarehouseHelpers} from './warehouse-helpers';
 import {useEffect,useState} from 'react';
 import {Inbox,ContactRound,Mail,Send,Bell,ListTodo,UserRound,BriefcaseBusiness,Boxes,ClipboardList,type LucideIcon} from 'lucide-react';
 import type {Session} from '@/lib/permissions';
@@ -50,6 +51,10 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  const roleTools=<>{workspaces.length>0&&!active&&<section className="employee-workspaces" aria-label="نقش‌های من"><h3>نقش‌های من</h3><div className="employee-workspace-grid">{workspaces.map(w=><button type="button" className="employee-workspace-tile" key={w.id} onClick={()=>selectWorkspace(w.id)}><span className="employee-service-icon"><BriefcaseBusiness size={20}/></span><span><strong>{w.title}</strong><small>{w.group}</small></span></button>)}</div></section>}
   </>;
  const profile=active&&roleProfiles.find(p=>p.id===(active.profileId||active.id));
+ if(active?.id==='central-store-helper')return <section dir="rtl">
+  <button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>
+  <WarehouseHelpers central key={user.userId}/>
+ </section>;
  if(active?.id==='foreign'&&profile)return <><BoothIntakeLink accountId={user.userId}/><ForeignCommerceHome profile={{...profile,links:active.links}} name={user.name} count={current?.tasks.length||0} limited={current?.limited} personnel={apps.some(app=>app.key==='personnel')} onNavigate={onNavigate}/></>;
  if(active&&profile)return <section dir="rtl" key={active.id}>
   {!isHospitalServiceProfile(profile.id)&&!['line-manager','central-store','line-store','domestic','office-manager','booth-manager','treasurer','home-sales'].includes(profile.id)&&<button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>}

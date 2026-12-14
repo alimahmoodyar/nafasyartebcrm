@@ -1,4 +1,4 @@
-import {assignmentActive} from '@/lib/warehouse-assistance';
+import {centralHelper} from '@/lib/warehouse-assistance';
 import {internalWarehouseUser} from '@/lib/permissions';
 import {labelTemplateManager} from '@/lib/label-roll';
 import {trainingContext} from '@/lib/training-context';
@@ -22,13 +22,9 @@ export async function GET(request:Request){try{
  const data=JSON.parse(r.payload);
  let helper=false;
  if(checkHelper&&data.openingLabel){
-  const grant=await db.prepare(`SELECT g.data FROM flow_entities g
-    JOIN app_members m ON m.id=json_extract(g.data,'$.memberId') AND m.status='active'
-    JOIN flow_entities w ON w.id=json_extract(g.data,'$.warehouseId') AND w.type='material_warehouse'
-    WHERE g.type='warehouse_helper' AND w.id=? AND json_extract(w.data,'$.active')=1
-    AND coalesce(json_extract(w.data,'$.deletedAt'),'')='' AND ('local:'||m.id=? OR m.subject=? OR m.id=?)`)
-    .bind(data.warehouseId,u.userId,u.userId,u.userId).first<{data:string}>();
-  helper=!!grant&&assignmentActive(JSON.parse(grant.data),Date.now());
+  const member=await db.prepare("SELECT id FROM app_members WHERE status='active' AND ('local:'||id=? OR subject=? OR id=?)").bind(u.userId,u.userId,u.userId).first<{id:string}>();
+  const access=member&&await centralHelper(db,member.id,await warehouseDirectory());
+  helper=!!access&&access.warehouseId===data.warehouseId;
  }
  if(!ordinary&&!helper)throw new AccessError('دسترسی چاپ لیبل بچ ندارید.',403);
  if(!helper&&(!general||data.openingLabel&&!u.isAdmin)){const receipt:any=await db.prepare("SELECT data FROM flow_entities WHERE id=? AND type='receipt'").bind(id).first(),wid=receipt?JSON.parse(receipt.data).warehouseId:data.openingLabel?data.warehouseId:'',slots=(await db.prepare('SELECT location FROM flow_slots WHERE batch_id=? AND quantity>0').bind(id).all()).results as any[],ws=await warehouseDirectory();if(!ws.some(w=>w.data.active&&(warehouseMember(u,w,'inventory')||warehouseMember(u,w,'qc'))&&(w.id===wid||slots.some(s=>slotWarehouse(s.location,wid)===w.id))))throw new AccessError('این بچ در انبار تحت مسئولیت شما نیست.',403);}

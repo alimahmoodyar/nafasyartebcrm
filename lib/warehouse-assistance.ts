@@ -1,3 +1,4 @@
+import {centralKeeperRoot} from './warehouse-tree';
 import type {Session} from './permissions';
 
 // Capabilities belong to one in-process Request, never to its headers or the login session.
@@ -12,7 +13,15 @@ export function assistantRequest(request:Request,user:Session,warehouseId:string
 }
 export const assistantExecution=(r?:Request)=>r?execution.get(r):undefined;
 export const assistantWarehouse=(u:Session)=>scope.get(u);
-export function assignmentActive(d:any,now:number,acting=false){
- const within=(a:string,b:string)=>!!a&&!!b&&Date.parse(a)<=now&&now<Date.parse(b);
- return d?.enabled===true&&(!d.start||Date.parse(d.start)<=now)&&(!d.end||now<Date.parse(d.end))&&(!acting||within(d.actingStart,d.actingEnd));
+
+export async function centralHelper(db:D1Database,memberId:string,warehouses:any[]){
+ const central=centralKeeperRoot(warehouses);
+ if(!central||!memberId)return null;
+ const binding=await db.prepare(`SELECT id,type,revision FROM flow_entities
+  WHERE type='member_role_assignment' AND id=? AND json_extract(data,'$.memberId')=?
+  AND EXISTS(SELECT 1 FROM json_each(flow_entities.data,'$.bindings') b
+   WHERE json_extract(b.value,'$.profileId')='central-store-helper'
+   AND json_array_length(b.value,'$.warehouseIds')=1 AND json_extract(b.value,'$.warehouseIds[0]')=?)`)
+  .bind('member-role-assignment:'+memberId,memberId,central.id).first();
+ return binding?{binding,warehouseId:central.id}:null;
 }

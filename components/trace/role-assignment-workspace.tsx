@@ -7,6 +7,7 @@ import {isWarehouseKeeperProfile,warehouseRoleWorkspace} from '@/lib/employee-wo
 import type {Session} from '@/lib/permissions';
 import './role-assignment.css';
 
+const roleKey=(value:string)=>value.replace(/[\s\u200c]+/g,'').replace(/ك/g,'ک').replace(/[يى]/g,'ی');
 type Binding={profileId:string;warehouseIds?:string[];agentId?:string};
 type WarehouseRole={id:string;warehouseId:string;profileId:string;title:string;active:boolean;aliasWarehouseIds?:string[]};
 type Catalog={warehouseRoles:WarehouseRole[];accountId:string;people:any[];profiles:any[];warehouses:any[];agents:any[];total?:number;page?:number;selected?:any};
@@ -75,14 +76,14 @@ export function RoleAssignmentWorkspace({owner,onSaved}:{owner:Session;onSaved:(
     <div className="role-person-card"><strong>{person.name}</strong><span>{personnelCodeLabel(person.code)}</span><span className="badge good">{person.status==='active'?'حساب فعال':'حساب غیرفعال'}</span><small>{person.internal?'اطلاعات پرسنلی از پرونده اداری خوانده می‌شود.':'حساب نمایندگی؛ محدوده سازمانی ثابت است.'}</small></div>
     {!person.ready?<p className="notice">{person.reason}</p>:<fieldset disabled={busy} className="role-fieldset">
      <div className="role-form-columns"><div className="role-options"><h3>پروفایل‌های نقش</h3><label className="role-search"><Search size={17}/><input aria-label="جست‌وجوی نقش" value={roleSearch} onChange={e=>setRoleSearch(e.target.value)} placeholder="جست‌وجوی نام نقش"/></label>
-      {warehouseRoles.filter(role=>(role.active||picked.some(item=>item.key===role.id))&&role.title.includes(roleSearch.trim())).map(role=>{
+      {warehouseRoles.filter(role=>(role.active||picked.some(item=>item.key===role.id))&&roleKey(role.title).includes(roleKey(roleSearch))).map(role=>{
        const checked=picked.some(item=>item.key===role.id);
        return <article className={'role-choice '+(checked?'selected':'')} key={role.id}><label className="role-check">
         <input type="checkbox" checked={checked} disabled={!role.active&&!checked} onChange={()=>toggleWarehouse(role)}/>
         <span><strong>{role.title}</strong><small>{role.active?'انبار':'انبار غیرفعال'}</small></span>
        </label></article>;
       })}
-      {data?.profiles.filter(p=>!isWarehouseKeeperProfile(p.id)&&[p.title,p.group].join(' ').includes(roleSearch.trim())).map(p=>{const binding=bindings.find(b=>b.profileId===p.id);return <article className={'role-choice '+(binding?'selected':'')} key={p.id}><label className="role-check"><input type="checkbox" checked={!!binding} disabled={!p.operational} onChange={()=>toggle(p.id)}/><span><strong>{p.title}</strong><small>{p.group}{!p.operational?' · هنوز آماده تخصیص نیست':''}</small></span></label><details><summary>نمایش پروفایل</summary><ul>{p.actions.map((a:string,i:number)=><li key={i}>{a}</li>)}</ul></details>
+      {data?.profiles.filter(p=>!isWarehouseKeeperProfile(p.id)&&roleKey(p.title+' '+p.group).includes(roleKey(roleSearch))).map(p=>{const binding=bindings.find(b=>b.profileId===p.id);return <article className={'role-choice '+(binding?'selected':'')} key={p.id}><label className="role-check"><input type="checkbox" checked={!!binding} disabled={!p.operational} onChange={()=>toggle(p.id)}/><span><strong>{p.title}</strong><small>{p.group}{!p.operational?' · هنوز آماده تخصیص نیست':''}</small></span></label><details><summary>نمایش پروفایل</summary><ul>{p.actions.map((a:string,i:number)=><li key={i}>{a}</li>)}</ul></details>
        {binding&&p.id==='home-sales'&&data.warehouses.filter(w=>w.officeSales).map(w=><label key={w.id} className="role-check"><input type="checkbox" checked={!!binding.warehouseIds?.includes(w.id)} onChange={e=>scope(p.id,{warehouseIds:e.target.checked?[...(binding.warehouseIds||[]),w.id]:(binding.warehouseIds||[]).filter((id:string)=>id!==w.id)})}/>{w.postalSales?'ثبت سفارش پستی بدون اختیار خروج کالا':'مسئول فروش مستقیم و ورود و خروج انبار'} · {w.name}</label>)}
        {binding&&p.scope==='warehouses'&&<div className="role-scopes"><strong>انبارهای تحت مسئولیت *</strong>{data.warehouses.map(w=><label className="role-check" key={w.id}><input type="checkbox" checked={!!binding.warehouseIds?.includes(w.id)} onChange={e=>scope(p.id,{warehouseIds:e.target.checked?[...(binding.warehouseIds||[]),w.id]:(binding.warehouseIds||[]).filter(id=>id!==w.id)})}/><span>{w.name}</span></label>)}{!data.warehouses.length&&<p>ابتدا انبار فعال تعریف شود.</p>}</div>}
        {binding&&['salesAgent','serviceAgent'].includes(p.scope)&&<label className="field">نمایندگی فعال *<select value={binding.agentId||''} onChange={e=>scope(p.id,{agentId:e.target.value})}><option value="">انتخاب نمایندگی واقعی</option>{data.agents.filter(a=>p.scope==='salesAgent'?a.type==='sales_agent'&&['representative','reseller'].includes(a.kind):a.type==='as_agent'&&a.domain==='home').map(a=><option value={a.id} key={a.id}>{a.name}</option>)}</select></label>}

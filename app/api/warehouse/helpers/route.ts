@@ -1,8 +1,8 @@
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {warehouseDirectory,warehouseMember} from '@/lib/material-warehouses';
-import {internalWarehouseUser,storedAccessPermissions} from '@/lib/permissions';
-import {assistantRequest,assignmentActive} from '@/lib/warehouse-assistance';
+import {internalWarehouseUser} from '@/lib/permissions';
+import {assistantRequest,centralHelper} from '@/lib/warehouse-assistance';
 import {helperOpening,openingGuard} from '@/lib/helper-opening';
 import {POST as production} from '../../production/route';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -19,15 +19,8 @@ function str(v:unknown,max=200):string{
  if(typeof v!=='string'||!v.trim()||v.length>max)fail('اطلاعات فرم کامل یا معتبر نیست.',400);
  return v.trim();
 }
-function date(value:unknown){
- if(!value)return '';
- const iso=str(value,40);
- if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(iso)||!Number.isFinite(Date.parse(iso))||new Date(iso).toISOString()!==iso)fail('زمان معتبر لازم است.',400);
- return iso;
-}
 const conflict=()=>fail('وضعیت تغییر کرده؛ دوباره بررسی کنید.',409);
 const decode=(r:any)=>({...r,data:JSON.parse(r.data)});
-const roleEligible=(m:any)=>internalWarehouseUser({isAdmin:false,permissions:storedAccessPermissions(m.permissions)});
 async function context(){
  const u=await requireAccess();
  if(u.profileReview||u.rolePreview||!internalWarehouseUser(u))fail();
@@ -36,13 +29,12 @@ async function context(){
  const me=members.find(m=>'local:'+m.id===u.userId||m.subject&&m.subject===u.userId||m.id===u.userId);
  if(!u.isAdmin&&!me)fail();
  const ws=(await warehouseDirectory(undefined,members)).filter(w=>w.data.active&&!w.data.deletedAt);
- const grants=(await db.prepare("SELECT * FROM flow_entities WHERE type='warehouse_helper'").all()).results.map(decode);
- const list=ws.map(w=>{
-  const grant=grants.find(g=>g.data.warehouseId===w.id&&g.data.memberId===me?.id);
-  const keeper=warehouseMember(u,w,'inventory'),acting=w.inventoryMembers.length>0&&assignmentActive(grant?.data,Date.parse(now),true);
-  return {id:w.id,name:w.data.name,keeper,acting,helper:assignmentActive(grant?.data,Date.parse(now)),until:acting?grant.data.actingEnd:null};
- }).filter(w=>w.keeper||w.helper);
- return {u,db,me,now,ws,members,grants,list};
+ const helper=me?await centralHelper(db,me.id,ws):null;
+ const list=ws.map(w=>({
+  id:w.id,name:w.id===helper?.warehouseId?'انبار مرکزی':w.data.name,
+  keeper:warehouseMember(u,w,'inventory'),helper:w.id===helper?.warehouseId
+ })).filter(w=>w.keeper||w.helper);
+ return {u,db,me,now,ws,helper,list};
 }
 type Context=Awaited<ReturnType<typeof context>>;
 async function stock(c:Context,wid:string,request:Request){
@@ -61,17 +53,12 @@ export async function GET(request:Request){try{
  const summary={accountId:c.u.userId,admin:c.u.isAdmin,warehouses:c.list};
  if(!wid)return json(summary);
  const role=c.list.find(w=>w.id===wid);if(!role)fail();
- const crew=c.members.filter(roleEligible);
- const grants=c.u.isAdmin?c.grants.filter(g=>g.data.warehouseId===wid).map(g=>({...g.data,revision:g.revision})):[];
+ if(new URL(request.url).searchParams.get('view')==='assign')fail();
  const w=c.ws.find(w=>w.id===wid)!;
- const team={...summary,grants,keepers:w.inventoryMembers.map((m:any)=>m.name),staff:c.u.isAdmin?crew.map(({id,name})=>({id,name})):[]};
- if(new URL(request.url).searchParams.get('view')==='assign'){
-  if(!c.u.isAdmin)fail();
-  return json({...team,work:[],items:[]});
- }
+ const team={...summary,keepers:w.inventoryMembers.map((m:any)=>m.name)};
  const work=(await c.db.prepare("SELECT * FROM flow_entities WHERE type='warehouse_helper_job' AND json_extract(data,'$.warehouseId')=? ORDER BY updated DESC").bind(wid).all()).results.map(decode)
- .filter(j=>role.keeper||j.data.by===c.u.userId||role.acting&&j.data.state==='pending')
- .map(({id,revision,data:d})=>({id,revision,...d,own:d.by===c.u.userId,canReview:d.state==='pending'&&(role.keeper||role.acting)&&d.by!==c.u.userId&&d.memberId!==c.me?.id}));
+ .filter(j=>role.keeper||j.data.by===c.u.userId)
+ .map(({id,revision,data:d})=>({id,revision,...d,own:d.by===c.u.userId,canReview:d.state==='pending'&&role.keeper&&d.by!==c.u.userId&&d.memberId!==c.me?.id}));
  return json({...team,work,opening:await helperOpening(c.db,w),locations:w.data.locations||[],destinations:c.ws.filter(w=>w.id!==wid).map(w=>({id:w.id,name:w.data.name})),
  ...await stock(c,wid,request)});
  }catch(e){return accessResponse(e)||jsonError()}}
@@ -96,31 +83,11 @@ export async function POST(request:Request){try{
   commit.push(db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,key,'warehouse_helper_'+b.mode,JSON.stringify(data),now));
  };
  const finish=async()=>{await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'warehouse_helper',?,?,?,1)").bind(id,JSON.stringify(b),u.userId,now),...commit]);return json({saved:true})};
- if(b.mode==='assign'){
-  if(!u.isAdmin)fail();
-  const memberId=str(b.memberId),key='wh-helper:'+JSON.stringify([wid,memberId]),old=c.grants.find(g=>g.id===key);
-  if((old?.revision||0)!==b.revision)conflict();
-  if(typeof b.enabled!=='boolean')fail('وضعیت را مشخص کنید.',400);
-  const member=c.members.find(m=>m.id===memberId);
-  if(b.enabled){
-   if(!member||!roleEligible(member)||w.inventoryMembers.some((m:any)=>m.id===memberId))fail('یک همکار داخلی فعال غیر از انباردار انتخاب کنید.',400);
-   activeMember(member);
-  }else if(!old)conflict();
-  const start=date(b.start),end=date(b.end),actingStart=b.enabled?date(b.actingStart):'',actingEnd=b.enabled?date(b.actingEnd):'';
-  if(start&&end&&start>=end||!!actingStart!==!!actingEnd||actingStart&&(actingStart>=actingEnd||start&&actingStart<start||end&&actingEnd>end||!w.inventoryMembers.length))fail('بازهٔ جانشینی باید در دورهٔ مسئولیت و برای انبار دارای انباردار باشد.',400);
-  save(key,'warehouse_helper',{warehouseId:wid,memberId,start,end,enabled:b.enabled,actingStart,actingEnd,reason:actingStart?str(b.reason,300):'',grantedBy:u.userId,at:now},old);
-  return finish();
- }
  const review=['approve','return'].includes(b.mode);
- if(review&&role.acting&&!role.keeper)activeMember(c.members.find(m=>m.id===w.inventoryMembers[0].id));
- if(review?!role.keeper&&!role.acting:!role.helper&&!role.keeper)fail();
+ if(b.mode==='assign'||review&&!role.keeper)fail();
  if(!role.keeper){
-  const g=c.grants.find(g=>g.data.memberId===me.id&&g.data.warehouseId===wid);if(!g)fail();
-  check(g);
-  for(const [a,z] of [[g.data.start,g.data.end],...(review?[[g.data.actingStart,g.data.actingEnd]]:[])]){
-   if(a)guard("julianday('now')>=julianday(?)",a);
-   if(z)guard("julianday('now')<julianday(?)",z);
-  }
+  if(!c.helper||c.helper.warehouseId!==wid)fail();
+  check(c.helper.binding);
  }
  const actor={by:u.userId,memberId:me?.id||'',byName:u.name,at:now,warehouseId:wid};
  if(b.mode==='opening_labels'){
@@ -156,7 +123,7 @@ export async function POST(request:Request){try{
   if(d.warehouseId!==wid||d.by===u.userId||d.memberId&&d.memberId===me?.id)fail();
   if(d.state!=='pending'||job.revision!==b.revision)conflict();
   const back=b.mode==='return';
-  save(job.id,job.type,{...d,state:back?'returned':'approved',reviewer:u.userId,reviewerName:u.name,acting:!role.keeper,reviewedAt:now,feedback:back?str(b.feedback,500):'',operationId:id},job);
+  save(job.id,job.type,{...d,state:back?'returned':'approved',reviewer:u.userId,reviewerName:u.name,acting:false,reviewedAt:now,feedback:back?str(b.feedback,500):'',operationId:id},job);
   if(back||['count','discrepancy'].includes(d.kind))return finish();
   action=d.action;
   if(!action||!['send','receive','receipt'].includes(action.mode))fail();

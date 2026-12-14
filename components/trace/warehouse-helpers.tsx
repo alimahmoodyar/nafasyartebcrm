@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
-import {Boxes,Camera,ClipboardCheck,ArrowDownToLine,ArrowUpFromLine,MapPin,ClipboardList,TriangleAlert,History,Users,PackageCheck} from 'lucide-react';
+import {Boxes,Camera,ClipboardCheck,ArrowDownToLine,ArrowUpFromLine,MapPin,ClipboardList,TriangleAlert,History,PackageCheck} from 'lucide-react';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {batchScanCode} from '@/lib/batch-qr';
 import {floorLocations} from '@/lib/warehouse-floor';
@@ -10,39 +10,39 @@ const tabs=[
  ['stock','موجودی و اسکن',Boxes],['opening_labels','بچ آغازین',ClipboardList],['receipt','ورود کالا',ArrowDownToLine],['send','آماده‌سازی خروج',ArrowUpFromLine],
  ['receive','دریافت انتقال',PackageCheck],['relocate','جانمایی',MapPin],['photo','عکس کالا',Camera],
  ['count','شمارش',ClipboardList],['discrepancy','گزارش مغایرت',TriangleAlert],['review','در انتظار تأیید',ClipboardCheck],
- ['history','سوابق من',History],['assign','تعیین مسئولیت',Users]
+ ['history','سوابق من',History]
 ] as const;
 const title=(k:string)=>tabs.find(t=>t[0]===k)?.[1];
 const states:Record<string,string>={pending:'در انتظار بررسی',done:'ثبت شد',returned:'برگشت برای اصلاح',approved:'تأیید شد'};
 const show=(s:string)=>s?new Date(s).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):'';
-const local=(s:string)=>s?new Date(Date.parse(s)+210*60000).toISOString().slice(0,16):'';
-const iso=(s:string)=>s?new Date(s+':00+03:30').toISOString():'';
 const label=(s:any)=>[s.itemCode,s.code,s.name,s.location?.split('|').pop(),s.quantity/1000,s.unit].filter(Boolean).join(' · ');
-export function WarehouseHelpers({settings=false}:{settings?:boolean}){
- const [home,setHome]=useState<any>(),[wid,setWid]=useState(''),[data,setData]=useState<any>(),[tab,setTab]=useState(settings?'assign':'stock');
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState(''),[member,setMember]=useState('');
+export function WarehouseHelpers({central=false}:{central?:boolean}){
+ const [home,setHome]=useState<any>(),[wid,setWid]=useState(''),[data,setData]=useState<any>(),[tab,setTab]=useState('stock');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
  const [selected,setSelected]=useState(''),[printed,setPrinted]=useState<any[]>([]);
  const seq=useRef(0);
  async function load(id:string){
   const n=++seq.current;
   try{
-   const r=await fetch(url+(id?'?warehouseId='+encodeURIComponent(id)+(tab==='assign'?'&view=assign':''):''),{cache:'no-store'}),d=await r.json() as any;
+   const r=await fetch(url+(id?'?warehouseId='+encodeURIComponent(id):''),{cache:'no-store'}),d=await r.json() as any;
    if(n!==seq.current)return;
    if(!r.ok)throw Error(d.error);
+   d.warehouses=d.warehouses.filter((w:any)=>central?w.helper:w.keeper);
+   if(central&&!d.warehouses.length)throw Error('دسترسی فعال به انبار مرکزی پیدا نشد.');
+   if(central&&!id)setWid(d.warehouses[0].id);
    setHome(d);setError('');
    if(id)setData(d);
   }catch(e:any){if(n===seq.current){setError(e.message);setData(null)}}
  }
  useEffect(()=>{void load('');return ()=>{seq.current++}},[]);
- useEffect(()=>{if(!wid)return;void load(wid);const t=setInterval(()=>void load(wid),60000);return ()=>{clearInterval(t);seq.current++}},[wid,tab==='assign']);
- if(!home?.warehouses?.length)return settings&&error?<p role="alert">{error}</p>:null;
+ useEffect(()=>{if(!wid)return;void load(wid);const t=setInterval(()=>void load(wid),60000);return ()=>{clearInterval(t);seq.current++}},[wid]);
+ if(!home?.warehouses?.length)return central&&error?<p role="alert">{error}</p>:null;
  const role=home.warehouses.find((w:any)=>w.id===wid);
- const grant=data?.grants.find((g:any)=>g.memberId===member);
  const rows=data?.items.filter((s:any)=>label(s).toLowerCase().includes(query.trim().toLowerCase()))||[];
  const jobs=data?.work.filter((j:any)=>tab==='review'?j.state==='pending':j.own||j.reviewer===data.accountId||role?.keeper)||[];
- const clear=()=>{setSelected('');setPrinted([]);setNotice('');setQuery('');setError('');setMember('')};
+ const clear=()=>{setSelected('');setPrinted([]);setNotice('');setQuery('');setError('')};
  async function send(body:any,file?:File){
-  if(busy||!window.confirm((body.mode==='approve'?'تأیید نهایی این درخواست':body.mode==='assign'?'ثبت تغییر دسترسی':'ثبت '+title(tab))+' در '+role.name+'؟'))return;
+  if(busy||!window.confirm((body.mode==='approve'?'تأیید نهایی این درخواست':'ثبت '+title(tab))+' در '+role.name+'؟'))return;
   setBusy(true);setError('');setNotice('');
   try{
    const id=crypto.randomUUID();let r:Response;
@@ -60,27 +60,16 @@ export function WarehouseHelpers({settings=false}:{settings?:boolean}){
    await load(wid);
   }catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
- return <details className="wh-help" dir="rtl" onToggle={e=>{if(e.currentTarget.open&&!wid)setWid(home.warehouses[0].id)}}>
- <summary>{settings?'کمک‌انبارداران و جانشینی موقت':'کارتابل کمک‌انباردار و تأیید انبار'}</summary>
+ return <details open={central||undefined} className="wh-help" dir="rtl" onToggle={e=>{if(e.currentTarget.open&&!wid)setWid(home.warehouses[0].id)}}>
+ <summary>{central?'کمک‌انباردار انبار مرکزی':'بررسی و تأیید کارهای انبار'}</summary>
  <fieldset disabled={busy}>
  <label>انبار<select value={wid} onChange={e=>{clear();setData(null);setWid(e.target.value)}}>
  {home.warehouses.map((w:any)=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
  <button type="button" className="btn" onClick={()=>load(wid)}>تازه‌سازی</button>
  {error&&<p role="alert" className="notice error">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {data&&role&&<>
- <p>{role.keeper?'مسئول بررسی':role.acting?'جانشین تا '+show(role.until):'کمک‌انباردار'} · انباردار اصلی {data.keepers.join('، ')||'تعیین نشده'}</p>
- <nav>{tabs.filter(([k])=>k!=='assign'||home.admin).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();if((k==='assign')!==(tab==='assign'))setData(null);setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
- {tab==='assign'&&home.admin&&<>
- <p>زمان‌ها به وقت تهران و تاریخ‌ها میلادی هستند. برای جانشینی در غیاب انباردار هر دو زمان و علت را وارد کنید. برای لغو جانشینی هر دو زمان را پاک کنید.</p>
- {data.grants.map((g:any)=><article key={g.memberId}>{data.staff.find((s:any)=>s.id===g.memberId)?.name||'عضو غیرفعال'} · {g.enabled?'فعال در دورهٔ تعیین‌شده':'غیرفعال'} {show(g.start)} {show(g.end)} {g.actingEnd&&' · جانشینی از '+show(g.actingStart)+' تا '+show(g.actingEnd)}
- <button className="btn" type="button" onClick={()=>setMember(g.memberId)}>ویرایش</button>
- {g.enabled&&<button type="button" className="btn" onClick={()=>send({mode:'assign',memberId:g.memberId,revision:g.revision,enabled:false})}>لغو مسئولیت و جانشینی</button>}</article>)}
- <label>همکار<select value={member} onChange={e=>setMember(e.target.value)}><option value="">انتخاب کنید</option>{data.staff.map((s:any)=><option value={s.id} key={s.id}>{s.name}</option>)}</select></label>
- {member&&<form key={wid+member+grant?.revision} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void send({mode:'assign',enabled:true,memberId:member,revision:grant?.revision||0,reason:f.get('reason'),...Object.fromEntries(['start','end','actingStart','actingEnd'].map(k=>[k,iso(String(f.get(k)||''))]))})}}>
- {Object.entries({start:'شروع مسئولیت (اختیاری)',end:'پایان مسئولیت (اختیاری)',actingStart:'شروع جانشینی',actingEnd:'پایان جانشینی'}).map(([k,t])=><label key={k}>{t}<input name={k} type="datetime-local" defaultValue={local(grant?.[k])}/></label>)}
- <label>علت جانشینی<input name="reason" maxLength={300} defaultValue={grant?.reason}/></label>
- <button className="btn primary">ذخیره و فعال‌سازی</button></form>}
- </>}
+ <p>{role.keeper?'مسئول بررسی':'کمک‌انباردار'} · انباردار اصلی {data.keepers.join('، ')||'تعیین نشده'}</p>
+ <nav>{tabs.filter(([k])=>k!=='review'||role.keeper).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
  {tab==='opening_labels'?<OpeningQueue key={wid} queue={data.opening} query={query} setQuery={setQuery} selected={selected} choose={setSelected} printed={printed} send={send}/>:['history','review'].includes(tab)?<>
  {jobs.length===0&&<p>موردی برای نمایش وجود ندارد.</p>}
  {jobs.map((j:any)=><article key={j.id}><strong>{title(j.kind)} · {states[j.state]}</strong><p>{j.title||j.materialId} {j.quantity} {j.unit} {j.sourceLocation?.split('|').pop()} {j.destination} {j.location} {j.notes}</p>
@@ -89,7 +78,7 @@ export function WarehouseHelpers({settings=false}:{settings?:boolean}){
  {j.canReview&&<div><button type="button" className="btn primary" onClick={()=>send({mode:'approve',jobId:j.id,revision:j.revision})}>تأیید نهایی</button>
  <button type="button" className="btn" onClick={()=>{const feedback=window.prompt('علت برگشت برای اصلاح');if(feedback?.trim())void send({mode:'return',feedback,jobId:j.id,revision:j.revision})}}>برگشت برای اصلاح</button></div>}
  {j.state==='returned'&&j.own&&<button className="btn" type="button" onClick={()=>setTab(j.kind)}>ثبت مجدد با اصلاح</button>}</article>)}
- </>:tab!=='assign'&&<>
+ </>:<>
  <label>جست‌وجو با کد، نام یا بچ<input value={query} onChange={e=>setQuery(e.target.value)}/></label>
  <CameraCodeScanner onScan={s=>setQuery(batchScanCode(s)||s)}/>
  {tab==='stock'?<><h4>موجودی قابل برداشت</h4>{rows.map((s:any)=><article key={s.key}>{label(s)}</article>)}{!rows.length&&<p>ردیف قابل برداشت یافت نشد.</p>}

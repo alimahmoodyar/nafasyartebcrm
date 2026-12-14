@@ -182,7 +182,7 @@
     ],
     "batch-labels": [
       "batchLabels",
-      "2b41abc08fd62ea54de93544a8551ae1cc7bf7cff38fd4671dc3eabd691db722"
+      "8e05c82bf3202282c4e5675e41cc7245ef1b59e5553319e523dfc6f1f2db9287"
     ],
     "batch-suggestion": [
       "batches",
@@ -846,7 +846,7 @@
     ],
     "tasks": [
       "duties",
-      "1ce5c50bf3c9fed6d7385ec48a38519eae30bef191465b4e2579943a91b26966"
+      "7740c0ebefa69f104dcc781a4bd90ee2b24686b0665ce5278e0b96cca4a266b0"
     ],
     "tasks/tick": [
       "dutyTick",
@@ -922,7 +922,7 @@
     ],
     "warehouse/helpers": [
       "warehouseHelpersApi",
-      "a76976adab47beb39f2e5adfddcd2ec2c73ac62bae64b799bc369aab6935cdf2"
+      "aef9d5d2c897bb149ff5c2fa69eb0d6a7b9c1137600ed86308f2261677c058f5"
     ],
     "warehouse/history": [
       "warehouseHistoryApi",
@@ -2268,7 +2268,7 @@
     ],
     "get_treasury": [
       "read",
-      "55788d6ac8a287565d3de5ca05ad298e01eb99a9b79073995de624dbc1ae1030"
+      "00fe432a7c96c4241823d51de066d96a4f5ba36e221cd381e72c38eaa54854f3"
     ],
     "get_treasury_guide": [
       "read",
@@ -2284,7 +2284,7 @@
     ],
     "get_warehouse_helpers": [
       "read",
-      "f5e87dbaefa40e0ce17e68c2ff7e0e4db1e0ae9bef8a989bd59393da48b9a4d7"
+      "27a16f2c5b1d9c03c352bbbab9094c586a24118f9152a7e1a4ec9df3386fa271"
     ],
     "get_warehouse_item_history": [
       "read",
@@ -3528,7 +3528,7 @@
     ],
     "warehouse_helper_action": [
       "write",
-      "4a31af586d5e4defe5d3c9840dc986f7ee8855da04f0c1799594d2073dd36750"
+      "9caf0511c66a67c3ffda8db50c23d16ac4788d05a0a2525062182ef9625cf9e2"
     ],
     "warehouse_movement_apply": [
       "write",

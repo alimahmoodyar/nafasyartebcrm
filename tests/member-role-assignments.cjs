@@ -67,7 +67,7 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  const boothPreview=await preview(await draft([{profileId:'booth-manager'}],'replace'));
  assert.deepEqual(boothPreview.after.salesRoles||[],[],'the booth role does not grant sales-manager access');
  assert.deepEqual(boothPreview.after.manualPrograms||[],[],'the booth role does not open unrelated programs');
- for(const profile of profiles.filter(p=>p.operational&&!['sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const test=await draft([binding],'replace'),r=await post(admin,test);assert.equal(r.status,200,profile.id+': '+await r.clone().text());const checked=await r.json(),real={...target,permissions:checked.after,assignedProfileIds:checked.bindings.map(b=>b.profileId)};for(const link of profile.links)assert.ok(load('lib/navigation-access.ts').canOpenSection(real,link.section),profile.id+' real account cannot open '+link.section);if(profile.id==='personnel-hr')assert.equal(load('components/trace/employee-home-policy.ts').personnelWorkEntry(real).target,'hr-admin:');}
+ for(const profile of profiles.filter(p=>p.operational&&!['central-store-helper','sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const test=await draft([binding],'replace'),r=await post(admin,test);assert.equal(r.status,200,profile.id+': '+await r.clone().text());const checked=await r.json(),real={...target,permissions:checked.after,assignedProfileIds:checked.bindings.map(b=>b.profileId)};for(const link of profile.links)assert.ok(load('lib/navigation-access.ts').canOpenSection(real,link.section),profile.id+' real account cannot open '+link.section);if(profile.id==='personnel-hr')assert.equal(load('components/trace/employee-home-policy.ts').personnelWorkEntry(real).target,'hr-admin:');}
  const homePolicy=load('lib/employee-workspaces.ts');
  const menuPolicy=load('lib/central-warehouse-menu.ts'),navigation=load('lib/navigation-access.ts'),warehouseRoutes=load('lib/warehouse-workspace.ts');
  seed('office','material_warehouse',{name:'Office',warehouseType:'storage',officeSourceId:'central',active:true});
@@ -108,7 +108,7 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  const limitedLine={...lineUser,permissions:{...lineUser.permissions,manualPrograms:lineUser.permissions.manualPrograms.filter(section=>section!=='build-projects')}};
  assert.ok(!homePolicy.employeeWorkspaces(limitedLine,['line-store'])[0].links.some(link=>link.section==='build-projects'),'The home must honor the existing project navigation grant');
  assert.deepEqual(Array.from(lineUser.permissions.warehouses),['line']);
- for(const profile of profiles.filter(p=>p.operational&&!['sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const d=await draft([binding],'replace'),projection=await preview(d),real={...target,permissions:projection.after};const homes=homePolicy.employeeWorkspaces(real,[profile.id]);assert.equal(homes.length,1,profile.id+' must have a real role home');assert.equal(homes[0].title,profile.title);assert.ok(homes[0].links.every(l=>!l.taskOnly));}
+ for(const profile of profiles.filter(p=>p.operational&&!['central-store-helper','sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const d=await draft([binding],'replace'),projection=await preview(d),real={...target,permissions:projection.after};const homes=homePolicy.employeeWorkspaces(real,[profile.id]);assert.equal(homes.length,1,profile.id+' must have a real role home');assert.equal(homes[0].title,profile.title);assert.ok(homes[0].links.every(l=>!l.taskOnly));}
  assert.equal(homePolicy.employeeWorkspaces({...target,permissions:empty},['personnel-hr','custodian']).length,0,'metadata alone grants no HR or custody launcher');
  b=await draft([{profileId:'personnel-hr'},{profileId:'custodian'}],'replace');p=await preview(b);assert.deepEqual(Array.from(homePolicy.employeeWorkspaces({...target,permissions:p.after},['personnel-hr','custodian']),w=>w.id),['personnel-hr','custodian']);
  // Real external accounts remain organization-bound; preview/sample agents never become real scopes.
@@ -159,6 +159,7 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.ok(availableWarehouseRoles.some(role=>role.id==='warehouse-role:separate'&&role.title==='مسئول انبار قطعات یدکی'&&role.active));
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='second-store'&&role.profileId==='central-store'));
  assert.ok(availableWarehouseRoles.some(role=>role.warehouseId==='line'&&role.profileId==='line-store'));
+ assert.equal((await post(admin,await draft([{profileId:'central-store-helper'}]))).status,400);
  seed('central-old-name','material_warehouse',{name:'انبار مرکزی',warehouseType:'storage',active:true});
  seed('central-parand','material_warehouse',{name:'انبار پرند',warehouseType:'storage',active:true,assignmentVersion:2});
  seed('central-parand-reference','material_warehouse',{name:'انبار مرجع پرند',warehouseType:'other',active:true,assignmentVersion:2});
@@ -271,6 +272,19 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  }
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.name','انبار تجهیزات یدکی') WHERE id='separate'").run();
  assert.equal((await (await sessionRoute.GET()).json()).assignedWorkspaces.find(w=>w.id==='warehouse-role:separate').title,'مسئول انبار تجهیزات یدکی');
+ const helperDraft=await draft([{profileId:'central-store-helper'}],'replace');
+ const helperPreview=await preview(helperDraft);
+ const helperSaved=await save(helperDraft,helperPreview,{reviewedRemovals:true});
+ assert.equal(helperSaved.r.status,200,await helperSaved.r.clone().text());
+ const helperSession=await (await sessionRoute.GET()).json();
+ assert.ok(helperSession.assignedWorkspaces.some(w=>w.id==='central-store-helper'&&w.title==='کمک‌انباردار انبار مرکزی'));
+ const helperApi=load('app/api/warehouse/helpers/route.ts');
+ const helperHome=await helperApi.GET(new Request(base+'/api/warehouse/helpers'));
+ assert.deepEqual((await helperHome.json()).warehouses.map(w=>[w.id,w.keeper,w.helper]),[['central-parand',false,true]]);
+ assert.deepEqual(helperPreview.bindings[0].warehouseIds,['central-parand']);
+ assert.equal(helperPreview.after.warehouseResponsibilities?.length||0,0);
+ assert.equal(helperPreview.after.flowRoles?.length||0,0);
+ assert.equal((await post(admin,await draft([{profileId:'central-store-helper',warehouseIds:['line']}]))).status,400);
  b=await draft([{profileId:'central-store',warehouseIds:['central-old-name','central-parand','central-parand-reference','separate','second-store']}],'replace');
  p=await preview(b);saved=await save(b,p,{reviewedRemovals:true});
  assert.equal(saved.r.status,200,await saved.r.clone().text());
