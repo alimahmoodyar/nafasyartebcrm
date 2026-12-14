@@ -22,7 +22,7 @@ const sum=(list:any[],key:string)=>list.reduce((s:bigint,r:any)=>s+BigInt(r[key]
 const options=(o:Record<string,string>)=>Object.entries(o).map(([v,t])=><option key={v} value={v}>{t}</option>);
 type Props={data:any;focus:string;run:(b:any)=>Promise<void>};
 export function SalesCutover({data,focus,run}:Props){
- const buyers=data.agents.filter((a:any)=>a.canOperate!==false&&a.data.active!==false&&['representative','reseller'].includes(a.data.kind));
+ const buyers=data.agents.filter((a:any)=>a.canOperate!==false&&a.data.active!==false&&['representative','reseller','branch'].includes(a.data.kind));
  const [id,choose]=useState(data.roles.agent?buyers[0]?.id:focus);
  const buyer=buyers.find((a:any)=>a.id===id);
  const record=data.cutovers?.find((x:any)=>x.data.agentId===id);
@@ -30,7 +30,7 @@ export function SalesCutover({data,focus,run}:Props){
  const change=(value:string)=>{if(value===id)return;if(!dirty||window.confirm('تغییرات ذخیره نشده است. از این پرونده خارج می‌شوید؟')){choose(value);setDirty(false)}};
  return <section className="sales-cutover">
  <div className="sc-top"><span>{data.roles.agent?'حساب خریدار':data.roles.finance?'کارشناس حسابداری فروش':homeSalesTitle}</span><h2>{data.roles.agent?'تطبیق سوابق من':'انتقال سوابق خریداران'}</h2></div>
- {!data.roles.agent&&<BuyerSelect value={id||''} onChange={change} choices={buyers.map((a:any)=>({id:a.id,name:a.data.name,detail:[a.data.kind==='reseller'?'عامل فروش':'نماینده',a.data.city].join(' · ')}))}/>}
+ {!data.roles.agent&&<BuyerSelect value={id||''} onChange={change} choices={buyers.map((a:any)=>({id:a.id,name:a.data.name,detail:[a.data.kind==='branch'?'شعبه':a.data.kind==='reseller'?'عامل فروش':'نماینده',a.data.city].join(' · ')}))}/>}
  {buyer?<Entry key={id+':'+record?.revision} data={data} buyer={buyer} record={record} run={run} dirty={setDirty}/>:<p className="notice">{data.roles.agent?'پرونده‌ای در دسترس نیست.':'برای ثبت یا ادامه کار، خریدار را انتخاب کنید.'}</p>}
  </section>
 }
@@ -39,7 +39,8 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  const saved=record?.data,role=data.roles;
  const edit=!role.agent&&role.staff&&(!saved||['draft','returned'].includes(saved.state));
  const finance=!role.agent&&role.finance&&saved?.state==='finance',review=role.agent&&saved?.state==='buyer';
- const [form,set]=useState<any>(()=>Object.fromEntries([['asOf',saved?.asOf||data.today],['comment',saved?.comment||''],...sections.map(s=>[s.key,saved?.[s.key]?.length?saved[s.key]:edit?[s.empty]:[]])]));
+ const [form,set]=useState<any>(()=>Object.fromEntries([['asOf',saved?.asOf||data.today],['comment',saved?.comment||''],...sections.map(s=>[s.key,saved?.[s.key]?.length?saved[s.key]:edit&&(buyer.data.kind!=='branch'||s.key==='guarantees')?[s.empty]:[]])]));
+ const [registryChecks,setRegistryChecks]=useState<boolean[]>(()=>Array(saved?.guarantees?.length||0).fill(false));
  const [decisions,decide]=useState<string[]>(()=>Array(saved?.guarantees?.length||0).fill(''));
  const [error,warn]=useState(''),[busy,wait]=useState(false),[notes,note]=useState(''),[amount,amountSet]=useState(''),[side,sideSet]=useState('debt'),[sheet,paste]=useState('');
  if(!saved&&!edit)return <p className="notice">هنوز سوابقی برای تطبیق ارسال نشده است.</p>;
@@ -72,7 +73,7 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
    }
   }
   if(decision==='submit'&&missing){warn('برای هر تعهد قیمت توافقی و مهلت تسویه از صفر تا ۳۶۵۰ روز وارد کنید.');return}
-  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount,guaranteeDecisions:decisions}:decision==='return'?{notes}:{};
+  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount,guaranteeDecisions:decisions,registryChecks}:decision==='return'?{notes}:{};
   wait(true);
   try{await run({id:crypto.randomUUID(),mode:'cutover',agentId:buyer.id,revision:record?.revision||0,decision,confirmed:true,...payload});dirty(false)}
   catch(e:any){warn(e.message)}finally{wait(false)}
@@ -93,7 +94,7 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
  {edit?<SolarDate label="تاریخ مبنا تا پایان روز" value={form.asOf} onChange={v=>change('asOf',v)}/>:<p>تاریخ مبنا {formatDate(form.asOf)}</p>}
  {saved?.acceptedAt&&<p className="notice">خریدار در {formatDate(saved.acceptedAt.slice(0,10))} سوابق را تأیید کرد. {saved.state==='finance'?'ثبت قطعی حساب در انتظار تطبیق مالی است.':''}</p>}
  {saved?.reason&&<p className="notice">شرح مغایرت ‌ {saved.reason}</p>}
- {sections.map(({key,title,icon:Icon,empty})=><section className="flow-card" key={key}>
+ {sections.filter(s=>buyer.data.kind!=='branch'||s.key==='guarantees'||saved?.[s.key]?.length).map(({key,title,icon:Icon,empty})=><section className="flow-card" key={key}>
  <div className="sc-head"><h3><Icon size={19}/> {title}</h3>{edit&&<button type="button" className="btn" onClick={()=>change(key,[...form[key],empty])}><Plus size={16}/>افزودن ردیف</button>}</div>
  {!form[key].length&&<p>موردی ثبت نشده است.</p>}
  {form[key].map((r:any,i:number)=>{
@@ -119,6 +120,7 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
    {key==='purchases'&&<>{field('quantity','تعداد خالص خرید امسال','count')}{field('amount','مبلغ خالص خرید امسال (ریال)','money')}</>}
    {key==='guarantees'&&<>{field('kind','نوع تضمین','select',security)}{field('reference','شماره سند')}{field('amount','مبلغ تضمین (ریال)','money')}{field('until','پایان اعتبار','date')}</>}
    {key==='guarantees'&&finance&&<label className="field">اثر بر اعتبار خرید<select value={decisions[i]} onChange={ev=>decide(decisions.map((v,j)=>j===i?ev.target.value:v))}><option value="">انتخاب کنید</option><option value="approve" disabled={r.until<data.today}>تأیید تا پایان اعتبار</option><option value="exclude">بدون افزایش اعتبار</option></select></label>}
+   {key==='guarantees'&&finance&&r.kind==='check'&&decisions[i]==='approve'&&<label className="flow-check"><input type="checkbox" required checked={!!registryChecks[i]} onChange={e=>setRegistryChecks(registryChecks.map((v,j)=>i===j?e.target.checked:v))}/>بررسی کردم که در سامانه برای این چک «بابت ضمانت» ثبت نشده است.</label>}
    {key==='guarantees'&&saved?.state==='approved'&&<span>{r.accepted&&r.until>=data.today?'در اعتبار خرید منظور شده':'خارج از اعتبار خرید'}</span>}
    {edit&&<button className="btn" type="button" aria-label={'حذف ردیف '+(i+1)+' '+title} onClick={()=>change(key,form[key].filter((_:any,j:number)=>i!==j))}><Trash2 size={16}/></button>}
    {key==='balances'&&r.kind==='debt'&&<div style={{gridColumn:'1 / -1'}}>

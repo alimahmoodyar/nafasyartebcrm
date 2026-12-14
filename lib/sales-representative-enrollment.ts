@@ -5,7 +5,7 @@ import {normalizeIranLocation} from './iran-locations';
 import {memberId} from './duties';
 import {homeSalesAdminReview,homeSalesStaff,salesManager,salesStaff} from './sales-access';
 import {salesDecode,salesScope,salesFail,sreq,stxt} from './sales';
-import {automaticRepresentativeAccount,otherRepresentativeDossier,representativeParty,representativeIdentity} from './representative-account';
+import {representativeDigits,automaticRepresentativeAccount,otherRepresentativeDossier,representativeParty,representativeIdentity} from './representative-account';
 import type {ProfileWork} from './role-profiles';
 import {leadEligible,leadMembers} from './sales-leads';
 import {advanceDirectCursor,directCursorId,directMailboxCursorId} from './direct-chat-live';
@@ -55,7 +55,7 @@ export async function pendingSalesEnrollments(db:D1Database,u:Session,mid:string
    u.profileReview?.buyerId||'',u.profileReview?.buyerId||'',u.isAdmin?1:0,mid,u.userId,mid,mid,
  ).all<{id:string;data:string}>();
  return results.map(({id,data})=>({
-  id:'sales-enrollment:'+id,title:'بررسی پروندهٔ فروش · '+JSON.parse(data).name,
+  id:'sales-enrollment:'+id,title:(JSON.parse(data).active?'تأیید مجدد تغییرات خریدار · ':'بررسی پروندهٔ فروش · ')+JSON.parse(data).name,
   section:'sales',target:'sales-view:profiles:'+id,sourceId:id,state:'pending',review:true,
  }));
 }
@@ -85,19 +85,72 @@ async function enrollmentSnapshot(db:D1Database,u:Session,a:any){
  const flow=a.data.profileEnrollment;
  const done=!!linked&&(!!shared||flow?.accountId===linked.id);
  const view={state:['pending','returned'].includes(flow?.state)?flow.state:linked?'linked':'available',accountStatus:linked?.status,canEditDetails:!!access.expert&&done&&flow?.state!=='pending',detailsOnly:done,previousAccount:linked&&!done?linked.name:null,revision:a.revision,
+  canResubmit:!!access.expert&&flow?.state==='pending',
   canSubmit:access.expert&&!done&&flow?.state!=='pending',canReview:access.reviewer&&flow?.state==='pending'&&flow.submittedBy!==u.userId&&(!access.mid||flow.submitterMember!==access.mid),
   reason:flow?.reason||'',fields:{partyType:a.data.partyType,partyNumber:a.data.partyNumber,kind:a.data.kind||'representative',...(draft||{province:a.data.province||'',city:a.data.city||'',name:a.data.name||'',contact:a.data.contact||'',mobile:linked?'':a.data.mobile||(/^09/.test(a.data.phone||'')?a.data.phone:''),nationalId:linked?'':a.data.nationalId||'',address:a.data.address||''})}};
+ const changes:{label:string;before:string;after:string}[]=[];
+ if(a.type==='sales_agent'&&draft){
+  for(const [key,label] of Object.entries({kind:'نوع خریدار',name:'نام خریدار',contact:'نام مسئول',province:'استان',city:'شهر',address:'نشانی'})){
+   if(!Object.hasOwn(draft,key))continue;
+   const display=(v:string)=>key==='kind'?partnerKinds[v||'representative']||v:v||'ثبت نشده';
+   const before=display(a.data[key]),after=display(draft[key]);
+   if(before!==after)changes.push({label,before,after});
+  }
+ }
  const counterpart=await otherRepresentativeDossier(db,view.fields,'sales');
- return {view:{...view,hasServiceDossier:!!counterpart},linked};
+ return {view:{...view,changes,hasServiceDossier:!!counterpart},linked};
 }
 function correctionMember(a:any,members:any[]){
  const author=a.type==='sales_rep_application'?salesApplicationAuthor(a):a.data.ownerId;
  return members.find(m=>m.id===author||'local:'+m.id===author||m.subject&&m.subject===author)
   ||members.find(m=>m.id===a.data.profileEnrollment?.submitterMember);
 }
+function defaultSalesOwner(a:any,members:any[]){
+ const author=correctionMember(a,members);
+ return [a.data.ownerId,author?.id,a.data.profileEnrollment?.submitterMember]
+  .find(id=>id&&members.some(m=>m.id===id&&leadEligible(m)))||'';
+}
+type IdentityGuard=(query:string,...values:any[])=>void;
+export async function salesIdentityConflict(db:D1Database,id:string,fields:any,guard?:IdentityGuard){
+ const national=representativeDigits(fields.nationalId),party=representativeDigits(fields.partyNumber);
+ const checkNational=/^\d{10}$/.test(national);
+ const checkParty=fields.partyType==='person'?/^\d{10}$/.test(party):fields.partyType==='company'&&/^\d{11}$/.test(party);
+ if(!checkNational&&!checkParty)return '';
+ // Keep approved identities protected while another version is being reviewed.
+ const source=` FROM flow_entities a LEFT JOIN flow_entities d ON d.id='rep-sales-enrollment:'||a.id AND d.type='rep_sales_enrollment'
+ WHERE a.type IN ('sales_agent','sales_rep_application') AND a.id<>? AND json_extract(a.data,'$.profileTestOwner') IS NULL AND `;
+ for(const key of ['nationalId','partyNumber']){
+  if(key==='nationalId'?!checkNational:!checkParty)continue;
+  const number=key==='nationalId'?national:party;
+  const args:any[]=[id];
+  const where=['a','d'].map(alias=>{
+   if(key==='partyNumber')args.push(fields.partyType);
+   args.push(number,number.replace(/\d/g,n=>'۰۱۲۳۴۵۶۷۸۹'[Number(n)]),number.replace(/\d/g,n=>'٠١٢٣٤٥٦٧٨٩'[Number(n)]));
+   return '('+(key==='partyNumber'?`json_extract(${alias}.data,'$.partyType')=? AND `:'')+`trim(json_extract(${alias}.data,'$.${key}')) IN (?,?,?))`;
+  }).join(' OR ');
+  const q=source+'('+where+')';
+  const hit=await db.prepare("SELECT json_extract(a.data,'$.name') AS name,json_extract(a.data,'$.contact') AS contact,json_extract(d.data,'$.contact') AS draftContact,json_extract(d.data,'$.nationalId') AS draftId"+q+" ORDER BY a.type,a.id LIMIT 1").bind(...args).first<{name:string;contact:string;draftContact:string;draftId:string}>();
+  if(hit){
+   const label=key==='nationalId'?'کد ملی مسئول':fields.partyType==='company'?'شناسه ملی شرکت':'کد ملی صاحب پرونده';
+   const whom=key==='nationalId'&&(representativeDigits(hit.draftId)===national?hit.draftContact:hit.contact);
+   return label+' قبلاً برای «'+(whom||hit.name)+'»'+(whom&&whom!==hit.name?' در پروندهٔ «'+hit.name+'»':'')+' ثبت شده است. شماره را اصلاح کنید یا پروندهٔ قبلی را بررسی کنید.';
+  }
+  guard?.('NOT EXISTS(SELECT 1'+q+')',...args);
+  if(key==='nationalId'){
+   const login=await db.prepare(`SELECT json_extract(a.data,'$.name') AS name FROM password_accounts p
+    JOIN app_members m ON m.id=p.member_id
+    JOIN flow_entities a ON a.id=COALESCE(json_extract(m.permissions,'$.salesAgentId'),json_extract(m.permissions,'$.roleAssignment.salesAgentId'))
+    WHERE p.username=? AND a.type='sales_agent' AND a.id<>? AND json_extract(a.data,'$.profileTestOwner') IS NULL`).bind(national,id).first<{name:string}>();
+   if(login)return 'کد ملی مسئول قبلاً برای حساب فروش «'+login.name+'» ثبت شده است. شماره را اصلاح کنید یا پروندهٔ قبلی را بررسی کنید.';
+  }
+ }
+ return '';
+}
 async function reviewChecks(db:D1Database,a:any,view:any,linked?:PreviousMember){
  const f=view.fields,flow=a.data.profileEnrollment;
  const errors:string[]=[];
+ const conflict=await salesIdentityConflict(db,a.id,f);
+ if(conflict)errors.push(conflict);
  if(!f.name||!f.contact||!view.detailsOnly&&(!f.nationalId||!f.mobile))errors.push('مشخصات مسئول کامل نیست.');
  if((flow.replaces||null)!==(linked?.id||null))errors.push('حساب متصل پس از ارسال تغییر کرده است.');
  if(!view.detailsOnly&&f.nationalId&&f.mobile){
@@ -126,7 +179,7 @@ export async function readSalesEnrollment(db:D1Database,u:Session,a:any){
  const experts=members.filter(leadEligible).map(({id,name})=>({id,name}));
  const author=correctionMember(a,members);
  const submitter=members.find(m=>m.id===flow.submitterMember);
- const ownerId=[a.data.ownerId,author?.id,submitter?.id].find(id=>experts.some(m=>m.id===id))||'';
+ const ownerId=defaultSalesOwner(a,members);
  return {...view,creditNotes,review:{submittedAt:flow.submittedAt,submittedBy:submitter?.name||'کارشناس فروش',returnTo:author?.name||'کارشناس فروش',
   phone:a.data.phone||'',experts,ownerId,errors,queue:queue.map(w=>w.sourceId)}};
 }
@@ -146,7 +199,7 @@ function retireSalesLogin(db:D1Database,old:PreviousMember,agentId:string,newId:
  ];
 }
 
-export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any,now:string,members:{id:string;status:string;permissions:string}[]){
+export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any,now:string,members:{id:string;status:string;permissions:string}[],guard?:IdentityGuard){
  const {view,linked}=await enrollmentSnapshot(db,u,a),previous=a.data.profileEnrollment||{};
  const statements:D1PreparedStatement[]=[],next={...a.data};
  function location(){
@@ -154,15 +207,19 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
  }
  const kind=b.kind??view.fields.kind;
  if(!Object.hasOwn(partnerKinds,kind))salesFail('نوع خریدار معتبر نیست.',400);
+ if(['rep_enrollment_save','rep_enrollment_submit'].includes(b.mode)&&(view.canEditDetails||view.canSubmit||view.canResubmit)){
+  const conflict=await salesIdentityConflict(db,a.id,view.detailsOnly?{}:b,guard);
+  if(conflict)salesFail(conflict,409);
+ }
  if(b.mode==='rep_enrollment_save'){
   if(!view.canSubmit&&!view.canEditDetails)salesFail('ویرایش این پرونده مجاز نیست.',403);
   const party=representativeParty(b,view.fields,b.mode==='rep_enrollment_save');
   if(view.detailsOnly&&party&&(party.partyType!==a.data.partyType||party.partyNumber!==a.data.partyNumber))salesFail('هویت نمایندگی دارای حساب نیاز به بررسی مدیر دارد.',409);
-  const fields={...party,kind,...location(),name:sreq(b.name,200),contact:stxt(b.contact||'',200),...(view.detailsOnly?{}:{nationalId:stxt(b.nationalId||'',20),mobile:stxt(b.mobile||'',20)}),address:stxt(b.address||'',2000)};
+  const fields={...party,kind,...location(),name:sreq(b.name,200),contact:stxt(b.contact||'',200),...(view.detailsOnly?{}:{nationalId:representativeDigits(stxt(b.nationalId||'',20)),mobile:stxt(b.mobile||'',20)}),address:stxt(b.address||'',2000)};
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'rep_sales_enrollment',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated WHERE flow_entities.type='rep_sales_enrollment'").bind(draftKey(a.id),JSON.stringify(fields),now,now));
   if(a.type==='sales_rep_application')Object.assign(next,{name:fields.name,kind});
  }else if(b.mode==='rep_enrollment_submit'){
-  if(!view.canSubmit&&!view.canEditDetails)salesFail('پرونده در انتظار بررسی است.',409);
+  if(!view.canSubmit&&!view.canEditDetails&&!view.canResubmit)salesFail('پرونده در انتظار بررسی است.',409);
   const submitterMember=await memberId(u);
   const hasReviewer=members.some(m=>m.status==='active'&&m.id!==submitterMember&&(!a.data.managerId||m.id===a.data.managerId)&&salesManager({isAdmin:false,permissions:storedAccessPermissions(m.permissions)} as Session));
   if(!hasReviewer)salesFail('مدیر فروش فعال برای بررسی این پرونده پیدا نشد. مدیر مسئول نماینده را در تخصیص خریداران بررسی کنید.',409);
@@ -170,7 +227,7 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
   if(view.detailsOnly&&party&&(party.partyType!==a.data.partyType||party.partyNumber!==a.data.partyNumber))salesFail('هویت نمایندگی دارای حساب نیاز به بررسی مدیر دارد.',409);
   const fields={...party,kind,...location(),name:sreq(b.name,200),contact:sreq(b.contact,200),...(view.detailsOnly?{}:representativeIdentity(b.nationalId,b.mobile)),address:stxt(b.address??a.data.address??'',2000)};
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'rep_sales_enrollment',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated,revision=flow_entities.revision+1 WHERE flow_entities.type='rep_sales_enrollment'").bind(draftKey(a.id),JSON.stringify(fields),now,now));
-  next.profileEnrollment={...previous,state:'pending',submittedBy:u.userId,submitterMember,submittedAt:now,replaces:linked?.id||null};
+  next.profileEnrollment={...previous,reason:'',state:'pending',submittedBy:u.userId,submitterMember,submittedAt:now,replaces:linked?.id||null};
  }else{
   if(!view.canReview)salesFail('این مرحله با مدیر فروش مسئول و پس از ارسال پرونده است.',403);
   const approved=b.mode==='rep_enrollment_approve';
@@ -179,6 +236,9 @@ export async function prepareSalesEnrollment(db:D1Database,u:Session,a:any,b:any
    if(b.ownerId!==undefined){
     if(!leadEligible(members.find(m=>m.id===b.ownerId)))salesFail('کارشناس فروش فعال انتخاب کنید.',400);
     next.ownerId=b.ownerId;
+   }else if(a.type==='sales_rep_application'||!next.ownerId){
+    next.ownerId=defaultSalesOwner(a,members);
+    if(!next.ownerId)salesFail('ثبت‌کننده دسترسی فعال فروش ندارد. کارشناس مسئول را انتخاب کنید.',400);
    }
    const errors=await reviewChecks(db,a,view,linked);
    if(errors.length)salesFail(errors.join(' '),409);

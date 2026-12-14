@@ -26,7 +26,7 @@ export function WarehouseHelpers({settings=false}:{settings?:boolean}){
  async function load(id:string){
   const n=++seq.current;
   try{
-   const r=await fetch(url+(id?'?warehouseId='+encodeURIComponent(id):''),{cache:'no-store'}),d=await r.json() as any;
+   const r=await fetch(url+(id?'?warehouseId='+encodeURIComponent(id)+(tab==='assign'?'&view=assign':''):''),{cache:'no-store'}),d=await r.json() as any;
    if(n!==seq.current)return;
    if(!r.ok)throw Error(d.error);
    setHome(d);setError('');
@@ -34,7 +34,7 @@ export function WarehouseHelpers({settings=false}:{settings?:boolean}){
   }catch(e:any){if(n===seq.current){setError(e.message);setData(null)}}
  }
  useEffect(()=>{void load('');return ()=>{seq.current++}},[]);
- useEffect(()=>{if(!wid)return;void load(wid);const t=setInterval(()=>void load(wid),60000);return ()=>{clearInterval(t);seq.current++}},[wid]);
+ useEffect(()=>{if(!wid)return;void load(wid);const t=setInterval(()=>void load(wid),60000);return ()=>{clearInterval(t);seq.current++}},[wid,tab==='assign']);
  if(!home?.warehouses?.length)return settings&&error?<p role="alert">{error}</p>:null;
  const role=home.warehouses.find((w:any)=>w.id===wid);
  const grant=data?.grants.find((g:any)=>g.memberId===member);
@@ -69,7 +69,7 @@ export function WarehouseHelpers({settings=false}:{settings?:boolean}){
  {error&&<p role="alert" className="notice error">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {data&&role&&<>
  <p>{role.keeper?'مسئول بررسی':role.acting?'جانشین تا '+show(role.until):'کمک‌انباردار'} · انباردار اصلی {data.keepers.join('، ')||'تعیین نشده'}</p>
- <nav>{tabs.filter(([k])=>k!=='assign'||home.admin).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
+ <nav>{tabs.filter(([k])=>k!=='assign'||home.admin).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();if((k==='assign')!==(tab==='assign'))setData(null);setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
  {tab==='assign'&&home.admin&&<>
  <p>زمان‌ها به وقت تهران و تاریخ‌ها میلادی هستند. برای جانشینی در غیاب انباردار هر دو زمان و علت را وارد کنید. برای لغو جانشینی هر دو زمان را پاک کنید.</p>
  {data.grants.map((g:any)=><article key={g.memberId}>{data.staff.find((s:any)=>s.id===g.memberId)?.name||'عضو غیرفعال'} · {g.enabled?'فعال در دورهٔ تعیین‌شده':'غیرفعال'} {show(g.start)} {show(g.end)} {g.actingEnd&&' · جانشینی از '+show(g.actingStart)+' تا '+show(g.actingEnd)}

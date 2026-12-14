@@ -8,7 +8,7 @@ export async function cutoverOperation(ctx:{
 }){
  const {db,rows,buyer,actor,role,body:b,today,now,put}=ctx;
  const agentId=buyer.id,key='cutover:'+agentId,old=rows.find(x=>x.id===key),prior=old?.data;
- if(!buyer.data.active||!['representative','reseller'].includes(buyer.data.kind))fail('خریدار فعال را انتخاب کنید.');
+ if(!buyer.data.active||!['representative','reseller','branch'].includes(buyer.data.kind))fail('خریدار فعال را انتخاب کنید.');
  if((old?.revision??0)!==b.revision||prior?.state==='approved')fail('پرونده تغییر کرده یا قبلاً منتقل شده است.',409);
  const action=b.decision;
  function validateReferences(balances:any[],guarantees:any[]){
@@ -31,6 +31,7 @@ export async function cutoverOperation(ctx:{
   const value=(v:any)=>draft&&!v?'':money(v,true);
   const date=(v:any)=>draft&&!v?'':sday(v);
   const choice=(v:any,opts:string[])=>{if(!opts.includes(v)&&!(draft&&v===''))fail('نوع ردیف معتبر نیست.');return v as string};
+  if(buyer.data.kind==='branch'&&(list(b.orders).length||list(b.purchases).length||list(b.balances).length))fail('برای شعبه فقط ثبت تضامین مجاز است.');
   const orders=list(b.orders).map(x=>({productId:text(x.productId),quantity:qty(x.quantity),unitPrice:value(x.unitPrice),termDays:draft&&x.termDays==null?null:integer(x.termDays,0,3650),terms:stxt(x.terms||'',200)}));
   const purchases=list(b.purchases).map(x=>({productId:text(x.productId),quantity:qty(x.quantity),amount:value(x.amount)}));
   let checkCount=0;
@@ -75,10 +76,11 @@ export async function cutoverOperation(ctx:{
  if(!Array.isArray(decisions)||decisions.length!==prior.guarantees.length||decisions.some(v=>!['approve','exclude'].includes(v)))fail('وضعیت هر تضمین را مشخص کنید.');
  const guarantees=prior.guarantees.map((g:any,i:number)=>{
   const accepted=decisions[i]==='approve';
+  if(accepted&&g.kind==='check'&&(!Array.isArray(b.registryChecks)||b.registryChecks[i]!==true))fail('برای هر چک تأیید کنید که در سامانه «بابت ضمانت» ثبت نشده است.',400);
   if(accepted&&g.until<today)fail('تضمین منقضی قابل احتساب نیست.');
   const normalize=(v:string)=>v.trim().toLowerCase().replace(/\s/g,'');
   if(accepted&&rows.some(r=>r.data.agentId===agentId&&r.type==='sales_payment'&&r.data.checkPurpose==='collateral'&&normalize(r.data.reference||'')===normalize(g.reference)))fail('این تضمین قبلاً در حساب ثبت شده است.',409);
-  return {...g,accepted,reviewedBy:actor,reviewedAt:now};
+  return {...g,accepted,...(accepted&&g.kind==='check'?{registryNotGuarantee:true}:{}),reviewedBy:actor,reviewedAt:now};
  });
  const seen=new Set<string>();
  for(const g of guarantees.filter((g:any)=>g.accepted)){

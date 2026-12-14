@@ -8,7 +8,7 @@ type Review={
  revision:number;detailsOnly:boolean;previousAccount?:string;hasServiceDossier:boolean;
  fields:Record<string,string>;
  creditNotes?:{note:string;name:string;at:string}[];
- review:{queue:string[];submittedBy:string;submittedAt:string;ownerId:string;returnTo:string;
+ changes?:{label:string;before:string;after:string}[];review:{queue:string[];submittedBy:string;submittedAt:string;ownerId:string;returnTo:string;
   experts:{id:string;name:string}[];errors:string[];phone:string};
 };
 type Result={returned:boolean;waiting:boolean;queue?:string[];queueError?:boolean};
@@ -85,7 +85,7 @@ function ReviewForm({id,open,onBack}:{id:string;open:(id:string)=>void;onBack:()
    <section className="flow-card"><div className="tools"><h2>{f.name}</h2><span className="badge">منتظر تصمیم شما</span></div>
     <p>ارسال از {r.submittedBy} · {formatDateTime(r.submittedAt)} · {r.queue.length.toLocaleString('fa-IR')} پرونده در صف</p></section>
    <div className="sales-review-grid">
-    <section className="flow-card"><h2>مشخصات پرونده</h2><dl>{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value||'—'}</bdi></dd></div>)}</dl></section>
+    <section className="flow-card"><h2>مشخصات پرونده</h2>{!!data.changes?.length&&<div className="notice"><strong>موارد ویرایش‌شده برای تأیید مجدد</strong><ul>{data.changes.map(c=><li key={c.label}>{c.label} از «<bdi>{c.before}</bdi>» به «<bdi>{c.after}</bdi>» تغییر کرده است.</li>)}</ul></div>}<dl>{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value||'—'}</bdi></dd></div>)}</dl></section>
     <section className="flow-card"><h2>بررسی خودکار هم‌نفس</h2>
      {r.errors.length?r.errors.map(msg=><p className="notice error" key={msg}><CircleAlert size={16}/> {msg}</p>):<>
       <p><CircleCheck size={16}/> اطلاعات ضروری کامل است.</p>

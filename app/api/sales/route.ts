@@ -42,7 +42,7 @@ import {dayAt,addDay,memberId} from '@/lib/duties';
 import {salesRoles,salesActions,salesHelp,salesAccounts,salesCheckPosition,salesSecuredCredit,salesTargetProgress,salesMilestones,salesProxyModes,salesOrderProgress,rial,total} from '@/lib/sales-contract';
 import {cutoverOperation} from '@/lib/sales-cutover';
 import {salesFail as fail,salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead,salesScope,salesLock,salesRows,salesEntity,salesQuote,salesSubmission,salesPaymentSubmission,salesDelivery,publicSalesFile,sreq as req,stxt as txt,money,integer,arr,sday} from '@/lib/sales';
-import {canAccessSalesApplication,enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope,pendingSalesEnrollments} from '@/lib/sales-representative-enrollment';
+import {salesIdentityConflict,canAccessSalesApplication,enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope,pendingSalesEnrollments} from '@/lib/sales-representative-enrollment';
 
 import {syncSalesTasks} from '@/lib/sales-tasks';
 
@@ -108,6 +108,12 @@ async function get(request:Request){try{
  }catch(e){return accessResponse(e)||json({error:'دریافت فروش انجام نشد.'},503)}}
 async function post(request:Request,retry=true):Promise<Response>{try{
  checkOrigin(request);const u=await liveSalesUser(await requireAccess()),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128000))),db=storage(),id=req(b.id,80),mode=req(b.mode),now=new Date().toISOString(),today=dayAt();
+ if(mode==='check_buyer_identity'){
+  if(trainingContext.getStore()?.salesBankTest||u.profileReview?.buyerId||!await enrollmentExpert(db,u))fail('بررسی هویت خریدار مجاز نیست.',403);
+  const ownId=b.agentId?req(b.agentId,100):'';
+  if(ownId)await enrollmentRecord(db,u,ownId);
+  return json({conflict:await salesIdentityConflict(db,ownId,b)});
+ }
  if(!/^[0-9a-f-]{36}$/i.test(id)||b.confirmed!==true||!(Object.hasOwn(salesActions,mode)||Object.hasOwn(enrollmentActions,mode)))fail('شناسه عملیات و تأیید صریح لازم است.');
  if(trainingContext.getStore()?.salesBankTest&&(mode!=='payment'||b.method!=='bank'||b.fileId||b.cashOrderId||b.checkInvoiceId))fail('در این آزمون فقط اعلام واریز بانکی مجاز است.',403);
  const enrollment=Object.hasOwn(enrollmentActions,mode);
@@ -264,10 +270,10 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  }else if(mode==='rep_application_create'){
   const member=await memberId(u);if((!member&&!homeSalesAdminReview(u))||u.profileReview?.buyerId)fail('پرونده جدید باید به نام کارشناس مسئول ثبت شود.',403);
   const application={id,type:'sales_rep_application',revision:1,data:{name:req(b.name,200),registeredBy:member||u.userId,ownerId:b.deferAssignment===true?'':member,kind:'representative',active:false,creditLimit:'0',termDays:0,profileEnrollment:{state:'draft'}}};
-  const change=await prepareSalesEnrollment(db,u,application,{...b,mode:b.submitForReview===true?'rep_enrollment_submit':'rep_enrollment_save'},now,membersSnapshot);
+  const change=await prepareSalesEnrollment(db,u,application,{...b,mode:b.submitForReview===true?'rep_enrollment_submit':'rep_enrollment_save'},now,membersSnapshot,guard);
   put(id,application.type,{...change.next,kind:b.kind??application.data.kind});stmts.push(...change.statements);
  }else if(enrollment){
-  const a=own();revision(a);const change=await prepareSalesEnrollment(db,u,a,b,now,membersSnapshot);
+  const a=own();revision(a);const change=await prepareSalesEnrollment(db,u,a,b,now,membersSnapshot,guard);
   if(mode==='rep_enrollment_approve'&&!usesAssignedSalesAccounts(change.next.kind)&&usesAssignedSalesAccounts(a.data.kind)&&(heldSalesCustody(rows,a.id).length||a.data.linkedServiceAgents?.length))fail('پیش از تغییر نوع خریدار، امانت‌ها و اتصال پرونده خدمات را بررسی کنید.',409);
   if(change.linked){
    guard('(SELECT COUNT(*) FROM app_members WHERE '+salesAccountScope+')=1 AND EXISTS(SELECT 1 FROM app_members WHERE id=? AND revision=? AND '+salesAccountScope+')',a.id,a.id,change.linked.id,change.linked.revision,a.id,a.id);
@@ -384,6 +390,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   }else if(mode==='branch_release'){
    if(order.data.deliveryMode!=='consignment'||agent!.data.kind!=='branch')fail('فقط سفارش شعبه با مسیر امانی قابل آزادسازی است.');
    state(order,['sales_approved']);
+   if(rial(salesSecuredCredit(rows,own().id,today).ceiling)<=BigInt(0))fail('برای ارسال امانی شعبه، ابتدا تضمین معتبر را ثبت و تأیید کنید.',409);
    put(order.id,'sales_order',{...order.data,state:'approved',invoiceId:'',consignmentApprovedBy:u.userId,consignmentApprovedAt:now,approvedBy:u.userId,approvedAt:now},order);
   }else{
    if(order.data.deliveryMode==='consignment'||agent!.data.kind==='branch')fail('سفارش شعبه امانی فاکتور فروش قطعی ندارد؛ از تأیید ارسال امانی استفاده کنید.');
@@ -485,6 +492,8 @@ async function post(request:Request,retry=true):Promise<Response>{try{
     if(previous.kind==='collateral'){
      const amount=money(b.amount,true);
      if(rial(amount)>rial(payment.data.amount))fail('مبلغ ضمانت از مبلغ چک بیشتر است.');
+     if(b.registryNotGuarantee!==true)fail('تأیید کنید که در سامانه برای این چک «بابت ضمانت» ثبت نشده است.',400);
+     disposition.registryNotGuarantee=true;
      disposition.amount=amount;
      next='check_collateral';
     }else{
@@ -507,6 +516,10 @@ async function post(request:Request,retry=true):Promise<Response>{try{
     const evidence=b.checkEvidence;
     if(evidence!=='physical'&&evidence!=='registry')fail('دریافت اصل چک یا تأیید سامانه‌ای را جداگانه ثبت کنید.');
     if(checkVerification?.[evidence])fail('این مرحله قبلاً ثبت شده است.',409);
+    if(p.data.checkPurpose==='collateral'&&(evidence==='registry'||checkVerification?.registry&&!checkVerification.registryNotGuarantee)){
+     if(b.registryNotGuarantee!==true)fail('تأیید کنید که در سامانه برای این چک «بابت ضمانت» ثبت نشده است.',400);
+     checkVerification={...checkVerification,registryNotGuarantee:{by:u.userId,at:now}};
+    }
     checkVerification={...checkVerification,[evidence]:{by:u.userId,at:now}};
     next=checkVerification.physical&&checkVerification.registry?(p.data.checkPurpose==='collateral'?'check_collateral':'received'):'pending';
    }

@@ -734,7 +734,7 @@
     ],
     "sales": [
       "salesApi",
-      "64440ffc25f3d90c007e73a15f68834699eaddcbaa7e93fb1691f32b3337b43e"
+      "8f37a0edad7d0ed71e05c9a4d4c3e38a942e330ba77e70aa116b14770500a56b"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -922,7 +922,7 @@
     ],
     "warehouse/helpers": [
       "warehouseHelpersApi",
-      "afdb83d64c7351ceee0587db84a8c247d8f372f55624515dd7a89acae38ad8f9"
+      "a76976adab47beb39f2e5adfddcd2ec2c73ac62bae64b799bc369aab6935cdf2"
     ],
     "warehouse/history": [
       "warehouseHistoryApi",
@@ -3052,7 +3052,7 @@
     ],
     "sales_apply": [
       "write",
-      "1f0b6d8e759c5ef5c4d2778ed73763f6c61a1cb46547002b351f892f3872a769"
+      "5a0ce260b382caae7f03e126a34952079e0f10e1ea7dee7b01c7f5470776f409"
     ],
     "sales_bank_apply": [
       "write",

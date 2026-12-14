@@ -76,8 +76,11 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.notEqual((await send('rep_enrollment_approve',2,homeExpert)).status,200);
  assert.equal((await send('rep_enrollment_return',2,manager,{notes:'Check details'})).status,200);
  assert.equal((await (await readFlow(homeExpert)).json()).reason,'Check details');
- assert.equal((await send('rep_enrollment_submit',3,homeExpert,{...fields,nationalId:newBody.nationalId})).status,200);
- assert.equal((await send('rep_enrollment_approve',4,manager)).status,409);
+ const idConflict=await send('rep_enrollment_submit',3,homeExpert,{...fields,nationalId:newBody.nationalId});
+ assert.equal(idConflict.status,409);
+ assert.ok(idConflict.data.error.includes(newBody.name));
+ assert.equal((await send('rep_enrollment_submit',3,homeExpert,fields)).status,200);
+ assert.equal((await send('rep_enrollment_approve',3,manager)).status,409);
  assert.equal((await send('rep_enrollment_return',4,manager,{notes:'Fix ID'})).status,200);
  assert.equal((await send('rep_enrollment_submit',5,homeExpert,fields)).status,200);
  const approve={id:crypto.randomUUID(),confirmed:true,mode:'rep_enrollment_approve',agentId:legacy,revision:6};
@@ -117,8 +120,20 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  }
  assert.equal((await application('rep_enrollment_save',1,peerExpert,{name:'Cannot edit another draft'})).status,403);
  assert.equal((await application('rep_enrollment_save',1,homeExpert,{name:'Partial outlet',contact:'Contact'})).status,200);
+ sql.exec('SAVEPOINT legacy_check');
+ sql.prepare("UPDATE flow_entities SET data=json_remove(data,'$.nationalId') WHERE id=?").run(legacy);
+ const loginOnly=await post(sales,'/api/sales',{...createApplication,id:crypto.randomUUID(),mode:'check_buyer_identity',nationalId:legacyNational},homeExpert);
+ assert.ok(loginOnly.data.conflict.includes('Completed Agency'));
+ sql.exec('ROLLBACK TO legacy_check; RELEASE legacy_check');
+ const duplicateInput={...createApplication,id:crypto.randomUUID(),nationalId:'۳۴۵۶۷۸۹۰۱۲'};
+ const checkId=await post(sales,'/api/sales',{...duplicateInput,mode:'check_buyer_identity'},homeExpert);
+ assert.equal(checkId.status,200);assert.ok(checkId.data.conflict.includes(newBody.name));
+ assert.equal((await post(sales,'/api/sales',{...duplicateInput,mode:'check_buyer_identity'},reader)).status,403);
+ assert.equal((await post(sales,'/api/sales',duplicateInput,homeExpert)).status,409);
+ assert.equal(sql.prepare('SELECT id FROM flow_entities WHERE id=?').get(duplicateInput.id),undefined);
  const newFields={...fields,nationalId:'0018834567',mobile:'09121110047',name:'Complete outlet',province:'تهران',city:'تهران'};
  assert.equal((await application('rep_enrollment_submit',2,homeExpert,newFields)).status,200);
+ assert.equal((await post(sales,'/api/sales',{...createApplication,...newFields,id:crypto.randomUUID()},homeExpert)).status,409);
  assert.ok(sql.prepare("SELECT 1 FROM duty_runs WHERE json_extract(data,'$.sourceId')=? AND state='open'").get('sales-view:profiles:'+applicationId));
  const previewManager=load('lib/profile-review.ts').profileSession(admin,'sales-manager',[]);
  const {profileWork}=load('lib/profile-work.ts');
@@ -174,8 +189,9 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const enroll=(mode,revision,actor,more={})=>post(sales,'/api/sales',{id:crypto.randomUUID(),confirmed:true,agentId:agency,mode,revision,...more},actor);
  const replacementFields={...fields,nationalId:replacementNational,name:'Same agency'};
  const oldView=await enrollmentView(homeExpert);assert.ok(oldView.previousAccount&&oldView.canSubmit);assert.equal(oldView.fields.mobile,'');
- assert.equal((await enroll('rep_enrollment_submit',1,homeExpert,{...replacementFields,nationalId:newBody.nationalId})).status,200);
- assert.equal((await enroll('rep_enrollment_approve',2,manager)).status,409);
+ assert.equal((await enroll('rep_enrollment_submit',1,homeExpert,{...replacementFields,nationalId:newBody.nationalId})).status,409);
+ assert.equal((await enroll('rep_enrollment_submit',1,homeExpert,replacementFields)).status,200);
+ assert.equal((await enroll('rep_enrollment_approve',1,manager)).status,409);
  cookie=oldCookie;assert.equal((await auth.localSession()).userId,'local:'+oldId);
  assert.equal((await enroll('rep_enrollment_return',2,manager,{notes:'Correct ID'})).status,200);
  assert.equal((await enroll('rep_enrollment_submit',3,homeExpert,replacementFields)).status,200);assert.ok((await enrollmentView(manager)).canReview);
@@ -204,7 +220,11 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal(directRow().kind,'branch');
  assert.equal((await mutate('rep_enrollment_submit',2,homeExpert,{name:'Customer',contact:'Buyer',kind:'end_customer'})).status,200);
  assert.equal(directRow().kind,'branch');
- assert.equal((await mutate('rep_enrollment_approve',3,manager)).status,200);
+ assert.equal((await mutate('rep_enrollment_submit',3,homeExpert,{name:'Edited Customer',contact:'Buyer',kind:'end_customer'})).status,200);
+ assert.equal((await mutate('rep_enrollment_approve',3,manager)).status,409);
+ assert.equal(directRow().kind,'branch');
+ assert.equal((await mutate('rep_enrollment_approve',4,manager)).status,200);
+ assert.equal(directRow().name,'Edited Customer');
  assert.equal(directRow().kind,'end_customer');
  assert.equal(directRow().profileEnrollment.accountId,accountId);
  const intakeId=crypto.randomUUID(),intake={...direct,id:intakeId,kind:'reseller',mobile:'09121110049',nationalId:'0018834569',deferAssignment:true};
@@ -250,7 +270,11 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.ok(!JSON.stringify(await desk(peerExpert)).includes(decision.creditNote));
  assert.ok(!sql.prepare("SELECT data FROM flow_entities WHERE id=?").get('sales-review:'+decision.id).data.includes(decision.creditNote));
  const waiting=await desk(homeExpert),summary=waiting.registrationDirectory.find(a=>a.id===intakeId);
- assert.equal(summary.assigned,false);assert.equal(summary.mobile,undefined);assert.ok(!waiting.agents.some(a=>a.id===intakeId));
+ assert.equal(summary,undefined);
+ const autoAssigned=waiting.agents.find(a=>a.id===intakeId);
+ assert.equal(autoAssigned?.data.ownerId,'home-expert');
+ assert.equal(autoAssigned?.canOperate,true);
+ assert.ok(!(await desk(peerExpert)).agents.some(a=>a.id===intakeId));
  const net=load('app/api/sales/network/route.ts');
  const allocation=await post(net,'/api/sales/network',{id:crypto.randomUUID(),mode:'assign',agentId:intakeId,revision:2,confirmed:true,ownerId:'home-expert'},manager);
  assert.equal(allocation.status,200,JSON.stringify(allocation.data));assert.ok((await desk(homeExpert)).agents.some(a=>a.id===intakeId&&a.canOperate));
@@ -281,6 +305,8 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal(activeEnrollment.canEditDetails,true);
  assert.equal((await previewAction(intakeId,'rep_enrollment_save',activeEnrollment.revision,preview,{...activeEnrollment.fields,address:'Updated business address'})).status,200);
  assert.equal((await (await previewEnrollment(preview,intakeId)).json()).fields.address,'Updated business address');
+ const updated=await (await previewEnrollment(preview,intakeId)).json();
+ assert.ok(updated.changes.some(c=>c.label==='نشانی'&&c.after==='Updated business address'));
  assert.equal((await previewAction(reviewAppId,'rep_enrollment_save',1,preview,previewFields)).status,200);
  const previewSaved=JSON.parse(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(reviewAppId).data);
  assert.equal(previewSaved.history.at(-1).actor,admin.userId);
@@ -297,6 +323,7 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const waitingExpert=await (await previewEnrollment(homeExpert,reviewAppId)).json();
  assert.equal(waitingExpert.state,'pending');
  assert.equal(waitingExpert.canSubmit,false);
+ assert.equal(waitingExpert.canResubmit,true);
  assert.equal((await previewAction(reviewAppId,'rep_enrollment_save',4,peerExpert,previewFields)).status,403);
  assert.equal((await previewAction(reviewAppId,'rep_enrollment_approve',4,preview)).status,403);
  assert.equal((await previewAction(reviewAppId,'rep_enrollment_return',4,manager,{notes:'Complete the contact information'})).status,200);
@@ -308,7 +335,7 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal(previewOwn.registeredBy,admin.userId);
  assert.equal(previewOwn.ownerId,'');
  assert.equal((await (await previewEnrollment(preview,previewOwnId)).json()).canSubmit,true);
- console.log('PASS buyer intake: another home-sales expert opens, completes and submits unassigned drafts; pending edits and ordinary-user access are blocked, active assignments and audit are preserved.');
+ console.log('PASS buyer intake: another home-sales expert opens, completes and submits unassigned drafts; pending draft saves and ordinary-user access are blocked, active assignments and audit are preserved.');
  console.log('PASS admin in home-sales role: employee drafts and assigned buyers, draft audit and correction routing, scoped preview and manager approval separation.');
  const serviceDesk=load('app/api/after-sales/agencies/route.ts');
  async function approvePair(salesFirst,partyType,partyNumber,nationalId,secondResponsible=nationalId){
@@ -398,7 +425,7 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  console.log('PASS: one signed-in external account opens both scoped workspaces; accounting can read its separate and consolidated balances.');
  console.log('PASS separate role balances, confirmed-party consolidated net, allocated and pending payments, unrelated entity exclusion, single-role legacy and finance-only access.');
  console.log('PASS both approval orders for individuals and companies, concurrent approvals, distinct contacts, unrelated organization denial and original passwords retained.');
- console.log('PASS registration before assignment, directory-only visibility and later manager assignment.');
+ console.log('PASS approval defaults to the registering expert, scoped visibility and manager assignment.');
  console.log('PASS: direct buyer submission, validated type, approved type change and stable login.');
  console.log('PASS atomic replacement of existing sales login, username reuse, separate approval, rollback, account disablement, session revocation and first login.');
  console.log('PASS automatic representative accounts: sales/services, own-only scope, national ID/mobile normalization, duplicates/rollback, permission denial, idempotent retry, forced first password change, own username/password update via HTTP/MCP, wrong-password/CSRF account checks, session/token revocation and secret-free credential audit.');

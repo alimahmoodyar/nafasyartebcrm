@@ -63,12 +63,16 @@ export async function GET(request:Request){try{
  const role=c.list.find(w=>w.id===wid);if(!role)fail();
  const crew=c.members.filter(roleEligible);
  const grants=c.u.isAdmin?c.grants.filter(g=>g.data.warehouseId===wid).map(g=>({...g.data,revision:g.revision})):[];
+ const w=c.ws.find(w=>w.id===wid)!;
+ const team={...summary,grants,keepers:w.inventoryMembers.map((m:any)=>m.name),staff:c.u.isAdmin?crew.map(({id,name})=>({id,name})):[]};
+ if(new URL(request.url).searchParams.get('view')==='assign'){
+  if(!c.u.isAdmin)fail();
+  return json({...team,work:[],items:[]});
+ }
  const work=(await c.db.prepare("SELECT * FROM flow_entities WHERE type='warehouse_helper_job' AND json_extract(data,'$.warehouseId')=? ORDER BY updated DESC").bind(wid).all()).results.map(decode)
  .filter(j=>role.keeper||j.data.by===c.u.userId||role.acting&&j.data.state==='pending')
  .map(({id,revision,data:d})=>({id,revision,...d,own:d.by===c.u.userId,canReview:d.state==='pending'&&(role.keeper||role.acting)&&d.by!==c.u.userId&&d.memberId!==c.me?.id}));
- const w=c.ws.find(w=>w.id===wid)!;
- return json({...summary,grants,work,opening:await helperOpening(c.db,w),locations:w.data.locations||[],keepers:w.inventoryMembers.map((m:any)=>m.name),
- staff:c.u.isAdmin?crew.map(({id,name})=>({id,name})):[],destinations:c.ws.filter(w=>w.id!==wid).map(w=>({id:w.id,name:w.data.name})),
+ return json({...team,work,opening:await helperOpening(c.db,w),locations:w.data.locations||[],destinations:c.ws.filter(w=>w.id!==wid).map(w=>({id:w.id,name:w.data.name})),
  ...await stock(c,wid,request)});
  }catch(e){return accessResponse(e)||jsonError()}}
 const jsonError=()=>Response.json({error:'عملیات انجام نشد. فهرست را تازه کنید.'},{status:409});

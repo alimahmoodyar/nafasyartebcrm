@@ -51,11 +51,17 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const grant=(memberId,revision,extra={})=>({mode:'assign',memberId,revision,enabled:true,...extra});
  const time=min=>new Date(Date.now()+min*60000).toISOString();
  const temp={actingStart:time(-1),actingEnd:time(10),reason:'absence'};
+ const team=await get(admin,'a&view=assign');
+ assert.equal(team.items.length,0);assert.ok(team.staff.some(m=>m.id==='b'));
+ const adminView=await get(admin);
+ assert.equal(adminView.items.length,1);
+ assert.ok(adminView.staff.some(m=>m.id==='b'));
  await get(b,'a',403);
  await post(b,grant('b',0),403);
  await post(admin,grant('b',0,{actingStart:time(-1)}),400);
  await post(admin,grant('b',0));await post(admin,grant('c',0));
  await post(admin,grant('b',0),409);
+ await get(b,'a&view=assign',403);
  const home=await get(b);assert.equal(home.items.length,1);assert.equal(home.staff.length,0);
  assert.equal((await read(b)).stock.length,0);
  const key=home.items[0].key;

@@ -27,7 +27,7 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
 const network=load('app/api/sales/network/route.ts'),contract=load('lib/sales-network-contract.ts');
 const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network',{id:crypto.randomUUID(),mode,...(mode==='template'?{effectiveFrom:today,productPrices:[{productId:'product',unitPrice:'1000'}]}:{}),...(mode==='agent'&&!extra.agentId?{nationalId:String(++representativeSequence),mobile:'09123456789'}:{}),confirmed:true,agentId:a,notes:'Actual recorded decision',...extra},u,status);
 (async()=>{
- for(const u of [manager,staff,finance,viewer])member(u);
+ for(const u of [manager,staff,finance,viewer,driver,warehouse])member(u);
  const second=actor('second',['staff']);member(second);
  const create={name:'Buyer',phone:'02112345678',contact:'Buyer',province:'تهران',city:'تهران',address:'Address',active:true,ownerId:'staff',financeId:'finance',managerId:'manager'};
  a=(await op('agent',{...create,agentId:''},manager)).id;b=(await op('agent',{...create,agentId:'',name:'PRIVATE OTHER',ownerId:'second'},manager)).id;
@@ -169,19 +169,35 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  const collateralFile=await upload(rep);
  const collateral=await op('payment',{method:'check',checkPurpose:'collateral',day:today,checkDue:future,amount:q.amount,bank:'Test bank',reference:'NETWORK-COLLATERAL',fileId:collateralFile.id},rep);
  await op('payment_review',{paymentId:collateral.id,revision:1,approved:true,checkEvidence:'physical'},finance);
- await op('payment_review',{paymentId:collateral.id,revision:2,approved:true,checkEvidence:'registry'},finance);
+ await op('payment_review',{paymentId:collateral.id,revision:2,approved:true,checkEvidence:'registry'},finance,400);
+ await op('payment_review',{paymentId:collateral.id,revision:2,approved:true,checkEvidence:'registry',registryNotGuarantee:true},finance);
  const accepted=await op('partner_decide',{...decision,quoteHash:(await op('partner_decide',{...decision,decision:'preview'},rep)).quoteHash},rep);
  const o={id:entity(accepted.id).data.parts[0]};assert.equal(entity(o.id).data.state,'sales_approved');
- await op('invoice',{orderId:o.id,revision:version(o.id),reference:'I1',installments:[{due:today,amount:'1000'}]},finance,400);
- await op('invoice',{orderId:o.id,revision:version(o.id),reference:'I1'},finance);const inv=entity(o.id).data.invoiceId;
+ // Partner finance approval releases the reservation. Shipment fixes the invoice and its terms.
+ const approval={orderId:o.id,revision:version(o.id),reference:'I1',installments:[{due:today,amount:'1000'}]};
+ await op('invoice',approval,staff,403);
+ await op('invoice',approval,finance);
+ assert.equal(entity(o.id).data.invoiceOnDispatch,true);
+ const invoices=()=>all('sales_invoice').filter(x=>x.data.orderId===o.id);
+ assert.equal(invoices().length,0);
+ const saleId=all('sale').find(s=>s.data.salesOrderId===o.id&&s.data.state==='reserved').id;
+ const move=(mode,args)=>post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode,saleId,deviceIds:['device1'],...args},warehouse);
+ await move('pack',{confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'});
+ assert.equal(invoices().length,0);
+ const sent=await move('dispatch',{carrierId:'driver',handedOver:true});
+ await move('dispatch',sent.body);
+ const inv=entity(saleId).data.invoiceId;
+ assert.deepEqual(invoices().map(x=>x.id),[inv]);
+ assert.equal(entity(inv).data.amount,q.amount);
+ assert.equal(entity(inv).data.dispatchBatchId,sent.body.id);
  assert.equal(entity(inv).data.installments[0].amount,'400');assert.equal(entity(inv).data.referral.bps,1000);
  const pay=await op('payment',{method:'cash',day:today,amount:'500',reference:'P1',cashOrderId:o.id},rep);
- const review={paymentId:pay.id,revision:version(pay.id),approved:true};const races=await Promise.all([1,2].map(()=>context.run(finance,()=>sales.POST(request('/api/sales',{id:crypto.randomUUID(),mode:'payment_review',agentId:a,confirmed:true,notes:'Confirmed',...review})))));assert.equal(races.filter(r=>r.status===200).length,1);assert.equal((await balance()).debt,'600');assert.equal((await balance()).balance,'500');
- let rows=await load('lib/sales.ts').salesRows();assert.equal(contract.commissionAccount(rows,ref).earned,'40');
+ const review={paymentId:pay.id,revision:version(pay.id),approved:true};const races=await Promise.all([1,2].map(()=>context.run(finance,()=>sales.POST(request('/api/sales',{id:crypto.randomUUID(),mode:'payment_review',agentId:a,confirmed:true,notes:'Confirmed',...review})))));assert.equal(races.filter(r=>r.status===200).length,1);assert.equal((await balance()).debt,'500');assert.equal((await balance()).balance,'500');
+ let rows=await load('lib/sales.ts').salesRows();assert.equal(contract.commissionAccount(rows,ref).earned,'50');
  const cancelled=await nw('commission_settlement',{agentId:ref,amount:'10'},referralUser);await nw('commission_review',{agentId:ref,recordId:cancelled.body.id,revision:1,approved:true},finance);await nw('commission_cancel',{agentId:ref,recordId:cancelled.body.id,revision:2},staff,403);await nw('commission_cancel',{agentId:ref,recordId:cancelled.body.id,revision:2},finance);assert.equal(entity(cancelled.body.id).data.state,'cancelled');
- const settlement=await nw('commission_settlement',{agentId:ref,amount:'40'},referralUser);await nw('commission_review',{agentId:ref,recordId:settlement.body.id,revision:1,approved:true},finance);await nw('commission_pay',{agentId:ref,recordId:settlement.body.id,revision:2,reference:'CP1',day:today},finance);
- await op('payment_reverse',{paymentId:pay.id,revision:version(pay.id)},finance);rows=await load('lib/sales.ts').salesRows();assert.equal(contract.commissionAccount(rows,ref).available,'-40');await nw('commission_settlement',{agentId:ref,amount:'1'},referralUser,400);
- const view=await context.run(referralUser,()=>network.GET());const detail=await view.json();assert.equal(detail.agents.length,1);assert.ok(!JSON.stringify(detail).includes('PRIVATE OTHER'));assert.equal(detail.portfolio[0].commission.available,'-40');
+ const settlement=await nw('commission_settlement',{agentId:ref,amount:'50'},referralUser);await nw('commission_review',{agentId:ref,recordId:settlement.body.id,revision:1,approved:true},finance);await nw('commission_pay',{agentId:ref,recordId:settlement.body.id,revision:2,reference:'CP1',day:today},finance);
+ await op('payment_reverse',{paymentId:pay.id,revision:version(pay.id)},finance);rows=await load('lib/sales.ts').salesRows();assert.equal(contract.commissionAccount(rows,ref).available,'-50');await nw('commission_settlement',{agentId:ref,amount:'1'},referralUser,400);
+ const view=await context.run(referralUser,()=>network.GET());const detail=await view.json();assert.equal(detail.agents.length,1);assert.ok(!JSON.stringify(detail).includes('PRIVATE OTHER'));assert.equal(detail.portfolio[0].commission.available,'-50');
  // Quoted snapshots cannot survive a change to the currently active template.
  const stale=await post(quoteApi,'/api/sales/quote',{agentId:a,items},staff);await nw('template',{kind:'representative',title:'Updated',cashBps:6000,months:1,previousId:t.body.id});await op('order',{items,quoteHash:stale.quoteHash,requestSource:source},staff,409);assert.equal(entity(inv).data.salesTerms.cashBps,4000);
  // Pure monetary invariants: oldest-first, protected new cash, matured and bounced priority without extra debt.
@@ -203,7 +219,7 @@ const nw=(mode,extra={},u=manager,status=200)=>post(network,'/api/sales/network'
  sql.prepare("UPDATE app_members SET status='inactive' WHERE id='staff'").run();const denied=await context.run(staff,()=>network.GET());assert.equal(denied.status,403);
  // Generic reset predicates include every new record, preserve identity, and rollback FK-safe deletes.
  const reset=load('lib/reset-contract.ts');for(const scope of ['operations','full']){const predicate=reset.resetWhere('flow_entities',scope);for(const type of ['sales_template','sales_contact','sales_case','sales_contract','sales_commission_settlement'])assert.ok(sql.prepare('SELECT count(*) n FROM flow_entities WHERE '+predicate+' AND type=?').get(type).n>0);assert.equal(sql.prepare('SELECT count(*) n FROM flow_entities WHERE '+predicate+" AND type='sales_agent'").get().n,0);}
- const before=sql.prepare('SELECT count(*) n FROM flow_entities').get().n;sql.exec('BEGIN');for(const table of Object.keys(reset.resetTables))sql.exec('DELETE FROM '+table+' WHERE '+reset.resetWhere(table,'operations'));assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);sql.exec('ROLLBACK');assert.equal(sql.prepare('SELECT count(*) n FROM flow_entities').get().n,before);
+ const before=sql.prepare('SELECT count(*) n FROM flow_entities').get().n;sql.exec('BEGIN; UPDATE reset_control SET internal=1 WHERE id=1');for(const table of Object.keys(reset.resetTables))sql.exec('DELETE FROM '+table+' WHERE '+reset.resetWhere(table,'operations'));assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);sql.exec('ROLLBACK');assert.equal(sql.prepare('SELECT count(*) n FROM flow_entities').get().n,before);
  sql.prepare("UPDATE reset_control SET phase='maintenance',internal=0 WHERE id=1").run();const frozen=await nw('template',{kind:'representative',previousId:all('sales_template').filter(r=>r.data.kind==='representative').sort((a,b)=>b.data.version-a.data.version)[0].id,title:'Frozen',cashBps:5000,months:1},manager,423);assert.equal(all('sales_template').length,3);
  console.log('PASS sales network: templates, negotiated approval, immutable invoice, automatic allocation, commissions/reversals, ownership, MCP, concurrency and reset rollback');
  // Compact assistant orders derive every monetary field from actual scoped configuration.

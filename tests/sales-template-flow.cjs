@@ -210,7 +210,9 @@ async function fundWithCollateral(quoted) {
   await post(sales, '/api/sales', approveCheque('physical'), finance);
   assert.equal(entity(cheque.id).data.state, 'pending');
   assert.equal((await available()).ceiling, '0');
-  await post(sales, '/api/sales', approveCheque('registry', 2), finance);
+  await post(sales, '/api/sales', approveCheque('registry', 2), finance, 400);
+  assert.equal(entity(cheque.id).data.state, 'pending');
+  await post(sales, '/api/sales', {...approveCheque('registry', 2), registryNotGuarantee:true}, finance);
   assert.equal(entity(cheque.id).data.state, 'check_collateral');
   assert.equal((await available()).available, quoted.amount);
 
@@ -505,10 +507,22 @@ async function fundWithCollateral(quoted) {
     agentId: 'buyer-snapshot', orderId: historicalOrder.body.id, revision: entity(historicalOrder.body.id).revision, reference: 'PROMO-HISTORICAL',
   });
   await post(sales, '/api/sales', invoiceBody, finance);
-  const invoice = entity(invoiceBody.id);
+  assert.equal(entity(historicalOrder.body.id).data.invoiceOnDispatch, true);
+  const warehouse=actor('warehouse',[],{flowRoles:['inventory'],warehouses:['finished']});
+  member(warehouse);member(actor('driver',[],{transportRoles:['driver']}));
+  async function shipOrder(orderId){
+    const shipment=rows('sale').find(s=>s.data.salesOrderId===orderId);
+    const move=(mode,extra)=>post(load('app/api/fulfillment/route.ts'),'/api/fulfillment',{
+      id:crypto.randomUUID(),mode,saleId:shipment.id,deviceIds:shipment.data.deviceIds,...extra
+    },warehouse);
+    await move('pack',{confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'});
+    await move('dispatch',{carrierId:'driver',handedOver:true});
+    return entity(entity(shipment.id).data.invoiceId);
+  }
+  const invoice=await shipOrder(historicalOrder.body.id);
   assert.equal(invoice.data.amount, historicalQuote.amount);
   assert.equal(invoice.data.discount, historicalQuote.discount);
-  assert.deepEqual(invoice.data.lines, JSON.parse(JSON.stringify(historicalQuote.lines)));
+  assert.deepEqual(invoice.data.lines, JSON.parse(JSON.stringify(historicalQuote.lines.map(line=>({...line,gross:String(BigInt(line.unitPrice)*BigInt(line.quantity))})))));
   assert.deepEqual(invoice.data.salesTerms, JSON.parse(JSON.stringify(historicalQuote.salesTerms)));
   assert.equal(invoice.data.installments[0].amount, String(BigInt(historicalQuote.amount) * 7000n / 10000n));
   const invoiceBefore = sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(invoice.id).data;
@@ -587,9 +601,13 @@ async function fundWithCollateral(quoted) {
 
   at('2026-10-27T08:00:00Z');
   const dailyInvoiceBody=salesBody('invoice',{orderId:dailyOrder.body.id,revision:entity(dailyOrder.body.id).revision,reference:'DAY-BASED-INVOICE'});
-  await post(sales,'/api/sales',dailyInvoiceBody,finance);assert.equal(entity(dailyInvoiceBody.id).data.installments.find(p=>p.kind==='balance').due,'');assert.equal(entity(dailyInvoiceBody.id).data.salesTerms.days,47);
-  const beforeNewVersion=sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(dailyInvoiceBody.id).data;
-  await saveTemplate('representative',{effectiveFrom:'2026-10-27',days:15,maxDays:60});assert.equal((await quote()).salesTerms.days,15);assert.equal(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(dailyInvoiceBody.id).data,beforeNewVersion);
+  await post(sales,'/api/sales',dailyInvoiceBody,finance);
+  assert.equal(entity(dailyOrder.body.id).data.invoiceOnDispatch,true);
+  const dailyInvoice=await shipOrder(dailyOrder.body.id);
+  assert.equal(dailyInvoice.data.installments.find(p=>p.kind==='balance').due,'2026-12-13');
+  assert.equal(dailyInvoice.data.salesTerms.days,47);
+  const beforeNewVersion=sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(dailyInvoice.id).data;
+  await saveTemplate('representative',{effectiveFrom:'2026-10-27',days:15,maxDays:60});assert.equal((await quote()).salesTerms.days,15);assert.equal(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(dailyInvoice.id).data,beforeNewVersion);
   for(const previous of oldSnapshots)assert.equal(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(previous.id).data,previous.data,'Legacy order/invoice snapshot '+previous.id);
   const payment=load('lib/sales-payment-terms.ts'),paymentContract=load('lib/sales-network-contract.ts'),selector=load('lib/sales-template.ts');
   const policyRows=[

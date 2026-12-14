@@ -55,8 +55,8 @@ for(const kind of ['representative','reseller']){
  click('سوابق سفارش‌ها');assert.ok(!text(tree()).includes('SO-1'));
  click('ثبت درخواست خرید');await render();
  const submit=()=>formTree().find(n=>n.type==='button'&&n.props.type==='submit');
- const select=formTree().find(n=>n.type==='select'&&nodes(n).some(x=>x.props.value==='p'));
- select.props.onChange({target:{value:'p'}});await render();assert.ok(submit().props.disabled);
+ const select=formTree().find(n=>n.type===leaves.ProductSelect&&n.props.products.some(x=>x.id==='p'));
+ select.props.onChange('p');await render();assert.ok(submit().props.disabled);
  await sleep(340);assert.equal(pending.length,1);assert.equal(pending[0].body.agentId,'owned');
  click('+');await render();await sleep(340);assert.equal(pending[1].body.items[0].quantity,2);
  pending[1].resolve(quote(2,'new'));await render();pending[0].resolve(quote(1,'old'));await render();

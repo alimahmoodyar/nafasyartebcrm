@@ -5,7 +5,7 @@ type Execution={actor:Session;warehouseId:string;commit:D1PreparedStatement[]};
 const execution=new WeakMap<Request,Execution>();
 const scope=new WeakMap<Session,string>();
 export function assistantRequest(request:Request,user:Session,warehouseId:string,commit:D1PreparedStatement[]=[]){
- const actor:Session={...user,isAdmin:false,permissions:{...user.permissions,read:[],write:[],eventStages:[],flowRoles:[],warehouseResponsibilities:[{warehouseId,role:'inventory'}],warehouses:['raw','finished','quarantine']}};
+ const actor:Session={...user,isAdmin:false,permissions:{read:[],write:[],eventStages:[],flowRoles:[],warehouseResponsibilities:[{warehouseId,role:'inventory'}],warehouses:['raw','finished','quarantine']}};
  scope.set(actor,warehouseId);
  execution.set(request,{actor,warehouseId,commit});
  return request;

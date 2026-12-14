@@ -14,6 +14,9 @@ const render=()=>{
  const inner=nodes(wrapper).find(n=>n.type.name==='Entry');
  return nodes(inner.type(inner.props));
 };
+data.agents[0].data.kind='branch';
+assert.ok(text(render()).includes('تضامین نزد شرکت'));
+data.agents[0].data.kind='representative';slots=[];
 const click=label=>render().find(n=>n.type==='button'&&text(n)===label).props.onClick();
 const change=(key,value)=>{if(key==='محصول و مدل'){const select=render().find(n=>n.props.title===key&&n.props.products?.some(p=>p.id===value));assert.ok(select,key);return select.props.onChange(value)}const label=render().find(n=>n.type==='label'&&text(n).startsWith(key));assert.ok(label,key);nodes(label).find(n=>['input','select','textarea'].includes(n.type)).props.onChange({target:{value}})};
 const fields=render().filter(n=>n.type==='label').map(text).join(' ');
