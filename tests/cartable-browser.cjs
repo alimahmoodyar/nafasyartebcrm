@@ -514,9 +514,9 @@ sessionStorage.setItem('hamnafas-sales-manager-search:'+managerIdentity.userId+'
 app.render(<SalesManagerFixture/>);
 const salesToolSearch=()=>document.querySelector<HTMLInputElement>('.sales-manager-search input')!;
 const salesTiles=()=>Array.from(document.querySelectorAll<HTMLButtonElement>('.sales-manager-tile'));
-await wait(()=>salesTiles().length===29);
+await wait(()=>salesTiles().length===28);
 check(document.querySelector('.sales-manager-tools')?.nextElementSibling?.textContent?.includes('کارتابل مدیر فروش'),'Cartable is below the direct tool grid');
-check(salesTiles().every(tile=>!!tile.querySelector('svg')),'All 29 tools have their own icon');
+check(salesTiles().every(tile=>!!tile.querySelector('svg')),'All 28 tools have their own icon');
 const titles=salesTiles().map(tile=>tile.querySelector('strong')!.textContent);
 for(const title of titles){
  salesTiles().find(tile=>tile.querySelector('strong')?.textContent===title)!.click();
@@ -526,13 +526,13 @@ for(const title of titles){
  }
  await wait(()=>button('بازگشت'));
  button('بازگشت').click();
- await wait(()=>salesTiles().length===29);
+ await wait(()=>salesTiles().length===28);
 }
-check(new Set(managerRoutes.map(route=>route.join('|'))).size===29,'All 29 tools have distinct destinations');
+check(new Set(managerRoutes.map(route=>route.join('|'))).size===28,'All 28 tools have distinct destinations');
 setEventInput(salesToolSearch(),'قيمت فروش');
-await wait(()=>salesTiles().length===1&&salesTiles()[0].textContent?.includes('قیمت فروش'));
+await wait(()=>salesTiles().length===1&&salesTiles()[0].textContent?.includes('قیمت‌گذاری و شرایط فروش'));
 salesTiles()[0].click();
-await wait(()=>document.querySelector('[data-sales-target="sales-view:prices"]'));
+await wait(()=>document.querySelector('[data-sales-target="sales-view:terms"]'));
 button('بازگشت').click();
 await wait(()=>salesToolSearch()?.value==='قيمت فروش'&&salesTiles().length===1);
 setEventInput(salesToolSearch(),'کاتالوگ');
@@ -549,7 +549,7 @@ await wait(()=>salesToolSearch()?.value==='کاتالوگ');
 setEventInput(salesToolSearch(),'ابزار ناموجود');
 await wait(()=>salesTiles().length===0&&document.querySelector('.sales-manager-search [role=status]')?.textContent==='ابزاری پیدا نشد.');
 button('پاک‌کردن جست‌وجو').click();
-await wait(()=>salesTiles().length===29);
+await wait(()=>salesTiles().length===28);
 check(document.documentElement.scrollWidth<=innerWidth+1,'The searchable manager home fits on mobile');
 
 const previewManager={...managerIdentity,userId:'local:admin',permissions:{...managerIdentity.permissions,supplyRoles:['sales'],manualPrograms:[...new Set(salesManagerProfile.links.map(link=>link.section))]},profileReview:{id:'sales-manager',title:'مدیر فروش'}};
@@ -560,7 +560,7 @@ window.fetch=async(input,options={})=>{
  return priorFetch(input,options);
 };
 app.render(<RoleTestingPanel user={previewManager} targetId="sales-manager" onNavigate={()=>{}} onProfile={()=>{}}/>);
-await wait(()=>salesTiles().length===29);
+await wait(()=>salesTiles().length===28);
 window.fetch=priorFetch;
 const cleanupRows=['one','two','untouched'].map(id=>({id,code:'SO-'+id,created:'2026-11-30T10:00:00Z',state:'submitted',amount:'1000',reference:'',lines:[],invoiced:false,channel:'portal'}));
 const cleanupAgent={id:'baran-fixture',name:'باران سلامت',city:'تهران'};

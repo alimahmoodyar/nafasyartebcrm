@@ -1,7 +1,7 @@
 'use client';
 
 import {useId,useState} from 'react';
-import {Activity,Bell,CalendarDays,CalendarPlus,CalendarRange,ChartColumn,ChartNoAxesCombined,ChevronLeft,ClipboardCheck,ContactRound,CreditCard,FilePlus,Files,Flag,FolderOpen,Funnel,History,Inbox,ListChecks,MapPin,Package,Phone,QrCode,Receipt,RotateCcw,Settings,Tag,Target,UserCheck,Users,Wallet,type LucideIcon} from 'lucide-react';
+import {Activity,Bell,CalendarDays,CalendarPlus,CalendarRange,ChartColumn,ChartNoAxesCombined,ChevronLeft,ClipboardCheck,ContactRound,CreditCard,FilePlus,Flag,FolderOpen,Funnel,History,Inbox,ListChecks,MapPin,Package,Phone,QrCode,Receipt,RotateCcw,Settings,Tag,Target,UserCheck,Users,Wallet,type LucideIcon} from 'lucide-react';
 import {searchBuyers} from '@/lib/buyer-search';
 import {canAccessSection} from '@/lib/navigation-access';
 import type {Session} from '@/lib/permissions';
@@ -27,8 +27,7 @@ const tools:readonly Tool[]=[
  {section:'sales',target:salesEventTargets.directory,title:'فهرست و ایجاد رویداد',icon:CalendarPlus,description:'مشخصات نمایشگاه و مدیریت تیم'},
  {section:'sales',target:salesEventTargets.visits,title:'غرفه‌داران و بازدیدها',icon:ContactRound,description:'بازدیدکنندگان، گزارش روزانه و پیگیری سرنخ‌ها'},
  {section:'sales',target:salesEventTargets.materials,title:'کاتالوگ، کارت تماس و چاپ QR',icon:QrCode,description:'پیش‌نمایش ورق‌زدنی و برچسب چاپ'},
- sales('prices','قیمت فروش',Tag,'قیمت محصول و سطح خریدار'),
- sales('terms','الگوهای فروش و تخفیف پایه',Files,'الگوی پیش‌فاکتور، تخفیف و شرایط پرداخت'),
+ sales('terms','قیمت‌گذاری و شرایط فروش',Tag,'قیمت فروش، الگوهای فروش، تخفیف پایه، شرایط پرداخت و سوابق قیمت‌ها'),
  sales('targets','تارگت و تخفیف',Target,'پله‌های تخفیف و تارگت نمایندگان'),
  sales('reward-quarter','هدف و پاداش فصلی',Flag,'اهداف فصل و میزان تحقق'),
  sales('reward-year','هدف و پاداش سالانه',ChartNoAxesCombined,'هدف سالانه و سابقهٔ دوره‌ها'),
@@ -72,7 +71,7 @@ export function SalesManagerHome({user,profile,work,count,loading,error,limited,
   lastSearch=value?{scope,value}:undefined;
   setFilter(lastSearch);
  }
- const existing=profile.links.filter(link=>!link.taskOnly&&!listedRoutes.has(routeKey(link.section,link.target)))
+ const existing=profile.links.filter(link=>!link.taskOnly&&link.target!=='sales-view:prices'&&!listedRoutes.has(routeKey(link.section,link.target)))
   .map(link=>({...link,target:link.target||'',icon:CalendarDays}));
  const available=[...tools,...existing].filter(tool=>canAccessSection(user,tool.section));
  const matches=new Set(searchBuyers(available.map(tool=>({id:routeKey(tool.section,tool.target),name:tool.title,detail:'description' in tool?tool.description:undefined})),search).map(result=>result.id));

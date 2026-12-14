@@ -12,6 +12,7 @@ export function directSalesView(target:string,context:SalesNavigationContext){
  if(!target.startsWith('sales-view:'))return '';
  const view=target.slice('sales-view:'.length).split(':')[0];
  const navigation=salesNavigation(context);
+ if(view==='prices'&&navigation.settings.some(([key])=>key==='terms'))return 'terms';
  return [...navigation.main,...navigation.finance,...navigation.settings,...navigation.reports].some(([key])=>key===view)?view:'';
 }
 
@@ -29,11 +30,11 @@ export function salesNavigation({warehouseOnly,roles}:SalesNavigationContext):{m
  const settings:SalesMenuItem[]=[
   ...(!rep&&(manager||finance)?[['reward-quarter','هدف و پاداش فصلی'],['reward-year','هدف و پاداش سالانه']] as SalesMenuItem[]:[]),
   ...(staff||manager?[['resources','فایل‌های فروش و آموزش'] as SalesMenuItem]:[]),
-  ...(manager?[['terms','الگوهای فروش'] as SalesMenuItem]:[]),
+  ...(manager?[['terms','قیمت‌گذاری و شرایط فروش'] as SalesMenuItem]:[]),
   ['targets','تارگت و تخفیف'],
   ...(manager?[['monitor_goals','اهداف مصوب فروش'],['monitor_settings','قواعد گزارش و هشدارها']] as SalesMenuItem[]:[]),
   ...(manager?[['assignments','تخصیص خریدار به کارشناس'] as SalesMenuItem]:[]),
-  ...(!rep&&(manager||finance)?[['prices','قیمت فروش'] as SalesMenuItem]:[]),
+  ...(!rep&&!manager&&finance?[['prices','سوابق قیمت‌ها'] as SalesMenuItem]:[]),
  ];
  return {main:[
   ...(rep||staff||finance?[['cutover',rep?'تطبیق سوابق من':'انتقال سوابق خریداران'] as SalesMenuItem]:[]),

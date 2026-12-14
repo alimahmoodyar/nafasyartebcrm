@@ -373,7 +373,8 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
    if(hasHome){
     assert.equal(selectedEmployeeWorkspace(user,{accountId:user.userId,id:'previous-role'})?.id,otherRole?undefined:'sales-manager');
     assert.equal(selectedEmployeeWorkspace(user,{accountId:user.userId,id:'personal'}),undefined);
-    assert.ok(home.links.some(link=>link.target==='sales-view:prices'));
+    assert.ok(home.links.some(link=>link.target==='sales-view:terms'));
+    assert.ok(!home.links.some(link=>link.target==='sales-view:prices'));
     assert.ok(home.links.some(link=>link.section==='build-intake'));
     assert.ok(home.links.some(link=>link.section==='oxygen-capacity'));
     assert.equal((await salesApi.GET(request('GET','/api/sales?view=profiles'))).status,200);
