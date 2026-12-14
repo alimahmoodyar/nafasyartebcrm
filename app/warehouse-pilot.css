@@ -123,3 +123,14 @@
     :is(.workspace-body.warehouse-compact-pilot, body:has(.workspace-body.warehouse-compact-pilot) .modal) .solar-date select { min-height:44px!important; height:44px!important; }
   }
 }
+
+.wh-help{background:white;border:1px solid #cde5df;border-radius:16px;margin:12px auto;width:100%;max-width:980px;color:#183748}
+.wh-help summary{cursor:pointer;background:linear-gradient(110deg,#12664f,#00826e);color:white;border-radius:14px;padding:14px 18px;font-weight:750}
+.wh-help fieldset{border:0;min-width:0;padding:14px}
+.wh-help nav,.wh-help form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:9px;align-items:end;margin:14px 0}
+.wh-help nav button{border:1px solid #cde5df;color:#165747;background:#f4faf8;border-radius:12px;min-height:54px;display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font:inherit}
+.wh-help nav button[aria-pressed=true]{color:white;background:#096451}
+.wh-help article{padding:12px;border-block-start:1px solid #dae5ef;overflow-wrap:anywhere}
+.wh-help label{display:grid;gap:6px;min-width:0;margin-block:7px}
+.wh-help input,.wh-help select{padding:9px;min-height:44px;width:100%;border:1px solid #cddbe7;border-radius:9px;min-width:0;font:inherit;background:white}
+.wh-help article .btn{margin:6px}

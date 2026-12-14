@@ -1,3 +1,4 @@
+import {assistantExecution} from '@/lib/warehouse-assistance';
 import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {drainAccountingQueue} from '@/lib/accounting';
@@ -20,8 +21,8 @@ const fail=(m:string,s=400):never=>{throw new AccessError(m,s)};
 const text=(v:any,n=200)=>{if(typeof v!=='string'||!v.trim()||v.length>n)fail('اطلاعات الزامی معتبر نیست.');return v.trim();};
 const json=(v:any)=>Response.json(v,{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
 async function get(request?:Request){try{
- const u=await requireAccess();if(!internalWarehouseUser(u)||!flowRole(u,'inventory'))fail('دسترسی عملیات انبار ندارید.',403);
- const scope=await inventoryWorkspaceScope(u,request);
+ const helper=assistantExecution(request),u=helper?.actor??await requireAccess();if(!internalWarehouseUser(u)||!flowRole(u,'inventory'))fail('دسترسی عملیات انبار ندارید.',403);
+ const scope=helper?{ids:new Set([helper.warehouseId])}:await inventoryWorkspaceScope(u,request);
  const db=storage(),ws=await warehouseDirectory(),own=ws.filter(w=>w.data.active&&(!scope||scope.ids.has(w.id))&&warehouseMember(u,w,'inventory')),ownIds=new Set(own.map(w=>w.id));
  const records=(await db.prepare("SELECT id,kind,payload FROM records WHERE kind IN ('batch','device','product')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.payload)}));
  const all=(await db.prepare("SELECT * FROM flow_entities WHERE type IN ('receipt','build','warehouse_transfer','material') ORDER BY created DESC,id").all()).results.map(entity);
@@ -36,7 +37,7 @@ async function get(request?:Request){try{
  return json({historicalWarehouses:ws.filter(w=>w.data.deletedAt&&transfers.some(t=>[t.data.fromWarehouseId,t.data.toWarehouseId].includes(w.id))).map(w=>({id:w.id,name:warehouseDisplayName(w),deleted:true})),warehouses:ws.filter(w=>w.data.active).map(w=>({id:w.id,name:w.data.name,stockCategories:w.data.stockCategories,locations:ownIds.has(w.id)?w.data.locations:[],own:ownIds.has(w.id)})),stock:stock.filter(s=>s.quantity>0),transfers});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت عملیات انبار ممکن نشد.'},{status:503});}}
 async function post(request:Request){try{
- checkOrigin(request);const u=await requireAccess();if(!internalWarehouseUser(u)||!flowRole(u,'inventory'))fail('دسترسی عملیات انبار ندارید.',403);
+ checkOrigin(request);const helper=assistantExecution(request),u=helper?.actor??await requireAccess();if(!internalWarehouseUser(u)||!flowRole(u,'inventory'))fail('دسترسی عملیات انبار ندارید.',403);
  const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,24000))),id=text(b.id);if(!/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id)||b.confirmed!==true)fail('شناسه و تأیید عملیات لازم است.');
  const db=storage(),signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه تکراری با درخواست متفاوت.',409);return json({saved:true,repeated:true});}
  const ws=await warehouseDirectory(),stmts:D1PreparedStatement[]=[],checks:D1PreparedStatement[]=await supplyLock(db,id),now=new Date().toISOString(),touched:string[]=[];
@@ -65,7 +66,16 @@ async function post(request:Request){try{
   if(!isFloorLocation(name))guard('NOT EXISTS(SELECT 1 FROM flow_slots WHERE location=? AND quantity>0 AND batch_id<>?)',key,item);
   stmts.push(db.prepare(stockSlotUpsert).bind(key,item,q,note));
  };
- if(b.mode==='send'){
+ if(helper&&b.mode==='relocate'){
+ const from=warehouse(text(b.fromWarehouseId),true),item=text(b.itemId),source=text(b.sourceLocation),amount=scaled(b.quantity);
+ await assertWarehouseNotCounting(db,from.id);
+ const receipt=await get(item,'receipt');
+ if(receipt.data.state!=='stored'||slotWarehouse(source,receipt.data.warehouseId)!==from.id||source===storageLocation(from.id,text(b.location)))fail('محل یا وضعیت بچ معتبر نیست.');
+ guard('EXISTS(SELECT 1 FROM flow_slots WHERE location=? AND batch_id=? AND quantity>=?)',source,item,amount);
+ guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='inventory_count' AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.state') IN ('counting','review','awaiting_reopen'))",from.id);
+ stmts.push(db.prepare('UPDATE flow_slots SET quantity=quantity-? WHERE location=? AND batch_id=?').bind(amount,source,item));
+ place(from.id,b.location,item,amount,null);
+ }else if(b.mode==='send'){
  const itemId=text(b.itemId),r:any=await db.prepare("SELECT * FROM records WHERE id=? AND kind IN ('batch','device')").bind(itemId).first();if(!r)fail('کالا یا محصول پیدا نشد.');const data=JSON.parse(r.payload);guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',r.id,r.payload);
  if(b.notes!==undefined&&(typeof b.notes!=='string'||b.notes.length>2000))fail('توضیحات باید حداکثر ۲۰۰۰ نویسه باشد.');
  const from=warehouse(text(b.fromWarehouseId),true),to=warehouse(text(b.toWarehouseId),false);if(from.id===to.id)fail('انبار مبدأ و مقصد باید متفاوت باشند.');await checkDestination(to,r.kind,r.id);let quantity:number,sourceLocation='';
@@ -82,7 +92,7 @@ async function post(request:Request){try{
  entry(d.itemId,'warehouse_transit:'+transfer.id,-d.quantity);entry(d.itemId,stage,d.quantity);put(transfer.id,'warehouse_transfer',{...d,state:cancel?'cancelled':'received',resolvedBy:u.name,resolvedActor:u.userId,resolvedAt:now,location:cancel?d.sourceLocation:d.kind==='batch'?storageLocation(wid,b.location):''},transfer);
  }else fail('نوع عملیات معتبر نیست.');
  const forms=await captureForm(id,'warehouse.'+b.mode,b,u);
- await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'warehouse_'+b.mode,signature,u.userId,now),...checks,...await annualCountMovementStatements(db,id,b,countMovements),...stmts,...holdChecks(db,id,touched),...forms,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,b.transferId||id,'warehouse_'+b.mode,signature,now)]);
+ await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'warehouse_'+b.mode,signature,u.userId,now),...(helper?.commit||[]),...checks,...await annualCountMovementStatements(db,id,b,countMovements),...stmts,...holdChecks(db,id,touched),...forms,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,b.transferId||id,'warehouse_'+b.mode,signature,now)]);
  await drainAccountingQueue().catch(()=>{});
  return json({saved:true});
  }catch(e){return accessResponse(e)||Response.json({error:'موجودی یا وضعیت تغییر کرده است؛ هیچ تغییری ثبت نشد. تازه‌سازی کنید.'},{status:409});}}

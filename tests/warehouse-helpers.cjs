@@ -1,0 +1,107 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
+const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
+let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
+const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
+const base='https://test.local';const owner={userId:'owner',email:'owner@example.com',displayName:'Owner',fullName:null};
+const request=(path,method='GET',body,headers={})=>new Request(base+path,{method,headers:{origin:base,...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});
+const rpc=(method,params={},id=1)=>({jsonrpc:'2.0',method,params,id});
+let token;
+async function call(name,args={},key=token){const r=await http.POST(request('/mcp','POST',rpc('tools/call',{name,arguments:args}),key?{authorization:'Bearer '+key}:{}));assert.equal(r.status,200);const d=await r.json();if(d.result?.isError)return {error:d.result.content[0].text};return JSON.parse(d.result.content[0].text);}
+async function mint(scope='read'){return (await (await tokens.POST(request('/api/mcp-tokens','POST',{name:'test',scope,days:1}))).json());}
+
+const flow=load('app/api/flow/route.ts'),context=load('lib/mcp/context.ts').mcpActor;
+const entities=t=>sql.prepare('SELECT * FROM flow_entities WHERE type=?').all(t).map(r=>({...r,data:JSON.parse(r.data)}));
+async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),confirmed:true,mode,...args},r=await context.run(u,()=>flow.POST(request('/api/flow','POST',body))),d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return {body,d};}
+const users=load('app/api/users/route.ts'),sync=load('lib/material-tasks.ts').syncMaterialTasks,permission=load('lib/permissions.ts'),navigation=load('lib/navigation-access.ts');
+const userRow=id=>sql.prepare('SELECT * FROM app_members WHERE id=?').get(id);
+const current=id=>({userId:'local:'+id,email:id+'@test.local',name:id,isAdmin:false,permissions:permission.storedAccessPermissions(userRow(id).permissions)});
+async function profile(admin,id,roles,status='active'){const row=userRow(id),permissions={read:[],write:[],eventStages:[],roleAssignment:{roles:[],warehouseResponsibilities:roles}};const r=await context.run(admin,()=>users.PATCH(request('/api/users','PATCH',{id,revision:row.revision,name:id,email:row.email,unit:'Staff',status,permissions})));const data=await r.json();assert.equal(r.status,200,JSON.stringify(data));return data;}
+
+const stockReport=load('app/api/warehouse/stock/route.ts'),historyReport=load('app/api/warehouse/history/route.ts');
+const moves=load('app/api/warehouse/movements/route.ts'),stock=(item,stage)=>sql.prepare('SELECT quantity FROM inventory_balances WHERE item_id=? AND warehouse=?').get(item,stage)?.quantity||0;
+const read=u=>context.run(u,async()=>{const r=await moves.GET();assert.equal(r.status,200,await r.clone().text());return r.json()});
+const send=async(u,body,status=200)=>{const r=await context.run(u,()=>moves.POST(request('/api/warehouse/movements','POST',body)));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d;};
+const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args});
+(async()=>{
+ identity=owner;const admin=await auth.session(),now=new Date().toISOString();
+ const insert=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),now,now);
+ for(const id of ['a','b','c']){insert(id,'material_warehouse',{name:'Warehouse '+id,locations:['A-1-1-1'],active:true});sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) VALUES(?,?,?,'Staff','active',?,1,?,?)").run(id,id+'@test.local',id,JSON.stringify({read:[],write:[],eventStages:[],warehouses:['raw','line','quarantine','finished'],warehouseResponsibilities:[{warehouseId:id,role:'inventory'}]}),now,now);}
+ insert('material:11','material',{code:'11',name:'Filter',unit:'عدد',specs:'Exact master specification',fields:[]});
+ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('batch','batch',?,?)").run(JSON.stringify({code:'11-14050725-001',part:'Filter',partCode:'11',unit:'عدد',quantity:'5',status:'تأیید',warehouseId:'a'}),now);
+ insert('batch','receipt',{batchId:'batch',materialId:'material:11',warehouseId:'a',state:'stored',accepted:5000,quantity:5000,expiry:'',day:'2026-10-01',location:'a|A-1-1-1'});
+ sql.prepare("INSERT INTO inventory_batches(batch_id,part_code,unit,created) VALUES('batch','11','عدد',?)").run(now);
+ sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES('batch@raw','batch','raw',5000)").run();sql.prepare("INSERT INTO flow_slots(location,batch_id,quantity) VALUES('a|A-1-1-1','batch',5000)").run();
+ const a=current('a'),b=current('b'),c=current('c');
+
+ const api=load('app/api/warehouse/helpers/route.ts');
+ const get=async(u,w='a',status=200)=>{
+  const r=await context.run(u,()=>api.GET(request('/api/warehouse/helpers?warehouseId='+w)));
+  const d=await r.json();assert.equal(r.status,status,JSON.stringify(d).slice(0,200));return d;
+ };
+ const post=async(u,args,status=200)=>{
+  const r=await context.run(u,()=>api.POST(request('/api/warehouse/helpers','POST',{id:crypto.randomUUID(),warehouseId:'a',confirmed:true,...args})));
+  const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d;
+ };
+ const grant=(memberId,revision,extra={})=>({mode:'assign',memberId,revision,enabled:true,...extra});
+ const time=min=>new Date(Date.now()+min*60000).toISOString();
+ const temp={actingStart:time(-1),actingEnd:time(10),reason:'absence'};
+ await get(b,'a',403);
+ await post(b,grant('b',0),403);
+ await post(admin,grant('b',0,{actingStart:time(-1)}),400);
+ await post(admin,grant('b',0));await post(admin,grant('c',0));
+ await post(admin,grant('b',0),409);
+ const home=await get(b);assert.equal(home.items.length,1);assert.equal(home.staff.length,0);
+ assert.equal((await read(b)).stock.length,0);
+ const key=home.items[0].key;
+ await post(b,{mode:'submit',kind:'send',toWarehouseId:'b',quantity:'2',key});
+ const pending=(await get(a)).work[0],approve={mode:'approve',jobId:pending.id,revision:1};
+ assert.equal(stock('batch','raw'),5000);
+ await post(c,approve,403);
+ await post(admin,grant('c',1,{...temp,actingEnd:time(-1),actingStart:time(-10)}));await post(c,approve,403);
+ await post(admin,grant('c',2,{...temp,actingStart:time(1)}));await post(c,approve,403);
+ await post(admin,grant('c',3,temp));await post(c,{...approve,warehouseId:'c'},403);
+ await post(admin,grant('c',4,{enabled:false}));await post(c,approve,403);
+ await post(admin,grant('b',1,temp));await post(b,approve,403);
+ await post(admin,grant('c',5,temp));await post(c,{...approve,quantity:'4'});
+ assert.equal(stock('batch','raw'),3000);await post(c,approve,409);
+ const approved=(await get(a)).work[0];assert.equal(approved.by,b.userId);assert.equal(approved.reviewer,c.userId);assert.equal(approved.acting,true);
+ await post(b,{mode:'submit',kind:'relocate',location:'F-01-01',key,quantity:'1'});
+ assert.equal(stock('batch','raw'),3000);
+ assert.equal(sql.prepare("SELECT quantity FROM flow_slots WHERE location='a|F-01-01'").get().quantity,1000);
+ await post(b,{mode:'submit',kind:'count',quantity:'0',key});
+ const job=(await get(a)).work.find(x=>x.kind==='count');
+ await post(a,{mode:'return',feedback:'recount',jobId:job.id,revision:1});
+ assert.equal((await get(b)).work.find(x=>x.id===job.id).feedback,'recount');
+ assert.equal(stock('batch','raw'),3000);
+ console.log('warehouse helpers: scoped inventory, author, acting, revocation, CAS, transfer, placement and count passed');
+
+ await post(admin,{...grant('c',0),warehouseId:'b'});
+ const incoming=(await get(c,'b')).incoming[0];
+ await post(c,{mode:'submit',kind:'receive',warehouseId:'b',transferId:incoming.id,location:'A-1-1-1'});
+ const inbound=(await get(b,'b')).work[0];
+ await post(b,{warehouseId:'b',mode:'approve',jobId:inbound.id,revision:1});
+ assert.equal(stock('batch','raw'),5000);
+ assert.equal((await read(b)).stock[0].quantity,2000);
+ await post(b,{mode:'submit',kind:'send',toWarehouseId:'b',quantity:'2',key});
+ const waiting=(await get(a)).work.find(x=>x.state==='pending');
+ const destination=sql.prepare("SELECT data FROM flow_entities WHERE id='b'").get();
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.active',0),revision=revision+1 WHERE id='b'").run();
+ const failed=await context.run(a,()=>api.POST(request('/api/warehouse/helpers','POST',body('approve',{warehouseId:'a',jobId:waiting.id,revision:1}))));
+ assert.ok(failed.status>=400);
+ assert.equal(entities('warehouse_helper_job').find(j=>j.id===waiting.id).data.state,'pending');
+ assert.equal(stock('batch','raw'),5000);
+ sql.prepare("UPDATE flow_entities SET data=?,revision=revision+1 WHERE id='b'").run(destination.data);
+ const wh=require('./helpers/receiving-warehouse.cjs')(sql,{inventorySubjects:[a.userId]});
+ sql.prepare("UPDATE app_members SET permissions='{}',revision=revision+1 WHERE id='c'").run();
+ const plain=current('c');
+ await post(admin,{...grant('c',0),warehouseId:wh.id});
+ await post(plain,{warehouseId:wh.id,mode:'submit',kind:'receipt',materialId:'material:11',quantity:'3',day:'2026-11-06'});
+ const receiptJob=(await get(a,wh.id)).work[0];
+ await post(a,{warehouseId:wh.id,mode:'approve',jobId:receiptJob.id,revision:1});
+ assert.equal(entities('receipt').length,2);
+ console.log('Destination receipt and regular staff receiving passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

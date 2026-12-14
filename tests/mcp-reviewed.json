@@ -302,7 +302,7 @@
     ],
     "flow": [
       "flow",
-      "dd418d66aad76a80d4572e160a52bae49b4cb6e74c4ca6c5674454941194ee1d"
+      "b61194c666f63a9f2db6d68f105b90cc596eb8ca7a4c63c5f671aec663fe0892"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -438,7 +438,7 @@
     ],
     "material-photos": [
       "materialPhotosApi",
-      "029a197d9f152b01f4d370ff9e4994fcbfbb78e446aaadb244ec03ae90b9b3f5"
+      "ef6a5cbf0d9c2ba6d6aa2b53f3ce6cee31d2f3a0096ff1400b262160bde4b8c7"
     ],
     "mcp-info": [
       "MCP connection instructions",
@@ -920,13 +920,17 @@
       "floorApi",
       "498b09a3acf89dc85f46607f13fe83d31c8504e0fb9d96b140c2e7fa3cfdf94a"
     ],
+    "warehouse/helpers": [
+      "warehouseHelpersApi",
+      "ab64e15cc3569ebd7bab27407fbec18b9fdc5676d88a04057ff5e127b28f0cbc"
+    ],
     "warehouse/history": [
       "warehouseHistoryApi",
       "0e20a9ccb057e2065a5c3fb6b595cdbb5278e7815d2f276e1ff0869c7a745273"
     ],
     "warehouse/movements": [
       "warehouseMovementsApi",
-      "5d5f093527638528597e5b8be19b002a75be632bad96300a66fd9f0e245ead32"
+      "f07401b3b7b49f9bf8aab4570d2f62f48d0b98d273c77e60d7123ddf8a5171f8"
     ],
     "warehouse": [
       "warehouseWorkspaceApi",
@@ -2278,6 +2282,10 @@
       "read",
       "ef07cbe474cf43a3e4ffb72c09198fc89faf5febbd799e45d53cf8e013cf25ff"
     ],
+    "get_warehouse_helpers": [
+      "read",
+      "5a4b1cd63a806d2c40df526f62b04cd9743c7ded0a6aa4df9f3ff4e07384a9f3"
+    ],
     "get_warehouse_item_history": [
       "read",
       "5de74e90a67c7654b5ef9cd78e5c80c414896e8dd4ff795c0fe836727e4f31f5"
@@ -3517,6 +3525,10 @@
     "verify_supplier_capa": [
       "write",
       "8b98b831c5080162c2094b4a4386ae5e73e83af1f5b07db600d7dc99d13cee91"
+    ],
+    "warehouse_helper_action": [
+      "write",
+      "37fec97241a7250428458de32aa7a02db30c847a59ef904d12528fa801d2c377"
     ],
     "warehouse_movement_apply": [
       "write",
