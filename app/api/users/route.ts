@@ -126,10 +126,39 @@ async function linkExistingPersonnel(body:any,actor:any){
   try{await syncMaterialTasks()}catch{}
   return Response.json({linked:true,personnelId:profile.id,member:present({...next,permissions:JSON.stringify(warehouseProfilePermissions(next,await materialWarehouses())),...nextContact,contactRevision:contact.revision+1,protected:await protectedAccount(next,actor),personnelLink:accountPersonnelLink(next,linkedRows)})});
 }
-export async function GET() {
+export async function GET(request?:Request) {
   try {
     const actor=await requireAdmin();
     await memberContactAdminContext(actor);
+    if(request&&new URL(request.url).searchParams.get('view')==='sales-profiles'){
+      checkAccount(request,actor);
+      if(actor.profileReview)throw new AccessError('فقط در حساب مدیر سامانه در دسترس است.',403);
+      const params=new URL(request.url).searchParams;
+      const page=Number(params.get('page')||1),q=(params.get('q')||'').trim();
+      if(!Number.isSafeInteger(page)||page<1||page>100000||q.length>80)throw new AccessError('فیلتر نامعتبر است.',400);
+      // Page the dossiers before joining accounts. No credentials or contact fields leave storage.
+      const rows=await storage().prepare(`WITH buyers AS (
+        SELECT id,json_extract(data,'$.name') AS title,COALESCE(json_extract(data,'$.kind'),'representative') AS kind,
+          json_extract(data,'$.active') AS active,json_extract(data,'$.profileEnrollment.state') AS stage,
+          json_extract(data,'$.province') AS province,json_extract(data,'$.city') AS city
+        FROM flow_entities WHERE type='sales_agent' AND json_extract(data,'$.profileTestOwner') IS NULL
+          AND COALESCE(json_extract(data,'$.kind'),'representative') IN ('representative','reseller','branch')
+          AND (?='' OR instr(lower(json_extract(data,'$.name')),lower(?))>0)
+        ORDER BY title,id LIMIT 21 OFFSET ?
+      ), accounts AS (
+        SELECT m.id,COALESCE(json_extract(m.permissions,'$.salesAgentId'),json_extract(m.permissions,'$.roleAssignment.salesAgentId')) AS buyer,
+          m.status,p.member_id AS login,p.must_change,p.password_changed_at
+        FROM app_members m LEFT JOIN password_accounts p ON p.member_id=m.id WHERE m.status!='deleted'
+      )
+      SELECT b.*,count(a.id) AS linked,count(a.login) AS logins,
+        max(a.status) AS status,max(a.must_change) AS needsChange,
+        max(CASE WHEN a.login IS NOT NULL AND a.password_changed_at IS NULL AND a.must_change=1 AND EXISTS(
+          SELECT 1 FROM access_audit x WHERE x.target=a.id AND x.action='automatic_representative_account'
+        ) THEN 1 ELSE 0 END) AS initialLogin
+      FROM buyers b LEFT JOIN accounts a ON a.buyer=b.id GROUP BY b.id ORDER BY b.title,b.id`)
+        .bind(q,q,(page-1)*20).all();
+      return Response.json({rows:rows.results.slice(0,20),more:rows.results.length>20},{headers:{'Cache-Control':'private, no-store'}});
+    }
     const personnelRows=await hrRows();
     const result=await storage().prepare("SELECT m.*,a.username FROM app_members m LEFT JOIN password_accounts a ON a.member_id=m.id WHERE m.status!='deleted' ORDER BY m.created DESC").all();
     const deletedRows=(await storage().prepare("SELECT m.*,EXISTS(SELECT 1 FROM access_audit a WHERE a.target=m.id AND a.action IN ('cleanup_test_staff','cleanup_test_sales_rep')) AS testCleaned FROM app_members m WHERE status='deleted' ORDER BY updated DESC,id").all()).results;

@@ -1,4 +1,5 @@
 "use client";
+import {SalesProfilePreview} from './sales-profile-preview';
 import {RoleAssignmentWorkspace} from './role-assignment-workspace';
 import {RefreshButton} from './refresh-button';
 import {NumberInput} from '@/components/trace/number-input';
@@ -114,7 +115,7 @@ export function UsersPanel({owner}: {owner: Session}) {
     }catch(err){setLinkError(err instanceof Error?err.message:'اتصال پرونده انجام نشد.');}finally{setLinking(false);}
   }
   let requiresPerson=!editing;try{const p=validatePermissions(permissions);requiresPerson=!editing&&!p.salesAgentId&&!p.serviceAgentId&&!p.hospitalCenterId}catch{}
-  return <section><RoleAssignmentWorkspace owner={owner} onSaved={()=>void load()}/><details className="role-login-management"><summary>مدیریت ورود و حساب‌ها</summary>
+  return <section><RoleAssignmentWorkspace owner={owner} onSaved={()=>void load()}/><SalesProfilePreview key={owner.userId} ownerId={owner.userId}/><details className="role-login-management"><summary>مدیریت ورود و حساب‌ها</summary>
     <div className="notice"><div><strong>مدیریت حساب‌ها · نام کاربری و رمز عبور</strong><p>این بخش برای مدیریت نام کاربری، رمز و وضعیت ورود است. تخصیص مسئولیت‌ها در فرم مستقل «افراد و نقش‌ها» انجام می‌شود. تغییر نام کاربری یا رمز، ورود دوباره می‌خواهد. حذف حساب، دسترسی را قطع می‌کند و سوابق فعالیت را نگه می‌دارد.</p></div></div>
     <div className="panel" style={{marginTop: 18}}><div className="panelhead"><div><h2>حساب‌ها و ورود</h2><p className="subtle">حساب قبلی را مدیریت یا به پرونده پرسنلی متصل کنید.</p></div><IconActions scope="users-panel-actions-d78178440c"><RefreshButton retry={!!error} className="btn" onRefresh={load} disabled={loading} /><button data-pair-open="users-panel:22e7f587948b" className="btn primary" onClick={() => start()}><Plus size={17}/>تعریف حساب</button></IconActions></div>
       <div className="owner-account"><ShieldCheck size={22}/><div><strong>{owner.name} · مدیر اصلی</strong><p className="subtle" dir="ltr">{owner.email}</p></div><span className="badge good">دسترسی کامل · محافظت‌شده</span></div>
