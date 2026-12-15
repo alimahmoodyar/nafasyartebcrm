@@ -38,7 +38,8 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
   save_material_master:['stockCategory','serviceConsumable','serviceWithoutLabor','sourcingRoutes'],office_sales_apply:['customer','nationalId','officeId','tracking','onlineRef','pct','off','amount','codes'],
   get_office_sales:['view','officeId'],attach_product_photo:['productId','imageBase64','thumbBase64'],
   set_primary_product_photo:['photoId','revision'],remove_product_photo:['photoId','revision'],
-  create_opening_labels:['locations'],get_finnotech_registration:[],get_sales_review_queue:[],get_warehouse_settings:[]
+  create_opening_labels:['locations'],get_finnotech_registration:[],get_sales_review_queue:[],get_warehouse_settings:[],
+  get_sales:['enrollment','identityEdit'],sales_apply:['identityEdit','alternatePhone','postalCode','contactRole','tradeName','registrationNo','email','creditNote']
  })){
   const tool=byName.get(name);assert.ok(tool,name);
   for(const field of params)assert.ok(tool.inputSchema.properties[field],name+'.'+field);
@@ -146,6 +147,23 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  const mutation=rpc('tools/call',{name:'create_record',arguments:{kind:'product',data:{...product,name:'SSE replay product'},confirmed:true}},92);await sse.postMessage(request(endpoint,'POST',mutation));await sse.postMessage(request(endpoint,'POST',mutation));assert.equal(sql.prepare("SELECT count(*) AS n FROM records WHERE kind='product' AND json_extract(payload,'$.name')='SSE replay product'").get().n,1);
  assert.equal((await sse.postMessage(request(endpoint,'POST',rpc('ping',{},92)))).status,409);
  await reader.cancel();const resumed=await sse.openStream(request('/sse?token='+token,'GET',undefined,{'last-event-id':lastId}));assert.equal(resumed.status,200);reader=resumed.body.getReader();output='';for(let i=0;i<20&&!output.includes('"id":92');i++)output+=new TextDecoder().decode((await reader.read()).value);assert.match(output,/SSE replay product/);await reader.cancel();
+ {
+  const put=(key,type,value)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(key,type,JSON.stringify(value),new Date().toISOString(),new Date().toISOString());
+  put('central-supply-test','material_warehouse',{name:'انبار مرکزی',warehouseType:'storage',active:true,locations:[]});
+  put('material:99887766','material',{code:'99887766',name:'Supply sample',unit:'unit'});
+  put('catalog-supply-test','as_service_part_catalog',{domain:'home',productId:'supply-test',approved:true,partCodes:['99887766']});
+  const item=(await call('get_home_supply_desk',{desk:'office',q:'99887766'},read.token)).items[0];
+  const demand={id:crypto.randomUUID(),lines:[{partCode:item.code,revision:item.revision,quantity:'2'}],confirmed:true};
+  assert.match((await call('request_home_office_parts',demand,read.token)).error,/read-only/);
+  const created=await call('request_home_office_parts',demand);
+  assert.ok(created.saved,created.error);
+  assert.ok((await call('request_home_office_parts',demand)).repeated);
+  const pending=(await call('get_home_supply_desk',{desk:'requests'})).requests.find(r=>r.id===created.requestId);
+  assert.equal(pending.lines[0].quantity,2000);
+  const receive={id:crypto.randomUUID(),confirmed:true,requestId:created.requestId,deliveryId:crypto.randomUUID(),revision:pending.revision};
+  assert.match((await call('receive_home_office_parts',receive,read.token)).error,/read-only/);
+  assert.ok((await call('receive_home_office_parts',receive)).error,'cannot receive before warehouse dispatch');
+ }
  identity=owner;assert.equal((await tokens.DELETE(request('/api/mcp-tokens?id='+write.id,'DELETE'))).status,200);identity=null;assert.equal((await http.POST(request('/mcp','POST',rpc('tools/list'),{authorization:'Bearer '+token}))).status,401);assert.equal((await sse.openStream(request('/sse?token='+token))).status,401);
  assert.equal(sql.prepare('SELECT count(*) AS n FROM mcp_streams WHERE token_id=?').get(write.id).n,0);
  assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM access_audit').all()).includes(write.token));

@@ -5,7 +5,7 @@ import {formatDateTime} from '@/lib/persian-date';
 import {partnerKinds} from '@/lib/sales-network-contract';
 
 type Review={
- revision:number;detailsOnly:boolean;previousAccount?:string;hasServiceDossier:boolean;
+ revision:number;sharedAccount?:boolean;accountStatus?:string;detailsOnly:boolean;previousAccount?:string;hasServiceDossier:boolean;
  fields:Record<string,string>;
  creditNotes?:{note:string;name:string;at:string}[];
  changes?:{label:string;before:string;after:string}[];review:{queue:string[];submittedBy:string;submittedAt:string;ownerId:string;returnTo:string;
@@ -67,8 +67,8 @@ function ReviewForm({id,open,onBack}:{id:string;open:(id:string)=>void;onBack:()
  }
  const queue=result?.queue;
  const next=r.queue.slice(r.queue.indexOf(id)+1).find(k=>queue?.includes(k))||queue?.[0];
- const items=[['نوع همکاری',kind],['استان و شهر',[f.province,f.city].filter(Boolean).join(' / ')],['مسئول مجموعه',f.contact],['تلفن ثابت',r.phone],
-  ...(!data.detailsOnly?[['کد ملی مسئول',f.nationalId],['موبایل',f.mobile]]:[]),
+ const items=[['نوع همکاری',kind],['استان و شهر',[f.province,f.city].filter(Boolean).join(' / ')],['مسئول مجموعه',f.contact],['تلفن ثابت',f.phone??r.phone],['تلفن جایگزین',f.alternatePhone],['کد پستی',f.postalCode],['ایمیل',f.email],['نام تجاری',f.tradeName],['سمت مسئول',f.contactRole],...(f.partyType==='company'?[['شماره ثبت شرکت',f.registrationNo]]:[]),
+  ['کد ملی مسئول',f.nationalId],['موبایل',f.mobile],
   ...(f.partyNumber?[[f.partyType==='company'?'شناسه ملی شرکت':'کد ملی مالک',f.partyNumber]]:[]),['نشانی',f.address]];
  return <section className="line-manager-home sales-review" dir="rtl">
   <header className="line-manager-hero"><div><p>کارتابل مدیر فروش</p><h1>{result?'نتیجهٔ بررسی':'بررسی و تأیید '+kind}</h1></div>{back}</header>
@@ -85,7 +85,7 @@ function ReviewForm({id,open,onBack}:{id:string;open:(id:string)=>void;onBack:()
    <section className="flow-card"><div className="tools"><h2>{f.name}</h2><span className="badge">منتظر تصمیم شما</span></div>
     <p>ارسال از {r.submittedBy} · {formatDateTime(r.submittedAt)} · {r.queue.length.toLocaleString('fa-IR')} پرونده در صف</p></section>
    <div className="sales-review-grid">
-    <section className="flow-card"><h2>مشخصات پرونده</h2>{data.detailsOnly&&data.changes?.some(c=>c.label==='کد ملی مسئول')&&<p>با تأیید، نام کاربری فقط برای حسابی که هنوز کد ملی قبلی و رمز اولیه دارد به‌روز می‌شود. رمز تغییر نمی‌کند.</p>}{!!data.changes?.length&&<div className="notice"><strong>موارد ویرایش‌شده برای تأیید مجدد</strong><ul>{data.changes.map(c=><li key={c.label}>{c.label} از «<bdi>{c.before}</bdi>» به «<bdi>{c.after}</bdi>» تغییر کرده است.</li>)}</ul></div>}<dl>{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value||'—'}</bdi></dd></div>)}</dl></section>
+    <section className="flow-card"><h2>مشخصات پرونده</h2>{data.detailsOnly&&data.accountStatus&&data.changes?.some(c=>['موبایل مسئول','کد ملی مسئول'].includes(c.label))&&<p className="notice">پس از تأیید مدیر فروش، اگر رمز اولیه هنوز تغییر نکرده باشد، کد ملی و موبایل مسئول جایگزین نام کاربری و رمز اولیه می‌شوند. ورود شخصی‌شده و شماره بازیابی تغییر نمی‌کنند.{data.sharedAccount&&' این تغییر روی ورود مشترک فروش و خدمات اعمال می‌شود.'}</p>}{!!data.changes?.length&&<div className="notice"><strong>موارد ویرایش‌شده برای تأیید مجدد</strong><ul>{data.changes.map(c=><li key={c.label}>{c.label} از «<bdi>{c.before}</bdi>» به «<bdi>{c.after}</bdi>» تغییر کرده است.</li>)}</ul></div>}<dl>{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value||'—'}</bdi></dd></div>)}</dl></section>
     <section className="flow-card"><h2>بررسی خودکار هم‌نفس</h2>
      {r.errors.length?r.errors.map(msg=><p className="notice error" key={msg}><CircleAlert size={16}/> {msg}</p>):<>
       <p><CircleCheck size={16}/> اطلاعات ضروری کامل است.</p>

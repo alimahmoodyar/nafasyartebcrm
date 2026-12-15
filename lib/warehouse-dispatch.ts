@@ -15,7 +15,7 @@ export function serviceDispatchRows(snapshot:any,category:string):DispatchRow[]{
 }
 export function officeRepairDispatchRows(rows:{id:string;parts:OfficeRepairPartsRequest}[]):DispatchRow[]{
  return rows.map(({id,parts})=>({id:'office-repair:'+id,source:'office-repair',sourceId:id,category:'home',
-  reference:parts.id.slice(0,8),destination:'انبار تعمیرات خانگی',created:parts.at,
+  reference:parts.id.slice(0,8),destination:parts.supply?'تأمین انبار خدمات خانگی':'انبار تعمیرات خانگی',created:parts.at,
   state:parts.state==='partial'?'تحویل بخشی از قطعات':'منتظر تحویل قطعه',
   lines:parts.lines.filter(line=>line.delivered<line.quantity).map(line=>({name:line.name,code:line.partCode,quantity:(line.quantity-line.delivered)/1000,unit:line.unit}))
  }));

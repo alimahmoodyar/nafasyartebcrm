@@ -17,6 +17,13 @@ async function post(u,b,status=200){const r=await context.run(u,()=>api.POST(req
 const body=(mode,revision,extra={})=>({id:crypto.randomUUID(),kind:'sales',agentId:'sale',revision,mode,confirmed:true,...extra});
 const data={personType:'natural',name:'Agency Person',tradeName:'Agency',nationalId:'1234567890',companyId:'',registrationNo:'',contactName:'Responsible',contactRole:'Manager',mobile:'۰۹۱۲۳۴۵۶۷۸۹',phone:'02112345678',alternatePhone:'',email:'',province:'تهران',city:'تهران',address:'Agency address',postalCode:'1234567890'};
 (async()=>{
+ const card='&view=sales-card';
+ insert('company-card','sales_agent',{name:'Demo',ownerId:'other',partyType:'company',partyNumber:'10000000001',nationalId:'0000000002',mobile:'09000000000',creditLimit:'secret'});
+ const company=await get(manager,'sales','company-card',200,card);
+ assert.equal(company.sales.partyNumber,'10000000001');assert.equal(company.sales.nationalId,'0000000002');assert.equal(company.sales.mobile,'09000000000');
+ assert.equal(company.sales.creditLimit,undefined);assert.equal(company.approved,null);
+ await get(rep,'sales','sale',404,card);await get(staff,'sales','company-card',404,card);
+ await get(finance,'sales','sale',404,card);await get(manager,'sales','',400,card);
  const initial=await get(rep);assert.equal(initial.identity.revision,0);assert.equal(initial.shared,true);assert.equal(initial.canReview,false);
  await get(rep,'sales','outsider',404);await get(other,'sales','sale',404);await get(finance,'sales','sale',404);await get(hospital,'service','service',404);await get(serviceRep,'sales','sale',404);await get(support,'sales','sale',404);
  const choices=await get(staff,'sales','');assert.equal(choices.total,1);assert.equal(choices.agents[0].id,'sale');assert.equal((await get(support,'service','',200,'&domain=home')).total,1);
@@ -24,6 +31,7 @@ const data={personType:'natural',name:'Agency Person',tradeName:'Agency',nationa
  await post(rep,body('submit',1,{data:{...data,address:''}}),400);await post(rep,body('save',1,{data:{...data,creditLimitRial:'900'}}),400);await post(rep,body('save',1,{data:{...data,mobile:'invalid'}}),400);
  const submit=body('submit',1,{data});await post(rep,submit);assert.equal((await get(serviceRep,'service','service')).identity.draft.name,'Agency Person');assert.equal(record(id).data.draft.mobile,'09123456789');await post(rep,body('approve',2),403);await post(other,body('approve',2),404);
  const approval=body('approve',2);await post(staff,approval);await post(staff,approval);assert.equal(record(id).data.state,'approved');assert.equal(record(id).data.approved.name,'Agency Person');assert.equal(record('sale').data.mobile,'09123456789','Login/commercial contact is not changed');
+ const reviewed=await get(manager,'sales','sale',200,card);assert.equal(reviewed.approved.name,'Agency Person');assert.equal(reviewed.history,undefined);assert.equal(reviewed.draft,undefined);
  await post(serviceRep,{...body('submit',3,{data:{...data,tradeName:'New trade'}}),kind:'service',agentId:'service'});assert.equal(record(id).data.approved.tradeName,'Agency');await post(support,{...body('return',4,{notes:'Please correct name'}),kind:'service',agentId:'service'});assert.equal(record(id).data.state,'returned');assert.equal(record(id).data.approved.tradeName,'Agency');
  await post(staff,body('submit',5,{data}));await post(staff,body('approve',6),403);await post(manager,body('approve',6));await post(rep,body('save',6,{data}),409);
  const before=record(id).revision;beforeBatch=()=>sql.prepare('UPDATE flow_entities SET revision=revision+1 WHERE id=?').run(id);await post(rep,body('save',before,{data:{...data,tradeName:'Lost update'}}),409);assert.equal(record(id).data.draft.tradeName,'Agency');

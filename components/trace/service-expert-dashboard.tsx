@@ -1,10 +1,11 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import {ArrowLeft,Boxes,Camera,ChartNoAxesCombined,Inbox,KeyRound,ReceiptText,Store} from 'lucide-react';
+import {ArrowLeft,ShoppingCart,Boxes,Camera,ChartNoAxesCombined,Inbox,KeyRound,ReceiptText,Store} from 'lucide-react';
 import type {Session} from '@/lib/permissions';
 import {returnCartonQr} from '@/lib/service-return-parcel-contract';
 import {openWorkflowScan} from './workflow-scan-button';
+import {HomePartsDesk} from './home-parts-desk';
 import {HomeServiceAgencyWorkspace,readAgency} from './home-service-agency-workspace';
 import './driver-dashboard.css';
 import './employee-self-service.css';
@@ -31,7 +32,8 @@ export function ServiceExpertDashboard({user,headerScan=false,phoneActivation=fa
   }).catch(()=>{if(!abort.signal.aborted)setSummaryError(true);});
   return ()=>abort.abort();
  },[destination,reload,user.userId]);
- if(destination!==null)return <HomeServiceAgencyWorkspace key={destination} user={user} target={destination} onBack={()=>setDestination(null)} onNavigate={onNavigate}/>;
+ if(destination==='supply')return <HomePartsDesk onBack={()=>setDestination(null)}/>;
+ if(destination!==null)return <HomeServiceAgencyWorkspace expertDesk key={destination} user={user} target={destination} onBack={()=>setDestination(null)} onNavigate={onNavigate}/>;
  const tap=(Icon:typeof Boxes,label:string,action:()=>void)=><button type="button" className="employee-workspace-tile" onClick={action}>
   <span className="employee-service-icon"><Icon size={20}/></span><strong>{label}</strong></button>;
  const tasks=[
@@ -57,8 +59,9 @@ export function ServiceExpertDashboard({user,headerScan=false,phoneActivation=fa
    {summaryError&&<button type="button" className="btn" onClick={()=>setReload(n=>n+1)}>تلاش دوباره برای دریافت کارها</button>}
   </section>
   <section className="employee-workspaces" aria-label="ابزارهای مشترک">
-   <h3>ابزارهای مشترک</h3><div className="employee-workspace-grid">
+   <h3>ابزارهای مشترک</h3><div className="employee-workspace-grid expert-home-tools">
     {phoneActivation&&tap(KeyRound,'فعال‌سازی دستگاه',()=>setActivation(v=>!v))}
+    {tap(ShoppingCart,'درخواست و سفارش قطعه',()=>setDestination('supply'))}
     {tap(Boxes,'موجودی خدمات',()=>onNavigate('after-sales','service-stock:'))}
     {tap(ReceiptText,'تعرفه‌های خدمات',()=>onNavigate('after-sales','service-commercial:rates'))}
     {tap(ChartNoAxesCombined,'گزارش عملکرد شبکه',()=>onNavigate('after-sales','service-reports:'))}

@@ -24,7 +24,7 @@ type Log={by:string;name:string;at:string;mode:string;state:string;reason?:strin
 type Qualification={id:string;title:string;productId:string;day:string;status:string;notes:string;name:string};
 type Agency={hasSalesDossier?:boolean;partyType?:string;partyNumber?:string;id:string;revision:number;code:string;name:string;mobile:string;nationalId:string;contactName:string;province:string;city:string;address:string;coverage:Coverage[];status:string;active:boolean;loginStatus:'missing'|'ready'|'needs_review';canEnroll:boolean;terminated:boolean;reason:string;history:Log[];training:Qualification[];evaluations:Qualification[]};
 type Directory={rights:{manager:boolean};agencies:Pick<Agency,'id'|'code'|'name'|'mobile'|'province'|'city'|'status'>[];page:number;pages:number};
-type Props={user:Session;target?:string;onBack:()=>void;onNavigate:(section:string,target?:string)=>void};
+type Props={user:Session;expertDesk?:boolean;target?:string;onBack:()=>void;onNavigate:(section:string,target?:string)=>void};
 
 export async function readAgency<T>(params:Record<string,string>,body?:Record<string,unknown>,signal?:AbortSignal):Promise<T>{
  const response=await fetch(endpoint+'?'+new URLSearchParams(params),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store',signal});
@@ -33,7 +33,8 @@ export async function readAgency<T>(params:Record<string,string>,body?:Record<st
  return result as T;
 }
 
-export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Props){
+export function HomeServiceAgencyWorkspace({user,expertDesk=false,target='',onBack,onNavigate}:Props){
+ const separateOrders=expertDesk||user.profileReview?.id==='home-service'||(!user.isAdmin&&!user.profileReview&&!!user.permissions.serviceRoles?.includes('coordinator'));
  const [agency,setAgency]=useState<Agency|null>(null),[directory,setDirectory]=useState<Directory|null>(null),[manager,setManager]=useState(false);
  const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[page,setPage]=useState(1),[pendingOnly,setPendingOnly]=useState(false);
  const [selection,setSelection]=useState(target),[tab,setTab]=useState<AgencyTab>('profile'),[form,setForm]=useState(''),[values,setValues]=useState<Record<string,any>>({});
@@ -114,7 +115,7 @@ export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Pr
    {key:'allCities',label:'تمام شهرهای استان',type:'boolean'},{key:'cities',label:'شهرها (با ویرگول جدا شوند)',type:'text',optional:true}
   ]}
  ];
- const scoped=(which:string)=>agency&&<AfterSalesPanel key={which+':'+agency.id} demo={false} user={user} domain="home" embedded agencyId={agency.id} initialTab={which} agencyActive={active} workTarget={which==='cases'?repairId:''} transportAvailable={false} onNavigate={onNavigate}/>;
+ const scoped=(which:string)=>agency&&<AfterSalesPanel hideOrderEntry={separateOrders} key={which+':'+agency.id} demo={false} user={user} domain="home" embedded agencyId={agency.id} initialTab={which} agencyActive={active} workTarget={which==='cases'?repairId:''} transportAvailable={false} onNavigate={onNavigate}/>;
  return <section dir="rtl" className="home-service-agency" aria-label="پروندهٔ یکپارچهٔ نمایندگی">
   <header className="agency-top">
    <button type="button" className="btn" disabled={busy} onClick={()=>{if(selection&&selection!=='pending'){route('');setPage(1);}else onBack();}}><ArrowRight size={17}/>{selection&&selection!=='pending'?'فهرست نمایندگی‌ها':'بازگشت به خانه'}</button>
@@ -134,7 +135,7 @@ export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Pr
    {directory.pages>1&&<div className="tools"><button className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>قبلی</button><span>{page.toLocaleString('fa-IR')} از {directory.pages.toLocaleString('fa-IR')}</span><button className="btn" disabled={page>=directory.pages} onClick={()=>setPage(page+1)}>بعدی</button></div>}
   </section>}
   {agency&&<><div className="tools"><bdi>{agency.code}</bdi><span className="as-badge">{agencyStatuses[agency.status]}</span></div>
-   <nav className="agency-tabs" aria-label="بخش‌های پرونده">{Object.entries(tabs).map(([key,title])=><button key={key} type="button" disabled={busy} className="btn" aria-pressed={tab===key} onClick={()=>{setTab(key as AgencyTab);setForm('');setError('');setMessage('');setCarton('');}}>{title}</button>)}</nav>
+   <nav className="agency-tabs" aria-label="بخش‌های پرونده">{Object.entries(tabs).map(([key,title])=><button key={key} type="button" disabled={busy} className="btn" aria-pressed={tab===key} onClick={()=>{setSubview('dossier');setTab(key as AgencyTab);setForm('');setError('');setMessage('');setCarton('');}}>{key==='parts'&&separateOrders?'پیگیری سفارش‌ها و داغی':title}</button>)}</nav>
   </>}
   {showProfile&&<section className="panel">
    {agency?.reason&&<p className="notice">دلیل برگشت برای تکمیل · {agency.reason}</p>}
@@ -178,8 +179,8 @@ export function HomeServiceAgencyWorkspace({user,target='',onBack,onNavigate}:Pr
    </section></>}
   {agency&&tab==='parts'&&<>
     {carton?<ServiceReturnParcelsPanel expert scopeAgent={agency.id} agentId={agency.id} accountKey={user.userId} initialCode={carton} onClose={()=>setCarton('')} onOpenCase={id=>{setRepairId(id);setTab('repairs');setCarton('');}}/>:<>
-    <div className="tools" aria-label="عملیات قطعه">{active&&<button type="button" className="btn primary" aria-pressed={subview==='orders'} onClick={()=>setSubview(v=>v==='orders'?'dossier':'orders')}>{subview==='orders'?'پیگیری سفارش‌ها و داغی':'ثبت سفارش قطعه'}</button>}</div>
-    {subview==='orders'?<ServicePartsPanel key={agency.id} agencyId={agency.id}/>:scoped('orders')}
+    {!separateOrders&&<div className="tools" aria-label="عملیات قطعه">{active&&<button type="button" className="btn primary" aria-pressed={subview==='orders'} onClick={()=>setSubview(v=>v==='orders'?'dossier':'orders')}>{subview==='orders'?'پیگیری سفارش‌ها و داغی':'ثبت سفارش قطعه'}</button>}</div>}
+    {!separateOrders&&subview==='orders'?<ServicePartsPanel key={agency.id} agencyId={agency.id}/>:scoped('orders')}
     </>}
    </>}
   {agency&&tab==='account'&&<><ServiceCommercialPanel key={agency.id} agencyId={agency.id}/>{scoped('accounts')}</>}

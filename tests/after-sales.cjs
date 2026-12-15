@@ -110,7 +110,17 @@ async function evidence(cid,user,id=crypto.randomUUID(),contents=new Uint8Array(
  assert.match(sql.prepare("SELECT payload FROM inventory_operations WHERE id=?").get(filed.payload.id).payload,/^sha256:/);
  assert.equal(sql.prepare("SELECT state FROM duty_runs WHERE id=?").get(approval.id).state,'completed');
  assert.equal((await agencyRead('status=pending',serviceManager)).agencies.length,0);
- const training=await agencyWrite('training',{agentId:agencyId,revision:approved.agency.revision,title:'Product training',productId:'product:NF5',day:today,status:'completed'},expert);
+ const edit={agentId:agencyId,revision:approved.agency.revision,name:'Unified test service agency',mobile,address:'Updated address'};
+ await agencyWrite('save',{...edit,nationalId:'1234567890'},expert,409);
+ await agencyWrite('save',{...edit,partyType:'company',partyNumber:'12345678901'},expert,409);
+ const edited=await agencyWrite('save',edit,expert);
+ assert.equal(edited.agency.address,edit.address);
+ const salesApi=load('app/api/sales/route.ts');
+ for(const kind of ['representative','reseller','branch','end_customer','referrer']){
+  const denied=await context.run(expert,()=>salesApi.POST(request('/api/sales','POST',{id:crypto.randomUUID(),mode:'agent',confirmed:true,agentId:'example',kind})));
+  assert.equal(denied.status,403,'Service coordinator cannot edit sales buyer '+kind);
+ }
+ const training=await agencyWrite('training',{agentId:agencyId,revision:edited.agency.revision,title:'Product training',productId:'product:NF5',day:today,status:'completed'},expert);
  const evaluation=await agencyWrite('evaluation',{agentId:agencyId,revision:training.agency.revision,productId:'product:NF5',day:today,status:'passed'},expert);
  assert.equal(evaluation.agency.training[0].title,'Product training');assert.equal(evaluation.agency.evaluations[0].status,'passed');
  await partsAction('eligibility',{agentId:agencyId,revision:entity(agencyId).revision,products:[{productId:'product:NF5'}],notes:'Training verified'},expert);

@@ -5,7 +5,7 @@ import {RefreshButton} from './refresh-button';
 
 type Stock={id:string;code:string;location:string;quantity:number};
 type Line={partCode:string;name:string;unit:string;quantity:number;delivered:number;stock:Stock[]};
-type Dispatch={id:string;revision:number;requestId:string;lines:Line[];partCode:string};
+type Dispatch={supply?:boolean;id:string;revision:number;requestId:string;lines:Line[];partCode:string};
 type IssueResult={complete?:boolean;repeated?:boolean};
 const formatted=(quantity:number)=>(quantity/1000).toLocaleString('fa-IR');
 
@@ -63,12 +63,13 @@ export function OfficeRepairDispatch({caseId,workspace,onSaved}:{caseId:string;w
  }
 
  return <section aria-label="تحویل قطعه به انبار تعمیرات">
-  <h3>تحویل قطعه به انبار تعمیرات</h3>
+  <h3>{data?.supply?'تحویل قطعه برای تأمین انبار خدمات خانگی':'تحویل قطعه به انبار تعمیرات'}</h3>
+  {data?.supply&&<p className="subtle">قطعه پس از تأیید دریافت کارشناس به موجودی خدمات اضافه می‌شود.</p>}
   {error&&<p className="notice error" role="alert">{error}</p>}
   {loading&&<p role="status">در حال دریافت درخواست و موجودی…</p>}
   {!loading&&<RefreshButton retry={!!error} type="button" className="btn" disabled={busy} onRefresh={()=>load()}/>}
   {data&&<form onSubmit={issue}>
-   <fieldset disabled={busy||loading} className="fields">
+   <fieldset disabled={busy||loading} className="fields" style={data.supply?{display:"grid",gap:12,minWidth:0}:undefined}>
     <label className="field">قطعه<select value={part} onChange={event=>{const code=event.target.value;choose(code);void load(undefined,code)}} required>
      {data.lines.map(line=><option key={line.partCode} value={line.partCode}>{line.name} · مانده {formatted(line.quantity-line.delivered)} {line.unit}</option>)}
     </select></label>
@@ -84,7 +85,7 @@ export function OfficeRepairDispatch({caseId,workspace,onSaved}:{caseId:string;w
      <CameraCodeScanner disabled={busy} onScan={setScan}/>
      <label className="field">مقدار تحویل ({line?.unit})<input type="number" step="0.001" min="0.001" max={limit/1000} value={quantity} onChange={event=>setQuantity(event.target.value)} required/></label>
      <label className="field">بهای واحد قطعه (ریال)<input value={cost} onChange={event=>setCost(event.target.value)} inputMode="numeric" pattern="[0-9]{1,18}" required/></label>
-     <label><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)} required/> قطعه را به انبار تعمیرات تحویل دادم</label>
+     <label style={data.supply?{display:'flex',gap:8,alignItems:'center'}:undefined}><input style={data.supply?{width:'auto'}:undefined} type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)} required/> قطعه را به انبار تعمیرات تحویل دادم</label>
      <button className="btn primary" type="submit" disabled={!confirmed||busy}>{busy?'در حال ثبت…':'ثبت تحویل قطعه'}</button>
     </>}
    </fieldset>

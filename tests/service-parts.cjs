@@ -40,6 +40,30 @@ await part('eligibility',{agentId:agent,revision:entity(agent).revision,products
 const found=(await read(rep,'q='+encodeURIComponent('شیربرقی'))).data;assert.equal(found.items.length,1);assert.equal(found.items[0].code,'01');assert.equal(found.items[0].priceRial,null);assert.equal(found.materials.length,0);assert.equal(found.catalogs.length,0);assert.ok(!JSON.stringify(found).includes('SECRET'));assert.ok(!JSON.stringify(found).includes('PRIVATE'));
 seed('photo-allowed','material_photo',{materialId:'material:01',active:true,objectKey:'PRIVATE'});seed('photo-other','material_photo',{materialId:'material:02',active:true});seed('photo-inactive','material_photo',{materialId:'material:01',active:false});const withPhoto=(await read(rep)).data;assert.ok(withPhoto.items[0].photoUrl.includes('photo-allowed'));assert.ok(!JSON.stringify(withPhoto).includes('photo-other'));assert.ok(!JSON.stringify(withPhoto).includes('photo-inactive'));assert.ok(!JSON.stringify(withPhoto).includes('objectKey'));
 const oldPrice=seed('price-old','as_tariff',{domain:'home',kind:'part',partCode:'01',name:'Valve',priceRial:'100',active:true,validFrom:yesterday});sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.creditLimitRial','1000000') WHERE id=?").run(agent);
+sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.accountingCode','009652') WHERE id='material:01'").run();
+const desk=await read(expert,'desk=agency&agent='+agent);
+assert.equal(desk.data.items[0].photoId,'photo-allowed');assert.equal(desk.data.items[0].accountingCode,'009652');
+assert.equal((await read(expert,'desk=agency&agent='+agent+'&q=۰۰۹۶۵۲')).data.items.length,1);
+assert.equal((await read(expert,'desk=office&q=٠٠٩٦٥٢')).data.items.length,1);
+assert.equal((await read(expert,'desk=office&q=شیربرقی')).data.items.length,1);
+assert.equal((await read(expert,'desk=office&q=009651')).data.items.length,0);
+assert.equal((await read(expert,'desk=office&part=01&photo=photo-other')).status,404);
+assert.equal((await read(expert,'desk=agency&agent='+other+'&part=01&photo=photo-allowed')).status,404);
+assert.equal((await read(rep,'desk=office&part=01&photo=photo-allowed')).status,403);
+const thumb=Uint8Array.from([255,216,255,192,0,8,8,0,1,0,1,0,255,218,0,2,0,0,255,217]);
+env.BUCKET={get:async key=>key==='demo-thumbnail'?{arrayBuffer:async()=>thumb.buffer}:null};
+sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.thumbObjectKey','demo-thumbnail','$.thumbSize',?,'$.thumbSha256',?) WHERE id='photo-allowed'").run(thumb.length,require('node:crypto').createHash('sha256').update(thumb).digest('hex'));
+for(const dest of ['office','agency&agent='+agent]){
+ const image=await context.run(expert,()=>httpParts.GET(new Request(base+'/api/after-sales/parts?desk='+dest+'&part=01&photo=photo-allowed')));
+ assert.equal(image.status,200);assert.equal(image.headers.get('content-type'),'image/jpeg');assert.deepEqual(new Uint8Array(await image.arrayBuffer()),thumb);
+}
+assert.equal(desk.status,200);assert.equal(desk.data.items.length,1);assert.equal(desk.data.items[0].tariffId,oldPrice);
+assert.equal((await read(rep,'desk=agency&agent='+agent)).status,403);
+const expertOrder=await op('order',{confirmed:true,agentId:agent,lines:[{tariffId:oldPrice,quantity:'2',expectedTariffRevision:desk.data.items[0].tariffRevision}]},200,expert);
+assert.equal(entity(expertOrder.id).data.totalRial,'200');
+assert.equal((await read(expert,'desk=agency&agent='+agent)).data.items[0].pending,2000);
+assert.equal((await read(expert,'desk=agency&agent='+other)).data.items.length,0);
+await op('order',{confirmed:true,agentId:agent,lines:[{tariffId:oldPrice,quantity:'20000'}]},409,expert);
 const good=await op('order',{confirmed:true,agentId:agent,lines:[{tariffId:oldPrice,quantity:'1.001'}]},200,rep);assert.equal(entity(good.id).data.totalRial,'101');
 await op('order',{confirmed:true,agentId:agent,lines:[{tariffId:oldPrice,quantity:'1',expectedTariffRevision:0}]},409,rep);
 seed('price-new','as_tariff',{domain:'home',kind:'part',partCode:'01',name:'Valve',priceRial:'200',active:true,validFrom:today});const ordersBefore=rows('as_order').length;await op('order',{confirmed:true,agentId:agent,lines:[{tariffId:oldPrice,quantity:'1'}]},409,rep);assert.equal(rows('as_order').length,ordersBefore,'Old catalog price cannot produce a new financial entry');

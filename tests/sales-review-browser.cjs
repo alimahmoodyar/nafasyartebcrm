@@ -21,7 +21,7 @@ window.fetch=async(url,init)=>{
  }
  if(url.includes('reviewQueue'))return Response.json({queue:ids});
  const id=url.split('=')[1];
- return Response.json({revision:1,fields:{name:'نمایندگی '+id,kind:'representative',contact:'مسئول'},review:{submittedBy:'کارشناس',queue:ids,submittedAt:'2026-12-12',returnTo:'کارشناس',experts:[{id:'one',name:'اول'},{id:'two',name:'دوم'}],ownerId:'one',errors:id==='c'?['موبایل تکراری']:[]}});
+ return Response.json({revision:1,...(id==='b'?{detailsOnly:true,sharedAccount:true,accountStatus:'active',changes:[{label:'موبایل مسئول',before:'قدیمی',after:'جدید'}]}:{}),fields:{name:'نمایندگی '+id,kind:'representative',contact:'مسئول'},review:{submittedBy:'کارشناس',queue:ids,submittedAt:'2026-12-12',returnTo:'کارشناس',experts:[{id:'one',name:'اول'},{id:'two',name:'دوم'}],ownerId:'one',errors:id==='c'?['موبایل تکراری']:[]}});
 };
 let back=false;
 createRoot(document.querySelector('#root')!).render(<SalesEnrollmentReview initialId="a" onBack={()=>back=true}/>);
@@ -48,7 +48,8 @@ async function run(){
    write('credit');await delay(60);
   }
   if(id!=='c'){
-   const approve=button('تأیید و پایان');
+   if(id==='b')check(document.body.innerText.includes('ورود مشترک فروش و خدمات'),'missing login notice');
+   const approve=button(id==='b'?'تأیید تغییرات':'تأیید و پایان');
    check(approve&&!approve.disabled,'valid approval disabled');
    approve.click();approve.click();
    await poll(()=>button('پرونده بعدی'));

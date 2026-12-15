@@ -3,6 +3,8 @@ import {AccessError} from './authorization';
 import {storedAccessPermissions} from './permissions';
 import type {Session} from './permissions';
 import {salesManager,salesRep,salesStaff} from './sales-access';
+import {enrollmentExpert} from './sales-representative-enrollment';
+import {partnerKinds} from './sales-network-contract';
 import {salesVisible,liveSalesUser,salesLock} from './sales';
 import {domainWriteAccess} from './service-access';
 import {memberId} from './duties';
@@ -45,6 +47,24 @@ async function dossier(group:any[]){const ids=new Set(group.map(a=>a.data.identi
 function baseline(a:any){return {...emptyIdentity(),name:a.data.name||'',nationalId:a.data.nationalId||'',mobile:a.data.mobile||'',phone:a.data.phone||'',province:a.data.province||'',city:a.data.city||'',address:a.data.address||'',contactName:a.data.contact||''};}
 export async function readRepresentativeIdentity(actor:Session,q:URLSearchParams){
  const kind=q.get('kind')||'sales',id=q.get('agentId');
+ if(q.get('view')==='sales-card'){
+  if(kind!=='sales'||!id)fail('پروندهٔ فروش را انتخاب کنید.');
+  const {u,agent,review}=await identityAgentAccess(actor,kind,id!);
+  const d=agent.data;
+  const expert=await enrollmentExpert(storage(),u);
+  if(!review||!Object.hasOwn(partnerKinds,d.kind||'representative')||
+     (u.profileReview?.buyerId&&u.profileReview.buyerId!==agent.id)||
+     (!salesManager(u)&&!expert))fail('پرونده در دسترسی شما نیست.',404);
+  const row=await dossier(await identityGroup(agent));
+  // Keep the approved identity separate from sales contact details and unreviewed changes.
+  const approved=row?.data.approved;
+  return {id:agent.id,state:row?.data.state||'incomplete',canEdit:!!(expert&&d.active&&(u.profileReview?.id==='home-sales'||d.ownerId&&d.ownerId===await memberId(u))),
+   sales:{name:d.name,kind:d.kind||'representative',partyType:d.partyType,partyNumber:d.partyNumber,
+    contact:d.contact,nationalId:d.nationalId,mobile:d.mobile,phone:d.phone,province:d.province,
+    city:d.city,address:d.address,postalCode:d.postalCode,email:d.email,tradeName:d.tradeName,
+    contactRole:d.contactRole,alternatePhone:d.alternatePhone,registrationNo:d.registrationNo},
+   approved:approved?Object.fromEntries(identityFields.map(([key])=>[key,approved[key]||''])):null};
+ }
  if(id){const access=await identityAgentAccess(actor,kind,id),group=await identityGroup(access.agent),row=await dossier(group),page=Number(q.get('page')||1);if(!Number.isSafeInteger(page)||page<1)fail('صفحه معتبر نیست.');
  const audit=row?(await storage().prepare("SELECT actor,action,at,before,after FROM access_audit WHERE target=? AND action GLOB 'representative_identity_*' ORDER BY at DESC,id DESC LIMIT 10 OFFSET ?").bind(row.id,(page-1)*10).all()).results:[];
  return {agent:{id:access.agent.id,name:access.agent.data.name,code:access.agent.data.code||'',domain:access.agent.data.domain||''},identity:row?{id:row.id,revision:row.revision,...row.data}:{id:'',revision:0,state:'incomplete',draft:baseline(access.agent),approved:null,documents:[]},activities:group.map(a=>a.type==='sales_agent'?'فروش':a.data.domain==='hospital'?'خدمات بیمارستانی':'خدمات خانگی'),canReview:access.review,own:access.own,shared:group.length>1,history:audit,page};}

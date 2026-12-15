@@ -87,6 +87,51 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  const listQueue=async(user)=> (await call(queue.GET,user,'/api/warehouse/dispatch?category=home')).rows;
  const detail=(user,status)=>call(warehouse.GET,user,'/api/warehouse/service-repairs?case='+fresh,undefined,status);
  const deliver=(body,status)=>call(warehouse.POST,keeper,'/api/warehouse/service-repairs',body,status);
+ if(process.argv.includes('--supply')){
+  const parts=load('app/api/after-sales/parts/route.ts'),path='/api/after-sales/parts';
+  const read=(user,q,status)=>call(parts.GET,user,path+'?desk='+q,undefined,status);
+  const submit=(user,b,status)=>call(parts.POST,user,path,b,status);
+  seed('supply-catalog','as_service_part_catalog',{domain:'home',productId:'supply-model',approved:true,partCodes:['01']});
+  seed('supply-agent','as_agent',{domain:'home',name:'Partner',active:true,allowedServiceProducts:['supply-model']});
+  for(const u of [rep,tech,hospital,otherKeeper])await read(u,'office',403);
+  const first=(await read(coordinator,'office')).items;
+  assert.equal(first.length,1);assert.equal(first[0].central,3000);assert.equal(first[0].pending,0);
+  seed('supply-production','build',{state:'prepared',materials:[{partCode:'01',quantity:1000}]});
+  assert.equal((await read(coordinator,'office')).items[0].central,2000);
+  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.state','done') WHERE id='supply-production'").run();
+  assert.equal((await read(coordinator,'agency&agent=supply-agent')).items.length,1);
+  assert.equal((await read(coordinator,'agents&q=partner')).agents[0].id,'supply-agent');
+  await read(coordinator,'agency&agent=unavailable',404);
+  const body={id:crypto.randomUUID(),domain:'home',mode:'office_supply',lines:[{partCode:'01',revision:first[0].revision,quantity:'2'}],confirmed:true};
+  await submit(rep,body,403);await submit(coordinator,{...body,confirmed:false},400);
+  await submit(coordinator,{...body,lines:[{...body.lines[0],partCode:'02'}]},409);
+  await submit(coordinator,{...body,lines:[...body.lines,...body.lines]},400);
+  const {requestId}=await submit(coordinator,body);
+  assert.equal((await submit(coordinator,body)).repeated,true);
+  assert.equal((await read(coordinator,'office')).items[0].pending,2000);
+  assert.ok((await listQueue(keeper)).some(r=>r.sourceId===requestId));
+  assert.ok(!(await listQueue(otherKeeper)).some(r=>r.sourceId===requestId));
+  const pending=async()=> (await read(coordinator,'requests')).requests[0];
+  const baseCount=sql.prepare('SELECT COUNT(*) n FROM service_ledger').get().n;
+  for(let i=1;i<=2;i++){
+   const view=await call(warehouse.GET,keeper,'/api/warehouse/service-repairs?case='+requestId);
+   const send={id:crypto.randomUUID(),caseId:requestId,requestId:view.requestId,revision:view.revision,partCode:'01',batchId:batch,location,quantity:'1',costRial:'50',scannedCode:code,confirmed:true};
+   await deliver({...send,scannedCode:'wrong'},400);
+   await deliver(send);assert.equal((await deliver(send)).repeated,true);
+   assert.equal(balance('raw'),3000-i*1000);assert.equal(balance('transit:home:office'),1000);assert.equal(balance('service:home:office'),(i-1)*1000);
+   const current=await pending();
+   assert.equal(current.deliveries.length,1);assert.ok(!JSON.stringify(current).includes('costRial'));
+   const confirm={id:crypto.randomUUID(),domain:'home',mode:'office_receive',confirmed:true,requestId,revision:current.revision,deliveryId:send.id};
+   await submit(keeper,confirm,403);await submit(coordinator,{...confirm,revision:1},409);
+   await submit(coordinator,confirm);assert.equal((await submit(coordinator,confirm)).repeated,true);
+   await submit(coordinator,{...confirm,id:crypto.randomUUID(),revision:current.revision+1},409);
+   assert.equal(balance('transit:home:office'),0);assert.equal(balance('service:home:office'),i*1000);
+   assert.equal((await read(coordinator,'office')).items[0].pending,2000-i*1000);
+  }
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM service_ledger').get().n,baseCount);
+  assert.equal(await pending(),undefined);assert.ok(!(await listQueue(keeper)).some(r=>r.sourceId===requestId));
+  console.log('PASS home supply: scope, catalog, pending, partial handovers, scan, custody, receipt, retry, no invoice');return;
+ }
  assert.equal((await doc('repair_estimate')).status,409);
  await post(tech,'diagnose',{...diagnosis,caseId:fresh,lines:[{...diagnosis.lines[0],quantity:'3'}]});
  const estimate=await doc('repair_estimate');assert.equal(estimate.status,200);assert.match(await estimate.text(),/Customer &lt;print&gt;/);

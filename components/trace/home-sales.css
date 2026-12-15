@@ -14,5 +14,17 @@
 .hs-search input{min-width:0;flex:1}
 .hs-search select{width:auto}
 .hs-late{color:#b43e23}
+.hs-identity-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.btn.hs-identity-button{display:inline-flex;align-items:center;gap:8px;color:#116842;background:#e8f7ef;border-color:#b7dfcc}
+.hs-identity-dialog{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.hs-identity-dialog h2{padding-inline-start:24px;text-align:right}
+.hs-identity-dialog .formgrid .wide{grid-column:1/-1;min-width:0}
+.hs-identity-dialog .flow-card form{display:flex;flex-wrap:wrap;gap:12px}
+.hs-identity-dialog .flow-card form .formgrid{flex:1 0 100%;min-width:0}
+.hs-identity-dialog .btn{white-space:normal;height:auto;min-height:44px;text-align:right;justify-content:flex-start}
+.hs-identity-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:0}
+.hs-identity-fields div{border-top:1px solid var(--border,#dce5ef);padding-top:8px}
+.hs-identity-fields dt{font-size:.84rem;color:var(--muted-foreground,#526784)}
+.hs-identity-fields dd{margin:0;font-weight:600}
 @media(max-width:950px){.hs-grid.hs-actions,.hs-figures{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:620px){.hs-grid,.hs-grid.hs-actions,.hs-figures{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.hs-box{padding:10px}.hs-grid button{font-size:.82rem;padding:7px;gap:6px}.hs-search{flex-wrap:wrap}.hs-search input{flex-basis:75%}.hs-grid button span{min-width:27px;height:28px}}

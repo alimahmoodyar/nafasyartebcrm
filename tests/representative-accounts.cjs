@@ -125,6 +125,16 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const readFlow=async(user)=>ctx.run(user,()=>sales.GET(new Request(origin+'/api/sales?enrollment='+legacy)));
  const fields={name:'Completed Agency',contact:'Responsible Person',nationalId:legacyNational,mobile:legacyMobile,address:'Address'};
  assert.equal((await (await readFlow(homeExpert)).json()).canSubmit,true);
+ sql.exec('SAVEPOINT identity_only');
+ const editView=await ctx.run(homeExpert,()=>sales.GET(new Request(origin+'/api/sales?enrollment='+legacy+'&identityEdit=1')));
+ assert.equal((await editView.json()).detailsOnly,true);
+ assert.equal((await send('rep_enrollment_save',1,homeExpert,{...fields,identityEdit:true})).status,200);
+ assert.equal((await send('rep_enrollment_submit',2,homeExpert,fields)).status,200);
+ assert.equal((await (await readFlow(manager)).json()).detailsOnly,true);
+ assert.equal((await send('rep_enrollment_approve',3,manager)).status,200);
+ assert.equal(sql.prepare('SELECT 1 FROM password_accounts WHERE username=?').get(legacyNational),undefined);
+ assert.equal((await (await readFlow(homeExpert)).json()).canSubmit,true);
+ sql.exec('ROLLBACK TO identity_only; RELEASE identity_only');
  const existing=await ctx.run(admin,()=>sales.GET(new Request(origin+'/api/sales?enrollment='+salesBody.id)));assert.equal((await existing.json()).state,'linked');
  assert.notEqual((await send('rep_enrollment_submit',1,reader,fields)).status,200);
  assert.equal((await send('rep_enrollment_submit',1,homeExpert,fields)).status,200);
@@ -252,6 +262,16 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const enrollmentView=async actor=>(await ctx.run(actor,()=>sales.GET(new Request(origin+'/api/sales?enrollment='+agency)))).json();
  const enroll=(mode,revision,actor,more={})=>post(sales,'/api/sales',{id:crypto.randomUUID(),confirmed:true,agentId:agency,mode,revision,...more},actor);
  const replacementFields={...fields,nationalId:replacementNational,name:'Same agency'};
+ sql.exec('SAVEPOINT preserve_login');
+ const previousLogin=()=>sql.prepare('SELECT username,password_hash,version,recovery_mobile FROM password_accounts WHERE member_id=?').get(oldId);
+ const priorLoginSnapshot=previousLogin();
+ assert.equal((await enroll('rep_enrollment_submit',1,homeExpert,{...replacementFields,identityEdit:true,mobile:'09121110489'})).status,200);
+ assert.equal((await enrollmentView(manager)).detailsOnly,true);
+ assert.equal((await enroll('rep_enrollment_approve',2,manager)).status,200);
+ assert.deepEqual(previousLogin(),priorLoginSnapshot);
+ assert.ok((await enrollmentView(homeExpert)).previousAccount);
+ sql.exec('ROLLBACK TO preserve_login; RELEASE preserve_login');
+ console.log('PASS standalone identity edit preserves missing and legacy login states.');
  const oldView=await enrollmentView(homeExpert);assert.ok(oldView.previousAccount&&oldView.canSubmit);assert.equal(oldView.fields.mobile,'');
  assert.equal((await enroll('rep_enrollment_submit',1,homeExpert,{...replacementFields,nationalId:newBody.nationalId})).status,409);
  assert.equal((await enroll('rep_enrollment_submit',1,homeExpert,replacementFields)).status,200);
@@ -350,6 +370,28 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  const previewFields={...newFields,name:'Dossier under admin review',nationalId:'0018834500',mobile:'09121110050'};
  const previewAction=(agentId,mode,revision,actor,extra={})=>post(sales,'/api/sales',{id:crypto.randomUUID(),agentId,mode,revision,confirmed:true,...extra},actor);
  const previewEnrollment=(actor,id)=>ctx.run(actor,()=>sales.GET(new Request(origin+'/api/sales?enrollment='+id)));
+ // Exercise all buyer kinds with the same assigned, linked synthetic account.
+ const cardApi=load('app/api/representative-identity/route.ts');
+ const cardRead=actor=>ctx.run(actor,()=>cardApi.GET(new Request(origin+'/api/representative-identity?kind=sales&view=sales-card&agentId='+intakeId)));
+ const savedBuyer=sql.prepare('SELECT data,revision,updated FROM flow_entities WHERE id=?').get(intakeId);
+ for(const kind of ['representative','reseller','branch','end_customer','referrer']){
+  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.kind',?) WHERE id=?").run(kind,intakeId);
+  const info=await (await previewEnrollment(homeExpert,intakeId)).json();
+  assert.equal(info.canEditDetails,true,kind);assert.equal(info.fields.kind,kind);
+  if(info.canEditDetails){
+   const card=await cardRead(homeExpert);assert.equal(card.status,200);assert.equal((await card.json()).sales.mobile,intake.mobile);
+   assert.equal((await cardRead(peerExpert)).status,404);
+  }
+  const updatedFields={...info.fields,address:'Demo address '+kind,mobile:'09000000001'};
+  assert.equal((await previewAction(intakeId,'agent',info.revision,homeExpert,updatedFields)).status,403);
+  assert.equal((await previewAction(intakeId,'rep_enrollment_save',info.revision,homeExpert,updatedFields)).status,200);
+  const draftFields=(await (await previewEnrollment(homeExpert,intakeId)).json()).fields;
+  assert.equal(draftFields.address,updatedFields.address);
+  assert.equal(draftFields.mobile,updatedFields.mobile);assert.equal(JSON.parse(savedBuyer.data).mobile,info.fields.mobile);
+  sql.prepare('DELETE FROM flow_entities WHERE id=?').run('rep-sales-enrollment:'+intakeId);
+  sql.prepare('UPDATE flow_entities SET data=?,revision=?,updated=? WHERE id=?').run(savedBuyer.data,savedBuyer.revision,savedBuyer.updated,intakeId);
+ }
+ console.log('PASS home sales assigned buyer edits across five kinds, linked mobile staged for approval and sales identity card scoped.');
  assert.equal((await post(sales,'/api/sales',{...createApplication,id:reviewAppId,deferAssignment:true},homeExpert)).status,200);
  const reviewDesk=await desk(preview);
  assert.equal(reviewDesk.roles.manager,false);
@@ -394,8 +436,42 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
   assert.equal((await (await previewEnrollment(homeExpert,intakeId)).json()).fields.nationalId,nationalId);
  };
  assert.equal((await previewAction(intakeId,'rep_enrollment_submit',updated.revision,homeExpert,{...updated.fields,nationalId:direct.nationalId})).status,409);
+ sql.exec('SAVEPOINT initial_mobile');
+ const beforeInitial=linkedLogin();
+ const initialFields={...updated.fields,mobile:'۰۹۱۲۱۱۱۴۵۰۳'};
+ assert.equal((await previewAction(intakeId,'rep_enrollment_submit',updated.revision,homeExpert,initialFields)).status,200);
+ assert.equal(linkedLogin().password_hash,beforeInitial.password_hash);
+ const mobileReview=await (await previewEnrollment(manager,intakeId)).json();
+ assert.equal((await previewAction(intakeId,'rep_enrollment_approve',mobileReview.revision,manager)).status,200);
+ assert.equal(linkedLogin().must_change,1);
+ assert.ok(await auth.verifyPassword('09121114503',linkedLogin().password_hash));
+ assert.equal(linkedLogin().username,beforeInitial.username);
+ sql.exec('ROLLBACK TO initial_mobile; RELEASE initial_mobile');
  await changeId('0018834801',false);assert.equal(linkedLogin().username,'0018834801');
  await changeId('0018834802',true);assert.equal(linkedLogin().username,'0018834801');
+ const beforeContactEdit=linkedLogin();
+ const salesRecord=()=>JSON.parse(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(intakeId).data);
+ for(const [partyType,partyNumber,mobile] of [['company','10701234561','09121110431'],['company','10701234562','09121110432'],['person','0018834802','09121110433']]){
+  const active=await (await previewEnrollment(homeExpert,intakeId)).json();
+  const update={...active.fields,partyType,partyNumber,mobile,phone:'02112345678',postalCode:'1234567890',email:'demo@example.org',registrationNo:'1234'};
+  assert.equal((await previewAction(intakeId,'rep_enrollment_submit',active.revision,homeExpert,{...update,mobile:'123'})).status,400);
+  const request=await previewAction(intakeId,'rep_enrollment_submit',active.revision,homeExpert,update);
+  assert.equal(request.status,200,JSON.stringify(request.data));
+  assert.equal(salesRecord().mobile,active.fields.mobile);
+  const check=await (await previewEnrollment(manager,intakeId)).json();
+  assert.ok(check.changes.some(c=>c.label==='موبایل مسئول'&&c.after===mobile));
+  assert.ok(check.changes.some(c=>c.after===partyNumber));
+  const ok=await previewAction(intakeId,'rep_enrollment_approve',check.revision,manager);
+  assert.equal(ok.status,200,JSON.stringify(ok.data));
+  assert.equal(salesRecord().mobile,mobile);assert.equal(salesRecord().partyNumber,partyNumber);
+  assert.equal(salesRecord().registrationNo,partyType==='company'?'1234':'');
+  assert.equal(salesRecord().contactMobileChanged,true);
+  assert.equal(linkedLogin().password_hash,beforeContactEdit.password_hash);
+  assert.equal(linkedLogin().username,beforeContactEdit.username);
+  assert.equal(linkedLogin().recovery_mobile,beforeContactEdit.recovery_mobile);
+  assert.ok(sql.prepare("SELECT 1 FROM access_audit WHERE action='sales_buyer_identity_approved' AND target=? AND actor=? AND json_extract(after,'$.fields.موبایل مسئول')=?").get(intakeId,manager.userId,mobile));
+ }
+ console.log('PASS approved contact and legal identity changes, audit trail and unchanged login.');
 
  assert.equal((await previewAction(reviewAppId,'rep_enrollment_save',1,preview,previewFields)).status,200);
  const previewSaved=JSON.parse(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(reviewAppId).data);
@@ -459,6 +535,27 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
    const first=sql.prepare("SELECT json_extract(after,'$.kind') kind FROM access_audit WHERE target=? AND action='automatic_representative_account'").get(person.id);
    const signed=await login.POST(req('/api/auth/login',{username:nationalId,password:first.kind==='sales'?'09121110901':'09121110902'}));
    assert.equal(signed.status,200);
+   if(salesFirst===false&&partyType==='company'){
+    sql.exec('SAVEPOINT shared_initial_edit');
+    const before=await (await previewEnrollment(homeExpert,salesId)).json();
+    assert.ok(before.sharedAccount&&before.canCorrectId);
+    const proposed={...before.fields,mobile:'09121110988',nationalId:'0019834789',partyNumber:'14000123478'};
+    const submit=await previewAction(salesId,'rep_enrollment_submit',before.revision,homeExpert,proposed);
+    assert.equal(submit.status,200,JSON.stringify(submit.data));
+    const review=await (await previewEnrollment(manager,salesId)).json();
+    assert.ok(review.sharedAccount&&review.canReview);
+    const approve=await previewAction(salesId,'rep_enrollment_approve',review.revision,manager);
+    assert.equal(approve.status,200,JSON.stringify(approve.data));
+    assert.equal(sql.prepare('SELECT COUNT(*) n FROM password_sessions WHERE member_id=?').get(person.id).n,0);
+    assert.equal(sql.prepare('SELECT permissions FROM app_members WHERE id=?').get(person.id).permissions,person.permissions);
+    assert.equal((await login.POST(req('/api/auth/login',{username:nationalId,password:'09121110902'}))).status,401);
+    assert.equal((await login.POST(req('/api/auth/login',{username:proposed.nationalId,password:'09121110902'}))).status,401);
+    assert.equal((await login.POST(req('/api/auth/login',{username:proposed.nationalId,password:proposed.mobile}))).status,200);
+    assert.equal(sql.prepare('SELECT member_id FROM password_accounts WHERE username=?').get(proposed.nationalId).member_id,person.id);
+    assert.equal(sql.prepare("SELECT COUNT(*) n FROM access_audit WHERE action='sales_initial_login_updated' AND target=?").get(person.id).n,1);
+    sql.exec('ROLLBACK TO shared_initial_edit; RELEASE shared_initial_edit');
+    console.log('PASS manager-approved shared login update after first sign-in before password change, existing sessions invalidated.');
+   }
   }else{
    assert.equal(grants.salesAgentId,salesId);assert.ok(!grants.serviceAgentId);
    assert.equal(JSON.parse(sql.prepare('SELECT permissions FROM app_members m JOIN password_accounts a ON a.member_id=m.id WHERE a.username=?').get(secondResponsible).permissions).serviceAgentId,serviceId);

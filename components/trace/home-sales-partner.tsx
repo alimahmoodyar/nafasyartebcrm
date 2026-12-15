@@ -5,6 +5,7 @@ import {representativeOrders} from '@/lib/representative-orders';
 import {SalesCallsPanel} from './sales-calls-panel';
 import {SalesRewards} from './sales-rewards';
 import {SalesCutover} from './sales-cutover';
+import {SalesIdentityCard} from './sales-identity-card';
 import './home-sales.css';
 
 const tools=[['ثبت سفارش',ShoppingCart],['پیگیری سفارش‌ها',Package],['شناسنامه مالی',Wallet],['پرداخت و چک',Banknote],['اعتبار و تضامین',ShieldCheck],['عملکرد فروش',ChartColumn],['قرارداد و مدارک',Files],['مرجوعی',Undo2],['تماس و پیگیری',Phone],['انتقال سوابق',History]] as const;
@@ -36,7 +37,10 @@ export function HomeSalesPartner({buyer,data,sections,original,begin,run,navigat
    <div className="tools"><h2>{d.kind==='reseller'?'عامل فروش':'نمایندگی'} · {d.name}</h2><span className="badge">{d.active?'فعال':'غیرفعال'}</span>{late&&<strong className="hs-late">بدهی معوق</strong>}</div>
    <div>{[d.province,d.city,d.contact,d.phone||d.mobile].filter(Boolean).join(' · ')}</div>
    <div className="hs-figures">{figures.map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
-   <button className="btn" type="button" aria-expanded={full} onClick={()=>expand(!full)}>{full?'بستن جزئیات':'مشخصات کامل و سوابق همکاری'}</button>
+   <div className="tools">
+    {buyer.canOperate!==false&&<SalesIdentityCard agentId={id}/>}
+    <button className="btn" type="button" aria-expanded={full} onClick={()=>expand(!full)}>{full?'بستن جزئیات':'مشخصات کامل و سوابق همکاری'}</button>
+   </div>
    {full&&original}
   </section>
   <div className="hs-grid hs-actions">{tools.map(([title,Icon],i)=><button type="button" aria-pressed={i===active} key={title} onClick={()=>select(i)}><span><Icon size={18}/></span>{title}</button>)}</div>

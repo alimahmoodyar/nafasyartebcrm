@@ -881,3 +881,21 @@ still verifies the current secret and requires a different new password on first
 Administrator reset still rejects MCP and role preview and now checks persistence before
 returning the same saved flag. The sales dialog and home-service shortcut change no grants.
 No new endpoint, tool, secret response field or change to the source of the mobile number.
+
+### Home service parts desk · 2026-12-15
+
+- The home service coordinator starts internal replenishment and agency invoicing at one tile. Agency tracking and return history remain available. Orders still use the existing credit, eligible catalog, tariff and invoice checks.
+- Internal stock belongs to the shared home office. Central dispatch uses the existing open orders queue and scanned batch picker. It moves only the actual issued quantity into transit. Receipt by the coordinator credits the office lot once. Case-specific shortage fulfillment remains separate.
+- HTTP and MCP share handler checks. Reviewed the three supply desk tools, central order pagination and issue semantics. Existing operational backup, deletion and freeze rules cover the JSON, inventory operations, entries and lots.
+- Checked TypeScript, build, service-office (also --supply), service parts, sales, commercial, warehouse dispatch and MCP integration with isolated fixtures. Checked home, both orders, case tracking, release and receipt controls at 390 and 1280 in home-parts-desk-browser.cjs. No production writes or publication.
+- Follow up at end-of-day review on high-volume catalog and multi-page warehouse queue timings. Company rollout verification remains separate.
+
+## 2026-12-15 · Home sales identity and service order catalog
+- Home sales representative and reseller contact details use a scoped single-record view. The approved identity remains distinct from the sales contact. No account or financial edits. Tested assigned and unrelated access, both party types, and the five existing buyer edit paths with linked accounts. Changes to linked mobile and company IDs remain outside this approval.
+- The service order desk now searches accounting codes and uses authorized catalog thumbnails. Verified office and agency scope, denied images, thumbnail reads, quantity selection and order flow. Local checks included TypeScript, representative identity, sales network UI, representative accounts, after-sales, service parts, office supply and both role browser tests at 390 and 1280. No production data was used.
+- Pending owner review and release verification. Include multi-page catalog search latency and thumbnail loading in the later volume review.
+
+## 2026-12-15 · Updated sales identity approval and initial login policy
+- Supersedes the earlier read-only scope for assigned home-sales buyers. The expert may propose edits for all five categories. Sales manager approval commits the dossier and audit together. An automatic initial login follows approved responsible-contact ID and mobile changes until password personalization, including a shared sales/service login. Preserve roles, separate service data, approved evidence and recovery contact. Standalone edits cannot create or replace an account.
+- Local visual checks at 390 and 1280 and functional checks passed for the sales editor and manager review. Representative account fixtures cover mobile-only updates, legal status, shared login after sign-in, session revocation, unassigned denial, preserved personalized credentials, legacy accounts and no-account cases. TypeScript, sales network and identity tests passed. The service order prototype includes representative name search with synthetic records only.
+- Follow up on shared accounts whose independent service data differ before any later administrative reset. No live data or deployment used. Owner review, release comparison, publication and live checks remain open.

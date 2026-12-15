@@ -66,7 +66,7 @@
     ],
     "after-sales/parts": [
       "servicePartsApi",
-      "e375579e84f9dba7fca253ee2eee8226199abebe7d2bed27b63dfacc0a926fa8"
+      "19dcee07a117390441d6658157f052acc1ea536c5887108e61261424fe3a4657"
     ],
     "after-sales/payments": [
       "servicePaymentsApi",
@@ -734,7 +734,7 @@
     ],
     "sales": [
       "salesApi",
-      "2dcec0d8f3b2b49a6c45232de4db99a67691c55a1e49284af212c0aaeb5784c3"
+      "6463a0c92b12f29798ec30c9eb4caa43a0e1f6a7bef59aab7972c1907e67cfcf"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -914,7 +914,7 @@
     ],
     "warehouse/dispatch": [
       "warehouseDispatchApi",
-      "bb44644058bdad714352a81d66566a0437b706597d7bb0c1121babe5d0f9314a"
+      "5713984405fc8902ddc496061a7676f52f6e43f035fb52ed1a2ff86e1a5b36e6"
     ],
     "warehouse/floor": [
       "floorApi",
@@ -938,7 +938,7 @@
     ],
     "warehouse/service-repairs": [
       "officeRepairDispatchApi",
-      "5790bf3896d8f5d5ff62f706cd8eb54d90eae7818e1b55d03bcef2014351dc51"
+      "448119d310b99541497000bbb8a65c5988fbed5d41699474f584a10fca6dae65"
     ],
     "warehouse/stock": [
       "warehouseStockApi",
@@ -1790,6 +1790,10 @@
       "read",
       "d9f0a53a8e68fd6c7db5ccc4076782cd7109f36231f995005cccc247465d07b9"
     ],
+    "get_home_supply_desk": [
+      "read",
+      "a50e1082e34e2f44f13669f23b650c33022982858025ee3877a336339af5877d"
+    ],
     "get_hospital_expenses": [
       "read",
       "4be33ef0ce366316f6e29e77226d9938fbd1ace9a00089e6ae7f372d67131236"
@@ -1868,7 +1872,7 @@
     ],
     "get_office_repair_warehouse_request": [
       "read",
-      "dbea0a00d29217977677607d2e1a3dab8cde27737270013bb8a99e31075633bb"
+      "83ba2664775fbe938fa88121c3ad771aee97817cca9d0b568a6cc4a8d00a8f98"
     ],
     "get_office_sales": [
       "read",
@@ -1880,7 +1884,7 @@
     ],
     "get_open_warehouse_orders": [
       "read",
-      "46a414d6e47a3b1a97c4445484b71dacd168e4f5571ea8b5aa1394b5dfc0767a"
+      "977e07610797af24f5eb65a812e230786928935ebff093ce3f0dc720e4278710"
     ],
     "get_opening_inventory": [
       "read",
@@ -2068,7 +2072,7 @@
     ],
     "get_sales": [
       "read",
-      "02fbbbcaa8945fa576e99fe02eb3d8252a7e4087600cb41d7ae020a4c492fe0d"
+      "3270951fe8f86215e210659584baf33db31371e22c5dcfd663d03c06964b7e68"
     ],
     "get_sales_bank": [
       "read",
@@ -2432,7 +2436,7 @@
     ],
     "issue_office_repair_part": [
       "write",
-      "996c23d753cce04a5c55cc1a25abb6d944dffe7185f6bd488941a7a7e86dc083"
+      "c553b38b143102ca0e15abd06ff58d788fe166d4db512d8dcd44a2249efcf5c1"
     ],
     "issue_production_material": [
       "write",
@@ -2762,6 +2766,10 @@
       "write",
       "98025bff3dc23146faa3448285c3716833723e4704f1657ebc31b270c30d8c5d"
     ],
+    "receive_home_office_parts": [
+      "write",
+      "1b5ac4bda003459dd1cb5e5dc7d940a424b02be160db74a5afdfd98d7d8df4a6"
+    ],
     "receive_material_batch": [
       "write",
       "f97b57ded7b2a0c2334ec8ab9d0c44ea57501dcb6dabbfc61d8cc9fc22439be9"
@@ -2897,6 +2905,10 @@
     "request_finished_handoff": [
       "write",
       "2eedc86aeb1c2f1c7077a359b2ee5727ad291614fb8c2c6158605c25a1d86c6c"
+    ],
+    "request_home_office_parts": [
+      "write",
+      "892b6df7f0f532a766426a42e1001e683a8a0637ca7610b6501b878b6d62a788"
     ],
     "request_incoming_receipt_edit": [
       "write",
@@ -3068,7 +3080,7 @@
     ],
     "sales_apply": [
       "write",
-      "8f0ee74a3321a11e12c4c40a0b55cfe0d2481f758d52b2e7370a188fd30027ab"
+      "9b3a2cd00eeddb7566f4ed94c83d2ce7309996896557aa023f6f11fed4cb7cf8"
     ],
     "sales_bank_apply": [
       "write",

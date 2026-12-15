@@ -1,0 +1,25 @@
+@media(min-width:1150px){.agency-home .employee-workspace-grid.expert-home-tools{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}}
+.home-parts-desk{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start;padding:20px}
+.home-parts-desk :is(h2,h3,p,dl,dd){margin:0}
+.home-parts-desk .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0}
+.home-parts-desk form.tools{align-items:flex-end}
+.home-parts-desk .field{flex:1;min-width:min(100%,160px)}
+.home-parts-desk .desk-line{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.home-parts-desk .desk-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,1.4fr) auto;align-items:center;gap:14px;padding:14px;border:1px solid #dfe6ee;border-radius:12px}
+.home-parts-desk :is(.desk-item,.flow-card){overflow-wrap:anywhere;min-width:0}
+.home-parts-desk .desk-item small{display:block;color:#526682}
+.home-parts-desk .desk-pick{display:flex;align-items:center;gap:12px;width:100%;text-align:right;background:transparent;color:inherit;border:0;padding:0;white-space:normal}
+.home-parts-desk .desk-pick>span{min-width:0;overflow-wrap:anywhere}
+.home-parts-desk .desk-thumb{flex:none;display:grid;place-items:center;width:68px;height:68px;object-fit:contain;background:#f4f7fb;color:#65758b;border-radius:10px;border:1px solid #dfe6ee}
+.home-parts-desk .desk-item:focus-within{border-color:#16815a}
+.home-parts-desk .desk-step input:focus{outline:2px solid #16815a;outline-offset:1px}
+.home-parts-desk dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;gap:6px;padding:8px 4px;background:#f3f7fa;border-radius:10px;color:#24324a}
+.home-parts-desk dl>div{display:grid;grid-template-rows:1fr auto;align-items:center}
+.home-parts-desk dt{color:#53627b;font-size:13px}
+.home-parts-desk dd{font-weight:bold;font-variant-numeric:tabular-nums}
+.home-parts-desk .desk-step{display:flex;align-items:center;gap:6px;justify-content:center}
+.home-parts-desk .desk-step input{width:84px;min-width:0;text-align:center;padding:8px 2px}
+.home-parts-desk .desk-step .btn{min-width:40px;padding:10px}
+.home-parts-desk .flow-card{display:grid;gap:12px;margin:0}.home-parts-desk .flow-card>.btn{justify-self:start}
+@media(max-width:900px){.home-parts-desk .desk-item{grid-template-columns:minmax(0,1fr)}.home-parts-desk{padding:12px}.home-parts-desk .btn{white-space:normal}}
+@media(prefers-color-scheme:dark){.home-parts-desk .desk-item small{color:inherit}}

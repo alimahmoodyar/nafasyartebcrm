@@ -22,6 +22,8 @@ const click=label=>buttons().find(n=>text(n).includes(label)).props.onClick();
  assert.equal(buttons().filter(n=>text(n).includes('نمایندگی‌های خدمات خانگی')).length,1);
  assert.ok(buttons().every(n=>!text(n).includes('مأموریت‌های کاری')));
  assert.equal(nodes(render()).find(n=>n.type==='img').props.src,'/brand/nafasyar-logo.png');
+ assert.equal(buttons().filter(n=>text(n).includes('درخواست و سفارش قطعه')).length,1);
+ click('درخواست و سفارش قطعه');render().props.onBack();await flush();
  click('اسکن');assert.equal(scans,1);
  click('نمایندگی‌های خدمات خانگی');assert.equal(render().type,Workspace);assert.equal(render().props.target,'');
  render().props.onBack();await flush();

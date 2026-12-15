@@ -7,11 +7,11 @@ import {internalWarehouseUser} from './warehouse-custody';
 import {warehouseAccess} from './material-flow';
 import type {Session} from './permissions';
 
-export type OfficeRepairPart = {partCode:string;name:string;unit:string;quantity:number;delivered:number};
+export type OfficeRepairPart = {partCode:string;name:string;unit:string;quantity:number;delivered:number;received?:number};
 export type OfficeRepairPartsRequest = {
- id:string; warehouseId:string; estimateVersion:number; at:string; by:string;
+ supply?:boolean; id:string; warehouseId:string; estimateVersion:number; at:string; by:string;
  state:'pending'|'partial'|'complete'|'cancelled'; lines:OfficeRepairPart[];
- deliveries:{id:string;partCode:string;batchId:string;code:string;quantity:number;at:string;by:string}[];
+ deliveries:{id:string;partCode:string;batchId:string;code:string;quantity:number;at:string;by:string;costRial?:string;receivedAt?:string;receivedBy?:string}[];
 };
 
 export const awaitingOfficeParts=(request?:OfficeRepairPartsRequest)=>request?.state==='pending'||request?.state==='partial';
@@ -32,7 +32,9 @@ export async function repairWarehouseScope(user:Session,request:Request) {
 }
 
 export async function officeRepairPartsRows(warehouseId:string,caseId?:string) {
- const query="SELECT id,revision,json_extract(data,'$.officePartsRequest') AS parts FROM flow_entities WHERE type='as_case' AND json_extract(data,'$.domain')='home' AND COALESCE(json_extract(data,'$.agentId'),'')='' AND json_extract(data,'$.state')='approved' AND json_extract(data,'$.officePartsRequest.warehouseId')=? AND json_extract(data,'$.officePartsRequest.state') IN ('pending','partial')";
+ const query=caseId?.startsWith('office-supply:')?
+  "SELECT id,revision,json_extract(data,'$.officePartsRequest') AS parts FROM flow_entities WHERE type='as_office_supply' AND json_extract(data,'$.officePartsRequest.warehouseId')=? AND json_extract(data,'$.officePartsRequest.state') IN ('pending','partial')":
+  "SELECT id,revision,json_extract(data,'$.officePartsRequest') AS parts FROM flow_entities WHERE type='as_case' AND json_extract(data,'$.domain')='home' AND COALESCE(json_extract(data,'$.agentId'),'')='' AND json_extract(data,'$.state')='approved' AND json_extract(data,'$.officePartsRequest.warehouseId')=? AND json_extract(data,'$.officePartsRequest.state') IN ('pending','partial')";
  const args=caseId?[warehouseId,caseId]:[warehouseId];
  const rows=(await storage().prepare(query+(caseId?' AND id=?':'')+" ORDER BY json_extract(data,'$.officePartsRequest.at'),id").bind(...args).all()).results;
  return rows.map(row=>({id:String(row.id),revision:Number(row.revision),parts:JSON.parse(String(row.parts)) as OfficeRepairPartsRequest}));

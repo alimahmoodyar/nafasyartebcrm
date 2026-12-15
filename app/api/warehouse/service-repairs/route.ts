@@ -3,6 +3,7 @@ import {amount, fail, req} from '@/lib/after-sales';
 import {custodyStock, prepareCustodyIssue} from '@/lib/material-custody';
 import {officeRepairPartsRows, repairWarehouseScope} from '@/lib/office-repair-parts';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
+import {transferStage} from '@/lib/office-supply';
 import {supplyLock} from '@/lib/sourcing';
 import {boundedBody} from '@/lib/firmware-storage';
 import {storage} from '@/lib/storage';
@@ -26,7 +27,7 @@ async function get(request:Request) {
   const material=await db.prepare("SELECT id, data, revision FROM flow_entities WHERE id=? AND type='material'").bind('material:'+selected.partCode).first<{id:string;data:string;revision:number}>();
   const stock=material?await custodyStock(actor,{...material,data:JSON.parse(material.data)},'',scope.ids):null;
   const lines=open.map(line=>({...line,stock:line===selected&&stock?stock.rows.map(row=>({id:row.id,code:row.batch.code,location:row.location,quantity:row.available})):[]}));
-  return json({id:row.id,revision:row.revision,requestId:row.parts.id,partCode:selected.partCode,lines});
+  return json({id:row.id,revision:row.revision,requestId:row.parts.id,supply:!!row.parts.supply,partCode:selected.partCode,lines});
  }catch(error){return accessResponse(error)||json({error:'دریافت موجودی درخواست تعمیر انجام نشد.'},503);}
 }
 
@@ -58,8 +59,8 @@ async function post(request:Request) {
   const cost=amount(b.costRial);
   const at=new Date().toISOString();
   const allocation={batchId:req(b.batchId),location:req(b.location,200),quantity:b.quantity,scannedCode:req(b.scannedCode,3000)};
-  const issue=await prepareCustodyIssue(actor,id,{allocations:[allocation]},material,line.quantity-line.delivered,'service:home:office',scope.ids);
-  const delivery={id,partCode,batchId:allocation.batchId,code:issue.allocations[0].code,quantity:issue.total,at,by:actor.userId};
+  const issue=await prepareCustodyIssue(actor,id,{allocations:[allocation]},material,line.quantity-line.delivered,row.parts.supply?transferStage:'service:home:office',scope.ids);
+  const delivery={id,partCode,batchId:allocation.batchId,code:issue.allocations[0].code,quantity:issue.total,at,by:actor.userId,...(row.parts.supply?{costRial:cost}:{})};
   line.delivered+=issue.total;
   row.parts.state=row.parts.lines.every(line=>line.delivered===line.quantity)?'complete':'partial';
   row.parts.deliveries.push(delivery);
@@ -69,7 +70,7 @@ async function post(request:Request) {
    db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?) THEN guard ELSE 0 END WHERE id=?").bind(caseId,row.revision,id),
    ...issue.checks,
    ...issue.writes,
-   db.prepare("INSERT INTO service_lots(id,owner,domain,batch_id,quantity,unit_rial,created) VALUES(?,'office','home',?,?,?,?)").bind(id,allocation.batchId,issue.total,cost,at),
+   ...(row.parts.supply?[]:[db.prepare("INSERT INTO service_lots(id,owner,domain,batch_id,quantity,unit_rial,created) VALUES(?,'office','home',?,?,?,?)").bind(id,allocation.batchId,issue.total,cost,at)]),
    db.prepare("UPDATE flow_entities SET data=json_set(data,'$.officePartsRequest',json(?)), revision=revision+1, updated=? WHERE id=? AND revision=?").bind(JSON.stringify(row.parts),at,caseId,row.revision),
    db.prepare('INSERT INTO access_audit(id, actor, target, action, after, at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),actor.userId,caseId,kind,JSON.stringify(delivery),at)
   ]);
