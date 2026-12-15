@@ -848,3 +848,7 @@ Reviewed the password form and users panel against auth/login and users GET. Sig
 ### Release 222 — warehouse requests behind IIS
 
 Reviewed the warehouse dossier and helper actions. The existing get_warehouse_helpers and warehouse_helper_action contracts are unchanged. Only the already validated origin and proxy context follow the internal handoff. No new fields, grants or operations. Warehouse fixtures cover untrusted origins, warehouse isolation, keeper and helper issuance and print access.
+
+### Release 223 — warehouse failure diagnostics
+
+Reviewed GET and POST of warehouse helpers. No MCP contract, permissions or business data changes. Only method and failure status go to the server console once per status per method per minute per worker.

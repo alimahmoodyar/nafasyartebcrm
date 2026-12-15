@@ -1,5 +1,5 @@
 #!/bin/sh
-# Hamnafas MCP gate v1
+# Hamnafas MCP and regression gate v2
 set -eu
 check=no
 while read -r local_ref oid remote_ref remote_oid; do
@@ -12,15 +12,19 @@ while read -r local_ref oid remote_ref remote_oid; do
     echo 'Push blocked: missing MCP coverage review in outgoing tree.' >&2; exit 1;
   }
   # Check the same sources that will be pushed, including staged changes.
-  git diff --quiet "$oid" -- app components lib tests scripts drizzle package.json pnpm-lock.yaml || {
+  git diff --quiet "$oid" -- .githooks app components lib tests scripts drizzle package.json pnpm-lock.yaml || {
     echo 'Push blocked: check out the outgoing tree with clean sources before running MCP tests.' >&2; exit 1;
   }
   check=yes
+  candidate=$oid
 done
 if [ "$check" = yes ]; then
-  if [ -n "$(git ls-files --others --exclude-standard -- app components lib tests scripts drizzle)" ]; then
+  if [ -n "$(git ls-files --others --exclude-standard -- .githooks app components lib tests scripts drizzle)" ]; then
     echo 'Push blocked: untracked files could change the MCP test result.' >&2; exit 1
   fi
   node tests/mcp-integration.cjs
   node tests/sales.cjs --mcp
+  if git cat-file -e "$candidate:scripts/quality-gate.mjs" 2>/dev/null; then
+    node scripts/quality-gate.mjs
+  fi
 fi

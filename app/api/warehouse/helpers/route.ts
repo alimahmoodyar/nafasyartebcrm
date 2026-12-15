@@ -90,7 +90,25 @@ async function dossierDetails(db:D1Database,w:any,params:URLSearchParams,keeper:
  return json({id:m.id,revision:m.revision,location:m.data.defaultLocations?.[w.id]||'',note:m.data.defaultLocationNotes?.[w.id]||'',
   description:m.data.warehouseDescriptions?.[w.id]||'',photos,labels});
 }
-export async function GET(request:Request){try{
+// Bounded diagnostics. Never log the body, query, user, headers or raw error.
+const nextWarning = new Map<string, number>();
+async function observed(method:'GET'|'POST', run:()=>Promise<Response>){
+ const report=(status:number)=>{
+  try{
+   const key=method+':'+status, now=Date.now();
+   if((nextWarning.get(key)??0)>now)return;
+   nextWarning.set(key,now+60000);
+   console.warn(JSON.stringify({event:'warehouse_helpers_failure',method,status}));
+  }catch{ /* Observability must not affect warehouse operations. */ }
+ };
+ try{
+  const result=await run();
+  if(result.status>=400)report(result.status);
+  return result;
+ }catch(error){report(500);throw error}
+}
+export async function GET(request:Request){return observed('GET',()=>readHelpers(request))}
+async function readHelpers(request:Request){try{
  const params=new URL(request.url).searchParams;
  if(params.get('previewOpening')==='1'){
   await requireProfileAdmin();
@@ -127,7 +145,8 @@ export async function GET(request:Request){try{
  ...await stock(c,wid,request)});
  }catch(e){return accessResponse(e)||jsonError()}}
 const jsonError=()=>Response.json({error:'عملیات انجام نشد. فهرست را تازه کنید.'},{status:409});
-export async function POST(request:Request){try{
+export async function POST(request:Request){return observed('POST',()=>writeHelpers(request))}
+async function writeHelpers(request:Request){try{
  checkOrigin(request);
  // Keep the validated public origin and IIS forwarding context on nested POSTs.
  // The target handlers independently recheck the same origin.

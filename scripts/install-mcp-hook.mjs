@@ -9,7 +9,8 @@ mkdirSync(dir,{recursive:true});
 const target=join(dir,'pre-push');
 const code=readFileSync(new URL('../.githooks/pre-push',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 if(existsSync(target)){
- if(readFileSync(target,'utf8')!==code)throw Error('Existing pre-push differs. Review and chain the hooks instead of overwriting.');
+ if(git('hash-object','--no-filters',target)==='6e988d32aaf07bc4088f00c9730d34ceb3804294')writeFileSync(target,code);
+ else if(readFileSync(target,'utf8')!==code)throw Error('Existing pre-push differs. Review and chain the hooks instead of overwriting.');
 }else writeFileSync(target,code,{flag:'wx',mode:0o755});
 chmodSync(target,0o755);
 console.log('Installed Hamnafas MCP pre-push check.');

@@ -203,7 +203,13 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  await proxied(b,order,base,403);
  const multiple=await proxied(plain,{...order,materialId:multi.id,locations:multi.locations.map(location=>({location}))});
  assert.equal(multiple.batches.length,2);
- const labels=await proxied(a,order);
+ // Lose the successful response, retry via IIS, recover the original labels from the queue.
+ const priorIds=(await queue()).recent.map(x=>x.id);
+ await proxied(a,order);
+ const recent=(await queue()).recent;
+ await proxied(a,order,base,409);
+ assert.deepEqual((await queue()).recent.map(x=>x.id),recent.map(x=>x.id));
+ const labels={batches:recent.filter(x=>!priorIds.includes(x.id))};
  assert.equal(labels.batches.length,1);
  assert.equal((await queue()).items.length,0);
  assert.equal((await queue()).recent[0].id,labels.batches[0].id);
