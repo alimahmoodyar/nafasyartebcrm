@@ -1,6 +1,6 @@
 import {session,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
-import {username,password,verifyPassword,hashPassword,digest,cookieName} from '@/lib/password-auth';
+import {username,password,verifyPassword,hashPassword,digest,cookieName,mobileForm,pendingMobileLogin} from '@/lib/password-auth';
 import {boundedBody} from '@/lib/firmware-storage';
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'};
 export async function POST(request:Request){try{
@@ -14,9 +14,12 @@ export async function POST(request:Request){try{
  const rateKey=await digest('credentials:'+memberId),reset=new Date(Date.now()+15*60000).toISOString();
  const count:any=await db.prepare('INSERT INTO login_attempts(key,count,reset) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN reset<=? THEN 1 ELSE count+1 END,reset=CASE WHEN reset<=? THEN excluded.reset ELSE reset END RETURNING count').bind(rateKey,reset,now,now).first();
  if(count.count>10)throw new AccessError('تعداد تلاش‌ها زیاد است؛ ۱۵ دقیقه دیگر امتحان کنید.',429);
- if(typeof b.currentPassword!=='string'||b.currentPassword.length>128||!await verifyPassword(b.currentPassword,row.password_hash))throw new AccessError('رمز فعلی صحیح نیست.',403);
+ if(typeof b.currentPassword!=='string'||b.currentPassword.length>128)throw new AccessError('رمز فعلی صحیح نیست.',403);
+ const initial=await pendingMobileLogin(row);
+ const current=initial?mobileForm(b.currentPassword):b.currentPassword;
+ if(!await verifyPassword(current,row.password_hash))throw new AccessError('رمز فعلی صحیح نیست.',403);
  const login=username(b.username),next=b.newPassword===''&&!row.must_change?'':password(b.newPassword);
- if(next&&await verifyPassword(next,row.password_hash))throw new AccessError('رمز تازه باید با رمز فعلی متفاوت باشد.',400);
+ if(next&&await verifyPassword(initial?mobileForm(next):next,row.password_hash))throw new AccessError('رمز تازه باید با رمز فعلی متفاوت باشد.',400);
  if(!next&&login===row.username)throw new AccessError('نام کاربری یا رمز تازه‌ای تعیین کنید.',400);
  const hash=next?await hashPassword(next):row.password_hash,op=crypto.randomUUID();
  await db.batch([

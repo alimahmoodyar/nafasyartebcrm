@@ -10,7 +10,7 @@ import {WarehouseDossier} from "./components/trace/warehouse-dossier";
 import {SalesNetworkPanel} from "./components/trace/sales-network-panel";
 const m={id:"m",name:"کالای آزمایشی",code:"10000001",revision:1,location:"F-01-03",photos:1,unit:"عدد"};
 window.fetch=async (url,opt={})=>{
-if(opt.method==='PATCH'){window.sent=JSON.parse(opt.body);return Response.json({saved:true})}
+if(opt.method==='PATCH'){window.sent=JSON.parse(opt.body);return Response.json({saved:!window.missingConfirmation})}
 if(url.startsWith('/api/users/roles'))return Response.json({people:[],roles:[],warehouses:[],total:0});
 if(location.hash.startsWith('#reset'))return Response.json({accountId:'owner',members:[{id:'demo',name:'کاربر نمونه',personnelLink:{profile:location.hash==='#resetStaff'?{id:'p'}:null},unit:'فروش',username:'demo',revision:1,status:'active',permissions:{read:[],write:[],eventStages:[],...(location.hash==='#reset'?{salesRoles:['agent'],salesAgentId:'agent1'}:location.hash==='#resetService'?{serviceAgentId:'service1'}:{})}}],warehouses:[],deletedMembers:[],personnelCandidates:[]});
 if(opt.method==='POST'){window.sent=JSON.parse(opt.body);return Response.json({batches:[{id:"b",code:"001"}]})}
@@ -58,7 +58,20 @@ try{for(const width of [1280,390]){
  if(type.startsWith('reset')){
   if(type==='resetManual')await page.locator('[name=temporaryPassword]').fill('Synthetic-Test-Temp');
   else await page.getByText(type==='resetStaff'?/موبایل ثبت‌شده کارمند/:/شماره موبایل فعلی او در پرونده نمایندگی/).waitFor();
+  if(type==='reset'){
+   await page.evaluate(()=>window.missingConfirmation=true);
+   await click(/تأیید بازنشانی/);
+   await page.getByRole('dialog').getByRole('alert').getByText(/تأیید بازنشانی از سرور دریافت نشد/).waitFor();
+   await page.evaluate(()=>window.missingConfirmation=false);
+  }
   await click(/تأیید بازنشانی/);await page.waitForFunction(()=>window.sent?.mode==='reset_password'&&window.sent.confirmed&&window.sent.id==='demo'&&document.body.innerText.includes('بازنشانی شد'));
+  const done=page.getByRole('dialog',{name:/رمز کاربر نمونه بازنشانی شد/});
+  await done.getByRole('status').waitFor();
+  const bounds=await done.getByRole('button',{name:'بازگشت به فهرست'}).boundingBox();
+  require('node:assert/strict').ok(bounds&&bounds.y>=0&&bounds.y+bounds.height<=900&&bounds.x>=0&&bounds.x+bounds.width<=width);
+  if(process.env.QA_IMAGES)await done.screenshot({path:path.join(process.env.QA_IMAGES,type+'Done'+width+'.png')});
+  await done.getByRole('button',{name:'بازگشت به فهرست'}).click();
+  await done.waitFor({state:'hidden'});
  }
  if(type==='sales'){await click(/تأیید و ثبت/);await page.waitForFunction(()=>window.sent?.mode==='template'&&window.sent.discountBps===1000&&window.sent.productPrices[0].unitPrice==='150000')}
  if(type==='manager'){await click(/تأیید تغییرات/);await page.waitForFunction(()=>window.sent?.mode==='rep_enrollment_approve')}

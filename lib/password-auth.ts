@@ -3,6 +3,20 @@ import {cookies} from 'next/headers';
 import {storage} from './storage';
 import {allPermissions,validatePermissions,type Session} from './permissions';
 export const cookieName='__Host-nafasyar-session';
+export function latinDigits(value:string){
+ return value.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)-(d>='۰'?1776:1632)));
+}
+
+// Keep personal and manually set passwords exact. Only a pending dossier
+// credential can use the same mobile formats accepted by the source forms.
+export function mobileForm(value:string){
+ const normalized=latinDigits(value).replace(/[\s()-]/g,'').replace(/^(?:\+98|0098)/,'0');
+ return /^09\d{9}$/.test(normalized)?normalized:value;
+}
+export async function pendingMobileLogin(account:{member_id:string;username:string;must_change:number;password_changed_at:string|null}|null){
+ if(!account?.must_change||account.password_changed_at!==null||!/^\d{10}$/.test(account.username))return false;
+ return !!await storage().prepare("SELECT 1 FROM access_audit WHERE target=? AND action IN ('automatic_representative_account','automatic_staff_account','admin_reset_password') LIMIT 1").bind(account.member_id).first();
+}
 // The same canonical value is used for creation, edits, uniqueness and login.
 // Keep existing ASCII logins case-insensitive and allow ordinary Unicode names.
 export function username(value:unknown){

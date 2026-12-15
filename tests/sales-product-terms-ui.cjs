@@ -1,7 +1,11 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),React=require('react');
-const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,posted,navigation;
+const root=path.resolve(__dirname,'..'),cache={},leaves={};let slots=[],cursor=0,effects=[],reply,posted,navigation,representativeAccounts=[];
 const react={...React,useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useEffect:fn=>effects.push(fn)};
-async function sandboxFetch(_,options){if(options?.method==='POST')posted=JSON.parse(options.body);return reply}
+async function sandboxFetch(url,options){
+ if(url==='/api/sales/accounts')return {ok:true,json:async()=>({accounts:representativeAccounts})};
+ if(options?.method==='POST')posted=JSON.parse(options.body);
+ return reply;
+}
 function leaf(key){return leaves[key]||(leaves[key]=function Leaf(){return null})}
 function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>{if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(n==='lucide-react'||n.includes('components/')||n.startsWith('./')&&file.endsWith('sales-panel.tsx'))return new Proxy({},{get:(_,key)=>leaf(key)});if(!n.startsWith('@/')&&!n.startsWith('.'))return require(n);const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'))},fetch:sandboxFetch,window:{dispatchEvent(){},fetch:sandboxFetch},Event,crypto:globalThis.crypto,Date,Intl,JSON,Map,Set,BigInt,console},{filename:file});return exports;}
 const {SalesPanel}=load('components/trace/sales-panel.tsx');
@@ -75,6 +79,24 @@ async function mount(d){slots=[];effects=[];reply={ok:true,json:async()=>d};tree
  assert.equal(opened.props.initialId,'review-id');
  opened.props.onBack();
  assert.deepEqual(navigation,['tasks']);
+ const agency={...assigned,data:{...assigned.data,active:true,mobile:'09000000001'}};
+ representativeAccounts=[{id:'rep-account',agentId:agency.id,name:'مسئول آزمایشی',status:'active',username:'0000000001',automaticAccount:true,mustChangePassword:true}];
+ const managerData=data({manager:true,staff:true,homeSales:true},[agency]);
+ await mount(managerData);
+ const directTree=()=>{cursor=0;return SalesPanel({demo:false,targetId:'sales-view:profiles:'+agency.id,onNavigate(){}})};
+ directTree();
+ effects.splice(0).forEach(effect=>effect());
+ const directDirectory=nodes(directTree()).find(n=>n.type===leaves.SalesBuyerDirectory);
+ const agencyProfile=directDirectory.props.renderDossier(agency);
+ assert.equal(agencyProfile.type,leaves.HomeSalesPartner);
+ const initialLoginButton=nodes(agencyProfile.props.sections.identity).find(n=>n.type==='button'&&text(n)==='اطلاعات ورود اولیه');
+ assert.ok(initialLoginButton);
+ initialLoginButton.props.onClick();
+ const openedCredentials=nodes(directTree()).find(n=>n.type===leaves.RepresentativeCredentials);
+ assert.ok(openedCredentials,'The direct agency profile must render credentials after clicking');
+ assert.equal(openedCredentials.props.credentials.username,'0000000001');
+ openedCredentials.props.onClose();
+ assert.ok(!nodes(directTree()).some(n=>n.type===leaves.RepresentativeCredentials));
  console.log('PASS: expert registration opens the complete buyer form directly with five types and both submission options.');
  console.log('PASS main sales product terms: products before conditions, buyer/category and exact product policy, missing/incompatible states, clear negotiation on basket/buyer edits, quantity preservation, branch consignment, per-line discount summary.');
 })().catch(e=>{console.error(e);process.exit(1)});

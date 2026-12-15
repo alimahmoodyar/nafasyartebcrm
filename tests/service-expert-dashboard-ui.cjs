@@ -20,6 +20,7 @@ const click=label=>buttons().find(n=>text(n).includes(label)).props.onClick();
 (async()=>{
  await flush();
  assert.equal(buttons().filter(n=>text(n).includes('نمایندگی‌های خدمات خانگی')).length,1);
+ assert.ok(buttons().every(n=>!text(n).includes('مأموریت‌های کاری')));
  assert.equal(nodes(render()).find(n=>n.type==='img').props.src,'/brand/nafasyar-logo.png');
  click('اسکن');assert.equal(scans,1);
  click('نمایندگی‌های خدمات خانگی');assert.equal(render().type,Workspace);assert.equal(render().props.target,'');
@@ -30,6 +31,7 @@ const click=label=>buttons().find(n=>text(n).includes(label)).props.onClick();
  render().props.onBack();await flush();
  click('فعال‌سازی دستگاه');click('سوابق فعال‌سازی');assert.deepEqual(navigation.at(-1),['activation-history']);
  click('کارتابل نقش');assert.deepEqual(navigation.at(-1),['tasks']);
+ click('موجودی خدمات');assert.deepEqual(navigation.at(-1),['after-sales','service-stock:']);
  assert.ok(requests.every(r=>!r.options?.method),'The home reads the real tasks without writing');
  console.log('PASS service expert home: one agency entry, original logo, shared scanner, grouped activation, exact contract/carton paths and cartable.');
 })().catch(e=>{console.error(e);process.exitCode=1});

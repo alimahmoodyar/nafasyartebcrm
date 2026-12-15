@@ -13,9 +13,22 @@ export function AccountCredentials({accountId,username='',required=false}:{accou
  <label className="field">تکرار رمز تازه<input type="password" autoComplete="new-password" required={required} minLength={10} maxLength={128} value={repeat} onChange={e=>setRepeat(e.target.value)}/></label>
  {error&&<p role="alert">{error}</p>}<button className="btn primary" disabled={busy}>{busy?'در حال ذخیره…':'ذخیره اطلاعات ورود'}</button></form>;
 }
-export function RepresentativeCredentials({credentials,onClose}:{credentials:{username:string;mobile:string;name:string};onClose:()=>void}){
+export function RepresentativeCredentials({credentials,onClose,inDialog=false}:{credentials:{username:string;mobile:string;name:string};onClose:()=>void;inDialog?:boolean}){
  const [message,setMessage]=useState('');
- const initial=credentials.mobile.replace(/[\s()-]/g,'').replace(/^\+98/,'0').replace(/^0098/,'0');
+ const initial=(credentials.mobile||'').replace(/[\s()-]/g,'').replace(/^\+98/,'0').replace(/^0098/,'0');
  const text=`${credentials.name} عزیز\nورود به هم‌نفس: ${typeof window==='undefined'?'':window.location.origin}\nنام کاربری: ${credentials.username}\nرمز اولیه: ${initial}\nدر اولین ورود، تغییر رمز اولیه الزامی است. نام کاربری را هم می‌توانید تغییر دهید.`;
- return <section className="notice" aria-label="اطلاعات ورود نماینده"><h3>حساب نماینده ساخته شد</h3><p>این متن را به‌صورت خصوصی به خود نماینده تحویل دهید.</p><textarea aria-label="متن قابل کپی اطلاعات ورود نماینده" readOnly value={text} rows={7}/><div className="tools"><button type="button" className="btn" onClick={async()=>{try{await navigator.clipboard.writeText(text);setMessage('متن کپی شد.')}catch{setMessage('متن را انتخاب و دستی کپی کنید.')}}}>کپی متن اطلاعات ورود</button><button type="button" className="btn" onClick={onClose}>بستن اطلاعات ورود</button></div>{message&&<p role="status">{message}</p>}</section>;
+ return <section className={inDialog?'field':'notice'} aria-label="اطلاعات ورود نماینده">
+  {!inDialog&&<><h3>حساب نماینده ساخته شد</h3><p>این متن را به‌صورت خصوصی به خود نماینده تحویل دهید.</p></>}
+  {initial
+   ?<textarea aria-label="متن قابل کپی اطلاعات ورود نماینده" readOnly value={text} rows={7}/>
+   :<p role="alert">شماره موبایل در پروندهٔ اصلی نمایندگی ثبت نشده است.</p>}
+  <div className="tools">
+   {initial&&<button type="button" className="btn" onClick={async()=>{
+    try{await navigator.clipboard.writeText(text);setMessage('متن کپی شد.');}
+    catch{setMessage('متن را انتخاب و دستی کپی کنید.');}
+   }}>کپی متن اطلاعات ورود</button>}
+   <button type="button" className="btn" onClick={onClose}>بستن اطلاعات ورود</button>
+  </div>
+  {message&&<p role="status">{message}</p>}
+ </section>;
 }

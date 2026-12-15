@@ -88,11 +88,14 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
   assert.equal((await enter(form.nationalId,'New-private-password-123')).status,401);
   assert.equal((await enter('changed.login',updatedMobile)).status,401);
   assert.equal((await enter(form.nationalId,form.mobile)).status,401);
-  const initialLogin=await enter(form.nationalId,updatedMobile);
+  const persian=value=>value.replace(/[0-9]/g,d=>'۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+  const initialLogin=await enter(persian(form.nationalId),persian(updatedMobile));
   assert.equal(initialLogin.status,200);
   cookie=initialLogin.headers.get('set-cookie').split(';')[0].split('=')[1];
   assert.equal((await auth.session(true)).mustChangePassword,true);
-  const finishReset=await credentials.POST(req('/api/auth/credentials','POST',{username:form.nationalId,currentPassword:updatedMobile,newPassword:'My-own-fresh-password',confirmed:true},{'x-profile-account':'local:'+mid}));
+  const replacePassword=newPassword=>credentials.POST(req('/api/auth/credentials','POST',{username:form.nationalId,currentPassword:persian(updatedMobile),newPassword,confirmed:true},{'x-profile-account':'local:'+mid}));
+  assert.equal((await replacePassword(persian(updatedMobile))).status,400);
+  const finishReset=await replacePassword('My-own-fresh-password');
   assert.equal(finishReset.status,200,await finishReset.clone().text());
  }
  if(process.argv.includes('--reset-only')){

@@ -88,7 +88,7 @@ async function restoreAccount(body:any,actor:{userId:string}) {
       ...warehouseGuards,
       db.prepare("INSERT INTO access_audit(id,actor,target,action,before,after,at) SELECT ?,?,?,?,?,?,? FROM app_members WHERE id=? AND revision=? AND status='deleted'").bind(auditId,actor.userId,old.id,'restore_member',JSON.stringify(old),JSON.stringify(next),now,old.id,old.revision),
       db.prepare('UPDATE app_members SET email=?,subject=?,status=?,permissions=?,updated=?,revision=revision+1 WHERE id=? AND '+gate).bind(data.email,subject,'active',data.permissions,now,old.id,auditId),
-      ...(login?[db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,version=version+1 WHERE member_id=? AND '+gate).bind(login,passwordHash,old.id,auditId)]:[]),
+      ...(login?[db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,password_changed_at=?,version=version+1 WHERE member_id=? AND '+gate).bind(login,passwordHash,now,old.id,auditId)]:[]),
       db.prepare('DELETE FROM password_sessions WHERE member_id=? AND '+gate).bind(old.id,auditId),
       db.prepare('UPDATE mcp_tokens SET revoked=1 WHERE (subject=? OR subject=?) AND '+gate).bind('local:'+old.id,identity.subject||'local:'+old.id,auditId),
       db.prepare('DELETE FROM mcp_streams WHERE token_id IN (SELECT id FROM mcp_tokens WHERE subject=? OR subject=?) AND '+gate).bind('local:'+old.id,identity.subject||'local:'+old.id,auditId),
@@ -183,7 +183,7 @@ async function resetMemberPassword(body:any,actor:{userId:string}){
   const permissions=storedAccessPermissions(account.permissions);
   const links=[{type:'sales_agent',id:permissions.salesAgentId},{type:'as_agent',id:permissions.serviceAgentId}].filter(x=>x.id);
   const op=crypto.randomUUID(),guards:D1PreparedStatement[]=[];
-  let login=account.username,initial:string;
+  let login=account.username,initial:string,manual=false;
   if(links.length){
     const identities=[];
     for(const link of links){
@@ -209,6 +209,7 @@ async function resetMemberPassword(body:any,actor:{userId:string}){
     const profiles=(await db.prepare('SELECT id,data,revision '+profileQuery+' LIMIT 2').bind(account.id).all<{id:string;data:string;revision:number}>()).results;
     if(profiles.length>1)throw new AccessError('چند پرونده پرسنلی به این حساب متصل است. ابتدا اتصال را بررسی کنید.',409);
     if(!profiles.length){
+      manual=true;
       initial=password(body.temporaryPassword);
       guards.push(db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN NOT EXISTS(SELECT 1 ${profileQuery}) THEN guard ELSE 0 END WHERE id=?`).bind(account.id,op));
     }else{
@@ -229,7 +230,11 @@ async function resetMemberPassword(body:any,actor:{userId:string}){
   await db.batch([
     db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'admin_reset_password','{}',?,?,CASE WHEN EXISTS(SELECT 1 FROM password_accounts a JOIN app_members m ON m.id=a.member_id WHERE m.id=? AND m.status='active' AND m.revision=? AND a.version=? AND m.permissions=?) THEN 1 ELSE 0 END)").bind(op,actor.userId,now,account.id,account.revision,account.credentialVersion,account.permissions),
     ...guards,
-    db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1,password_changed_at=? WHERE member_id=?').bind(login,hash,links.length?null:now,account.id),
+    db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1,password_changed_at=? WHERE member_id=?').bind(login,hash,manual?now:null,account.id),
+    db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN EXISTS(
+      SELECT 1 FROM password_accounts WHERE member_id=? AND username=? AND password_hash=?
+      AND version=? AND must_change=1) THEN 1 ELSE 0 END WHERE id=?`)
+      .bind(account.id,login,hash,account.credentialVersion+1,op),
     db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=?').bind(now,account.id),
     db.prepare('DELETE FROM password_sessions WHERE member_id=?').bind(account.id),
     db.prepare('DELETE FROM login_attempts WHERE key IN (?,?,?)').bind(...rateKeys),
@@ -286,7 +291,7 @@ export async function PATCH(request: Request) {
       ...(contactSupplied?[contactRevisionGuard(db,operationId,old.id,oldContact.revision)]:[]),
       db.prepare("INSERT INTO access_audit(id,actor,target,action,before,after,at) SELECT ?,?,?,?,?,?,? FROM app_members WHERE id=? AND revision=? AND status!='deleted'").bind(auditId,actor.userId,old.id,'update_member',JSON.stringify({...old,username:credential?.username}),JSON.stringify(next),now,old.id,old.revision),
       db.prepare('UPDATE app_members SET name=?,unit=?,status=?,permissions=?,updated=?,revision=revision+1 WHERE id=? AND '+gate).bind(data.name,data.unit,data.status,data.permissions,now,old.id,auditId),
-      ...(credential?[db.prepare('UPDATE password_accounts SET username=?,password_hash=COALESCE(?,password_hash),version=version+? WHERE member_id=? AND '+gate).bind(login,newHash,revoke?1:0,old.id,auditId)]:[]),
+      ...(credential?[db.prepare('UPDATE password_accounts SET username=?,password_hash=COALESCE(?,password_hash),password_changed_at=COALESCE(?,password_changed_at),version=version+? WHERE member_id=? AND '+gate).bind(login,newHash,newHash?now:null,revoke?1:0,old.id,auditId)]:[]),
       ...(revoke?[
         db.prepare('DELETE FROM password_sessions WHERE member_id=? AND '+gate).bind(old.id,auditId),
         db.prepare('UPDATE mcp_tokens SET revoked=1 WHERE (subject=? OR subject=?) AND '+gate).bind('local:'+old.id,old.subject||'local:'+old.id,auditId),

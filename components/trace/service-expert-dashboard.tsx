@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import {ArrowLeft,Boxes,BriefcaseBusiness,Camera,ChartNoAxesCombined,Inbox,KeyRound,ReceiptText,Store} from 'lucide-react';
+import {ArrowLeft,Boxes,Camera,ChartNoAxesCombined,Inbox,KeyRound,ReceiptText,Store} from 'lucide-react';
 import type {Session} from '@/lib/permissions';
 import {returnCartonQr} from '@/lib/service-return-parcel-contract';
 import {openWorkflowScan} from './workflow-scan-button';
@@ -62,7 +62,6 @@ export function ServiceExpertDashboard({user,headerScan=false,phoneActivation=fa
     {tap(Boxes,'موجودی خدمات',()=>onNavigate('after-sales','service-stock:'))}
     {tap(ReceiptText,'تعرفه‌های خدمات',()=>onNavigate('after-sales','service-commercial:rates'))}
     {tap(ChartNoAxesCombined,'گزارش عملکرد شبکه',()=>onNavigate('after-sales','service-reports:'))}
-    {tap(BriefcaseBusiness,'مأموریت‌های کاری',()=>onNavigate('personnel','missions:'))}
    </div>
    {activation&&<div className="agency-activation" aria-label="فعال‌سازی دستگاه">
     <button type="button" className="btn" onClick={()=>onNavigate('phone-activation')}>صدور کد</button>
