@@ -699,6 +699,8 @@ async function fundWithCollateral(quoted) {
   const sharedInput=(unitPrice,source='')=>({effectiveFrom:duties.dayAt(),consumerBase:true,baseSources:{'product-fixed':source},days:20,maxDays:40,productPrices:[{productId:'product-fixed',unitPrice}]});
   const firstShared=await saveTemplate('representative',sharedInput('12000'));
   await saveTemplate('branch',sharedInput('15000'),409);
+  // Two successive edits need distinct timestamps. A frozen tie falls back to random UUID order.
+  clock += 1000;
   const nextShared=await saveTemplate('branch',{...sharedInput('15000',firstShared.body.id),discountBps:2000});
   const afterChange=await post(quoteApi,'/api/sales/quote',{agentId:'buyer-representative',items:[{productId:'product-fixed',quantity:1}]},staff);
   assert.equal(afterChange.lines[0].unitPrice,'15000');
