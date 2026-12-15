@@ -871,3 +871,13 @@ Reviewed users GET/PATCH. Actual administrator confirmation is required, includi
 Reject MCP, role preview, stale, disabled and protected accounts. No new tool or grant.
 The server resolves current HR or linked sales/service identity, rejects conflicting dossiers and
 accepts a manually supplied temporary password only without a personal dossier.
+
+### Release 226 — initial sign-in and reset confirmation
+
+Reviewed auth/login, auth/credentials and users. Mobile formatting applies only to pending
+dossier credentials. Manual resets and personal passwords still require exact input.
+Login remains browser-only. The existing secure-client change_own_credentials contract
+still verifies the current secret and requires a different new password on first use.
+Administrator reset still rejects MCP and role preview and now checks persistence before
+returning the same saved flag. The sales dialog and home-service shortcut change no grants.
+No new endpoint, tool, secret response field or change to the source of the mobile number.

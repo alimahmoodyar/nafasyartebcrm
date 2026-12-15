@@ -158,11 +158,11 @@
     ],
     "auth/credentials": [
       "ownCredentialsApi",
-      "b7db117633992217c3d5b5b1a49af79b0d0a68e168683e877689924f6a29a1c2"
+      "687998afd30b093dd72e70404c856472ff8e4296447752b1b06180c65380a352"
     ],
     "auth/login": [
       "authentication",
-      "480576a652f6b8ee1b6b95cfd119e0b32558fe1d1e943517fa21da3a9c9ff2f0"
+      "c4704ebb3f4e05ef8e3f290613f1dbc447baecfaaff3fad3957d5affd9e81bc9"
     ],
     "auth/logout": [
       "session termination",
@@ -906,7 +906,7 @@
     ],
     "users": [
       "users",
-      "42a2ddc987ae85189c43a0cd70ef912b2dafc3e548af3ad87c84560b8853641e"
+      "aaa6f2577f7111377c9bb11b1c55e44f19c207eeb6d15c8d6b592421f4f7a05a"
     ],
     "warehouse/definitions": [
       "warehouseDefinitionsApi",
