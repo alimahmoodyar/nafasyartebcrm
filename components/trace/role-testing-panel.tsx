@@ -59,7 +59,10 @@ function BatchLookup(){
   </form>}
  </div>;
 }
-export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile,onAccessChanged,representativeDashboard,serviceRepresentativeDashboard,officeServiceDashboard,centralWarehouseTools}:{user:import('@/lib/permissions').Session;assigned?:{profile:RoleProfile;count:number;taskTitles?:string[];tasks?:CartableRow[];loading?:boolean;error?:string;limited?:boolean;exit:()=>void};targetId?:string;onNavigate:(section:string,target?:string)=>void;onProfile:(profile:{id:string;title:string}|null)=>void;onAccessChanged?:()=>Promise<void>;representativeDashboard?:React.ReactNode;serviceRepresentativeDashboard?:React.ReactNode;centralWarehouseTools?:React.ReactNode;officeServiceDashboard?:React.ReactNode}){
+export async function postRolePreview(profileId:string,buyerId=''){
+ const r=await fetch('/api/role-profiles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),mode:profileId?'select_profile':'exit_profile',profileId:profileId||undefined,buyerId,confirmed:true})});const d=await readProfileResponse(r) as any;if(!r.ok)throw Error(d.error);
+}
+export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavigate,onProfile,onAccessChanged,representativeDashboard,serviceRepresentativeDashboard,officeServiceDashboard,centralWarehouseTools}:{user:import('@/lib/permissions').Session;assigned?:{profile:RoleProfile;count:number;taskTitles?:string[];tasks?:CartableRow[];loading?:boolean;error?:string;limited?:boolean;exit:()=>void};targetId?:string;changePreview?:(id:string,buyerId:string)=>Promise<void>;onNavigate:(section:string,target?:string)=>void;onProfile:(profile:{id:string;title:string}|null)=>void;onAccessChanged?:()=>Promise<void>;representativeDashboard?:React.ReactNode;serviceRepresentativeDashboard?:React.ReactNode;centralWarehouseTools?:React.ReactNode;officeServiceDashboard?:React.ReactNode}){
  const [warehouseRoles,setWarehouseRoles]=useState<{id:string;title:string}[]>([]);
  const [centralWarehouseId,setCentralWarehouseId]=useState('');
  const [profiles,setProfiles]=useState<RoleProfile[]>([]),[previewSnapshot,setSnapshot]=useState<Snapshot|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false);
@@ -79,13 +82,18 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
     return;
    }
    if(d.activeProfile!==id){
-    await select(d.profile);
+    // A stale history entry must never reactivate a preview.
+    setError('این پیش‌نمایش دیگر فعال نیست. نقش را دوباره از فهرست انتخاب کنید.');
     return;
    }
    setSnapshot(d);onProfile({id:d.profile.id,title:d.profile.title});
   }).catch(e=>{if(live)setError(e instanceof Error?e.message:'دریافت انجام نشد.')}).finally(()=>{if(live)setLoading(false)});return()=>{live=false};
  },[id,user.profileReview?.warehouseId]);
- async function select(p:RoleProfile|null,buyerId=''){if(assigned){assigned.exit();return true;}if(selection.current)return false;selection.current=true;setLoading(true);setError('');try{const r=await fetch('/api/role-profiles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),mode:p?'select_profile':'exit_profile',profileId:p?.id,buyerId,confirmed:true})});const d=await readProfileResponse(r) as any;if(!r.ok)throw Error(d.error);setChoosing(null);setBuyer('');onProfile(p?{id:p.id,title:p.title}:null);onNavigate('role-testing',p?.id||'');await onAccessChanged?.();if(p&&id===p.id){const fresh=await fetch('/api/role-profiles?profile='+encodeURIComponent(id),{cache:'no-store'});const next=await readProfileResponse(fresh) as Snapshot&{error?:string};if(!fresh.ok)throw Error(next.error);setSnapshot(next);}return true;}catch(e){setError((e as Error).message);return false;}finally{selection.current=false;setLoading(false)}}async function open(p:RoleProfile,chooseScope=false){
+ async function select(p:RoleProfile|null,buyerId=''){if(assigned){assigned.exit();return true;}if(selection.current)return false;selection.current=true;setLoading(true);setError('');try{if(changePreview){
+   await changePreview(p?.id||'',buyerId);
+   setChoosing(null);setBuyer('');
+  }else{
+   await postRolePreview(p?.id||'',buyerId);setChoosing(null);setBuyer('');onProfile(p?{id:p.id,title:p.title}:null);onNavigate('role-testing',p?.id||'');await onAccessChanged?.();}if(p&&id===p.id){const fresh=await fetch('/api/role-profiles?profile='+encodeURIComponent(id),{cache:'no-store'});const next=await readProfileResponse(fresh) as Snapshot&{error?:string};if(!fresh.ok)throw Error(next.error);setSnapshot(next);}return true;}catch(e){setError((e as Error).message);return false;}finally{selection.current=false;setLoading(false)}}async function open(p:RoleProfile,chooseScope=false){
   if(!chooseScope){void select(p,p.id==='central-store'?centralWarehouseId:'');return;}
   setChoosing(p);setChoices([]);setBuyer('');setError('');setLoading(true);
   try{const r=await fetch('/api/role-profiles?profile='+encodeURIComponent(p.id),{cache:'no-store'}),d=await readProfileResponse(r) as Snapshot&{error?:string};if(!r.ok)throw Error(d.error);setChoices(d.buyerChoices||[]);}
@@ -132,7 +140,7 @@ export function RoleTestingPanel({user,assigned,targetId='',onNavigate,onProfile
   loading={assigned?!!assigned.loading:loading} error={assigned?assigned.error:error}/>;
  if(!assigned&&id==='central-store-helper'&&snapshot?.profile.id===id&&!choosing)return <section dir="rtl">
   <button type="button" className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button>
-  <p className="notice">پیش‌نمایش ابزارهای کمک‌انباردار مرکزی است. موجودی، صف واقعی بچ و ثبت عملیات فقط در حساب فرد دارای نقش در دسترس است.</p>
+  <p className="notice">صف بچ آغازین انبار مرکزی واقعی و فقط برای مشاهده است. ساخت و چاپ لیبل از حساب کمک‌انباردار انجام می‌شود. سایر بخش‌ها نمایشی هستند.</p>
   <WarehouseHelpers central preview/>
  </section>;
  const hospitalProfile=isHospitalServiceProfile(id);

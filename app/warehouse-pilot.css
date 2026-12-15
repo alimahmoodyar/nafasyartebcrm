@@ -152,3 +152,9 @@
 .policy-editor .policy-terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
 .policy-editor .policy-terms section,.policy-editor details{border:1px solid #dce5ef;padding:12px;border-radius:12px}
 .policy-editor summary{cursor:pointer;color:#145c50;font-weight:600}
+
+.wh-help.wh-help-central{max-width:none;box-sizing:border-box;margin-inline:0}
+.wh-help-central fieldset{margin:0;min-inline-size:0}
+.wh-help-central .helper-opening-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;align-items:center;gap:12px}
+.wh-help-central form.helper-opening-form{grid-template-columns:minmax(0,1fr);align-items:stretch}
+@media(max-width:760px){.wh-help-central .helper-opening-row{grid-template-columns:minmax(0,1fr);gap:6px}}

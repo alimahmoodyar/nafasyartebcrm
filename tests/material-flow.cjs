@@ -39,6 +39,8 @@ const p=await create('product',{productionMode:'routine',code:'FLOW',name:'FlowD
  const fields=[{key:'purity',label:'Purity',type:'number',unit:'%',min:'90',max:'96',required:true}];
  const tr=await templateApi.POST(request('/api/quality/templates','POST',{productId:p.id,title:'QC',fields,previousVersion:0}));assert.equal(tr.status,201);const template=(await tr.json()).template;
  await op('material',{code:'01',name:'Part',unit:'عدد',specs:'V1',defaultLocation:'A-1-1-1',reorderPoint:'5',targetStock:'15',fields,qcOwner:'',warehouseOwner:'',procurementOwner:'',revision:0});
+ await op('material',{code:'9876543',name:'P a‌rT',unit:'عدد',revision:0},409);
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM flow_entities WHERE id='material:9876543'").get().n,0);
  // BOM lines now resolve an existing material passport before freezing its name/unit.
  const bomId=crypto.randomUUID();await operate({mode:'bom',id:bomId,productId:p.id,previousVersion:0,lines:[{partCode:'01',name:'Part',unit:'عدد',quantity:'2'}]});
  for(const day of ['2026-09-29','2026-09-30'])await op('receipt',{materialId:'material:01',day,quantity:'10',supplier:'Supplier',specs:'V1'});

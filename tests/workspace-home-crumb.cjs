@@ -16,6 +16,7 @@ function visit(node) {
 visit(page);
 assert.match(homeButton.getText(page), /onClick=\{goHome\}/);
 assert.match(homeButton.getText(page), /className="workspace-crumb-link"[^>]*>خانه<\/button>/);
+handlers.push('const changingPreview={current:false};');
 const script = ts.transpile(handlers.join('\n') + '\ngoHome();');
 for (const [tab, identity, destination, target] of [
   ['warehouse', {userId:'employee'}, 'home', ''],
@@ -117,3 +118,37 @@ for (const [origin, identity, target] of [
   }
 }
 console.log('PASS: sales, administrator and role preview restore visited destinations in reverse order');
+
+const switches=[];
+ts.forEachChild(page,function collect(node){
+ if(ts.isFunctionDeclaration(node)&&['changePreview','leavePreview'].includes(node.name?.text))switches.push(node.getText(page));
+ ts.forEachChild(node,collect);
+});
+(async()=>{
+ for(const role of ['home-sales','central-store','sales-manager']){
+  const admin={userId:'admin',isAdmin:true},preview={...admin,isAdmin:false,profileReview:{id:role}};
+  let resolveExit,posts=0;
+  const c={identity:preview,principal:{current:preview},sessionRequest:{current:0},tab:'role-testing',workTarget:role,
+   warehouseRolePage:false,centralWorkspace:false,warehouseRoleWorkspace:false,selectedRole:null,
+   navigationHistory:{current:[{section:'role-testing',target:'other-role'}]},warehouseHistory:{current:[{section:'warehouse',target:'old'}]},
+   postRolePreview:id=>{assert.equal(id,'');posts++;return new Promise(done=>resolveExit=done)},
+   readSession:async()=>admin,loadWorkspace:a=>{c.identity=a;c.principal.current=a},setMessage:m=>c.warning=m,
+   sectionDestination:(_,section,target)=>({section,target}),window:{dispatchEvent(){}},CustomEvent:class{}};
+  for(const key of ['HospitalCartableRestore','Tab','WorkTarget','EmployeeWorkspace','WarehouseMenu','AssistantWorkspace','Selected','Form','BreadcrumbSegments','Query','Filter','BatchScanPage','RestoredRoute','Loading'])
+   c['set'+key]=v=>{c[key[0].toLowerCase()+key.slice(1)]=v};
+  vm.runInNewContext(centralScript+'\n'+ts.transpile(switches.join('\n')),c);
+  c.goBack();c.goBack();
+  assert.equal(posts,1);assert.equal(c.navigate('home'),false);assert.equal(c.workTarget,role);
+  resolveExit();await new Promise(r=>setImmediate(r));
+  assert.deepEqual([c.tab,c.workTarget,c.navigationHistory.current.length,c.warehouseHistory.current.length],['role-testing','',0,0]);
+  c.goBack();assert.equal(c.tab,'home');assert.equal(posts,1);
+  c.identity=c.principal.current=preview;c.tab='role-testing';c.workTarget=role;
+  c.readSession=async()=>preview;
+  const failed=c.changePreview('','','home');resolveExit();await assert.rejects(failed);
+  assert.equal(c.workTarget,role);
+  c.readSession=async()=>admin;
+  const direct=c.changePreview('','','home');resolveExit();await direct;
+  assert.deepEqual([c.tab,c.workTarget],['home','']);
+ }
+ console.log('PASS role exit, rapid back, failed session verification and direct admin home');
+})().catch(e=>{console.error(e);process.exitCode=1});

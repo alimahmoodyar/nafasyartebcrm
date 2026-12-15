@@ -6,6 +6,24 @@ function load(file){
 const {createClock,applicationDate,clock}=load('lib/internet-clock.ts');
 const plugin=load('build/application-clock.ts').applicationClock();
 (async()=>{
+ // Exercise the administrator banner through successive status polls.
+ const banner=ts.transpileModule(fs.readFileSync('components/trace/clock-alert.tsx','utf8'),{
+  fileName:'clock-alert.tsx',compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}
+ }).outputText;
+ let poll,notice='',mode='internet',cleanup;
+ const ui={},react={useState:()=>[notice,v=>notice=v],useEffect:fn=>{cleanup=fn()}};
+ const readStatus=async()=>{if(mode==='offline')throw Error();return Response.json({mode,differenceSeconds:12602})};
+ new Function('exports','require','window','document','fetch',banner)(ui,()=>react,
+  {setInterval:fn=>{poll=fn},clearInterval(){}},{addEventListener(){},removeEventListener(){}},readStatus);
+ ui.ClockAlert();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(notice,'');
+ for(mode of ['holdover','offline','unverified','offline','internet','unverified','holdover']){
+  const previous=notice;
+  await poll();
+  if(mode==='offline')assert.equal(notice,previous);
+  else assert.equal(!!notice,mode==='unverified',mode);
+ }
+ cleanup();
  const base=Date.parse('2026-12-14T20:30:01Z');
  let skew=-210*60000,t=0,calls=0,offsets=[0,0,500000];
  const net=async(url,opt)=>{

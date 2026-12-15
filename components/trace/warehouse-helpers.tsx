@@ -16,7 +16,7 @@ const title=(k:string)=>tabs.find(t=>t[0]===k)?.[1];
 const states:Record<string,string>={pending:'در انتظار بررسی',done:'ثبت شد',returned:'برگشت برای اصلاح',approved:'تأیید شد'};
 const show=(s:string)=>s?new Date(s).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}):'';
 const label=(s:any)=>[s.itemCode,s.code,s.name,s.location?.split('|').pop(),s.quantity/1000,s.unit].filter(Boolean).join(' · ');
-const previewHome={warehouses:[{id:'preview',name:'انبار مرکزی',helper:true,keeper:false}],catalog:[],pending:[],incoming:[],destinations:[],locations:[],items:[],work:[],keepers:[],opening:{enabled:true,items:[],recent:[]}};
+const previewHome={warehouses:[{id:'preview',name:'انبار مرکزی',helper:true,keeper:false}],catalog:[],pending:[],incoming:[],destinations:[],locations:[],items:[],work:[],keepers:[],opening:undefined};
 export function WarehouseHelpers({central=false,preview=false}:{central?:boolean;preview?:boolean}){
  const initial=preview?previewHome:undefined;
  const [home,setHome]=useState<any>(initial),[wid,setWid]=useState(preview?'preview':''),[data,setData]=useState<any>(initial),[tab,setTab]=useState('stock');
@@ -25,6 +25,21 @@ export function WarehouseHelpers({central=false,preview=false}:{central?:boolean
  const [group,setGroup]=useState('خانه');
  const groups:Record<string,string[]>={'تکمیل اطلاعات کالا':['opening_labels','photo','relocate'],'گردش کالا':['receipt','send','receive'],'کنترل موجودی':['stock','count','discrepancy'],'پیگیری کارها':['history','review']};
  const seq=useRef(0);
+ const [retry,setRetry]=useState(0);
+ useEffect(()=>{
+  if(!preview||group!=='تکمیل اطلاعات کالا'||tab!=='opening_labels')return;
+  const controller=new AbortController();
+  setError('');setData(previewHome);
+  void (async()=>{
+   try{
+    const r=await fetch(url+'?previewOpening=1',{cache:'no-store',signal:controller.signal});
+    const result=await r.json() as any;
+    if(!r.ok||!(result.opening===null||Array.isArray(result.opening?.items)))throw Error();
+    if(!controller.signal.aborted)setData({...previewHome,opening:result.opening});
+   }catch{if(!controller.signal.aborted)setError('دریافت صف بچ آغازین انبار مرکزی انجام نشد.')}
+  })();
+  return ()=>controller.abort();
+ },[preview,group,tab,retry]);
  async function load(id:string){
   if(preview)return;
   const n=++seq.current;
@@ -65,7 +80,7 @@ export function WarehouseHelpers({central=false,preview=false}:{central?:boolean
    await load(wid);
   }catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
- return <details open={central||undefined} className="wh-help" dir="rtl" onToggle={e=>{if(e.currentTarget.open&&!wid)setWid(home.warehouses[0].id)}}>
+ return <details open={central||undefined} className={central?'wh-help wh-help-central':'wh-help'} dir="rtl" onToggle={e=>{if(e.currentTarget.open&&!wid)setWid(home.warehouses[0].id)}}>
  <summary>{central&&<svg aria-hidden="true" viewBox="0 0 200 140" width="82" height="58" fill="none" stroke="#baf8df" strokeWidth="3" strokeLinejoin="round"><path d="M10 56L100 10 190 56V128H10Z M32 128V63H168V128 M32 76H168 M32 88H168"/><path fill="#22876d" d="M48 98h32v30H48zM80 98h32v30H80zM112 98h32v30h-32zM80 68h32v30H80z"/><path d="M64 98v10m32-10v10m32-10v10M96 68v10"/></svg>}{central?'کمک‌انباردار انبار مرکزی':'بررسی و تأیید کارهای انبار'}{central&&<small>ثبت و آماده‌سازی · تأیید نهایی با انباردار</small>}</summary>
  <fieldset disabled={busy}>
  <label hidden={central&&home.warehouses.length===1}>انبار<select value={wid} onChange={e=>{clear();setData(null);setWid(e.target.value)}}>
@@ -80,7 +95,8 @@ export function WarehouseHelpers({central=false,preview=false}:{central?:boolean
  })}</nav>:<>
  {central&&<div className="tools"><button type="button" className="btn" onClick={()=>{clear();setGroup('خانه')}}>بازگشت به خانهٔ نقش</button><strong>{group}</strong></div>}
  <nav>{tabs.filter(([k])=>!central||groups[group]?.includes(k)).filter(([k])=>k!=='review'||role.keeper).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
- {tab==='opening_labels'?<OpeningQueue key={wid} queue={data.opening} query={query} setQuery={setQuery} selected={selected} choose={setSelected} printed={printed} send={send}/>:['history','review'].includes(tab)?<>
+ {tab==='opening_labels'?<>{preview&&<button type="button" className="btn" onClick={()=>setRetry(n=>n+1)}>تازه‌سازی صف</button>}
+ {preview&&data.opening===undefined?(!error&&<p role="status">در حال دریافت صف بچ آغازین…</p>):<OpeningQueue preview={preview} key={wid} queue={data.opening} query={query} setQuery={setQuery} selected={selected} choose={setSelected} printed={printed} send={send}/>}</>:['history','review'].includes(tab)?<>
  {jobs.length===0&&<p>موردی برای نمایش وجود ندارد.</p>}
  {jobs.map((j:any)=><article key={j.id}><strong>{title(j.kind)} · {states[j.state]}</strong><p>{j.title||j.materialId} {j.quantity} {j.unit} {j.sourceLocation?.split('|').pop()} {j.destination} {j.location} {j.notes}</p>
  {j.action?.day&&<p>ورود {j.action.day} · انقضا {j.action.expiry||'ندارد'}</p>}
@@ -113,8 +129,8 @@ export function WarehouseHelpers({central=false,preview=false}:{central?:boolean
 
 type OpeningItem={id:string;code:string;name:string;locations:string[]};
 type Label={id:string;code:string;name?:string;location:string};
-function OpeningQueue({queue,query,setQuery,selected,choose,printed,send}:{
- queue:{items:OpeningItem[];enabled:boolean;recent:Label[]}|null;query:string;setQuery:(s:string)=>void;
+function OpeningQueue({preview,queue,query,setQuery,selected,choose,printed,send}:{
+ preview:boolean;queue:{items:OpeningItem[];enabled:boolean;recent:Label[]}|null;query:string;setQuery:(s:string)=>void;
  selected:string;choose:(s:string)=>void;printed:Label[];send:(body:unknown)=>Promise<void>;
 }){
  if(!queue)return <p>این انبار برای دریافت مستقیم و لیبل آغازین فعال نیست.</p>;
@@ -125,10 +141,10 @@ function OpeningQueue({queue,query,setQuery,selected,choose,printed,send}:{
  <a className="btn primary" target="_blank" rel="noopener noreferrer" href={'/api/batch-labels?id='+encodeURIComponent(b.id)}>چاپ لیبل بچ</a></article>);
  return <>
  <h4>کالاهای عکس‌دار و جانمایی‌شده بدون بچ آغازین · {queue.items.length.toLocaleString('fa-IR')} کد</h4>
- {!queue.enabled&&<p role="status">ساخت لیبل آغازین بسته است. فهرست را می‌توانید ببینید.</p>}
+ {!preview&&!queue.enabled&&<p role="status">ساخت لیبل آغازین بسته است. فهرست را می‌توانید ببینید.</p>}
  {links(printed)}
- <details><summary>چاپ دوبارهٔ لیبل‌های اخیر همین انبار</summary>{links(queue.recent)}</details>
- {chosen?<form key={JSON.stringify([chosen.id,chosen.locations])} onSubmit={e=>{
+ {!preview&&<details><summary>چاپ دوبارهٔ لیبل‌های اخیر همین انبار</summary>{links(queue.recent)}</details>}
+ {chosen&&!preview?<form className="helper-opening-form" key={JSON.stringify([chosen.id,chosen.locations])} onSubmit={e=>{
   e.preventDefault();const f=new FormData(e.currentTarget);
   const locations=chosen.locations.flatMap((location,i)=>f.has('bin'+i)?[{location,manufacturerLot:String(f.get('lot'+i)||'').trim()}]:[]);
   if(!locations.length||locations.length>20){window.alert('یک تا بیست محل را انتخاب کنید.');return}
@@ -143,8 +159,8 @@ function OpeningQueue({queue,query,setQuery,selected,choose,printed,send}:{
  </form>:<>
  <label>جست‌وجو در کد، نام یا محل<input value={query} onChange={e=>setQuery(e.target.value)}/></label>
  {!items.length&&<p>{query?'نتیجه‌ای برای این جست‌وجو پیدا نشد.':'کالایی در صف ساخت لیبل نیست.'}</p>}
- {items.map(m=><article key={m.id}><strong><bdi>{m.code}</bdi> · {m.name}</strong> · <bdi>{m.locations.join('، ')}</bdi>
- <button type="button" className="btn" onClick={()=>choose(m.id)}>انتخاب کالا</button></article>)}
+ {items.map(m=><article className="helper-opening-row" key={m.id}><strong><bdi>{m.code}</bdi> · {m.name}</strong><bdi>{m.locations.join('، ')}</bdi>
+  {!preview&&<button type="button" className="btn" onClick={()=>choose(m.id)}>انتخاب برای ساخت و چاپ لیبل</button>}</article>)}
  </>}
  </>
 }

@@ -12,15 +12,16 @@ export function ClockAlert(){
     const response=await fetch('/api/session?clock=1',{cache:'no-store',signal:controller.signal});
     if(response.status===401||response.status===403){setNotice('');return;}
     if(!response.ok)throw Error();
-    const status=await response.json() as {mode:string;differenceSeconds:number|null},seconds=status.differenceSeconds??0;
-    const amount=Math.abs(seconds);
-    const gap=amount>120?'ساعت سرور حدود '+Math.round(amount/60).toLocaleString('fa-IR')+
-      ' دقیقه'+(seconds>0?' عقب است. ':' جلو است. '):'';
-    const warning=status.mode==='unverified'?'زمان اینترنتی تأیید نشد. ساعت سرور در حال استفاده است. ثبت‌های زمان‌دار را بررسی کنید.':
-      status.mode==='holdover'?gap+'ارتباط با منابع زمان قطع است. هم‌نفس از آخرین زمان معتبر استفاده می‌کند.':
-      gap?gap+'هم‌نفس با زمان اینترنتی کار می‌کند. همگام‌سازی سرور را بررسی کنید.':'';
-    if(!stopped)setNotice(warning);
-   }catch{if(!stopped)setNotice('بررسی وضعیت ساعت هم‌نفس ممکن نشد.');}
+    const {mode}=await response.json() as {mode:string};
+    if(stopped)return;
+    if(mode==='unverified'){
+     setNotice('اصلاح خودکار ساعت ممکن نشد. هم‌نفس از ساعت سرور استفاده می‌کند. همگام‌سازی ساعت سرور را بررسی کنید.');
+    }else if(mode==='internet'||mode==='holdover'){
+     setNotice('');
+    }
+   }catch{
+    // A failed status request does not establish whether the clock lost its reference.
+   }
    finally{busy=false;}
   }
   void check();

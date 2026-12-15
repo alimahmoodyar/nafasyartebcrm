@@ -117,6 +117,19 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  fake.run('already',JSON.stringify({openingLabel:true,warehouseId:wh.id,partCode:'17',code:'already'}),now);
  const queue=async()=> (await get(plain,wh.id)).opening;
  assert.deepEqual((await queue()).items.map(x=>x.code),['12']);
+ const previewRequest=(who,extra='')=>context.run(who,()=>api.GET(request('/api/warehouse/helpers?previewOpening=1'+extra)));
+ assert.equal((await previewRequest(plain)).status,403);
+ assert.equal((await previewRequest(admin)).status,403);
+ const helperItems=(await queue()).items;
+ const previousAccess=auth.requireAccess;
+ try{
+  auth.requireAccess=async()=>({...admin,isAdmin:false,profileReview:{id:'central-store-helper'}});
+  assert.equal((await previewRequest(plain)).status,403);
+  assert.equal((await previewRequest(admin,'&warehouseId=b')).status,403);
+  const preview=await previewRequest(admin);
+  assert.equal(preview.status,200,await preview.clone().text());
+  assert.deepEqual(await preview.json(),{opening:{items:helperItems,enabled:false,recent:[]}});
+ }finally{auth.requireAccess=previousAccess}
  const order={mode:'opening_labels',materialId:'material:12',warehouseId:wh.id,locations:[{location}]};
  await post(plain,order,409);
  insert('warehouse:opening-control','opening_stock_control',{labelsOpen:true});

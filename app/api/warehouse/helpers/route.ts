@@ -1,4 +1,5 @@
-import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
+import {centralKeeperRoot} from '@/lib/warehouse-tree';
+import {requireAccess,requireProfileAdmin,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {warehouseDirectory,warehouseMember} from '@/lib/material-warehouses';
 import {internalWarehouseUser} from '@/lib/permissions';
@@ -49,6 +50,16 @@ async function stock(c:Context,wid:string,request:Request){
  return {items,incoming,catalog,pending};
 }
 export async function GET(request:Request){try{
+ const params=new URL(request.url).searchParams;
+ if(params.get('previewOpening')==='1'){
+  await requireProfileAdmin();
+  const user=await requireAccess();
+  if(user.profileReview?.id!=='central-store-helper'||user.rolePreview||params.has('warehouseId'))fail();
+  const central=centralKeeperRoot((await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt));
+  if(!central)fail('انبار مرکزی فعال پیدا نشد.',404);
+  const queue=await helperOpening(storage(),central);
+  return json({opening:queue?{items:queue.items,enabled:false,recent:[]}:null});
+ }
  const c=await context(),wid=new URL(request.url).searchParams.get('warehouseId');
  const summary={accountId:c.u.userId,admin:c.u.isAdmin,warehouses:c.list};
  if(!wid)return json(summary);

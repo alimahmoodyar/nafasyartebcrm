@@ -51,6 +51,11 @@ profileRequests=[];
 nodes(renderHome()).find(n=>n.type==='button'&&text(n)==='ورود به پروفایل').props.onClick();
 await new Promise(r=>setImmediate(r));
 assert.equal(JSON.parse(profileRequests[0].options.body).buyerId,'sepehr');
+// A stale history destination must not silently set a new role cookie.
+profileRequests=[];response={activeProfile:'',profile:hospital,work:[]};
+await mount(()=>{cursor=0;return RoleTestingPanel({targetId:hospital.id,onNavigate:navigate,onProfile(){}})});
+assert.ok(profileRequests.some(r=>!r.options?.method||r.options.method==='GET'));
+assert.ok(!profileRequests.some(r=>r.options?.method==='POST'));
 // Layout back can reach the role catalog while the server still has the previous role cookie.
 for(const activeProfile of ['home-sales','central-store']){
  response={profiles:[hospital],activeProfile};

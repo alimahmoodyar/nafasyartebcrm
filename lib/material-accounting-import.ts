@@ -1,6 +1,6 @@
 import {AccessError} from './authorization';
 import {clean} from './bom-import';
-import {materialAccountingCode,materialAccountingKey,materialAccountingSql,nextMaterialCode} from './material-accounting-code';
+import {materialAccountingCode,materialAccountingSql,nextMaterialCode} from './material-accounting-code';
 import {normalizeMaterialUnit} from './material-units';
 import {financeMaterialImportLimit} from './material-import';
 import type {Session} from './permissions';
@@ -13,7 +13,7 @@ type Change={row:number;accountingCode:string;internalCode:string;name:string;st
 type Plan=Change&{match?:CatalogEntry;source:SourceRow};
 const operation='material_accounting_import';
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
-const normName=(value:string)=>clean(value).replace(/[\u200c\u200d\s]+/g,' ').trim().toLowerCase();
+import {materialNameKey as normName,accountKey,catalogVersion} from './material-identity';
 const short=(value:unknown,max:number)=>typeof value==='string'&&value.length<=max?clean(value):'';
 
 function importRows(value:unknown,finance:boolean){
@@ -59,15 +59,16 @@ export async function accountingMaterialImport(user:Session,input:any){
  const byCode=new Map(masters.map(m=>[m.values.code,m]));
  const byAccounting=new Map<string,CatalogEntry[]>(),byName=new Map<string,CatalogEntry[]>();
  for(const master of masters){
-  const code=materialAccountingKey(master.values.accountingCode||''),name=normName(master.values.name);
+  const code=accountKey(master.values.accountingCode||''),name=normName(master.values.name);
   if(code)byAccounting.set(code,[...byAccounting.get(code)||[],master]);
   if(name)byName.set(name,[...byName.get(name)||[],master]);
  }
  const plans:Plan[]=[],seen=new Map<string,SourceRow>(),used=new Set<string>(),warnings:string[]=[],errors:string[]=[];
+ const proposedNames=new Map<string,string>();
  const financeCodes=new Map<string,number>();
  if(finance)for(const row of rows)financeCodes.set(row.code,(financeCodes.get(row.code)||0)+1);
  for(const [index,row] of rows.entries()){
-  const key=materialAccountingKey(row.code),rowNumber=index+1;
+  const key=accountKey(row.code),rowNumber=index+1;
   const add=(status:Change['status'],message:string,match?:CatalogEntry,code=match?.values.code||'')=>{
    plans.push({row:rowNumber,status:finance&&status==='review'?'excluded':status,message,match,internalCode:code,name:match?.values.name||row.name,accountingCode:row.code,source:row});
    if(status==='review'&&!finance)errors.push('قلم '+rowNumber+' ('+row.code+'): '+message);
@@ -97,7 +98,7 @@ export async function accountingMaterialImport(user:Session,input:any){
   const match=registered[0]||explicit||(!row.createNew&&legacyMatches?legacy:undefined);
   if(match){
    if(row.unit&&normalizeMaterialUnit(match.values.unit)!==row.unit){add('review','واحد فایل با واحد شناسنامه فرق دارد.',match);continue;}
-   if(match.values.accountingCode&&materialAccountingKey(match.values.accountingCode)!==key){add('review','شناسنامهٔ انتخاب‌شده کد حسابداری دیگری دارد.',match);continue;}
+   if(match.values.accountingCode&&accountKey(match.values.accountingCode)!==key){add('review','شناسنامهٔ انتخاب‌شده کد حسابداری دیگری دارد.',match);continue;}
    if(used.has(match.values.code)){add('review','بیش از یک کد حسابداری برای همین شناسنامه در فایل انتخاب شده است.',match);continue;}
    used.add(match.values.code);
    if(row.name&&normName(row.name)!==normName(match.values.name))warnings.push('قلم '+rowNumber+': نام شناسنامه «'+match.values.name+'» حفظ می‌شود.');
@@ -105,15 +106,18 @@ export async function accountingMaterialImport(user:Session,input:any){
    continue;
   }
   const suggestions=byName.get(normName(row.name))||[];
-  if(!row.createNew&&(legacy||suggestions.length)){
+  const nameKey=normName(row.name);
+  if(!nameKey){add('review','نام معتبر کالا را وارد کنید.');continue;}
+  if(proposedNames.has(nameKey)){add('review','نام تکراری در همین فایل با کد حسابداری '+proposedNames.get(nameKey));continue;}
+  if(suggestions.length||(!row.createNew&&legacy)){
    const options=[...new Set([legacy,...suggestions].flatMap(m=>m?[m.values.code]:[]))].slice(0,5);
-   add('review','پروندهٔ مشابه: '+options.join('، ')+(finance?'؛ تطبیق دستی لازم است.':'؛ کد هم‌نفس را وارد کنید یا «کالای جدید» را انتخاب کنید.'));
+   add('review','پروندهٔ مشابه: '+options.join('، ')+(finance?'؛ تطبیق دستی لازم است.':'؛ کد هم‌نفس موجود را وارد کنید یا مشخصهٔ متمایز کالا را در نام بنویسید.'));
    continue;
   }
   const unit=normalizeMaterialUnit(row.unit);
   if(!row.name||!unit){add('review','برای ساخت کالای جدید، نام و واحد معتبر لازم است.');continue;}
   const code=await nextMaterialCode(key,value=>byCode.has(value)||used.has(value));
-  used.add(code);add('new','ایجاد شناسنامهٔ جدید',undefined,code);
+  proposedNames.set(nameKey,row.code);used.add(code);add('new','ایجاد شناسنامهٔ جدید',undefined,code);
  }
  const changes=plans.map(({source,match,...change})=>change);
  const fingerprint=JSON.stringify({source,rows,changes,matches:plans.map(x=>x.match?[x.match.id,x.match.revision,x.match.data]:null),...profile});
@@ -127,7 +131,7 @@ export async function accountingMaterialImport(user:Session,input:any){
  for(const item of plans){
   if(item.status==='duplicate'||item.status==='skipped'||item.status==='excluded')continue;
   const current=item.match,mid='material:'+item.internalCode;
-  validations.push([current?.id||mid,current?.revision??null,current?.data??null,item.status==='existing'?null:materialAccountingKey(item.accountingCode)]);
+  validations.push([current?.id||mid,current?.revision??null,current?.data??null,item.status==='existing'?null:accountKey(item.accountingCode)]);
   if(item.status==='link'&&current)updates.push([current.id,current.revision,{...current.values,accountingCode:item.accountingCode}]);
   if(item.status==='new')inserts.push([mid,{code:item.internalCode,accountingCode:item.accountingCode,name:item.source.name,unit:item.source.unit,kind:'raw',specs:'',fields:[],qcSetupRequired:true,importSource:source,importKind:operation}]);
  }
@@ -145,6 +149,7 @@ export async function accountingMaterialImport(user:Session,input:any){
   OR (c.revision IS NOT NULL AND (f.id IS NULL OR f.type<>'material' OR f.revision<>c.revision OR f.data<>c.original))
   OR (c.accounting_key IS NOT NULL AND EXISTS(SELECT 1 FROM flow_entities WHERE type='material' AND ${materialAccountingSql}=c.accounting_key))
  ) THEN guard ELSE 0 END WHERE id=?`,id);
+ if(inserts.length||updates.length)checks.push(catalogVersion(masters).check(db,id));
  const writes=[
   ...statements(inserts,"WITH incoming AS (SELECT value FROM json_each(?)) INSERT INTO flow_entities(id,type,data,revision,created,updated) SELECT json_extract(value,'$[0]'),'material',json_extract(value,'$[1]'),1,?,? FROM incoming",now,now),
   ...statements(updates,"WITH changes AS (SELECT json_extract(value,'$[0]') AS item_id,json_extract(value,'$[1]') AS expected,json_extract(value,'$[2]') AS next FROM json_each(?)) UPDATE flow_entities AS f SET data=c.next,revision=f.revision+1,updated=? FROM changes c WHERE f.id=c.item_id AND f.revision=c.expected",now)

@@ -1,3 +1,4 @@
+import {inspectNewMaterials,materialNameKey} from '@/lib/material-identity';
 import {normalizePartCode} from '@/lib/batch-number';
 import {leadMembers,leadMemberGuard} from '@/lib/sales-leads';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
@@ -19,6 +20,12 @@ export async function POST(r:Request){try{checkOrigin(r);const u=await access(),
  const materialId=b.mode==='identity'?'material:'+normalizePartCode(String(b.code)):b.materialId,old:any=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='material'").bind(materialId).first();if((old?.revision||0)!==b.revision)fail('شناسنامه تغییر کرده است.',409);const before=old?JSON.parse(old.data):null,writes:any[]=[],guards:any[]=[];
  if(b.mode==='identity'){
   b.code=normalizePartCode(String(b.code));if(!/^\d{2,12}$/.test(String(b.code))||typeof b.name!=='string'||!b.name.trim()||b.name.length>200||!materialUnits.includes(b.unit)||typeof b.specs!=='string'||b.specs.length>4000)fail('کد، نام، واحد و مشخصات معتبر وارد کنید.');if(before&&before.kind!=='semi_finished'&&(before.name!==b.name||(before.specs||'')!==b.specs))fail('از این فرم فقط قابلیت ارسال کالای خریدنی تغییر می‌کند.');if(before&&(before.specs||'')!==b.specs&&Object.values(before.technicalControls||{}).some((v:any)=>v.held))fail('طراحی کالا در کنترل فنی است.',403);if(before&&before.unit!==b.unit)fail('واحد کالای موجود ثابت است.');const data={...(before||{}),kind:before?.kind||'semi_finished',code:String(b.code),name:b.name.trim(),unit:b.unit,specs:b.specs.trim(),independentDispatch:b.independentDispatch===true,fields:before?.fields||[],designVersion:(before?.designVersion||0)+(before&&(before.specs||'')!==b.specs?1:0)};
+  if(!before||materialNameKey(before.name)!==materialNameKey(data.name)){
+   const errors:string[]=[];
+   const version=await inspectNewMaterials(db,[data],errors,before?data.code:'');
+   if(errors.length)fail(errors[0],409);
+   if(version)guards.push(version.check(db,b.id));
+  }
   writes.push(old?db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=?').bind(JSON.stringify(data),now,materialId):db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'material',?,1,?,?)").bind(materialId,JSON.stringify(data),now,now));
  }else if(b.mode==='functional_template'){
   if(!old)fail('ابتدا شناسنامه کالا را ذخیره کنید.');const fields=materialQualityFields(b.fields);if(typeof b.title!=='string'||!b.title.trim()||b.title.length>200||typeof b.method!=='string'||b.method.length>4000||!Array.isArray(b.inspectors)||!b.inspectors.length||new Set(b.inspectors).size!==b.inspectors.length)fail('نام فرم و افراد واجد صلاحیت لازم است.');

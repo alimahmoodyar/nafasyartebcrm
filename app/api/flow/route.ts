@@ -1,3 +1,4 @@
+import {inspectNewMaterials,materialNameKey} from '@/lib/material-identity';
 import {assistantExecution} from '@/lib/warehouse-assistance';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {openingControlId} from '@/lib/opening-stock-control';
@@ -293,7 +294,16 @@ async function previewPOST(request:Request){try{
  const editsQuality=Object.hasOwn(b,'fields')&&canEditMaterialQualityTemplate(u);
  if(Object.hasOwn(b,'fields')&&!editsQuality&&JSON.stringify(b.fields)!==JSON.stringify(previousFields))fail('تعریف و تغییر معیارهای کنترل کیفیت در اختیار واحد فنی است.',403);
  const fields=editsQuality?(Array.isArray(b.fields)&&!b.fields.length?[]:materialQualityFields(b.fields)):previousFields;
- put(eid,'material',{...previous,code,name:needed(b.name),unit,kind,stockCategory,specs:text(b.specs||''),...(sourcingRoutes?{sourcingRoutes}:{}),designVersion:(old?.data.designVersion||0)+(old&&text(b.specs||'')!==(old.data.specs||'')?1:0),fields},old);materialResult={materialId:eid,code,revision:(old?.revision||0)+1};
+ const nextName=needed(b.name);
+ const renamed=!old||materialNameKey(old.data.name)!==materialNameKey(nextName);
+ const relinked=previous.accountingCode&&previous.accountingCode!==old?.data.accountingCode;
+ if(renamed||relinked){
+  const conflicts:string[]=[];
+  const version=await inspectNewMaterials(db,[{code,name:nextName,accountingCode:relinked?previous.accountingCode:''}],conflicts,old?code:'');
+  if(conflicts.length)fail(conflicts.join(' '),409);
+  if(version)guard(version.sql,...version.args);
+ }
+ put(eid,'material',{...previous,code,name:nextName,unit,kind,stockCategory,specs:text(b.specs||''),...(sourcingRoutes?{sourcingRoutes}:{}),designVersion:(old?.data.designVersion||0)+(old&&text(b.specs||'')!==(old.data.specs||'')?1:0),fields},old);materialResult={materialId:eid,code,revision:(old?.revision||0)+1};
  if(editsQuality&&fields.length){for(const pending of (await db.prepare("SELECT * FROM flow_entities WHERE type='receipt' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.state')='awaiting_qc_template'").bind(eid).all()).results.map(entity)){put(pending.id,'receipt',{...pending.data,fields,materialRevision:(old?.revision||0)+1,state:'pending_qc',templateActivatedBy:u.userId,templateActivatedAt:now},pending);}}
  }else if(mode==='receipt'){
  const placement=await receiptWarehouse(u,b.warehouseId,b.qcOwner);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',placement.warehouseId,placement.warehouseRevision);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',placement.quarantineWarehouseId,placement.quarantineWarehouseRevision);if(placement.warehouseId){await warehouseAssignment({data:{warehouseId:placement.warehouseId}},'warehouseOwner');await get(placement.quarantineWarehouseId,'material_warehouse');if(placement.qcOwner)await assignee(placement.qcOwner,'qc',placement.quarantineWarehouseId);}

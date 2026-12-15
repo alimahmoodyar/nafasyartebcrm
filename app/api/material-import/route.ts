@@ -1,3 +1,5 @@
+import {materialDuplicateReport} from '@/lib/material-duplicate-report';
+import {inspectNewMaterials} from '@/lib/material-identity';
 import {storage} from '@/lib/storage';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -5,10 +7,14 @@ import {normalizeMaterialImportRows,parseMaterialImportGrid} from '@/lib/materia
 import {accountingMaterialImport} from '@/lib/material-accounting-import';
 const json=(v:unknown,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
-export async function GET(){
+export async function GET(request?:Request){
  try{
   const user=await requireAccess();
   if(!user.isAdmin||user.profileReview)fail('خروجی کدهای حسابداری فقط برای مدیر سامانه است.',403);
+  if(request&&new URL(request.url).searchParams.get('audit')==='duplicates'){
+   if(user.rolePreview)fail('گزارش فقط در حساب مدیر سامانه در دسترس است.',403);
+   return json(await materialDuplicateReport(storage()));
+  }
   const rows=(await storage().prepare("SELECT data FROM flow_entities WHERE type='material' ORDER BY id LIMIT 20001").all<{data:string}>()).results;
   if(rows.length>20000)fail('تعداد کالاها بیش از سقف این خروجی است.',409);
   const XLSX=await import('xlsx'),book=XLSX.utils.book_new();
@@ -53,6 +59,7 @@ export async function POST(request:Request){try{
   if(existing.type!=='material'||data.unit!==row.unit)errors.push(row.code+': واحد با شناسنامه موجود یکسان نیست ('+String(data.unit||'—')+').');
   if(data.name!==row.name)warnings.push(row.code+': شناسنامه موجود با نام «'+String(data.name||'—')+'» حفظ می‌شود.');
  }
+ const identity=await inspectNewMaterials(db,rows.filter(r=>newCodes.includes(r.code)),errors);
  const snapshotData={source,rows,materials:materials.map(m=>m?{id:m.id,type:m.type,revision:m.revision,data:m.data}:null)};
  const catalogSnapshot=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(snapshotData))))).map(n=>n.toString(16).padStart(2,'0')).join('');
  const counts={totalCount:rows.length,newMaterialCount:newCodes.length,existingCount:rows.length-newCodes.length};
@@ -60,6 +67,7 @@ export async function POST(request:Request){try{
  if(errors.length)fail(errors.join('\n'));
  if(b.catalogSnapshot!==catalogSnapshot)fail('ردیف‌ها یا شناسنامه کالاها تغییر کرده؛ پیش‌نمایش را دوباره بررسی کنید.',409);
  const checks:D1PreparedStatement[]=[],writes:D1PreparedStatement[]=[];
+ if(identity)checks.push(identity.check(db,b.id));
  rows.forEach((row,index)=>{
   const mid='material:'+row.code,m=materials[index];
   checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+(m?"EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='material' AND revision=? AND data=?)":'NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)')+' THEN guard ELSE 0 END WHERE id=?').bind(...(m?[mid,m.revision,m.data]:[mid]),b.id));

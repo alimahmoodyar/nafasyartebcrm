@@ -1,3 +1,4 @@
+import {inspectNewMaterials} from '@/lib/material-identity';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
 import {syncServiceCommercialTasks} from '@/lib/service-commercial-tasks';
 import {storage} from '@/lib/storage';
@@ -32,6 +33,7 @@ async function post(request:Request){try{
   const effective=selectConsumerPartTariff(decodedTariffs,row.code,validFrom,domain);if(effective&&effective.data.validFrom===validFrom&&consumerTariffValue(effective)===row.consumerPriceRial)reuse.set(row.code,effective);
   if(!reuse.has(row.code)){const proposed=pending.find(p=>{const d=JSON.parse(p.data);return d.partCode===row.code&&d.validFrom===validFrom&&d.consumerPriceRial===row.consumerPriceRial&&d.priceRial===null;});if(proposed)reuse.set(row.code,proposed);}
  }
+ const identity=await inspectNewMaterials(db,rows.filter(r=>newCodes.includes(r.code)),errors);
  const snapshotData={domain,source,validFrom,rows,materials:rows.map(row=>{const material:any=materialMap.get('material:'+row.code);return material?{id:material.id,type:material.type,revision:material.revision,data:material.data}:null;}),tariffs:tariffSnapshot(tariffs),pending:tariffSnapshot(pending)};
  const catalogSnapshot=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(snapshotData))))).map(value=>value.toString(16).padStart(2,'0')).join('');
  const counts={totalCount:rows.length,newMaterialCount:newCodes.length,newTariffCount:rows.length-reuse.size,unchangedCount:reuse.size};
@@ -39,6 +41,7 @@ async function post(request:Request){try{
  if(errors.length)fail(errors.slice(0,30).join('\n'));
  if(typeof b.catalogSnapshot!=='string'||b.catalogSnapshot!==catalogSnapshot)fail('فهرست قطعات یا تعرفه‌ها تغییر کرده؛ پیش‌نمایش را تازه‌سازی کنید.',409);
  const checks:D1PreparedStatement[]=[],writes:D1PreparedStatement[]=[],importId=b.id;
+ if(identity)checks.push(identity.check(db,b.id));
  for(const row of rows){
   const mid='material:'+row.code,existing:any=materialMap.get(mid),catalog=tariffs.filter(tariff=>JSON.parse(tariff.data).partCode===row.code),materialCheck=existing?"EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='material' AND revision=? AND data=?)":'NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)';
   // Ordered JSON guards the complete relevant tariff set, including new versions inserted after preview.

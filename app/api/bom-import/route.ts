@@ -1,3 +1,4 @@
+import {inspectNewMaterials} from '@/lib/material-identity';
 import {storage} from '@/lib/storage';
 import {requireAccess,can,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {flowRole} from '@/lib/material-flow';
@@ -35,6 +36,7 @@ export async function POST(request:Request){try{
   else newCodes.push(l.partCode);
   materials.push(m);
  }
+ const identity=await inspectNewMaterials(db,lines.filter(l=>newCodes.includes(l.partCode)).map(l=>({code:l.partCode,name:l.name})),errors);
  const unchanged=!!latest&&JSON.stringify(importLines(JSON.parse(latest.lines)).sort((a,b)=>a.partCode.localeCompare(b.partCode)))===JSON.stringify(lines)&&!newCodes.length;
  const previous=latest?JSON.parse(latest.lines):[];
  const snapshot=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(materials.map(m=>m?{id:m.id,revision:m.revision,data:m.data}:null)))))).map(n=>n.toString(16).padStart(2,'0')).join('');
@@ -47,6 +49,7 @@ export async function POST(request:Request){try{
  const checks=[db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(b.id,'bom_import',signature,u.userId,now),
  db.prepare('UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?) AND (SELECT COALESCE(MAX(version),0) FROM bom_versions WHERE product_id=?)=? THEN 1 ELSE 0 END WHERE id=?').bind(product.id,product.payload,product.id,b.previousVersion,b.id)];
  const writes:D1PreparedStatement[]=[];
+ if(identity)checks.push(identity.check(db,b.id));
  for(let i=0;i<lines.length;i++){
   const l=lines[i],m=materials[i],mid='material:'+l.partCode;
   checks.push(m?db.prepare('UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=? AND data=?) THEN 1 ELSE 0 END WHERE id=?').bind(mid,m.revision,m.data,b.id):db.prepare('UPDATE inventory_operations SET guard=CASE WHEN NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?) THEN 1 ELSE 0 END WHERE id=?').bind(mid,b.id));
