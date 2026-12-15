@@ -162,7 +162,7 @@
     ],
     "auth/login": [
       "authentication",
-      "60d30456597ee4d1f739f209c7f2ca0516d3858a5b8362986cb31bd3f6f042ea"
+      "480576a652f6b8ee1b6b95cfd119e0b32558fe1d1e943517fa21da3a9c9ff2f0"
     ],
     "auth/logout": [
       "session termination",
@@ -906,7 +906,7 @@
     ],
     "users": [
       "users",
-      "3ca1fb5d2ca479d01e7e1560e63d0c44a47ea31f34d96927628f26043c2a537e"
+      "42a77b47793ed4657c7215f554e5fd7165f862a97288ea2fa0c1a3f5f505a2c6"
     ],
     "warehouse/definitions": [
       "warehouseDefinitionsApi",

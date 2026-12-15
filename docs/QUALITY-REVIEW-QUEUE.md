@@ -840,3 +840,7 @@ Verify station registration, credential revocation, employee binding, retries an
 ## مراحل اقدام و پایان کار در کارتابل نقش‌ها
 
 - تطبیق مسیر هر گروه از کارتابل تا فرم و وضعیت نهایی در [گزارش بازبینی کارتابل](quality-reviews/2026-11-30-cartable-lifecycle.md) ثبت شده است.
+
+### Release 221 — representative sign-in and administrator preview
+
+Reviewed the password form and users panel against auth/login and users GET. Sign-in remains browser-only. Digit conversion for initial automatic sales logins keeps exact usernames first and shares the attempt counter. No credential tool is appropriate. The administrator-only sales-profiles view combines account status and buyer labels for a read-only role preview. It neither creates a session nor runs role actions. Existing list_users and list_sales_agent_accounts retain their separate scopes and schemas. The preview does not accept a new MCP parameter. Representative fixtures cover denial, hidden credentials, missing and disabled accounts and initial versus changed passwords.
