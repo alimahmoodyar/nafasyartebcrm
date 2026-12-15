@@ -1,3 +1,10 @@
+# HamNafas — standing owner instruction for reports and diagnostics
+
+- Before any server read for a HamNafas question, first plan locally. Identify the exact question, metric or evidence needed, entities and unique keys, scope, dates/time zone, statuses, units, exclusions, grouping, freshness and completeness requirements. List only the fields needed and decide when the answer is sufficient. Clarify only material ambiguity.
+- Reuse authorized, sufficiently fresh results and analyze them locally. Choose the smallest reliable read by considering database work, response bytes and request count together. Prefer an aggregate for counts, indexed lookup for a known ID, or server-side filtering and projection with bounded pagination for details. Check what filters actually constrain. Never request a full workflow just to find one item.
+- For material questions, when available use get_material_report with summary, lookup, catalog or duplicates as appropriate. Request dependencies only when required. Reuse the same snapshot with unchanged filters for subsequent pages. Avoid per-item loops, parallel heavy reads, attachments and photos unless necessary for the question.
+- After each read, check coverage and stop when sufficient. Stop bulk reads on timeout, 429, 503 or size limits. Investigate and narrow the request before retrying. If no safe targeted read exists, propose a bounded report instead of a broad fetch. Report partial, stale or unavailable data explicitly, never as zero. Keep existing access, clock and production safety rules in force.
+
 # Operational reads after the 2026-12-14 incident
 
 Use aggregate MCP tools first for counts. Never iterate full catalogs per material or fetch images to count. Read one bounded page at a time. Stop bulk reads on timeout, 429 or 503, and investigate before retrying. After restarts or before time-sensitive reporting, compare the application clock with independent UTC. Flag discrepancies and avoid assuming timestamp order, adding a fixed offset or rewriting live history. See docs/quality-reviews/2026-12-14-mcp-incident.md.

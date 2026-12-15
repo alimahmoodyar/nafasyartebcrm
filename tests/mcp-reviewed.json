@@ -434,7 +434,7 @@
     ],
     "material-import": [
       "materialImport",
-      "056ca2a5cefb2ff73d8fe0f9e97b789daacb86dda557f40fafd23353c1d87130"
+      "1fad8ed8306ad13ba113aa4fb6b54d2b515ae069441f92dfd9654caa2ab892b0"
     ],
     "material-photos": [
       "materialPhotosApi",
@@ -1832,11 +1832,15 @@
     ],
     "get_material_flow": [
       "read",
-      "d073a289a9791cd626d2ac6074e884c24dbcd394e29ca82bf08326fcceb05255"
+      "1b3328382f8cb7fbae72825ec40399b8eef00700595a7e8903394987acb876a4"
     ],
     "get_material_photo": [
       "read",
       "5cc28a1ecd48be505b7e02ec0aa3933fa8aabfd01caab4d9936ed3ba5c15de05"
+    ],
+    "get_material_report": [
+      "read",
+      "5196eef9380eaea1d1aaaa66c3945c359a41ce580093acdc4f8863225017aa25"
     ],
     "get_material_visual_candidates": [
       "read",

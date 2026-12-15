@@ -26,8 +26,11 @@ export async function materialDuplicateReport(db:D1Database){
  LEFT JOIN batchesByCode b ON b.code=json_extract(m.data,'$.code')
  WHERE m.type='material' ORDER BY m.id LIMIT 20001`).all<Row>()).results;
  if(rows.length>20000)throw new AccessError('تعداد شناسنامه‌ها از سقف ۲۰ هزار ردیف گزارش بیشتر است.',409);
+ return duplicateGroups(rows);
+}
+export function duplicateGroups<T extends {id:string;code:string;name:string;accountingCode:string|null;hasSource:number;importKind:string|null}>(rows:T[]){
  const affected=new Set<string>();
- function groups(key:(r:Row)=>string){
+ function groups(key:(r:T)=>string){
   const map=new Map<string,string[]>();
   for(const row of rows){
    const value=key(row);if(!value)continue;

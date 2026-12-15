@@ -48,6 +48,26 @@ module.exports=async({sql,load,call,restricted,http,request,rpc,token,db})=>{
   const detail=await call('get_suppliers',{material:'',view:'detail',route:'domestic',supplier:'s-dom'},token);
   assert.equal(detail.suppliers.length,1);assert.equal(detail.materials.length,2);
   assert.deepEqual((await call('get_supplier_link_counts',{},token)).links,both.links);
+  for(let n=0;n<3;n++)entity('material:901'+n,'material',{code:'901'+n,name:n?'موتور فن 206':'موتورفن‌۲۰۶',accountingCode:n?'00033':'00034',unit:'عدد',importSource:'private.xlsx',specs:'private specifications'});
+  const report=args=>call('get_material_report',args,token);
+  const exact=await report({view:'lookup',query:'۹۰۱۱'});
+  assert.equal(exact.items[0].code,'9011');
+  const summary=await report({});
+  assert.ok(summary.groupCounts.both>=1);assert.equal(summary.items,undefined);
+  const first=await report({view:'duplicates',query:'موتور فن ۲۰۶',limit:2});
+  assert.equal(first.matched,3);assert.equal(first.reused,true);assert.equal(first.nextOffset,2);
+  assert.ok(!JSON.stringify(first).includes('private'));
+  const last=await report({view:'duplicates',query:'موتور فن ۲۰۶',snapshot:first.snapshot,limit:2,offset:first.nextOffset});
+  assert.equal(last.items.length,1);assert.equal(last.nextOffset,null);assert.equal(last.asOf,first.asOf);
+  assert.equal(new Set([...first.items,...last.items].map(i=>i.id)).size,3);
+  assert.ok((await report({view:'duplicates',offset:1})).error);
+  assert.ok((await report({view:'catalog',query:'90',offset:1,snapshot:'expired'})).error);
+  assert.ok((await report({view:'catalog'})).error);
+  assert.ok((await report({view:'duplicates',limit:40})).error);
+  assert.ok((await call('get_material_report',{},restricted)).error);
+  const deps=await report({view:'dependencies',query:'9011',group:'both'});
+  assert.equal(deps.matched,2);assert.equal(deps.items[0].batches,0);
+  assert.equal((await report({view:'catalog',query:'00033'})).matched,2);
   const page=await call('get_suppliers',{material:'',view:'list',route:'domestic',page:1},token);
   assert.equal(page.materials.length,0);assert.ok(page.suppliers.length<=30);
  }finally{sql.exec('ROLLBACK TO read_checks; RELEASE read_checks');}
@@ -63,6 +83,7 @@ module.exports=async({sql,load,call,restricted,http,request,rpc,token,db})=>{
  const heavy=limit.run('get_suppliers',()=>new Promise(r=>unlock=r));
  const denied=()=>{throw Error('Rejected report must not run')};
  await assert.rejects(limit.run('get_material_visual_candidates',denied),e=>e.status===429);
+ await assert.rejects(limit.run('get_material_report',denied),e=>e.status===429);
  const light=limit.run('get_session',()=>new Promise(r=>finish=r));
  await assert.rejects(limit.run('list_records',denied),e=>e.status===429);
  unlock(1);finish(2);assert.deepEqual(await Promise.all([heavy,light]),[1,2]);

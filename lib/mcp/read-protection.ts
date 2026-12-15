@@ -3,7 +3,7 @@ import {AccessError} from '@/lib/authorization';
 // One worker/process only. Never hold a pending queue, a principal or a result.
 // The web application and business writes do not wait behind report reads.
 const heavy=new Set([
- 'get_suppliers','get_material_flow','get_material_visual_candidates','get_material_photo',
+ 'get_material_report','get_suppliers','get_material_flow','get_material_visual_candidates','get_material_photo',
  'get_daily_system_work_report','get_inventory_activity_counts','get_supplier_link_counts',
  'get_production','get_warehouse_settings','dot_purchase_decisions',
 ]);

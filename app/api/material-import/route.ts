@@ -1,3 +1,4 @@
+import {readMaterialReport} from '@/lib/material-report';
 import {materialDuplicateReport} from '@/lib/material-duplicate-report';
 import {inspectNewMaterials} from '@/lib/material-identity';
 import {storage} from '@/lib/storage';
@@ -11,6 +12,10 @@ export async function GET(request?:Request){
  try{
   const user=await requireAccess();
   if(!user.isAdmin||user.profileReview)fail('خروجی کدهای حسابداری فقط برای مدیر سامانه است.',403);
+  if(request&&new URL(request.url).searchParams.get('audit')==='report'){
+   if(user.rolePreview)fail('گزارش فقط در حساب مدیر سامانه در دسترس است.',403);
+   return json(await readMaterialReport(storage(),new URL(request.url).searchParams));
+  }
   if(request&&new URL(request.url).searchParams.get('audit')==='duplicates'){
    if(user.rolePreview)fail('گزارش فقط در حساب مدیر سامانه در دسترس است.',403);
    return json(await materialDuplicateReport(storage()));
