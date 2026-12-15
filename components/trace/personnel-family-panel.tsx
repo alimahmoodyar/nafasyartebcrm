@@ -4,7 +4,7 @@ import {useRef,useState} from 'react';
 import {ReceiptAttachment} from './receipt-attachment';
 import {SolarDate} from './solar-date';
 import {formatDate,formatDateTime,localDay} from '@/lib/persian-date';
-const events:Record<string,string>={birth:'تولد فرزند',marriage:'ازدواج',divorce:'جدایی از همسر',administrative:'اصلاح وضعیت خانوادگی در پرونده',study:'گواهی اشتغال به تحصیل فرزند',medical:'مدرک کمیسیون پزشکی فرزند'};
+const events:Record<string,string>={birth:'تولد فرزند',marriage:'ازدواج',divorce:'جدایی از همسر',bereavement:'فوت همسر',administrative:'اصلاح وضعیت خانوادگی در پرونده',study:'گواهی اشتغال به تحصیل فرزند',medical:'مدرک کمیسیون پزشکی فرزند'};
 export function PersonnelFamilyPanel({data,memberId,onSaved,reviewOnly=false}:{data:any;memberId:string;onSaved:()=>Promise<any>;reviewOnly?:boolean}){
  const [childId,setChildId]=useState('');const [event,setEvent]=useState(''),[date,setDate]=useState(''),[child,setChild]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[decision,setDecision]=useState(''),[effective,setEffective]=useState(''),[notes,setNotes]=useState('');
  const lock=useRef(false),op=useRef({signature:'',id:''});const records=data.records||[],hr=data.roles.includes('hr'),own=data.me===memberId;

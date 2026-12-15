@@ -4,7 +4,7 @@ import {useRef,useState} from 'react';
 import {CircleAlert,CircleCheck,Clock3} from 'lucide-react';
 import {ReceiptAttachment} from './receipt-attachment';
 import {personnelFileCategories} from '@/lib/personnel-contract';
-import {personnelSelfFileCategories,personnelDocumentStatus} from '@/lib/personnel-documents';
+import {documentLabels,identityDocumentCategories,personnelSelfFileCategories,personnelDocumentStatus} from '@/lib/personnel-documents';
 
 const documentReview={
  pending:{text:'در انتظار بررسی اداری',icon:Clock3},
@@ -13,12 +13,14 @@ const documentReview={
 };
 
 export function PersonnelIdentityDocuments({data,onSaved}:{data:any;onSaved:()=>Promise<any>}){
- const [category,setCategory]=useState('national_card');
+ const [choice,setCategory]=useState('national_card');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const lock=useRef(false),ids=useRef(new WeakMap<File,string>());
  const employee=data.records.find((r:any)=>r.type==='hr_employee'&&r.data.memberId===data.me);
  if(!employee)return <p>برای بارگذاری مدارک، ابتدا پرونده شما باید توسط مسئول اداری تشکیل شود.</p>;
- const status=personnelDocumentStatus(data.records,employee.id);
+ const status:ReturnType<typeof personnelDocumentStatus>=employee.data.documentStatus||personnelDocumentStatus(data.records,employee.id);
+ const options=personnelSelfFileCategories.filter(k=>k==='insurance_record'||status.action.includes(k));
+ const category=options.find(k=>k===choice)||options[0];
  const files=data.records.filter((r:any)=>r.type==='hr_file'&&r.data.caseId===employee.id);
  const categoryLabel=personnelFileCategories[category];
 
@@ -54,10 +56,12 @@ export function PersonnelIdentityDocuments({data,onSaved}:{data:any;onSaved:()=>
  return <section className="panel inside"><h3>مدارک هویتی من</h3>
   <p>{status.complete?'مدارک هویتی کامل و تأییدشده است.':'پرونده ناقص است.'}
    {status.pending>0&&' '+status.pending.toLocaleString('fa-IR')+' مدرک در انتظار بررسی اداری است.'}</p>
-  {status.missing.length>0&&<p>مدارک لازم برای تکمیل پرونده: {status.missing.map(k=>personnelFileCategories[k]).join('، ')}</p>}
+  {status.action.length>0&&<p>مدارک لازم برای تکمیل پرونده: {status.action.map(k=>personnelFileCategories[k]).join('، ')}</p>}
+  {status.familyUnknown&&<p>ابتدا وضعیت تأهل و تعداد فرزندان را با مسئول اداری تکمیل کنید.</p>}
+  {identityDocumentCategories.filter(k=>!['optional','unknown'].includes(status.states[k])).map(k=><p key={k}>{personnelFileCategories[k]} · {documentLabels[status.states[k]]}</p>)}
   <div className="tools">
-   <label className="field">نوع مدرک<select disabled={busy} value={category} onChange={e=>setCategory(e.target.value)}>
-    {personnelSelfFileCategories.map(k=><option key={k} value={k}>{personnelFileCategories[k]}</option>)}
+   <label className="field">نوع مدرک (بیمه اختیاری است)<select disabled={busy} value={category} onChange={e=>setCategory(e.target.value)}>
+    {options.map(k=><option key={k} value={k}>{personnelFileCategories[k]}</option>)}
    </select></label>
    <ReceiptAttachment file={null} multiple allowDocuments subject={categoryLabel.replace(/^تصویر /,'')} disabled={busy}
     onChange={file=>{if(file)void upload([file]);}} onFiles={files=>void upload(files)}/>

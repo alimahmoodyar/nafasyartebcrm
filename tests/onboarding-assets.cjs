@@ -32,6 +32,15 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
  const created=await context.run(hr,()=>personnel.applyPersonnel(hr,op('personnel_create',form)));let employee=row(created.id);assert.equal(employee.data.state,'setup');assert.equal(sql.prepare('SELECT id FROM app_members WHERE id=?').get(employee.data.memberId),undefined,'no account on draft');
  const approve=op('personnel_complete',{recordId:created.id,revision:employee.revision});const done=await context.run(hr,()=>personnel.applyPersonnel(hr,approve));employee=row(created.id);const mid=employee.data.memberId;
  assert.equal(done.accountProvisioning.state,'created');assert.equal(employee.data.state,'active');assert.equal(load('lib/personnel-documents.ts').personnelDocumentStatus(await personnel.hrRows(),employee.id).complete,false,'missing documents do not block basic account');
+ const desk=await context.run(hr,()=>onboarding.GET(new Request(base+'/api/personnel/onboarding?view=desk')));
+ const deskData=await desk.json();assert.equal(deskData.identityPolicy,219);
+ const entry=deskData.people.find(r=>r.id===created.id);assert.ok(entry.canRemind&&entry.documents.action.includes('national_card'));
+ const remind=async (actor,confirmed=true)=>context.run(actor,()=>onboarding.POST(new Request(base+'/api/personnel/onboarding',{method:'POST',headers:{origin:base,'x-assistant-account':actor.userId,'content-type':'application/json'},body:JSON.stringify({ids:[created.id],confirmed})})));
+ assert.equal((await remind(other)).status,403);
+ assert.equal((await remind(hr,false)).status,400);
+ const reminder=await remind(hr);assert.equal(reminder.status,200,await reminder.clone().text());assert.equal((await reminder.json()).sent,1);
+ assert.equal((await (await remind(hr)).json()).sent,0);
+ assert.equal(sql.prepare("SELECT count(*) n FROM duty_notices WHERE recipient=? AND phase LIKE 'identity:%'").get(mid).n,1);
  const user=sql.prepare('SELECT * FROM app_members WHERE id=?').get(mid),credential=sql.prepare('SELECT * FROM password_accounts WHERE member_id=?').get(mid);assert.equal(credential.username,'0000012345');assert.equal(credential.must_change,1);assert.equal(await load('lib/password-auth.ts').verifyPassword(form.mobile,credential.password_hash),true);const grants=JSON.parse(user.permissions);for(const key of ['personnelRoles','assetRoles','salesRoles','serviceRoles'])assert.equal(grants[key]?.length||0,0,'no job grants');assert.equal(grants.write.length,0);
  assert.equal((await context.run(hr,()=>personnel.applyPersonnel(hr,approve))).repeated,true);assert.equal(sql.prepare('SELECT count(*) n FROM password_accounts WHERE member_id=?').get(mid).n,1);
  identity=null;let entered=await login.POST(req('/api/auth/login','POST',{username:form.nationalId,password:form.mobile}));assert.equal(entered.status,200);cookie=entered.headers.get('set-cookie').split(';')[0].split('=')[1];const initialCookie=cookie;assert.equal((await auth.session(true)).mustChangePassword,true);assert.equal((await declarations.GET(req('/api/assets/declarations'))).status,403,'must change before reading');

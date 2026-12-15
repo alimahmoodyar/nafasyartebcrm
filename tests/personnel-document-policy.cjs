@@ -1,0 +1,35 @@
+const ts=require('typescript'),assert=require('node:assert/strict');
+function load(name){
+ const src=require('fs').readFileSync('lib/'+name+'.ts','utf8'),exports={};
+ const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ new Function('exports','require',js)(exports,n=>load(n.slice(2)));
+ return exports;
+}
+const {personnelDocumentStatus:status}=load('personnel-documents');
+const day='2026-12-15',old='2026-01-01',base={effective:old,maritalStatus:'single',childrenCount:0};
+const e={type:'hr_employee',id:'e',data:{memberId:'member',familyBase:base}};
+const f=(category,reviewState,caseId='e',created=old)=>({type:'hr_file',created,data:{caseId,category,reviewState}});
+const event=(familyEvent,id='r',extra={})=>({id,type:'hr_request',data:{kind:'family',familyEvent,memberId:'member',state:'approved',effective:day,approvedAt:day,...extra}});
+const cards=[f('national_card'),f('birth_certificate','approved')];
+const check=(patch={},files=[],data={})=>status([{...e,data:{...e.data,familyBase:{...base,...patch},...data}},...cards,...files],'e',day);
+assert(check().complete);
+assert.deepEqual(check({maritalStatus:'married'}).action,['spouse_page']);
+assert.deepEqual(check({childrenCount:1}).action,['children_page']);
+assert.deepEqual(check({maritalStatus:'married',childrenCount:2}).action,['spouse_page','children_page']);
+assert(check({childrenCount:null}).familyUnknown);
+assert(!check({maritalStatus:''}).complete);
+assert(check({},[event('marriage','x',{state:'hr'})]).complete);
+assert(check({},[event('marriage','x',{effective:'2027-01-01'})]).complete);
+assert(check({},[event('marriage'),f('spouse_page',undefined,'r')]).complete);
+assert(!check({},[event('marriage'),f('spouse_page')]).complete);
+assert(!check({},[event('birth'),f('children_page')]).complete);
+assert(check({},[event('birth'),f('children_page',undefined,'r')]).complete);
+for(const type of ['divorce','bereavement'])assert.deepEqual(check({maritalStatus:'married',childrenCount:1},[event(type)]).missing,['children_page']);
+const pending=check({childrenCount:1},[f('children_page','pending'),f('insurance_record','pending')]);
+assert.equal(pending.pending,1);assert.deepEqual(pending.action,[]);assert(!pending.complete);
+assert.deepEqual(check({childrenCount:1},[f('children_page','rejected')]).returned,['children_page']);
+assert(check({},[f('national_card','rejected')]).complete);
+assert.deepEqual(check({},[f('national_card','approved','other')],{identityRefresh:{national_card:day}}).missing,['national_card']);
+assert.equal(check({},[f('education')]).groups.education,'ثبت شده');
+assert(check({},[f('insurance_record','pending')]).complete);
+console.log('PASS family policy, conditional documents, existing proof, new identity, pending and rejected states');
