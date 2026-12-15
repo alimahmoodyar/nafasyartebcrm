@@ -16,8 +16,8 @@ for(let k=0;k<4;k++){
  assert.equal(groups.length,4);
  groups[k].props.onClick();
  const nodes=draw();
- assert.equal(nav(nodes).length,[3,3,3,1][k]);
- if(!k)assert.ok(nodes.some(x=>x.type?.name==='OpeningQueue'));
+ assert.equal(nav(nodes).length,[0,4,3,1][k]);
+ if(!k)assert.ok(nodes.some(x=>x.type==='WarehouseDossier'&&!x.props.preview));
  nodes.find(x=>x.type==='button'&&typeof x.props.children==='string'&&x.props.children.startsWith('بازگشت')).props.onClick();
 }
 slots.length=0;
@@ -34,15 +34,13 @@ console.log('PASS helper: all four groups, opening queue, no keeper review, retu
  const home=preview();
  assert.ok(home.some(x=>x.props.className?.includes('wh-help-central')));
  nav(home)[0].props.onClick();effects.length=0;
- assert.ok(preview().some(x=>x.props.role==='status'&&x.props.children.includes('در حال دریافت')));
- for(const run of effects)run();
- await new Promise(done=>setImmediate(done));
- assert.deepEqual(reads,[['/api/warehouse/helpers?previewOpening=1','GET']]);
- const queue=preview().find(x=>x.type?.name==='OpeningQueue');
- const rendered=flat(queue.type(queue.props));
- assert.ok(rendered.some(x=>x.type==='bdi'&&x.props.children==='121'));
- assert.ok(!rendered.some(x=>['button','a','form'].includes(x.type)));
+ const readonly=preview().find(x=>x.type==='WarehouseDossier');
+ assert.ok(readonly.props.preview);
+ assert.equal(preview().some(x=>x.type?.name==='OpeningQueue'),false);
+ slots.splice(0,slots.length,{warehouses:[{id:'w',helper:true,keeper:false}]},'w',{catalog:[],pending:[],destinations:[],locations:[],items:[],work:[],keepers:[],opening:{enabled:true,items:[],recent:[]}});
+ nav(draw())[0].props.onClick();
+ const queue=draw().find(x=>x.type?.name==='OpeningQueue');
  const real=flat(queue.type({...queue.props,preview:false,queue:{items:[sample],enabled:true,recent:[]}}));
  assert.ok(real.some(x=>x.type==='button'&&x.props.children.includes('چاپ')));
- console.log('PASS preview fetch, no fake zero, read-only rows and employee print action');
+ console.log('PASS dossier-first navigation, read-only preview and employee multi-location print action');
 })().catch(err=>{console.error(err);process.exitCode=1});

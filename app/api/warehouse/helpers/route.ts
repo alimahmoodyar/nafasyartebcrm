@@ -1,3 +1,5 @@
+import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
+import {storedMaterialPhoto,materialPhotoBytes,MAX_MATERIAL_PHOTOS,MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from '@/lib/material-photos';
 import {centralKeeperRoot} from '@/lib/warehouse-tree';
 import {requireAccess,requireProfileAdmin,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
@@ -49,6 +51,45 @@ async function stock(c:Context,wid:string,request:Request){
  const pending=(await c.db.prepare("SELECT id,json_extract(data,'$.materialId') materialId,json_extract(data,'$.quantity') quantity,json_extract(data,'$.state') state FROM flow_entities WHERE type='receipt' AND json_extract(data,'$.quarantineWarehouseId')=? AND json_extract(data,'$.state') IN ('pending_qc','awaiting_qc_template','awaiting_relabel','awaiting_warehouse')").bind(wid).all()).results;
  return {items,incoming,catalog,pending};
 }
+async function dossierCatalog(db:D1Database,w:any){
+ const rows=await db.prepare(`WITH pictures AS (
+ SELECT json_extract(data,'$.materialId') mid,count(*) n FROM flow_entities
+ WHERE type='material_photo' AND json_extract(data,'$.active')=1 GROUP BY 1)
+ SELECT m.id,m.revision,json_extract(m.data,'$.code') code,json_extract(m.data,'$.name') name,
+ json_extract(m.data,'$.unit') unit,json_extract(m.data,'$.accountingCode') accountingCode,
+ json_extract(m.data,'$.kind') kind,json_extract(m.data,'$.stockCategory') stockCategory,
+ (SELECT value FROM json_each(m.data,'$.defaultLocations') WHERE key=?) location,
+ coalesce(p.n,0) photos FROM flow_entities m LEFT JOIN pictures p ON m.id=p.mid
+ WHERE m.type='material' AND coalesce(json_extract(m.data,'$.deletedAt'),'')='' ORDER BY code LIMIT 20001`).bind(w.id).all<any>();
+ if(rows.results.length>20000)fail('فهرست بزرگ است. نمایش ناقص انجام نشد.',409);
+ return rows.results.filter(r=>acceptsStock(w.data,materialCategory(r)));
+}
+async function dossierMaterial(db:D1Database,w:any,id:string){
+ const row=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='material'").bind(id).first();
+ if(!row)fail('شناسنامه در دسترس نیست.',404);
+ const m=decode(row);
+ if(m.data.deletedAt||!acceptsStock(w.data,materialCategory(m.data)))fail();
+ return m;
+}
+async function dossierDetails(db:D1Database,w:any,params:URLSearchParams,keeper:boolean,actor:string){
+ const m=await dossierMaterial(db,w,str(params.get('materialId')));
+ if(params.has('thumb')){
+  const img=await storedMaterialPhoto(str(params.get('thumb')));
+  if(!img||img.data.materialId!==m.id)fail();
+  if(!img.data.active){
+   if(!img.data.pendingJob||!actor)fail();
+   const job:any=await db.prepare("SELECT data FROM flow_entities WHERE id=? AND type='warehouse_helper_job'").bind(img.data.pendingJob).first();
+   const d=job&&JSON.parse(job.data);
+   if(!d||d.state!=='pending'||d.warehouseId!==w.id||d.photoId!==img.id||(!keeper&&d.by!==actor))fail();
+  }
+  return new Response(new Uint8Array(await materialPhotoBytes(img,true)),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store'}});
+ }
+ const photos=(await db.prepare("SELECT id FROM flow_entities WHERE type='material_photo' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.active')=1 ORDER BY created DESC LIMIT 20").bind(m.id).all()).results;
+ const labels=(await db.prepare(`SELECT id,json_extract(payload,'$.code') code,json_extract(payload,'$.openingLocation') location
+ FROM records WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.partCode')=? AND json_extract(payload,'$.warehouseId')=? ORDER BY created DESC LIMIT 21`).bind(m.data.code,w.id).all()).results;
+ return json({id:m.id,revision:m.revision,location:m.data.defaultLocations?.[w.id]||'',note:m.data.defaultLocationNotes?.[w.id]||'',
+  description:m.data.warehouseDescriptions?.[w.id]||'',photos,labels});
+}
 export async function GET(request:Request){try{
  const params=new URL(request.url).searchParams;
  if(params.get('previewOpening')==='1'){
@@ -57,8 +98,9 @@ export async function GET(request:Request){try{
   if(user.profileReview?.id!=='central-store-helper'||user.rolePreview||params.has('warehouseId'))fail();
   const central=centralKeeperRoot((await warehouseDirectory()).filter(w=>w.data.active&&!w.data.deletedAt));
   if(!central)fail('انبار مرکزی فعال پیدا نشد.',404);
+  if(params.get('view')==='passport')return await dossierDetails(storage(),central,params,false,'');
   const queue=await helperOpening(storage(),central);
-  return json({opening:queue?{items:queue.items,enabled:false,recent:[]}:null});
+  return json({...params.get('view')==='dossier'?{catalog:await dossierCatalog(storage(),central)}:{},opening:queue?{items:queue.items,enabled:false,recent:[]}:null});
  }
  const c=await context(),wid=new URL(request.url).searchParams.get('warehouseId');
  const summary={accountId:c.u.userId,admin:c.u.isAdmin,warehouses:c.list};
@@ -66,6 +108,17 @@ export async function GET(request:Request){try{
  const role=c.list.find(w=>w.id===wid);if(!role)fail();
  if(new URL(request.url).searchParams.get('view')==='assign')fail();
  const w=c.ws.find(w=>w.id===wid)!;
+ if(params.get('view')==='passport')return await dossierDetails(c.db,w,params,role.keeper,c.u.userId);
+ if(params.get('view')==='dossier'){
+  const pending=(await c.db.prepare(`SELECT id,revision,data FROM flow_entities WHERE type='warehouse_helper_job'
+    AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.kind')='dossier'
+    AND json_extract(data,'$.state')='pending' AND (?=1 OR json_extract(data,'$.by')=?)`)
+    .bind(wid,role.keeper?1:0,c.u.userId).all<any>()).results.map(row=>{
+     const d=JSON.parse(row.data);
+     return {id:row.id,revision:row.revision,materialId:d.materialId,materialRevision:d.materialRevision,location:d.location,note:d.note,description:d.description,photoId:d.photoId,canReview:!!role.keeper&&d.by!==c.u.userId&&(!d.memberId||d.memberId!==c.me?.id)};
+    });
+  return json({catalog:await dossierCatalog(c.db,w),opening:await helperOpening(c.db,w),pending,locations:w.data.locations||[],keeper:!!role.keeper});
+ }
  const team={...summary,keepers:w.inventoryMembers.map((m:any)=>m.name)};
  const work=(await c.db.prepare("SELECT * FROM flow_entities WHERE type='warehouse_helper_job' AND json_extract(data,'$.warehouseId')=? ORDER BY updated DESC").bind(wid).all()).results.map(decode)
  .filter(j=>role.keeper||j.data.by===c.u.userId)
@@ -78,7 +131,21 @@ export async function POST(request:Request){try{
  checkOrigin(request);
  const c=await context(),{u,db,now,me}=c;
  const q=new URL(request.url).searchParams,upload=q.get('photo')==='1';
- const b=upload?{mode:'photo',warehouseId:q.get('warehouseId'),id:q.get('requestId'),materialId:q.get('materialId'),confirmed:true}:JSON.parse(new TextDecoder().decode(await boundedBody(request,16000)));
+ const withImage=upload&&q.get('dossier')==='1';
+ let photoRequest=request,proposal:any;
+ if(withImage){
+  const ct=request.headers.get('content-type')||'';
+  if(!ct.startsWith('multipart/form-data;'))fail('فرم تصویر معتبر نیست.',400);
+  const bytes=await boundedBody(request,MAX_MATERIAL_PHOTO_BYTES+MAX_MATERIAL_THUMB_BYTES+20000);
+  const form=await new Response(bytes,{headers:{'Content-Type':ct}}).formData();
+  proposal=JSON.parse(str(form.get('change'),10000));
+  if(proposal.mode!=='dossier'||form.get('confirmed')!=='true')fail();
+  const target=new URL(request.url);
+  target.searchParams.set('materialId',str(proposal.materialId));
+  target.searchParams.set('requestId',str(proposal.id));
+  photoRequest=new Request(target,{method:'POST',headers:{origin:request.headers.get('origin')||target.origin},body:form});
+ }
+ const b=withImage?proposal:upload?{mode:'photo',warehouseId:q.get('warehouseId'),id:q.get('requestId'),materialId:q.get('materialId'),confirmed:true}:JSON.parse(new TextDecoder().decode(await boundedBody(request,16000)));
  const wid=str(b.warehouseId),id=str(b.id),w=c.ws.find(w=>w.id===wid),role=c.list.find(r=>r.id===wid);
  if(!w||!role||!upload&&b.mode==='photo')fail();
  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id)||b.confirmed!==true)fail('تأیید صریح عملیات لازم است.',400);
@@ -101,6 +168,49 @@ export async function POST(request:Request){try{
   check(c.helper.binding);
  }
  const actor={by:u.userId,memberId:me?.id||'',byName:u.name,at:now,warehouseId:wid};
+ async function applyDossier(change:any,jobId?:string){
+  const m=await dossierMaterial(db,w,str(change.materialId));
+  if(change.materialRevision!==m.revision)conflict();
+  const location=change.location;
+  const next={...m.data};
+  if(location!==undefined){
+   if(!validWarehouseLocation(location,w.data.locations||[]))fail('محل انتخابی متعلق به این انبار نیست.',400);
+   next.defaultLocations={...next.defaultLocations,[wid]:location};
+   next.defaultLocationNotes={...next.defaultLocationNotes,[wid]:change.note};
+   next.locationHistory=[...(next.locationHistory||[]),{warehouseId:wid,location,note:change.note,actor:u.userId,name:u.name,at:now,jobId}];
+  }
+  if(change.description!==undefined)next.warehouseDescriptions={...next.warehouseDescriptions,[wid]:change.description};
+  if(jobId&&change.photoId){
+   const image=await storedMaterialPhoto(change.photoId);
+   if(!image||image.data.active||image.data.pendingJob!==jobId||image.data.materialId!==m.id)conflict();
+   guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='material_photo' AND revision=?)",image.id,image.revision);
+   guard("(SELECT COUNT(*) FROM flow_entities WHERE type='material_photo' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.active')=1)<?",m.id,MAX_MATERIAL_PHOTOS);
+   commit.push(db.prepare("UPDATE flow_entities SET data=json_remove(json_set(data,'$.active',json('true')),'$.pendingJob'),updated=?,revision=revision+1 WHERE id=? AND type='material_photo'").bind(now,image.id));
+  }
+  save(m.id,'material',next,m);
+ }
+ if(b.mode==='dossier'){
+  const m=await dossierMaterial(db,w,str(b.materialId));
+  if(m.revision!==b.revision)conflict();
+  const change:any={materialId:m.id,materialRevision:m.revision,title:m.data.code+' · '+m.data.name};
+  if(b.location!==undefined){
+   change.location=str(b.location,100);
+   if(!validWarehouseLocation(change.location,w.data.locations||[]))fail('محل انتخابی معتبر نیست.',400);
+   change.note=b.note?str(b.note,500):'';
+  }
+  if(b.description!==undefined)change.description=b.description?str(b.description,500):'';
+  if(!withImage&&change.location===undefined&&change.description===undefined)fail('تغییری ثبت نشده است.',400);
+  if(withImage)change.photoId='material-photo:'+id;
+  const jobId='wh-job:'+id;
+  if(role.keeper)await applyDossier(change);
+  else{
+   check(m);
+   guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='warehouse_helper_job' AND json_extract(data,'$.kind')='dossier' AND json_extract(data,'$.state')='pending' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.warehouseId')=?)",m.id,wid);
+   save(jobId,'warehouse_helper_job',{...actor,...change,kind:'dossier',state:'pending'});
+  }
+  if(withImage)return photo(assistantRequest(photoRequest,u,wid,commit,role.keeper?undefined:jobId));
+  return finish();
+ }
  if(b.mode==='opening_labels'){
   const materialId=str(b.materialId);
   const queue=await helperOpening(db,w);
@@ -136,6 +246,7 @@ export async function POST(request:Request){try{
   const back=b.mode==='return';
   save(job.id,job.type,{...d,state:back?'returned':'approved',reviewer:u.userId,reviewerName:u.name,acting:false,reviewedAt:now,feedback:back?str(b.feedback,500):'',operationId:id},job);
   if(back||['count','discrepancy'].includes(d.kind))return finish();
+  if(d.kind==='dossier'){await applyDossier(d,job.id);return finish()}
   action=d.action;
   if(!action||!['send','receive','receipt'].includes(action.mode))fail();
  }else{

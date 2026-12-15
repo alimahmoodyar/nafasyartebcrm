@@ -438,7 +438,7 @@
     ],
     "material-photos": [
       "materialPhotosApi",
-      "ef6a5cbf0d9c2ba6d6aa2b53f3ce6cee31d2f3a0096ff1400b262160bde4b8c7"
+      "34ac89d1961cb991c4e8c6ae63a5b7e211f115ac97bcfa55af02b58d267301b9"
     ],
     "mcp-info": [
       "MCP connection instructions",
@@ -922,7 +922,7 @@
     ],
     "warehouse/helpers": [
       "warehouseHelpersApi",
-      "e77580524cedb5ae207b06880a5dc927e43b47fff0a142f81e2c51990d073e70"
+      "db8290955af7527408cdb050648fabe89b6510ce444c8f8a7f72f6650908383b"
     ],
     "warehouse/history": [
       "warehouseHistoryApi",

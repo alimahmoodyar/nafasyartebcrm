@@ -1,4 +1,5 @@
 'use client';
+import {KeeperDossier} from './warehouse-dossier';
 import {DuplicateCleanup} from './duplicate-cleanup';
 import {WorkflowScanButton} from './workflow-scan-button';
 import {WarehouseSupplyPanel} from './warehouse-supply-panel';
@@ -46,7 +47,14 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
   if(item.source==='warehouse'&&item.view==='floor-map')return <WarehouseFloorPanel key={workspace} workspace={workspace}/>;
   if(item.source==='sourcing')return <WarehouseSupplyPanel key={key} demo={demo} initialId={focus.startsWith('warehouse-menu:')?'':focus} initialView={focus==='warehouse-menu:direct'?'direct':focus==='warehouse-menu:history'?'history':'open'} onNavigate={onNavigate}/>;
   if((item.source==='flow'||item.source==='warehouse')&&item.view==='stock')return <WarehouseStockPanel key={key+String(lineOnly)+workspace} workspace={workspace} lineOnly={lineOnly} user={user} demo={demo} onOpen={onOpen} onHistory={g=>onNavigate('warehouse',stockHistoryTarget(g))}/>;
-  if(item.source==='flow')return <MaterialFlow key={key+workspace} workspace={workspace} hideHeading receiptLaunch={receiptLaunch} initialTab={item.view==='nonconforming'?'requests':item.view} initialAction={item.view==='nonconforming'?'reject':undefined} embedded catalogLocationsOnly={focus==='warehouse-menu:locations'} initialReceiptFilter={focus==='warehouse-menu:shelving'?'awaiting_warehouse':undefined} onWarehouseReceipt={item.view==='materials'?(mid=>onNavigate('warehouse',warehouseTarget('flow','new-receipt:'+mid,'receipts'))):undefined} targetId={focus.startsWith('warehouse-menu:')?'':focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>;
+  if(item.source==='flow'){
+   const tools=<MaterialFlow key={key+workspace} workspace={workspace} hideHeading receiptLaunch={receiptLaunch} initialTab={item.view==='nonconforming'?'requests':item.view} initialAction={item.view==='nonconforming'?'reject':undefined} embedded catalogLocationsOnly={focus==='warehouse-menu:locations'} initialReceiptFilter={focus==='warehouse-menu:shelving'?'awaiting_warehouse':undefined} onWarehouseReceipt={item.view==='materials'?(mid=>onNavigate('warehouse',warehouseTarget('flow','new-receipt:'+mid,'receipts'))):undefined} targetId={focus.startsWith('warehouse-menu:')?'':focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>;
+   if(item.view==='materials'&&!focus&&!demo&&!user.isAdmin&&!user.rolePreview&&!user.profileReview&&
+    (workspace||user.permissions.warehouseResponsibilities?.some(r=>r.role==='inventory'))){
+    return <><KeeperDossier/><details className="panel"><summary>تعریف کالا، ویرایش اطلاعات پایه و ورود گروهی</summary>{tools}</details></>;
+   }
+   return tools;
+  }
   if(item.source==='inventory')return <ProductionPanel key={key} embedded stockMode={item.view as 'report'|'transfer'|'opening'} view="stock" records={records} user={user} demo={demo} onSaved={onSaved}/>;
   if(workspace&&item.source==='fulfillment'&&item.view==='sales'&&!focus)return <WarehouseStockPanel key={key+workspace} workspace={workspace} finishedOnly user={user} demo={demo} onOpen={onOpen}/>;
   if(item.source==='fulfillment')return <FulfillmentPanel key={key+workspace} workspace={workspace} embedded initialTab={item.view} handoffId={item.view==='handoff-receive'&&!focus.startsWith('device-handoff:')?focus:''} handoffDeviceId={item.view==='handoff-receive'&&focus.startsWith('device-handoff:')?focus.slice('device-handoff:'.length):''} demo={demo} onSaved={onSaved}/>;

@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Warehouse dossier review
+
+The unified item editor and photo proposals are browser-only. No new MCP write mode, photo upload, thumbnail or catalog read is exposed. Existing get_warehouse_helpers shows the scoped work queue including dossier proposals. Use the warehouse UI to inspect the proposed picture and changes before review. Existing approval/return still requires the keeper, another author's job and its revision. Opening label issuance retains its previous contract. Pending photos remain inactive until approval. Test the browser handler with warehouse-helpers.cjs and the UI transitions with warehouse-dossier-ui.cjs.
+
 ## Release 213 application time
 
 The Vite server transform scopes Date to application modules and primes it on route entry. No OS, browser or historical data changes. The first request and refreshes after five minutes sample HTTPS Date headers at Google, Apple and AWS using HEAD with a random cache buster and no application data. Require two responses within two seconds and a correction within 24 hours. Timeout is 2.5 seconds per parallel request. A failed refresh retries on demand after a minute. A warm instance can extrapolate for six hours from its last sample using performance.now(). With no valid sample the host clock is used and marked unverified. Results depend on worker reuse, timer behavior and outbound HTTPS. Keep host time synchronization enabled. This does not correct OS, database defaults, TLS or client-generated timestamps.

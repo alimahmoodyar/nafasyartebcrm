@@ -2,13 +2,13 @@ import {centralKeeperRoot} from './warehouse-tree';
 import type {Session} from './permissions';
 
 // Capabilities belong to one in-process Request, never to its headers or the login session.
-type Execution={actor:Session;warehouseId:string;commit:D1PreparedStatement[]};
+type Execution={pendingPhotoJob?:string;actor:Session;warehouseId:string;commit:D1PreparedStatement[]};
 const execution=new WeakMap<Request,Execution>();
 const scope=new WeakMap<Session,string>();
-export function assistantRequest(request:Request,user:Session,warehouseId:string,commit:D1PreparedStatement[]=[]){
+export function assistantRequest(request:Request,user:Session,warehouseId:string,commit:D1PreparedStatement[]=[],pendingPhotoJob?:string){
  const actor:Session={...user,isAdmin:false,permissions:{read:[],write:[],eventStages:[],flowRoles:[],warehouseResponsibilities:[{warehouseId,role:'inventory'}],warehouses:['raw','finished','quarantine']}};
  scope.set(actor,warehouseId);
- execution.set(request,{actor,warehouseId,commit});
+ execution.set(request,{actor,warehouseId,commit,pendingPhotoJob});
  return request;
 }
 export const assistantExecution=(r?:Request)=>r?execution.get(r):undefined;

@@ -1,14 +1,15 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
-import {Boxes,Camera,ClipboardCheck,ArrowDownToLine,ArrowUpFromLine,MapPin,ClipboardList,TriangleAlert,History,PackageCheck} from 'lucide-react';
+import {WarehouseDossier} from './warehouse-dossier';
+import {Boxes,ClipboardCheck,ArrowDownToLine,ArrowUpFromLine,MapPin,ClipboardList,TriangleAlert,History,PackageCheck} from 'lucide-react';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {batchScanCode} from '@/lib/batch-qr';
 import {floorLocations} from '@/lib/warehouse-floor';
 import {prepareMaterialPhoto} from '@/lib/prepare-material-photo';
 const url='/api/warehouse/helpers';
 const tabs=[
- ['stock','موجودی و اسکن',Boxes],['opening_labels','بچ آغازین',ClipboardList],['receipt','ورود کالا',ArrowDownToLine],['send','آماده‌سازی خروج',ArrowUpFromLine],
- ['receive','دریافت انتقال',PackageCheck],['relocate','جانمایی',MapPin],['photo','عکس کالا',Camera],
+ ['stock','موجودی و اسکن',Boxes],['dossier','شناسنامهٔ کالا',ClipboardList],['receipt','ورود کالا',ArrowDownToLine],['send','آماده‌سازی خروج',ArrowUpFromLine],
+ ['receive','دریافت انتقال',PackageCheck],['relocate','جابه‌جایی موجودی بچ',MapPin],
  ['count','شمارش',ClipboardList],['discrepancy','گزارش مغایرت',TriangleAlert],['review','در انتظار تأیید',ClipboardCheck],
  ['history','سوابق من',History]
 ] as const;
@@ -22,24 +23,10 @@ export function WarehouseHelpers({central=false,preview=false}:{central?:boolean
  const [home,setHome]=useState<any>(initial),[wid,setWid]=useState(preview?'preview':''),[data,setData]=useState<any>(initial),[tab,setTab]=useState('stock');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
  const [selected,setSelected]=useState(''),[printed,setPrinted]=useState<any[]>([]);
+ const [reviewItem,setReviewItem]=useState('');
  const [group,setGroup]=useState('خانه');
- const groups:Record<string,string[]>={'تکمیل اطلاعات کالا':['opening_labels','photo','relocate'],'گردش کالا':['receipt','send','receive'],'کنترل موجودی':['stock','count','discrepancy'],'پیگیری کارها':['history','review']};
+ const groups:Record<string,string[]>={'شناسنامهٔ کالا':['dossier'],'گردش کالا':['receipt','send','receive','relocate'],'کنترل موجودی':['stock','count','discrepancy'],'پیگیری کارها':['history','review']};
  const seq=useRef(0);
- const [retry,setRetry]=useState(0);
- useEffect(()=>{
-  if(!preview||group!=='تکمیل اطلاعات کالا'||tab!=='opening_labels')return;
-  const controller=new AbortController();
-  setError('');setData(previewHome);
-  void (async()=>{
-   try{
-    const r=await fetch(url+'?previewOpening=1',{cache:'no-store',signal:controller.signal});
-    const result=await r.json() as any;
-    if(!r.ok||!(result.opening===null||Array.isArray(result.opening?.items)))throw Error();
-    if(!controller.signal.aborted)setData({...previewHome,opening:result.opening});
-   }catch{if(!controller.signal.aborted)setError('دریافت صف بچ آغازین انبار مرکزی انجام نشد.')}
-  })();
-  return ()=>controller.abort();
- },[preview,group,tab,retry]);
  async function load(id:string){
   if(preview)return;
   const n=++seq.current;
@@ -60,9 +47,9 @@ export function WarehouseHelpers({central=false,preview=false}:{central?:boolean
  const role=home.warehouses.find((w:any)=>w.id===wid);
  const rows=data?.items.filter((s:any)=>label(s).toLowerCase().includes(query.trim().toLowerCase()))||[];
  const jobs=data?.work.filter((j:any)=>tab==='review'?j.state==='pending':j.own||j.reviewer===data.accountId||role?.keeper)||[];
- const clear=()=>{setSelected('');setPrinted([]);setNotice('');setQuery('');setError('')};
+ const clear=()=>{setReviewItem('');setSelected('');setPrinted([]);setNotice('');setQuery('');setError('')};
  async function send(body:any,file?:File){
-  if(preview||busy||!window.confirm((body.mode==='approve'?'تأیید نهایی این درخواست':'ثبت '+title(tab))+' در '+role.name+'؟'))return;
+  if(preview||busy||!window.confirm((body.mode==='approve'?'تأیید نهایی این درخواست':body.mode==='opening_labels'?'ساخت لیبل آغازین':'ثبت '+title(tab))+' در '+role.name+'؟'))return;
   setBusy(true);setError('');setNotice('');
   try{
    const id=crypto.randomUUID();let r:Response;
@@ -91,19 +78,22 @@ export function WarehouseHelpers({central=false,preview=false}:{central?:boolean
  {!preview&&<p>{role.keeper?'مسئول بررسی':'کمک‌انباردار'} · انباردار اصلی {data.keepers.join('، ')||'تعیین نشده'}</p>}
   {central&&group==='خانه'?<nav className="helper-groups">{Object.entries(groups).map(([name,keys],index)=>{
  const Icon=[PackageCheck,ArrowDownToLine,Boxes,History][index];
- return <button key={name} type="button" onClick={()=>{clear();setGroup(name);setTab(keys[0])}}><Icon size={24}/><span>{name}<small>{keys.filter(k=>k!=='review'||role.keeper).map(k=>tabs.find(t=>t[0]===k)?.[1]).join(' · ')}</small></span></button>
+ return <button key={name} type="button" onClick={()=>{clear();setGroup(name);setTab(keys[0])}}><Icon size={24}/><span>{name}<small>{name==='شناسنامهٔ کالا'?'اطلاعات، عکس، محل و چاپ لیبل':keys.filter(k=>k!=='review'||role.keeper).map(k=>tabs.find(t=>t[0]===k)?.[1]).join(' · ')}</small></span></button>
  })}</nav>:<>
  {central&&<div className="tools"><button type="button" className="btn" onClick={()=>{clear();setGroup('خانه')}}>بازگشت به خانهٔ نقش</button><strong>{group}</strong></div>}
- <nav>{tabs.filter(([k])=>!central||groups[group]?.includes(k)).filter(([k])=>k!=='review'||role.keeper).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();setTab(k)}}><I size={18}/>{t}{k==='opening_labels'&&data.opening?' ('+data.opening.items.length.toLocaleString('fa-IR')+')':k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>
- {tab==='opening_labels'?<>{preview&&<button type="button" className="btn" onClick={()=>setRetry(n=>n+1)}>تازه‌سازی صف</button>}
- {preview&&data.opening===undefined?(!error&&<p role="status">در حال دریافت صف بچ آغازین…</p>):<OpeningQueue preview={preview} key={wid} queue={data.opening} query={query} setQuery={setQuery} selected={selected} choose={setSelected} printed={printed} send={send}/>}</>:['history','review'].includes(tab)?<>
+ {(!central||group!=='شناسنامهٔ کالا')&&<nav>{tabs.filter(([k])=>!central||groups[group]?.includes(k)).filter(([k])=>k!=='review'||role.keeper).map(([k,t,I])=><button type="button" aria-pressed={tab===k} key={k} onClick={()=>{clear();setTab(k)}}><I size={18}/>{t}{k==='review'?' ('+data.work.filter((j:any)=>j.state==='pending').length+')':''}</button>)}</nav>}
+ {tab==='dossier'?<>
+ <WarehouseDossier initialItem={reviewItem} key={wid} wid={wid} warehouse={role.name} preview={preview} onSaved={()=>void load(wid)}/>
+ {!preview&&<details><summary>چاپ چندمحلی و لیبل‌های اخیر</summary><OpeningQueue preview={false} key={wid} queue={data.opening} query={query} setQuery={setQuery} selected={selected} choose={setSelected} printed={printed} send={send}/></details>}
+ </>:['history','review'].includes(tab)?<>
  {jobs.length===0&&<p>موردی برای نمایش وجود ندارد.</p>}
  {jobs.map((j:any)=><article key={j.id}><strong>{title(j.kind)} · {states[j.state]}</strong><p>{j.title||j.materialId} {j.quantity} {j.unit} {j.sourceLocation?.split('|').pop()} {j.destination} {j.location} {j.notes}</p>
  {j.action?.day&&<p>ورود {j.action.day} · انقضا {j.action.expiry||'ندارد'}</p>}
  <small>ثبت {j.byName} · {show(j.at)} {j.reviewerName&&' / بررسی '+j.reviewerName+(j.acting?' (جانشین)':'')+' · '+show(j.reviewedAt)} {j.feedback}</small>
- {j.canReview&&<div><button type="button" className="btn primary" onClick={()=>send({mode:'approve',jobId:j.id,revision:j.revision})}>تأیید نهایی</button>
+ {j.kind==='dossier'&&j.canReview&&<button type="button" className="btn" onClick={()=>{clear();setReviewItem(j.materialId);if(central)setGroup('شناسنامهٔ کالا');setTab('dossier')}}>بررسی پیشنهاد در شناسنامه</button>}
+ {j.canReview&&j.kind!=='dossier'&&<div><button type="button" className="btn primary" onClick={()=>send({mode:'approve',jobId:j.id,revision:j.revision})}>تأیید نهایی</button>
  <button type="button" className="btn" onClick={()=>{const feedback=window.prompt('علت برگشت برای اصلاح');if(feedback?.trim())void send({mode:'return',feedback,jobId:j.id,revision:j.revision})}}>برگشت برای اصلاح</button></div>}
- {j.state==='returned'&&j.own&&<button className="btn" type="button" onClick={()=>setTab(j.kind)}>ثبت مجدد با اصلاح</button>}</article>)}
+ {j.state==='returned'&&j.own&&<button className="btn" type="button" onClick={()=>{clear();if(j.kind==='dossier'){setReviewItem(j.materialId);if(central)setGroup('شناسنامهٔ کالا')}setTab(j.kind)}}>ثبت مجدد با اصلاح</button>}</article>)}
  </>:<>
  <label>جست‌وجو با کد، نام یا بچ<input value={query} onChange={e=>setQuery(e.target.value)}/></label>
  {!preview&&<CameraCodeScanner onScan={s=>setQuery(batchScanCode(s)||s)}/>}
