@@ -1,6 +1,7 @@
 import {clock as systemClock} from '@/lib/internet-clock';
 import {reads,recordFailure} from './read-protection';
 import {inboxVoiceMaxDurationMs} from '@/lib/inbox-voice-format';
+import {activityKinds} from '@/lib/staff-activity';
 import * as dailyWork from '@/app/api/admin/daily-work/route';
 import * as exhibitionEvents from '@/app/api/events/route';
 import * as exhibitionCatalogUpload from '@/app/api/events/catalogs/route';
@@ -661,6 +662,9 @@ add({name:'upload_sales_file',description:'Upload exact user-provided receipt or
 api('get_supplier_link_counts','Count distinct linked suppliers, materials and codes across permitted routes, excluding archived records. All link statuses; approvedLinks counts approved status only. Use this instead of iterating get_suppliers.',obj({route:enumeration(['domestic','foreign'])},[]),'/api/suppliers','GET',r=>{
  const url=new URL(r.url);url.searchParams.set('view','link-counts');return suppliers.GET(new Request(url,r));
 },{},['route']);
+api('get_staff_activity','Administrator only. Count one staff member by unique name across retained operations. sales_terms counts distinct products with prices and payment terms across versions, placement by applying actor, placement_proposal by submitting helper, material saves, photo uploads, proposals and removals separately, opening_label issues not physical prints. Partial counts are lower bounds. Optional from inclusive and until exclusive ISO timestamps with timezone. recent defaults to 0, max 20 object events.',obj({name:text('Unique staff name',100),activity:enumeration([...activityKinds]),from:text('ISO with offset',35),until:text('ISO with offset',35),recent:integer(0,20)},['name','activity']),'/api/admin/daily-work','GET',r=>{
+ const url=new URL(r.url);url.searchParams.set('view','staff-activity');return dailyWork.GET(new Request(url,r));
+},{admin:true},['name','activity','from','until','recent']);
 api('get_inventory_activity_counts','Administrator only, unique staff name or unique substring. Count distinct codes across retained activity: active photos, nonempty placement history, opening label issues including reissues, and intersection in the same warehouse. Does not verify physical printing. Check labelHistoryPartial. Never fetch images to count.',obj({name:text('Unique staff name',100)},['name']),'/api/admin/daily-work','GET',r=>{
  const url=new URL(r.url);url.searchParams.set('view','inventory-counts');return dailyWork.GET(new Request(url,r));
 },{admin:true},['name']);

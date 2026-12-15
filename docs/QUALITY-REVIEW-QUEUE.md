@@ -852,3 +852,14 @@ Reviewed the warehouse dossier and helper actions. The existing get_warehouse_he
 ### Release 223 — warehouse failure diagnostics
 
 Reviewed GET and POST of warehouse helpers. No MCP contract, permissions or business data changes. Only method and failure status go to the server console once per status per method per minute per worker.
+
+### Staff activity report
+
+Reviewed GET admin/daily-work and get_staff_activity. Administrator only, real session,
+one unambiguous member and activity, optional offset timestamps and max 20 recent object events.
+No Dot grant or data writes. Classified as heavy for existing MCP concurrency protection.
+See STAFF-ACTIVITY-AUDIT.md for evidence and coverage limits.
+
+### Initial sales representative login reset
+
+Reviewed GET and PATCH users. An administrator may confirm reset of an active automatic sales-only representative still on initial credentials. Resolve the current dossier on the server and guard the identity, linkage and revisions in the transaction. No credential fields in the response or audit. Reject MCP and preview contexts. No conversational mutation tool or new grant.

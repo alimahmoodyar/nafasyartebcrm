@@ -7,6 +7,8 @@ import {requiredPersonnel} from '@/lib/personnel-employment';
 import {materialWarehouses,warehouseProfilePermissions,warehouseResponsibilityGuards} from '@/lib/material-warehouses';
 import {syncMaterialTasks} from '@/lib/material-tasks';
 import {storedAccessPermissions} from '@/lib/permissions';
+import {mcpActor} from '@/lib/mcp/context';
+import {representativeIdentity} from '@/lib/representative-account';
 import {username,password,hashPassword,digest} from "@/lib/password-auth";
 import {env} from "cloudflare:workers";
 import {storage} from "@/lib/storage";
@@ -138,7 +140,7 @@ export async function GET(request?:Request) {
       if(!Number.isSafeInteger(page)||page<1||page>100000||q.length>80)throw new AccessError('فیلتر نامعتبر است.',400);
       // Page the dossiers before joining accounts. No credentials or contact fields leave storage.
       const rows=await storage().prepare(`WITH buyers AS (
-        SELECT id,json_extract(data,'$.name') AS title,COALESCE(json_extract(data,'$.kind'),'representative') AS kind,
+        SELECT id,revision AS buyerRevision,json_extract(data,'$.name') AS title,COALESCE(json_extract(data,'$.kind'),'representative') AS kind,
           json_extract(data,'$.active') AS active,json_extract(data,'$.profileEnrollment.state') AS stage,
           json_extract(data,'$.province') AS province,json_extract(data,'$.city') AS city
         FROM flow_entities WHERE type='sales_agent' AND json_extract(data,'$.profileTestOwner') IS NULL
@@ -147,17 +149,22 @@ export async function GET(request?:Request) {
         ORDER BY title,id LIMIT 21 OFFSET ?
       ), accounts AS (
         SELECT m.id,COALESCE(json_extract(m.permissions,'$.salesAgentId'),json_extract(m.permissions,'$.roleAssignment.salesAgentId')) AS buyer,
-          m.status,p.member_id AS login,p.must_change,p.password_changed_at
+          m.status,p.member_id AS login,p.must_change,p.password_changed_at,m.revision AS rev,p.version AS ver,
+          (json_extract(m.permissions,'$.salesRoles')='["agent"]' AND COALESCE(json_extract(m.permissions,'$.serviceAgentId'),'')='') AS singleRole
         FROM app_members m LEFT JOIN password_accounts p ON p.member_id=m.id WHERE m.status!='deleted'
       )
-      SELECT b.*,count(a.id) AS linked,count(a.login) AS logins,
+      SELECT b.*,max(a.id) AS mid,max(a.rev) AS rev,max(a.ver) AS ver,max(a.singleRole) AS singleRole,count(a.id) AS linked,count(a.login) AS logins,
         max(a.status) AS status,max(a.must_change) AS needsChange,
         max(CASE WHEN a.login IS NOT NULL AND a.password_changed_at IS NULL AND a.must_change=1 AND EXISTS(
           SELECT 1 FROM access_audit x WHERE x.target=a.id AND x.action='automatic_representative_account'
         ) THEN 1 ELSE 0 END) AS initialLogin
       FROM buyers b LEFT JOIN accounts a ON a.buyer=b.id GROUP BY b.id ORDER BY b.title,b.id`)
         .bind(q,q,(page-1)*20).all();
-      return Response.json({rows:rows.results.slice(0,20),more:rows.results.length>20},{headers:{'Cache-Control':'private, no-store'}});
+      const safeRows=await Promise.all(rows.results.slice(0,20).map(async({mid,rev,ver,buyerRevision,singleRole,...b}:any)=>({
+        ...b,resetKey:b.initialLogin&&b.linked===1&&b.status==='active'&&b.active&&singleRole&&b.kind==='representative'
+          &&!['pending','returned'].includes(b.stage)?await resetKey(mid,rev,ver,buyerRevision):undefined
+      })));
+      return Response.json({rows:safeRows,more:rows.results.length>20},{headers:{'Cache-Control':'private, no-store'}});
     }
     const personnelRows=await hrRows();
     const result=await storage().prepare("SELECT m.*,a.username FROM app_members m LEFT JOIN password_accounts a ON a.member_id=m.id WHERE m.status!='deleted' ORDER BY m.created DESC").all();
@@ -198,6 +205,47 @@ export async function POST(request: Request) {
     return Response.json({member: present({...row,personnelLink:accountPersonnelLink(row,await hrRows()),...contact,contactRevision:1})}, {status: 201});
   } catch (error) {return failure(error, localAccount ? 'username' : 'email');}
 }
+async function resetRepresentative(body:any,actor:{userId:string}){
+  if(body.confirmed!==true||typeof body.id!=='string'||!body.id||typeof body.resetKey!=='string')
+    throw new AccessError('بازنشانی رمز همین نماینده را تأیید کنید.',400);
+  const db=storage();
+  const buyer="COALESCE(json_extract(m.permissions,'$.salesAgentId'),json_extract(m.permissions,'$.roleAssignment.salesAgentId'))";
+  const eligible=`FROM app_members m JOIN password_accounts p ON p.member_id=m.id
+    JOIN flow_entities f ON f.id=${buyer} AND f.type='sales_agent'
+    WHERE f.id=? AND m.status='active' AND json_extract(f.data,'$.active')=1
+    AND COALESCE(json_extract(f.data,'$.kind'),'representative')='representative'
+    AND json_extract(f.data,'$.profileTestOwner') IS NULL
+    AND COALESCE(json_extract(f.data,'$.profileEnrollment.state'),'') NOT IN ('pending','returned')
+    AND json_extract(m.permissions,'$.salesRoles')='["agent"]'
+    AND COALESCE(json_extract(m.permissions,'$.serviceAgentId'),'')=''
+    AND p.must_change=1 AND p.password_changed_at IS NULL
+    AND EXISTS(SELECT 1 FROM access_audit x WHERE x.target=m.id AND x.action='automatic_representative_account'
+      AND json_extract(x."after",'$.agentId')=f.id AND json_extract(x."after",'$.kind')='sales')
+    AND (SELECT count(*) FROM app_members m WHERE m.status!='deleted' AND ${buyer}=f.id)=1`;
+  const account=await db.prepare(`SELECT m.id,m.email,m.subject,m.revision,p.username,p.version AS credentialVersion,f.revision AS buyerRevision,
+    json_extract(f.data,'$.nationalId') AS nationalId,json_extract(f.data,'$.mobile') AS mobile `+eligible).bind(body.id).first<any>();
+  if(!account||body.resetKey!==await resetKey(account.id,account.revision,account.credentialVersion,account.buyerRevision))return conflict();
+  if(await protectedAccount(account,actor))throw new AccessError('این حساب محافظت‌شده است.',403);
+  const {nationalId,mobile}=representativeIdentity(account.nationalId,account.mobile);
+  if(await db.prepare('SELECT 1 FROM password_accounts WHERE username=? AND member_id<>?').bind(nationalId,account.id).first())
+    throw new AccessError('کد ملی مسئول این پرونده به حساب دیگری متصل است.',409);
+  const hash=await hashPassword(mobile),now=new Date().toISOString(),op=crypto.randomUUID();
+  await db.batch([
+    db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
+      VALUES(?,'reset_initial_rep','{}',?,?,CASE WHEN EXISTS(SELECT 1 ${eligible}
+      AND m.id=? AND m.revision=? AND p.version=? AND f.revision=? AND json_extract(f.data,'$.nationalId')=? AND json_extract(f.data,'$.mobile')=?) THEN 1 ELSE 0 END)`)
+      .bind(op,actor.userId,now,body.id,account.id,account.revision,account.credentialVersion,account.buyerRevision,account.nationalId,account.mobile),
+    db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1 WHERE member_id=?').bind(nationalId,hash,account.id),
+    db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=?').bind(now,account.id),
+    db.prepare('DELETE FROM password_sessions WHERE member_id=?').bind(account.id),
+    db.prepare('DELETE FROM login_attempts WHERE key IN (?,?,?)').bind(await digest('user:'+account.username),await digest('user:'+nationalId),await digest('credentials:'+account.id)),
+    db.prepare('UPDATE mcp_tokens SET revoked=1 WHERE subject IN (?,?,?)').bind('local:'+account.id,account.id,account.subject||account.id),
+    db.prepare('DELETE FROM mcp_streams WHERE token_id IN (SELECT id FROM mcp_tokens WHERE subject IN (?,?,?))').bind('local:'+account.id,account.id,account.subject||account.id),
+    db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'reset_initial_rep','{}',?)").bind(op,actor.userId,account.id,now)
+  ]);
+  return Response.json({saved:true},{headers:{'Cache-Control':'private, no-store'}});
+}
+const resetKey=(id:string,revision:number,version:number,buyerRevision:number)=>digest(JSON.stringify([id,revision,version,buyerRevision]));
 async function resetMemberPassword(body:any,actor:{userId:string}){
   if(body.confirmed!==true||typeof body.id!=='string'||!body.id||!Number.isSafeInteger(body.revision))throw new AccessError('بازنشانی رمز همین حساب را تأیید کنید.',400);
   const db=storage();
@@ -240,6 +288,12 @@ export async function PATCH(request: Request) {
   try {
     checkOrigin(request); const actor=await requireAdmin(); checkAccount(request,actor);
     const body=await request.json() as any;
+    if(body.mode==='reset_initial_rep'){
+      if(mcpActor.getStore()||actor.profileReview||actor.rolePreview||request.headers.get('x-assistant-account')!==actor.userId)
+        throw new AccessError('فقط از پنل مدیر سامانه اقدام کنید.',403);
+      await memberContactAdminContext(actor);
+      return await resetRepresentative(body,actor);
+    }
     if(body.mode==='restore')return await restoreAccount(body,actor);
     if(body.mode==='link_personnel')return await linkExistingPersonnel(body,actor);
     if(typeof body.id!=='string'||!Number.isInteger(body.revision)||body.revision<1)throw new Error('نسخه حساب معتبر نیست.');

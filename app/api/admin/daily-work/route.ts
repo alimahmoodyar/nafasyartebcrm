@@ -1,3 +1,4 @@
+import {staffActivity} from '@/lib/staff-activity';
 import {recordFailure} from '@/lib/mcp/read-protection';
 import {AccessError,accessResponse,requireAdmin} from '@/lib/authorization';
 import {dailyWorkReport,tracksDailyWork} from '@/lib/daily-work';
@@ -58,6 +59,7 @@ export async function GET(request:Request){
   const user=await requireAdmin();
   if(!tracksDailyWork(user))throw new AccessError('با حساب مدیر سامانه وارد شوید.',403);
   const q=new URL(request.url).searchParams;
+  if(q.get('view')==='staff-activity')return Response.json(await staffActivity(q),{headers});
   if(q.get('view')==='inventory-counts')return Response.json(await inventoryCounts(q),{headers});
   return Response.json(await dailyWorkReport(storage(),q),{headers});
  }catch(error){

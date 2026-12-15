@@ -4,7 +4,7 @@ import {AccessError} from '@/lib/authorization';
 // The web application and business writes do not wait behind report reads.
 const heavy=new Set([
  'get_material_report','get_suppliers','get_material_flow','get_material_visual_candidates','get_material_photo',
- 'get_daily_system_work_report','get_inventory_activity_counts','get_supplier_link_counts',
+ 'get_daily_system_work_report','get_inventory_activity_counts','get_staff_activity','get_supplier_link_counts',
  'get_production','get_warehouse_settings','dot_purchase_decisions',
 ]);
 type Stage='login'|'session'|'mcp_auth'|'mcp_request'|'dot_auth'|'dot_report'|'report'|'audit'|'supplier_query'|'activity_query';

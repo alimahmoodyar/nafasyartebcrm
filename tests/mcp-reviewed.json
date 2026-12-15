@@ -10,7 +10,7 @@
     ],
     "admin/daily-work": [
       "dailyWork",
-      "44ef0dbbc0e8834a7578dad1b63023177c7b1e7a36ba4818ed5876aa33d4eef7"
+      "bd3432d974ecd1592e150eeff8d97400ee79ce2e14ba9e52ecc7d12c5557910e"
     ],
     "admin/finnotech": [
       "finSettingsApi",
@@ -906,7 +906,7 @@
     ],
     "users": [
       "users",
-      "42a77b47793ed4657c7215f554e5fd7165f862a97288ea2fa0c1a3f5f505a2c6"
+      "7bf1cd52f74d93a009c1bf2c486ac0fcdf43af0dbd60527618ec2ebe296dd8ec"
     ],
     "warehouse/definitions": [
       "warehouseDefinitionsApi",
@@ -2221,6 +2221,10 @@
     "get_sourcing_plan": [
       "read",
       "87a43fc593484f05550fa0bb8e6ba3d8d2635979cc1393041815ee7204a750f3"
+    ],
+    "get_staff_activity": [
+      "read",
+      "c886fa8b77367169b2a3673341465250080dab581e319d2a6f03f4cd9431098e"
     ],
     "get_staff_missions": [
       "read",

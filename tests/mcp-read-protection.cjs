@@ -19,6 +19,34 @@ module.exports=async({sql,load,call,restricted,http,request,rpc,token,db})=>{
   entity('p-repeat','material_photo',{materialId:'m-X1',uploadedActor:actor,active:true});
   const issue=(id,batches)=>sql.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'production_opening_labels',?,?)").run(id,actor,id,JSON.stringify({batches:batches.map(id=>({id}))}),now);
   issue('issue1',['b-X1','b-X2']);issue('issue2',['b-X1']);issue('issue3',['unknown']);
+  const staff=(activity,extra={},key=token)=>call('get_staff_activity',{name:'Reader',activity,...extra},key);
+  const template=(id,by,at,products)=>entity(id,'sales_template',{history:[{actor:by,at,mode:'template'}],cashBps:10000,days:0,
+   productPrices:products.map(productId=>({productId,unitPrice:'123456789'}))});
+  template('staff1',actor,'2026-12-14T20:30:00.000Z',['p1','p2']);
+  template('staff2','reader','2026-12-15T20:30:00.000Z',['p2']);
+  template('staff3','other','2026-12-15T12:00:00.000Z',['p3']);
+  const terms=await staff('sales_terms');
+  assert.deepEqual([terms.operations,terms.distinctObjects,terms.verifiedTotal,terms.recent.length],[2,2,2,0]);
+  const day=await staff('sales_terms',{from:'2026-12-15T00:00:00+03:30',until:'2026-12-16T00:00:00+03:30',recent:1});
+  assert.deepEqual([day.operations,day.distinctObjects,day.recent.length,day.recent[0].objectId],[1,2,1,'p1']);
+  assert.doesNotMatch(JSON.stringify(day),/local:reader|123456789|Reader/);
+  template('no-actor',null,now,['p4']);
+  const gap=await staff('sales_terms');
+  assert.equal(gap.verifiedTotal,null);assert.equal(gap.coverage,'partial');
+  entity('helper1','warehouse_helper_job',{kind:'dossier',by:actor,materialId:'m-X1',location:'A',state:'done',at:now});
+  entity('helper2','warehouse_helper_job',{kind:'dossier',by:actor,materialId:'m-X2',description:'test',at:now});
+  assert.equal((await staff('placement_proposal')).verifiedTotal,1);
+  const placed=await staff('placement');
+  assert.deepEqual([placed.operations,placed.distinctObjects,placed.undated],[6,3,6]);
+  const labels=await staff('opening_label');
+  assert.deepEqual([labels.operations,labels.distinctObjects,labels.unresolved,labels.verifiedTotal],[3,2,1,null]);
+  for(const [kind,action] of Object.entries({photo:'attach_material_photo',photo_removal:'remove_material_photo',photo_proposal:'propose_material_photo',material:'flow_material'})){
+   sql.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').run('act-'+kind,actor,'m-X1',action,'{"materialId":"m-X1"}',now);
+   assert.equal((await staff(kind)).verifiedTotal,1);
+  }
+  for(const args of [{from:'2026-02-31T00:00:00Z'},{from:now,until:now},{name:'unknown'},{recent:21},{activity:'forbidden'}])
+   assert.ok((await staff('sales_terms',args)).error);
+  assert.ok((await staff('sales_terms',{},restricted)).error);
   const activity=await call('get_inventory_activity_counts',{name:'Reader'},token);
   assert.deepEqual([activity.photoCodes,activity.placementCodes,activity.labelOperations,activity.labelCodes,activity.allThreeCodes],[2,3,3,2,1]);
   assert.equal(activity.physicalPrintVerified,false);assert.equal(activity.labelHistoryPartial,true);
@@ -28,6 +56,7 @@ module.exports=async({sql,load,call,restricted,http,request,rpc,token,db})=>{
   assert.ok((await call('get_inventory_activity_counts',{name:'not-present'},token)).error);
   sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES('other-reader','other@invalid.test','Reader','test','active','{}',?,?)").run(now,now);
   assert.ok((await call('get_inventory_activity_counts',{name:'Reader'},token)).error);
+  assert.ok((await staff('sales_terms')).error);
   const before=await call('get_supplier_link_counts',{},token);
   for(const [id,route,deletedAt] of [['s-dom','domestic',null],['s-for','foreign',null],['s-old','domestic',now]]){
    entity(id,'supplier',{name:'Private supplier',route,deletedAt});

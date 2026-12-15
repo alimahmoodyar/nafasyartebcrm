@@ -5,13 +5,16 @@ const vite=await import(require('url').pathToFileURL(require.resolve('vite',{pat
 const src=`
 import React from "react";import {createRoot} from "react-dom/client";
 import {SalesEnrollmentReview} from "./components/trace/sales-enrollment-review";import {SalesRepresentativeEnrollment} from "./components/trace/sales-representative-enrollment";
+import {SalesProfilePreview} from "./components/trace/sales-profile-preview";
 import {WarehouseDossier} from "./components/trace/warehouse-dossier";
 import {SalesNetworkPanel} from "./components/trace/sales-network-panel";
 const m={id:"m",name:"کالای آزمایشی",code:"10000001",revision:1,location:"F-01-03",photos:1,unit:"عدد"};
 window.fetch=async (url,opt={})=>{
+if(opt.method==='PATCH'){window.sent=JSON.parse(opt.body);return Response.json({saved:true})}
+if(url.startsWith('/api/users?'))return Response.json({rows:[{id:'demo',kind:'representative',title:'نمایندگی نمونه',active:1,status:'active',linked:1,logins:1,initialLogin:1,resetKey:'fixture'}]});
 if(opt.method==='POST'){window.sent=JSON.parse(opt.body);return Response.json({batches:[{id:"b",code:"001"}]})}
 return Response.json(url.includes("network")?{roles:{manager:true},today:"2026-12-15",products:[{...m,status:"فعال",model:"SA5"}],prices:[],templates:[],agents:[],portfolio:[],records:[]}:url.includes("enrollment")?{changes:[{label:"کد ملی مسئول",before:"0012345681",after:"0012345680"}],review:{queue:["a"],ownerId:"h",returnTo:"کارشناس نمونه",submittedBy:"فروش خانگی",submittedAt:"2026-12-15T00:00:00Z",experts:[{id:"h",name:"کارشناس نمونه"}],errors:[],phone:""},state:"linked",accountStatus:"active",revision:1,canEditDetails:true,detailsOnly:true,canCorrectId:true,fields:{name:"نمایندگی نمونه",kind:"representative",partyType:"person",partyNumber:"0012345680",nationalId:"0012345680",contact:"مسئول نمونه",address:"تهران"}}:url.includes("passport")?{...m,photos:[{id:"img"}],labels:[]}: {keeper:location.hash==="#keeper",locations:["A-1-2-3"],catalog:[m],pending:[],opening:{enabled:true,items:[{id:"m",locations:["F-01-03","F-01-04"]}]}})};
-createRoot(document.querySelector("main")).render(location.hash==="#manager"?<SalesEnrollmentReview initialId="a" onBack={()=>{}}/>:location.hash==="#sales"?<SalesNetworkPanel templatesOnly selected="" members={[]} onChange={()=>{}}/>:location.hash==="#id"?<SalesRepresentativeEnrollment agentId="a" onSaved={async()=>{}}/>:<WarehouseDossier wid="w" warehouse="انبار مرکزی"/>);`;
+createRoot(document.querySelector("main")).render(location.hash==="#reset"?<SalesProfilePreview ownerId="owner"/>:location.hash==="#manager"?<SalesEnrollmentReview initialId="a" onBack={()=>{}}/>:location.hash==="#sales"?<SalesNetworkPanel templatesOnly selected="" members={[]} onChange={()=>{}}/>:location.hash==="#id"?<SalesRepresentativeEnrollment agentId="a" onSaved={async()=>{}}/>:<WarehouseDossier wid="w" warehouse="انبار مرکزی"/>);`;
 const id=root.replaceAll('\\','/')+'/fixture220.tsx';
 
 const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('entry220'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'entry220',formats:['iife'],name:'Fixture'}}});
@@ -24,11 +27,14 @@ try{for(const width of [1280,390]){
  const page=await browser.newPage({viewport:{width,height:900}});page.setDefaultTimeout(4000);
  page.on('dialog',d=>d.accept());page.on('pageerror',e=>{console.error(e.message.slice(0,120));process.exitCode=1});
  await page.route('**/*',r=>{let u=new URL(r.request().url());return u.pathname==='/'?r.fulfill({contentType:'text/html',body:html}):u.pathname==='/fixture.js'?r.fulfill({contentType:'text/javascript; charset=utf-8',body:script}):u.pathname==='/fonts/Vazirmatn.woff2'?r.fulfill({path:'public/fonts/Vazirmatn.woff2'}):r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect x="8" y="6" width="48" height="52" fill="teal"/></svg>'})});
- for(const type of ['helper','keeper','sales','id','manager']){
+ for(const type of ['helper','keeper','sales','id','manager','reset']){
  try{
  await page.goto('http://localhost/?'+type+'#'+type);
  const click=t=>page.getByRole('button',{name:t}).first().click();
- if(type==='manager')await page.getByText(/موارد ویرایش/).first().scrollIntoViewIfNeeded();else if(type==='id')await click(/ویرایش اطلاعات/);
+ if(type==='reset'){
+  await page.locator('summary').first().click();await click(/بررسی حساب/);await click(/بازنشانی رمز/);
+  await click(/انصراف/);await page.waitForFunction(()=>!window.sent);await click(/بازنشانی رمز/);
+ }else if(type==='manager')await page.getByText(/موارد ویرایش/).first().scrollIntoViewIfNeeded();else if(type==='id')await click(/ویرایش اطلاعات/);
  else if(type==='sales')await click(/تعریف نسخه/);
  else {await click(/بچ آغازین/);await click(/انتخاب برای ساخت/);if(type==='keeper')await click(/ویرایش، عکس/)}
  await page.waitForTimeout(400);
@@ -46,6 +52,10 @@ try{for(const width of [1280,390]){
  console.log(type,width,await page.evaluate(()=>document.documentElement.scrollWidth));
  require('node:assert/strict').ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Horizontal overflow');
  if(process.env.QA_IMAGES)await page.screenshot({path:path.join(process.env.QA_IMAGES,type+width+'.png')});
+ if(type==='reset'){
+  await click(/تأیید بازنشانی/);await page.waitForFunction(()=>window.sent?.mode==='reset_initial_rep'&&window.sent.confirmed&&window.sent.id==='demo'&&document.body.innerText.includes('اطلاعات ورود نماینده بازنشانی شد'));
+  await click(/بازگشت به فهرست حساب‌ها/);await page.waitForFunction(()=>!document.body.innerText.includes('اطلاعات ورود نماینده بازنشانی شد'));
+ }
  if(type==='sales'){await click(/تأیید و ثبت/);await page.waitForFunction(()=>window.sent?.mode==='template'&&window.sent.discountBps===1000&&window.sent.productPrices[0].unitPrice==='150000')}
  if(type==='manager'){await click(/تأیید تغییرات/);await page.waitForFunction(()=>window.sent?.mode==='rep_enrollment_approve')}
  if(type==='id'){await page.getByLabel('کد ملی مسئول',{exact:true}).fill('0012345681');await click(/ارسال مجدد/);await page.waitForFunction(()=>window.sent?.mode==='rep_enrollment_submit'&&window.sent.nationalId==='0012345681')}
