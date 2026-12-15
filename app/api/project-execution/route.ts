@@ -17,7 +17,27 @@ const fail=(m:string,s=400):never=>{throw new AccessError(m,s)};
 const text=(v:any,max=200)=>{if(typeof v!=='string'||!v.trim()||v.length>max)fail('اطلاعات معتبر لازم است.');return v.trim()};
 const zero=(v:any)=>String(v)==='0'?0:scaled(v);
 const json=(v:unknown)=>Response.json(v,{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
-export async function GET(request:Request){try{const u=await requireAccess();if(!projectRoles(u).read)fail('دسترسی پروژه ندارید.',403);const s=await routineSource(),p=s.entities.find((e:any)=>e.id===new URL(request.url).searchParams.get('projectId')&&e.type==='build_project');if(!p)fail('پروژه یافت نشد.',404);return json({roles:{inventory:!!(flowRole(u,'inventory')&&warehouseAccess(u,'line')),foreman:!!flowRole(u,'production')},project:factoryProject(p),positions:s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name})),stock:s.balances.filter((b:any)=>b.quantity>0&&(b.warehouse==='line'||b.warehouse.startsWith('worker:'))).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))}))});}catch(e){return accessResponse(e)||Response.json({error:'خواندن اجرای پروژه انجام نشد.'},{status:503})}}
+export async function GET(request:Request){try{const u=await requireAccess();if(!projectRoles(u).read)fail('دسترسی پروژه ندارید.',403);const s=await routineSource(),p=s.entities.find((e:any)=>e.id===new URL(request.url).searchParams.get('projectId')&&e.type==='build_project');if(!p)fail('پروژه یافت نشد.',404);
+ const project=factoryProject(p);
+ const inventory=!!(flowRole(u,'inventory')&&warehouseAccess(u,'line'));
+ if(inventory && project.data.executionVersion===2){
+  // Only expose action availability, never the quality report or other build data.
+  const quality=new Map<string,any>();
+  for(const row of s.entities)if(row.type==='build')quality.set(row.id,row.data.latestQc);
+  const supplied=new Set((project.data.workerAllocations||[]).map((a:any)=>a.unitId));
+  for(const unit of project.data.units){
+   const qc=quality.get(unit.deviceId),rec=unit.reconciliation;
+   const open=project.data.state!=='closed'&&!unit.finalized;
+   const approved=rec?.state==='approved';
+   const current=qc?.verdict==='pass'&&!!qc.reportId&&qc.reportId===rec?.qcReportId;
+   unit.lineActions={
+    allocate:open&&!!unit.approved&&!!unit.lines?.length&&!approved&&rec?.state!=='pending_approval',
+    reconcile:open&&supplied.has(unit.id)&&qc?.verdict==='pass'&&(!current||!['pending_approval','approved'].includes(rec?.state)),
+    finalize:open&&approved&&current,
+   };
+  }
+ }
+ return json({roles:{inventory,foreman:!!flowRole(u,'production')},project,positions:s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name})),stock:s.balances.filter((b:any)=>b.quantity>0&&(b.warehouse==='line'||b.warehouse.startsWith('worker:'))).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))}))});}catch(e){return accessResponse(e)||Response.json({error:'خواندن اجرای پروژه انجام نشد.'},{status:503})}}
 export async function POST(request:Request){try{
  checkOrigin(request);const actor=await requireAccess(),roles=projectRoles(actor);if(!roles.read)fail('دسترسی پروژه ندارید.',403);const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,100000)));if(b.confirmed!==true||typeof b.id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(b.id))fail('تأیید و شناسه عملیات لازم است.');
  const db=storage(),signature=JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(b.id).first();if(prior){if(prior.actor!==actor.userId||prior.payload!==signature)fail('شناسه تکراری متفاوت است.',409);return json({saved:true,repeated:true});}

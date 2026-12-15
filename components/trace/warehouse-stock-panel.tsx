@@ -54,6 +54,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
   :selected?warehouseStockBreakdown([selected]):undefined;
  const showService=filtered.some((e:any)=>e.serviceLotId||(e.reserved||0)>0),columns=showService?8:6;
  return <section className="panel warehouse-stock"><div className="inside">
+  {lineOnly&&<h2>موجودی خط</h2>}
   {assignedWarehouses?.length===1&&<p><strong>موجودی {assignedWarehouses[0].name}</strong></p>}
   <div className="warehouse-stock__filters">
    <label className="field warehouse-stock__search">جست‌وجو با نام یا کد<input type="search" placeholder="نام، کد کالا یا محصول، بچ یا سریال" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -110,7 +111,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
     </Fragment>)}</tbody></table>
     {!groups.length&&<p className="empty">موجودی مطابق این جست‌وجو در دسترسی شما نیست.</p>}
    </div>
-   <p className="warehouse-stock__note">منتظر کنترل در پوشش خرید حساب می‌شود؛ تحویل به تولید فقط از موجودی تأییدشده است. مردودی در سفارش‌دهی حساب نمی‌شود.</p>
+   {!lineOnly&&<p className="warehouse-stock__note">منتظر کنترل در پوشش خرید حساب می‌شود؛ تحویل به تولید فقط از موجودی تأییدشده است. مردودی در سفارش‌دهی حساب نمی‌شود.</p>}
   </>}
 
  <Dialog open={!!selected} onOpenChange={open=>{if(!open)setSelected(null)}}><DialogContent className="modal sm:max-w-3xl" style={{maxHeight:'85vh',overflowY:'auto'}}><DialogTitle><MaterialName productId={selected?.passport?.productId} materialId={selected?.passport?.materialId} name={selected?.name||''}>{selected?.passport?.title||'شناسنامه'} · {selected?.name}</MaterialName></DialogTitle><DialogDescription>مشخصات ثبت‌شدهٔ همین کالا یا محصول</DialogDescription>{selected&&<>

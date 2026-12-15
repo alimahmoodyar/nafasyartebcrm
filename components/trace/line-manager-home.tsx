@@ -43,11 +43,11 @@ export function LineManagerHome(props:Props){
 const lineWarehouseIcons={inbound:ClipboardList,stock:Boxes,workers:Users,output:PackageCheck,returns:RotateCcw,projects:FolderKanban};
 
 export function LineWarehouseHome(props:Props){
-  return <OperationalRoleHome {...props} groupLabel="انبار خط تولید" headerActions={<WorkflowScanButton title="اسکن لیبل"/>}>
-    <section className="line-warehouse-tools" aria-label="ابزارهای انبار خط تولید">
+  return <OperationalRoleHome {...props} groupLabel="تولید" queueTitle="کارهای منتظر اقدام" headerActions={<WorkflowScanButton title="اسکن لیبل"/>}>
+    <section className="line-warehouse-tools line-store-tools" aria-label="ابزارهای انبار خط تولید">
       {lineWarehouseLinks.filter(item=>props.profile.links.some(link=>link.section===item.section&&(link.target||'')===item.target)).map(item=>{
         const Icon=lineWarehouseIcons[item.id];
-        return <button type="button" className="line-manager-tile line-warehouse-tile" key={item.id} onClick={()=>props.onNavigate(item.section,item.target)}>
+        return <button type="button" className="line-manager-tile line-warehouse-tile" key={item.id} data-line-tool={item.id} onClick={()=>props.onNavigate(item.section,item.target)}>
           <span className="line-manager-icon"><Icon size={20} aria-hidden="true"/></span>
           <span className="line-warehouse-tile-copy"><strong>{item.title}</strong><small>{item.hint}</small></span>
           <ChevronLeft size={17} className="line-warehouse-arrow" aria-hidden="true"/>
