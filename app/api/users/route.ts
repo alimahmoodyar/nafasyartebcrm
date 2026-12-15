@@ -132,40 +132,8 @@ export async function GET(request?:Request) {
   try {
     const actor=await requireAdmin();
     await memberContactAdminContext(actor);
-    if(request&&new URL(request.url).searchParams.get('view')==='sales-profiles'){
-      checkAccount(request,actor);
-      if(actor.profileReview)throw new AccessError('فقط در حساب مدیر سامانه در دسترس است.',403);
-      const params=new URL(request.url).searchParams;
-      const page=Number(params.get('page')||1),q=(params.get('q')||'').trim();
-      if(!Number.isSafeInteger(page)||page<1||page>100000||q.length>80)throw new AccessError('فیلتر نامعتبر است.',400);
-      // Page the dossiers before joining accounts. No credentials or contact fields leave storage.
-      const rows=await storage().prepare(`WITH buyers AS (
-        SELECT id,revision AS buyerRevision,json_extract(data,'$.name') AS title,COALESCE(json_extract(data,'$.kind'),'representative') AS kind,
-          json_extract(data,'$.active') AS active,json_extract(data,'$.profileEnrollment.state') AS stage,
-          json_extract(data,'$.province') AS province,json_extract(data,'$.city') AS city
-        FROM flow_entities WHERE type='sales_agent' AND json_extract(data,'$.profileTestOwner') IS NULL
-          AND COALESCE(json_extract(data,'$.kind'),'representative') IN ('representative','reseller','branch')
-          AND (?='' OR instr(lower(json_extract(data,'$.name')),lower(?))>0)
-        ORDER BY title,id LIMIT 21 OFFSET ?
-      ), accounts AS (
-        SELECT m.id,COALESCE(json_extract(m.permissions,'$.salesAgentId'),json_extract(m.permissions,'$.roleAssignment.salesAgentId')) AS buyer,
-          m.status,p.member_id AS login,p.must_change,p.password_changed_at,m.revision AS rev,p.version AS ver,
-          (json_extract(m.permissions,'$.salesRoles')='["agent"]' AND COALESCE(json_extract(m.permissions,'$.serviceAgentId'),'')='') AS singleRole
-        FROM app_members m LEFT JOIN password_accounts p ON p.member_id=m.id WHERE m.status!='deleted'
-      )
-      SELECT b.*,max(a.id) AS mid,max(a.rev) AS rev,max(a.ver) AS ver,max(a.singleRole) AS singleRole,count(a.id) AS linked,count(a.login) AS logins,
-        max(a.status) AS status,max(a.must_change) AS needsChange,
-        max(CASE WHEN a.login IS NOT NULL AND a.password_changed_at IS NULL AND a.must_change=1 AND EXISTS(
-          SELECT 1 FROM access_audit x WHERE x.target=a.id AND x.action='automatic_representative_account'
-        ) THEN 1 ELSE 0 END) AS initialLogin
-      FROM buyers b LEFT JOIN accounts a ON a.buyer=b.id GROUP BY b.id ORDER BY b.title,b.id`)
-        .bind(q,q,(page-1)*20).all();
-      const safeRows=await Promise.all(rows.results.slice(0,20).map(async({mid,rev,ver,buyerRevision,singleRole,...b}:any)=>({
-        ...b,resetKey:b.initialLogin&&b.linked===1&&b.status==='active'&&b.active&&singleRole&&b.kind==='representative'
-          &&!['pending','returned'].includes(b.stage)?await resetKey(mid,rev,ver,buyerRevision):undefined
-      })));
-      return Response.json({rows:safeRows,more:rows.results.length>20},{headers:{'Cache-Control':'private, no-store'}});
-    }
+    if(request&&new URL(request.url).searchParams.get('view')==='sales-profiles')
+      throw new AccessError('برای مدیریت حساب، فهرست کاربران را تازه کنید.',410);
     const personnelRows=await hrRows();
     const result=await storage().prepare("SELECT m.*,a.username FROM app_members m LEFT JOIN password_accounts a ON a.member_id=m.id WHERE m.status!='deleted' ORDER BY m.created DESC").all();
     const deletedRows=(await storage().prepare("SELECT m.*,EXISTS(SELECT 1 FROM access_audit a WHERE a.target=m.id AND a.action IN ('cleanup_test_staff','cleanup_test_sales_rep')) AS testCleaned FROM app_members m WHERE status='deleted' ORDER BY updated DESC,id").all()).results;
@@ -205,47 +173,6 @@ export async function POST(request: Request) {
     return Response.json({member: present({...row,personnelLink:accountPersonnelLink(row,await hrRows()),...contact,contactRevision:1})}, {status: 201});
   } catch (error) {return failure(error, localAccount ? 'username' : 'email');}
 }
-async function resetRepresentative(body:any,actor:{userId:string}){
-  if(body.confirmed!==true||typeof body.id!=='string'||!body.id||typeof body.resetKey!=='string')
-    throw new AccessError('بازنشانی رمز همین نماینده را تأیید کنید.',400);
-  const db=storage();
-  const buyer="COALESCE(json_extract(m.permissions,'$.salesAgentId'),json_extract(m.permissions,'$.roleAssignment.salesAgentId'))";
-  const eligible=`FROM app_members m JOIN password_accounts p ON p.member_id=m.id
-    JOIN flow_entities f ON f.id=${buyer} AND f.type='sales_agent'
-    WHERE f.id=? AND m.status='active' AND json_extract(f.data,'$.active')=1
-    AND COALESCE(json_extract(f.data,'$.kind'),'representative')='representative'
-    AND json_extract(f.data,'$.profileTestOwner') IS NULL
-    AND COALESCE(json_extract(f.data,'$.profileEnrollment.state'),'') NOT IN ('pending','returned')
-    AND json_extract(m.permissions,'$.salesRoles')='["agent"]'
-    AND COALESCE(json_extract(m.permissions,'$.serviceAgentId'),'')=''
-    AND p.must_change=1 AND p.password_changed_at IS NULL
-    AND EXISTS(SELECT 1 FROM access_audit x WHERE x.target=m.id AND x.action='automatic_representative_account'
-      AND json_extract(x."after",'$.agentId')=f.id AND json_extract(x."after",'$.kind')='sales')
-    AND (SELECT count(*) FROM app_members m WHERE m.status!='deleted' AND ${buyer}=f.id)=1`;
-  const account=await db.prepare(`SELECT m.id,m.email,m.subject,m.revision,p.username,p.version AS credentialVersion,f.revision AS buyerRevision,
-    json_extract(f.data,'$.nationalId') AS nationalId,json_extract(f.data,'$.mobile') AS mobile `+eligible).bind(body.id).first<any>();
-  if(!account||body.resetKey!==await resetKey(account.id,account.revision,account.credentialVersion,account.buyerRevision))return conflict();
-  if(await protectedAccount(account,actor))throw new AccessError('این حساب محافظت‌شده است.',403);
-  const {nationalId,mobile}=representativeIdentity(account.nationalId,account.mobile);
-  if(await db.prepare('SELECT 1 FROM password_accounts WHERE username=? AND member_id<>?').bind(nationalId,account.id).first())
-    throw new AccessError('کد ملی مسئول این پرونده به حساب دیگری متصل است.',409);
-  const hash=await hashPassword(mobile),now=new Date().toISOString(),op=crypto.randomUUID();
-  await db.batch([
-    db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
-      VALUES(?,'reset_initial_rep','{}',?,?,CASE WHEN EXISTS(SELECT 1 ${eligible}
-      AND m.id=? AND m.revision=? AND p.version=? AND f.revision=? AND json_extract(f.data,'$.nationalId')=? AND json_extract(f.data,'$.mobile')=?) THEN 1 ELSE 0 END)`)
-      .bind(op,actor.userId,now,body.id,account.id,account.revision,account.credentialVersion,account.buyerRevision,account.nationalId,account.mobile),
-    db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1 WHERE member_id=?').bind(nationalId,hash,account.id),
-    db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=?').bind(now,account.id),
-    db.prepare('DELETE FROM password_sessions WHERE member_id=?').bind(account.id),
-    db.prepare('DELETE FROM login_attempts WHERE key IN (?,?,?)').bind(await digest('user:'+account.username),await digest('user:'+nationalId),await digest('credentials:'+account.id)),
-    db.prepare('UPDATE mcp_tokens SET revoked=1 WHERE subject IN (?,?,?)').bind('local:'+account.id,account.id,account.subject||account.id),
-    db.prepare('DELETE FROM mcp_streams WHERE token_id IN (SELECT id FROM mcp_tokens WHERE subject IN (?,?,?))').bind('local:'+account.id,account.id,account.subject||account.id),
-    db.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'reset_initial_rep','{}',?)").bind(op,actor.userId,account.id,now)
-  ]);
-  return Response.json({saved:true},{headers:{'Cache-Control':'private, no-store'}});
-}
-const resetKey=(id:string,revision:number,version:number,buyerRevision:number)=>digest(JSON.stringify([id,revision,version,buyerRevision]));
 async function resetMemberPassword(body:any,actor:{userId:string}){
   if(body.confirmed!==true||typeof body.id!=='string'||!body.id||!Number.isSafeInteger(body.revision))throw new AccessError('بازنشانی رمز همین حساب را تأیید کنید.',400);
   const db=storage();
@@ -253,27 +180,56 @@ async function resetMemberPassword(body:any,actor:{userId:string}){
   if(!account)throw new AccessError('حساب فعال با رمز ورود پیدا نشد.',404);
   if(await protectedAccount(account,actor))throw new AccessError('این حساب محافظت‌شده است.',403);
   if(account.revision!==body.revision)return conflict();
-  if(!personnelStaff(account))throw new AccessError('بازنشانی به اطلاعات اولیه برای حساب کارکنان داخلی است.',403);
-  const profileQuery="FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=?";
-  const profiles=(await db.prepare('SELECT id,data,revision '+profileQuery+' LIMIT 2').bind(account.id).all<{id:string;data:string;revision:number}>()).results;
-  if(profiles.length!==1)throw new AccessError('برای بازنشانی، حساب باید به یک پروندهٔ پرسنلی مشخص متصل باشد.',409);
-  const profile=profiles[0],personnel=JSON.parse(profile.data);
-  const [contact]=await memberContactsForAccounts([account.id]);
-  if(body.contactRevision!==contact.revision)return conflict();
-  const {login,mobile}=staffInitialCredentials({
-    nationalId:personnel.nationalId,
-    mobile:contact.revision>0?contact.mobile:personnel.mobile
-  });
+  const permissions=storedAccessPermissions(account.permissions);
+  const links=[{type:'sales_agent',id:permissions.salesAgentId},{type:'as_agent',id:permissions.serviceAgentId}].filter(x=>x.id);
+  const op=crypto.randomUUID(),guards:D1PreparedStatement[]=[];
+  let login=account.username,initial:string;
+  if(links.length){
+    const identities=[];
+    for(const link of links){
+      const source=await db.prepare(`SELECT revision,json_extract(data,'$.nationalId') AS nationalId,
+        json_extract(data,'$.mobile') AS mobile FROM flow_entities
+        WHERE id=? AND type=? AND json_extract(data,'$.active')=1
+        AND json_extract(data,'$.profileTestOwner') IS NULL
+        AND coalesce(json_extract(data,'$.profileEnrollment.state'),'') NOT IN ('pending','returned')`)
+        .bind(link.id,link.type).first<{revision:number;nationalId:string;mobile:string}>();
+      if(!source)throw new AccessError('پرونده نمایندگی فعال و تأییدشده پیدا نشد. اتصال حساب را بررسی کنید.',409);
+      identities.push(representativeIdentity(source.nationalId,source.mobile));
+      guards.push(db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN EXISTS(
+        SELECT 1 FROM flow_entities WHERE id=? AND type=? AND revision=?
+        AND json_extract(data,'$.nationalId')=? AND json_extract(data,'$.mobile')=?)
+        THEN guard ELSE 0 END WHERE id=?`).bind(link.id,link.type,source.revision,source.nationalId,source.mobile,op));
+    }
+    const identity=identities[0];
+    if(identities.some(x=>x.nationalId!==identity.nationalId||x.mobile!==identity.mobile))
+      throw new AccessError('کد ملی یا موبایل مسئول در پرونده‌های فروش و خدمات متفاوت است. ابتدا مغایرت را اصلاح کنید.',409);
+    login=identity.nationalId;initial=identity.mobile;
+  }else{
+    const profileQuery="FROM flow_entities WHERE type='hr_employee' AND json_extract(data,'$.memberId')=?";
+    const profiles=(await db.prepare('SELECT id,data,revision '+profileQuery+' LIMIT 2').bind(account.id).all<{id:string;data:string;revision:number}>()).results;
+    if(profiles.length>1)throw new AccessError('چند پرونده پرسنلی به این حساب متصل است. ابتدا اتصال را بررسی کنید.',409);
+    if(!profiles.length){
+      initial=password(body.temporaryPassword);
+      guards.push(db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN NOT EXISTS(SELECT 1 ${profileQuery}) THEN guard ELSE 0 END WHERE id=?`).bind(account.id,op));
+    }else{
+      const profile=profiles[0],personnel=JSON.parse(profile.data);
+      const [contact]=await memberContactsForAccounts([account.id]);
+      if(body.contactRevision!==contact.revision)return conflict();
+      const credentials=staffInitialCredentials({nationalId:personnel.nationalId,mobile:contact.revision>0?contact.mobile:personnel.mobile});
+      login=credentials.login;initial=credentials.mobile;
+      guards.push(db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN
+        (SELECT COUNT(*) ${profileQuery})=1 AND EXISTS(SELECT 1 ${profileQuery} AND id=? AND revision=?)
+        THEN guard ELSE 0 END WHERE id=?`).bind(account.id,account.id,profile.id,profile.revision,op),
+        contactRevisionGuard(db,op,account.id,contact.revision));
+    }
+  }
   if(await db.prepare('SELECT member_id FROM password_accounts WHERE username=? AND member_id<>?').bind(login,account.id).first())throw new AccessError('کد ملی این پرونده برای ورود حساب دیگری استفاده شده است؛ اتصال پرونده‌ها را بررسی کنید.',409);
-  const hash=await hashPassword(mobile),now=new Date().toISOString(),op=crypto.randomUUID();
+  const hash=await hashPassword(initial),now=new Date().toISOString();
   const rateKeys=await Promise.all([digest('user:'+account.username),digest('user:'+login),digest('credentials:'+account.id)]);
   await db.batch([
-    db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'admin_reset_password','{}',?,?,CASE WHEN EXISTS(SELECT 1 FROM password_accounts a JOIN app_members m ON m.id=a.member_id WHERE m.id=? AND m.status='active' AND m.revision=? AND a.version=?) THEN 1 ELSE 0 END)").bind(op,actor.userId,now,account.id,account.revision,account.credentialVersion),
-    db.prepare(`UPDATE inventory_operations SET guard=CASE WHEN
-      (SELECT COUNT(*) ${profileQuery})=1 AND EXISTS(SELECT 1 ${profileQuery} AND id=? AND revision=?)
-      THEN guard ELSE 0 END WHERE id=?`).bind(account.id,account.id,profile.id,profile.revision,op),
-    contactRevisionGuard(db,op,account.id,contact.revision),
-    db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1,password_changed_at=? WHERE member_id=?').bind(login,hash,now,account.id),
+    db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'admin_reset_password','{}',?,?,CASE WHEN EXISTS(SELECT 1 FROM password_accounts a JOIN app_members m ON m.id=a.member_id WHERE m.id=? AND m.status='active' AND m.revision=? AND a.version=? AND m.permissions=?) THEN 1 ELSE 0 END)").bind(op,actor.userId,now,account.id,account.revision,account.credentialVersion,account.permissions),
+    ...guards,
+    db.prepare('UPDATE password_accounts SET username=?,password_hash=?,password_ciphertext=NULL,must_change=1,version=version+1,password_changed_at=? WHERE member_id=?').bind(login,hash,links.length?null:now,account.id),
     db.prepare('UPDATE app_members SET revision=revision+1,updated=? WHERE id=?').bind(now,account.id),
     db.prepare('DELETE FROM password_sessions WHERE member_id=?').bind(account.id),
     db.prepare('DELETE FROM login_attempts WHERE key IN (?,?,?)').bind(...rateKeys),
@@ -288,16 +244,17 @@ export async function PATCH(request: Request) {
   try {
     checkOrigin(request); const actor=await requireAdmin(); checkAccount(request,actor);
     const body=await request.json() as any;
-    if(body.mode==='reset_initial_rep'){
+    if(body.mode==='reset_initial_rep')throw new AccessError('صفحه کاربران را تازه کنید و بازنشانی رمز را از فهرست کاربران بزنید.',409);
+    if(body.mode==='reset_password'){
       if(mcpActor.getStore()||actor.profileReview||actor.rolePreview||request.headers.get('x-assistant-account')!==actor.userId)
         throw new AccessError('فقط از پنل مدیر سامانه اقدام کنید.',403);
       await memberContactAdminContext(actor);
-      return await resetRepresentative(body,actor);
+      return await resetMemberPassword(body,actor);
     }
     if(body.mode==='restore')return await restoreAccount(body,actor);
     if(body.mode==='link_personnel')return await linkExistingPersonnel(body,actor);
     if(typeof body.id!=='string'||!Number.isInteger(body.revision)||body.revision<1)throw new Error('نسخه حساب معتبر نیست.');
-    if(body.mode==='reset_password')return await resetMemberPassword(body,actor);
+
     const db=storage(); const old=await db.prepare('SELECT * FROM app_members WHERE id=?').bind(body.id).first<any>();
     if(!old||old.status==='deleted')return Response.json({error:'حساب یافت نشد یا حذف شده است.'},{status:404});
     const protectedUser=await protectedAccount(old,actor);

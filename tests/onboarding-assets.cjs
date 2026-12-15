@@ -54,7 +54,12 @@ const op=(mode,extra={})=>({id:crypto.randomUUID(),mode,confirmed:true,revision:
    id:crypto.randomUUID(),memberId:mid,revision:row(contactId).revision,mobile,confirmed:true
   })));
   const requestData={mode:'reset_password',id:mid,revision,contactRevision:row(contactId).revision,confirmed:true};
-  const resetCall=(actor,body=requestData)=>context.run(actor,()=>userApi.PATCH(req('/api/users','PATCH',body)));
+  const resetCall=async(actor,body=requestData)=>{
+   const storedCookie=cookie,storedIdentity=identity;
+   const call=()=>userApi.PATCH(req('/api/users','PATCH',body,{'x-assistant-account':owner.userId}));
+   if(actor!==admin)return context.run(actor,call);
+   try{identity=owner;cookie='';return await call()}finally{cookie=storedCookie;identity=storedIdentity}
+  };
   assert.equal((await resetCall(other)).status,403);
   assert.equal((await resetCall(admin,{...requestData,confirmed:false})).status,400);
   assert.equal((await saveMobile('')).status,200);

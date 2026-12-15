@@ -863,3 +863,11 @@ See STAFF-ACTIVITY-AUDIT.md for evidence and coverage limits.
 ### Initial sales representative login reset
 
 Reviewed GET and PATCH users. An administrator may confirm reset of an active automatic sales-only representative still on initial credentials. Resolve the current dossier on the server and guard the identity, linkage and revisions in the transaction. No credential fields in the response or audit. Reject MCP and preview contexts. No conversational mutation tool or new grant.
+
+### Release 225 — one administrator reset action
+
+The general user row is the only reset entry. Retired the sales preview and its separate reset.
+Reviewed users GET/PATCH. Actual administrator confirmation is required, including for previously changed passwords.
+Reject MCP, role preview, stale, disabled and protected accounts. No new tool or grant.
+The server resolves current HR or linked sales/service identity, rejects conflicting dossiers and
+accepts a manually supplied temporary password only without a personal dossier.
