@@ -154,7 +154,7 @@ export function OfficeSales({view,consumers=[],catalog=[],refresh}:Props){
  {slide('سقف تخفیف مدت‌دار',rule.part,v=>edit({...rule,part:v}),0,3000)}
  {slide('حداقل سهم نقد',rule.min,v=>edit({...rule,min:v}),100,10000)}
  {slide('حداکثر مهلت تسویه از خروج',rule.max,v=>edit({...rule,max:v}),1,180,true)}
- </div><button type="button" className="btn primary" onClick={()=>run({mode:'rule',productId:p.id,revision:p.revision,full:rule.full,part:rule.part,min:rule.min,max:rule.max})}>ذخیره الگوی {p.name}</button></>}</>}
+ </div><button type="button" className="btn primary" onClick={()=>run({mode:'rule',productId:p.id,revision:p.revision,full:rule.full,part:rule.part,min:rule.min,max:rule.max})}>ذخیره حدود فروش مستقیم برای {p.name}</button></>}</>}
  {view==='sell'&&<>
  <div className="tools">{[['sell','فروش مستقیم',ShoppingBag],['supply',data.source?'تأمین از '+data.source:'تأمین کسری',Truck],['stock','موجودی دفتر',Warehouse]].filter(([key])=>!data.postalSales||key!=='supply').map(([key,title,Icon]:any)=><button type="button" className={tab===key?'btn primary':'btn'} key={key} onClick={()=>go(key)}><Icon size={18}/>{title}</button>)}</div>
  {tab==='sell'&&customerFields}

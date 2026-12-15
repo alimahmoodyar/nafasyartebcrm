@@ -228,7 +228,7 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal(directRow().kind,'end_customer');
  assert.equal(directRow().profileEnrollment.accountId,accountId);
  const intakeId=crypto.randomUUID(),intake={...direct,id:intakeId,kind:'reseller',mobile:'09121110049',nationalId:'0018834569',deferAssignment:true};
- assert.equal((await post(sales,'/api/sales',intake,homeExpert)).status,200);
+ assert.equal((await post(sales,'/api/sales',{...intake,partyType:'person',partyNumber:intake.nationalId},homeExpert)).status,200);
  assert.ok((await previewQueue()).some(w=>w.target==='sales-view:profiles:'+intakeId&&w.review),'Direct sales reseller submission is available to the manager');
  assert.ok((await desk(homeExpert)).applications.some(a=>a.id===intakeId));
  const managerRead=(actor,path)=>ctx.run(actor,()=>sales.GET(new Request(origin+'/api/sales?'+path)));
@@ -307,6 +307,32 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
  assert.equal((await (await previewEnrollment(preview,intakeId)).json()).fields.address,'Updated business address');
  const updated=await (await previewEnrollment(preview,intakeId)).json();
  assert.ok(updated.changes.some(c=>c.label==='نشانی'&&c.after==='Updated business address'));
+ assert.equal(updated.canCorrectId,true);assert.equal(updated.fields.nationalId,intake.nationalId);
+ const linkedLogin=()=>sql.prepare("SELECT p.* FROM password_accounts p JOIN app_members m ON m.id=p.member_id WHERE json_extract(m.permissions,'$.salesAgentId')=?").get(intakeId);
+
+ const changeId=async(nationalId,changePassword)=>{
+  const active=await (await previewEnrollment(homeExpert,intakeId)).json();
+  assert.equal(active.canCorrectId,true);
+  const old=linkedLogin();
+  const result=await previewAction(intakeId,'rep_enrollment_submit',active.revision,homeExpert,{...active.fields,nationalId,partyNumber:nationalId});
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal(linkedLogin().username,old.username);
+  const review=await (await previewEnrollment(manager,intakeId)).json();
+  assert.ok(review.changes.some(c=>c.label==='کد ملی مسئول'&&c.before===active.fields.nationalId&&c.after===nationalId));
+  if(changePassword)sql.prepare("UPDATE password_accounts SET must_change=0,password_changed_at='now',version=version+1 WHERE member_id=?").run(old.member_id);
+  const approval=await previewAction(intakeId,'rep_enrollment_approve',review.revision,manager);
+  assert.equal(approval.status,200,JSON.stringify(approval.data));
+  const scope=sql.prepare("SELECT data FROM flow_entities WHERE id=?").get('representative-party:person:'+nationalId+':sales');
+  assert.equal(JSON.parse(scope.data).responsibleId,nationalId);
+  assert.equal(sql.prepare("SELECT id FROM flow_entities WHERE id=?").get('representative-party:person:'+active.fields.partyNumber+':sales'),undefined);
+  assert.equal(linkedLogin().member_id,old.member_id);
+  assert.ok(linkedLogin().password_hash===old.password_hash);
+  assert.equal((await (await previewEnrollment(homeExpert,intakeId)).json()).fields.nationalId,nationalId);
+ };
+ assert.equal((await previewAction(intakeId,'rep_enrollment_submit',updated.revision,homeExpert,{...updated.fields,nationalId:direct.nationalId})).status,409);
+ await changeId('0018834801',false);assert.equal(linkedLogin().username,'0018834801');
+ await changeId('0018834802',true);assert.equal(linkedLogin().username,'0018834801');
+
  assert.equal((await previewAction(reviewAppId,'rep_enrollment_save',1,preview,previewFields)).status,200);
  const previewSaved=JSON.parse(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(reviewAppId).data);
  assert.equal(previewSaved.history.at(-1).actor,admin.userId);

@@ -20,6 +20,18 @@ const productSelect=index=>render().find(n=>n.props.title==='کالا '+(index+1
 const choose=(index,id)=>productSelect(index).props.onChange(id);
 const submit=()=>render().find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
 (async()=>{
+ reset();begin();
+ pick(render(),'دستهٔ خریدار').props.onChange({target:{value:'branch'}});
+ choose(0,'product');change('unitPrice0','125000');change('discountBps','12.5');
+ change('cashBps','60');change('days','30');change('minCashBps','40');change('maxDays','45');
+ await submit();
+ assert.equal(requests.length,1);
+ const policy=requests[0];
+ assert.equal(policy.kind,'branch');assert.equal(policy.discountBps,1250);
+ assert.equal(policy.productPrices[0].productId,'product');assert.equal(policy.productPrices[0].unitPrice,'125000');
+ assert.equal(policy.cashBps,6000);assert.equal(policy.days,30);
+ assert.equal(policy.minCashBps,4000);assert.equal(policy.maxDays,45);
+ assert.ok(!('agentId' in policy));
  reset();begin();let nodes=render();assert.ok(nodes.some(n=>n.type==='form'));assert.equal(slots[2].mode,'template');assert.equal(slots[2].kind,'representative');assert.equal(slots[2].templateType,'fixed');assert.equal(slots[2].effectiveFrom,'2026-10-11');assert.ok(!input(nodes,'durationDays'));assert.ok(!input(nodes,'notes'));assert.ok(!nodes.some(n=>n.type==='IconActions'));
  assert.ok(!input(nodes,'minMonths'));assert.ok(!Object.hasOwn(slots[2],'minMonths'));assert.ok(!input(nodes,'months'));assert.ok(!input(nodes,'maxMonths'));assert.ok(input(nodes,'days'));assert.ok(input(nodes,'maxDays'));assert.equal(input(nodes,'days').props.value,30);assert.ok(text(nodes).includes('مهلت پرداخت پیش‌فرض، روز'));change('days','47');change('maxDays','60');assert.ok(input(nodes,'minCashBps'),'Minimum cash share is a separate, retained policy');assert.ok(text(nodes).includes('مهلت کوتاه‌تر، حتی تسویه همان روز، مجاز است'));
  assert.ok(!input(nodes,'maxCashBps'));assert.ok(!Object.hasOwn(slots[2],'maxCashBps'));assert.ok(text(nodes).includes('سهم نقد بیشتر تا ۱۰۰٪'));

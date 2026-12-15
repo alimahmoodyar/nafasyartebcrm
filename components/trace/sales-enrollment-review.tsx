@@ -85,7 +85,7 @@ function ReviewForm({id,open,onBack}:{id:string;open:(id:string)=>void;onBack:()
    <section className="flow-card"><div className="tools"><h2>{f.name}</h2><span className="badge">منتظر تصمیم شما</span></div>
     <p>ارسال از {r.submittedBy} · {formatDateTime(r.submittedAt)} · {r.queue.length.toLocaleString('fa-IR')} پرونده در صف</p></section>
    <div className="sales-review-grid">
-    <section className="flow-card"><h2>مشخصات پرونده</h2>{!!data.changes?.length&&<div className="notice"><strong>موارد ویرایش‌شده برای تأیید مجدد</strong><ul>{data.changes.map(c=><li key={c.label}>{c.label} از «<bdi>{c.before}</bdi>» به «<bdi>{c.after}</bdi>» تغییر کرده است.</li>)}</ul></div>}<dl>{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value||'—'}</bdi></dd></div>)}</dl></section>
+    <section className="flow-card"><h2>مشخصات پرونده</h2>{data.detailsOnly&&data.changes?.some(c=>c.label==='کد ملی مسئول')&&<p>با تأیید، نام کاربری فقط برای حسابی که هنوز کد ملی قبلی و رمز اولیه دارد به‌روز می‌شود. رمز تغییر نمی‌کند.</p>}{!!data.changes?.length&&<div className="notice"><strong>موارد ویرایش‌شده برای تأیید مجدد</strong><ul>{data.changes.map(c=><li key={c.label}>{c.label} از «<bdi>{c.before}</bdi>» به «<bdi>{c.after}</bdi>» تغییر کرده است.</li>)}</ul></div>}<dl>{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value||'—'}</bdi></dd></div>)}</dl></section>
     <section className="flow-card"><h2>بررسی خودکار هم‌نفس</h2>
      {r.errors.length?r.errors.map(msg=><p className="notice error" key={msg}><CircleAlert size={16}/> {msg}</p>):<>
       <p><CircleCheck size={16}/> اطلاعات ضروری کامل است.</p>

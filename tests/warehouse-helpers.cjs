@@ -183,6 +183,12 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  sql.prepare("INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?)").run(wh.id+'|F-01-06',more.id,1000);
  const multi=(await queue()).items.find(x=>x.id==='material:11');
  assert.equal(multi.locations.length,2);
+ const dossierQueue=await get(plain,wh.id+'&view=dossier');
+ const inQueue=dossierQueue.opening.items.find(x=>x.id===multi.id);
+ assert.deepEqual(inQueue.locations,multi.locations);
+ const passportMulti=await get(plain,wh.id+'&view=passport&materialId='+multi.id);
+ assert.equal(passportMulti.location,'');
+ assert.ok(passportMulti.photos.length);
  const multiple=await post(plain,{...order,materialId:multi.id,locations:multi.locations.map(location=>({location}))});
  assert.equal(multiple.batches.length,2);
  const labels=await post(plain,order);

@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import {scaled} from '@/lib/production';
 import {isFloorLocation} from '@/lib/warehouse-floor';
-import {WarehouseFloorAddress} from './warehouse-floor-map';
+import {WarehouseFloorAddress,WarehouseFloorMap} from './warehouse-floor-map';
 
 const levels=['راهرو','قفسه','طبقه','خانه'];
 export type Placement={location:string;quantity:string;note:string};
@@ -22,7 +22,7 @@ export function BinPicker({options,value,onChange}:{options:string[];value:strin
  return <label className="field" key={label}>{label}<select value={parts[i]||''} onChange={e=>{const choices=matches.filter(a=>a[i]===e.target.value);const next=choices.find(a=>a.slice(i+1).every((v,j)=>v===parts[i+1+j]))||choices[0];if(next)onChange(next.join('-'))}}><option value="" disabled>انتخاب کنید</option>{[...new Set(matches.map(a=>a[i]))].sort().map(v=><option key={v}>{v}</option>)}</select></label>
  })}</div>}{legacy.length>0&&<label className="field">نشانی ثبت‌شده با قالب قدیمی<select value={legacy.includes(value)?value:''} onChange={e=>onChange(e.target.value)}><option value="">انتخاب کنید</option>{legacy.map(v=><option key={v}>{v}</option>)}</select></label>}</>;
 }
-export function StorageAddressField({warehouseId,options,value,onChange}:{warehouseId?:string;options:string[];value:string;onChange:(v:string)=>void}){
+export function StorageAddressField({warehouseId,options,value,onChange,mapOnly=false}:{warehouseId?:string;mapOnly?:boolean;options:string[];value:string;onChange:(v:string)=>void}){
  const [mode,setMode]=useState<'rack'|'floor'|''>('');
  if(!warehouseId)return <BinPicker options={options} value={value} onChange={onChange}/>;
  const floor=isFloorLocation(value)||!value&&mode==='floor',rackOptions=options.filter(option=>!isFloorLocation(option));
@@ -32,7 +32,7 @@ export function StorageAddressField({warehouseId,options,value,onChange}:{wareho
    setMode(next);
    onChange('');
   }}><option value="rack">داخل قفسه</option><option value="floor">روی کف سالن، خارج از قفسه</option></select></label>
-  {floor?<WarehouseFloorAddress warehouseId={warehouseId} value={value} onChange={onChange}/>:
+  {floor&&mapOnly?<WarehouseFloorMap stock={[]} value={value} onChange={onChange} caption="نقشهٔ انتخاب محل کف سالن · بدون نمایش موجودی"/>:floor?<WarehouseFloorAddress warehouseId={warehouseId} value={value} onChange={onChange}/>:
    <BinPicker options={rackOptions} value={value} onChange={onChange}/>}
  </div>;
 }

@@ -30,10 +30,10 @@ const sqlite = new DatabaseSync(':memory:');
 for(const file of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sqlite.exec(fs.readFileSync(path.join(root,'drizzle',file),'utf8'));
 const storage = {async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const statement of statements)results.push(await statement.run());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}},prepare(query) {let args = []; return {bind(...values) {args = values; return this;}, async all() {return {results: sqlite.prepare(query).all(...args)};}, async first() {return sqlite.prepare(query).get(...args) || null;}, async run() {return {meta: {changes: sqlite.prepare(query).run(...args).changes}};}};}};
 const distribution=load('lib/distribution.ts',{'./batch-number':numbers,'./persian-date':load('lib/persian-date.ts')});
-const model = load('lib/model.ts', {'./batch-number': numbers,'./distribution':distribution,'./material-units':load('lib/material-units.ts'),'./product-families':load('lib/product-families.ts')});
+const model = load('lib/model.ts', {'./shipping-packages':load('lib/shipping-packages.ts'),'./batch-number': numbers,'./distribution':distribution,'./material-units':load('lib/material-units.ts'),'./product-families':load('lib/product-families.ts')});
 class AccessError extends Error{constructor(message,status){super(message);this.status=status;}}
 const auth={requireAccess:async()=>({userId:'owner',isAdmin:true,permissions:{read:['batch','device','event','service','action']}}),can:()=>true,checkOrigin:()=>{},accessResponse:e=>e instanceof AccessError?Response.json({error:e.message},{status:e.status}):null,AccessError};
-const imports = {'@/lib/authorization':auth,'@/lib/storage': {storage: () => storage}, '@/lib/model': model, '@/lib/batch-number': numbers,'@/lib/product-family-catalog':{validateProductFamily:async()=>{}}};
+const imports = {'@/lib/service-role-preview':{withServiceRolePreview:handler=>handler},'@/lib/product-registration':{},'@/lib/authorization':auth,'@/lib/storage': {storage: () => storage}, '@/lib/model': model, '@/lib/batch-number': numbers,'@/lib/product-family-catalog':{validateProductFamily:async()=>{}}};
 imports['@/lib/batch-code-reservations']=load('lib/batch-code-reservations.ts',{'./storage':imports['@/lib/storage']});
 const api = load('app/api/records/route.ts', imports);
 const suggestion = load('app/api/batch-suggestion/route.ts', imports);

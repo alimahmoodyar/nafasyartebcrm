@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState,useRef} from 'react';
+import {OpeningLocationForm} from './opening-location-form';
 import {WarehouseDossier} from './warehouse-dossier';
 import {Boxes,ClipboardCheck,ArrowDownToLine,ArrowUpFromLine,MapPin,ClipboardList,TriangleAlert,History,PackageCheck} from 'lucide-react';
 import {CameraCodeScanner} from './camera-code-scanner';
@@ -134,19 +135,7 @@ function OpeningQueue({preview,queue,query,setQuery,selected,choose,printed,send
  {!preview&&!queue.enabled&&<p role="status">ساخت لیبل آغازین بسته است. فهرست را می‌توانید ببینید.</p>}
  {links(printed)}
  {!preview&&<details><summary>چاپ دوبارهٔ لیبل‌های اخیر همین انبار</summary>{links(queue.recent)}</details>}
- {chosen&&!preview?<form className="helper-opening-form" key={JSON.stringify([chosen.id,chosen.locations])} onSubmit={e=>{
-  e.preventDefault();const f=new FormData(e.currentTarget);
-  const locations=chosen.locations.flatMap((location,i)=>f.has('bin'+i)?[{location,manufacturerLot:String(f.get('lot'+i)||'').trim()}]:[]);
-  if(!locations.length||locations.length>20){window.alert('یک تا بیست محل را انتخاب کنید.');return}
-  void send({mode:'opening_labels',materialId:chosen.id,locations});
- }}>
- <h4>{chosen.code} · {chosen.name}</h4>
- <p>برای هر محل انتخابی یک لیبل ساخته می‌شود. بعد از ساخت، این کد از فهرست خارج می‌شود. تعداد موجودی در این مرحله ثبت نمی‌شود.</p>
- {chosen.locations.map((loc,i)=><article key={loc}><label style={{display:'flex'}}><input type="checkbox" style={{width:22,minHeight:22}} name={'bin'+i} defaultChecked={chosen.locations.length===1}/><bdi>{loc}</bdi></label>
- <label>لات سازنده (اختیاری)<input name={'lot'+i} maxLength={200}/></label></article>)}
- <button type="submit" className="btn primary" disabled={!queue.enabled}>ساخت بچ و آماده‌سازی لیبل</button>
- <button type="button" className="btn" onClick={()=>choose('')}>بازگشت به فهرست</button>
- </form>:<>
+ {chosen&&!preview?<OpeningLocationForm chosen={chosen} enabled={queue.enabled} issue={locations=>send({mode:'opening_labels',materialId:chosen.id,locations})} back={()=>choose('')}/>:<>
  <label>جست‌وجو در کد، نام یا محل<input value={query} onChange={e=>setQuery(e.target.value)}/></label>
  {!items.length&&<p>{query?'نتیجه‌ای برای این جست‌وجو پیدا نشد.':'کالایی در صف ساخت لیبل نیست.'}</p>}
  {items.map(m=><article className="helper-opening-row" key={m.id}><strong><bdi>{m.code}</bdi> · {m.name}</strong><bdi>{m.locations.join('، ')}</bdi>
