@@ -66,7 +66,7 @@
     ],
     "after-sales/parts": [
       "servicePartsApi",
-      "19dcee07a117390441d6658157f052acc1ea536c5887108e61261424fe3a4657"
+      "614667304d0f72ca301e4f809ef3bae1e0415c8bcfeaf4f350de10f349c448e2"
     ],
     "after-sales/payments": [
       "servicePaymentsApi",
@@ -846,7 +846,7 @@
     ],
     "tasks": [
       "duties",
-      "7740c0ebefa69f104dcc781a4bd90ee2b24686b0665ce5278e0b96cca4a266b0"
+      "466adbfeac3d0114d87df2a5841b6e55ca10ea53b93808b1709705b576a193f9"
     ],
     "tasks/tick": [
       "dutyTick",
@@ -938,7 +938,7 @@
     ],
     "warehouse/service-repairs": [
       "officeRepairDispatchApi",
-      "448119d310b99541497000bbb8a65c5988fbed5d41699474f584a10fca6dae65"
+      "4f1ae980ca356090bfd7873d61075ea65bce897058a751e53b8e2deda7937c0c"
     ],
     "warehouse/stock": [
       "warehouseStockApi",
@@ -946,7 +946,7 @@
     ],
     "worker-inventory": [
       "workerInventoryApi",
-      "0cddda70d489cbe87119a3ad5c97e2914ba15d248ca361d700d622610b889363"
+      "7f55881c0d2e8e14eacfda6f4e7a7397c366770e848114c2d278daae08ee2926"
     ],
     "workflow-scan": [
       "workflowScanApi",
@@ -1161,6 +1161,10 @@
     "close_sourcing_purchase": [
       "write",
       "1a9737f5a48f91e02023e5207c7f96c40556bcfd5156b58230d31cfc4ef4aeff"
+    ],
+    "collect_home_office_parts": [
+      "write",
+      "24606ded0ff7f2e91b3cd175afd067ce831db4db5e2e51c2674b99325db168ff"
     ],
     "commit_bom_import": [
       "write",
@@ -1785,6 +1789,10 @@
     "get_guarantees": [
       "read",
       "e4a316c80177bde65dd3e589691a2bc5ca7aa647e7971612ae75fca4bfc68f38"
+    ],
+    "get_home_office_pickup": [
+      "read",
+      "93c08c7809bf62e2badba8e12935ae25baf7c8a261c8a706d6b7d61003e8811e"
     ],
     "get_home_service_agencies": [
       "read",
@@ -2768,7 +2776,7 @@
     ],
     "receive_home_office_parts": [
       "write",
-      "1b5ac4bda003459dd1cb5e5dc7d940a424b02be160db74a5afdfd98d7d8df4a6"
+      "ec98031a83c27ef9fd18d78d64a5716743321d0cabe10c2cba6ce434390856d4"
     ],
     "receive_material_batch": [
       "write",

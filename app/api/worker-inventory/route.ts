@@ -1,5 +1,6 @@
 import {isFloorLocation,validWarehouseLocation} from '@/lib/warehouse-floor';
-import {stockSlotUpsert} from '@/lib/material-warehouses';
+import {assistantWarehouse} from '@/lib/warehouse-assistance';
+import {warehouseDirectory,warehouseMember,stockSlotUpsert} from '@/lib/material-warehouses';
 import {factoryRecord} from '@/lib/factory-privacy';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {reservedBatchCodes} from '@/lib/batch-code-reservations';
@@ -21,11 +22,63 @@ import {supplyLock,holdChecks} from '@/lib/sourcing';
 const fail=(m:string,s=400):never=>{throw new AccessError(m,s)};
 const text=(v:unknown,n=200)=>{if(typeof v!=='string'||!v.trim()||v.length>n)fail('اطلاعات الزامی معتبر نیست.');return (v as string).trim()};
 const json=(v:unknown)=>Response.json(v,{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
+function foreman(u:Keeper){
+ const p=u.permissions;
+ return !!p.flowRoles?.includes('production')&&!p.serviceAgentId&&!p.salesAgentId&&!p.hospitalCenterId&&!assistantWarehouse(u);
+}
 function access(u:any){if(!u.isAdmin&&(!flowRole(u,'inventory')&&!flowRole(u,'production')||!warehouseAccess(u,'line')))fail('مسئولیت انبار یا تولید خط لازم است.',403);}
-export async function GET(){try{const u=await requireAccess();access(u);await syncWorkerCounts();const s=await routineSource();const buffers=s.entities.filter((e:any)=>e.type==='worker_buffer');const needs:any[]=[];for(const position of s.members){const lines=new Map<string,any>();for(const j of s.entities.filter((e:any)=>e.type==='routine_job'&&e.data.custodyVersion===2&&e.data.memberId===position.id&&e.data.state==='open'))for(const l of j.data.step.bom){const key=l.partCode+'|'+l.unit;const old=lines.get(key)||{partCode:l.partCode,unit:l.unit,name:l.name||l.partCode,required:0,reserve:0};old.required+=l.quantity*j.data.remaining;lines.set(key,old);}for(const e of buffers.filter((e:any)=>e.data.positionId===position.id)){const key=e.data.partCode+'|'+e.data.unit;const old=lines.get(key)||{partCode:e.data.partCode,unit:e.data.unit,name:e.data.materialName,required:0,reserve:0};old.reserve=e.data.quantity;lines.set(key,old);}for(const l of lines.values()){const ids=s.records.filter((r:any)=>r.kind==='batch'&&JSON.parse(r.payload).partCode===l.partCode&&JSON.parse(r.payload).unit===l.unit).map((r:any)=>r.id),held=s.balances.filter((b:any)=>b.warehouse===workerStock(position.id)&&ids.includes(b.item_id)).reduce((n:number,b:any)=>n+b.quantity,0),shortage=Math.max(0,l.required+l.reserve-held);if(shortage)needs.push({...l,positionId:position.id,positionName:position.name,held,shortage});}}return json({countPolicies:s.entities.filter((e:any)=>e.type==='worker_count_policy'),countRounds:s.entities.filter((e:any)=>e.type==='worker_count_round'),isAdmin:u.isAdmin,centralWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='storage').map((e:any)=>({id:e.id,name:e.data.name,locations:e.data.locations||[]})),lineReturns:s.entities.filter((e:any)=>e.type==='line_return'),builds:s.entities.filter((e:any)=>e.type==='build'&&e.data.workflowVersion===3).map((e:any)=>({...e,serial:JSON.parse(s.records.find((r:any)=>r.id===e.id)?.payload||'{}').code||e.id})),scrapTransfers:s.entities.filter((e:any)=>e.type==='scrap_transfer'),scrapSaleRequests:s.entities.filter((e:any)=>e.type==='scrap_sale_request'),scrapWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='scrap').map((e:any)=>({id:e.id,name:e.data.name})),needs,buffers,materials:s.entities.filter((e:any)=>e.type==='material').map((e:any)=>({id:e.id,...factoryRecord(e.data)})),jobs:s.entities.filter((e:any)=>e.type==='routine_job'&&e.data.custodyVersion===2),positions:s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name})),stock:s.balances.filter((b:any)=>b.quantity>0&&(b.warehouse==='line'||b.warehouse.startsWith('worker:')||b.warehouse==='line_scrap'||b.warehouse.startsWith('scrap:'))).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))})),outputs:s.entities.filter((e:any)=>e.type==='worker_output'),nonconforming:s.entities.filter((e:any)=>e.type==='worker_nonconforming')});}catch(e){return accessResponse(e)||Response.json({error:'خواندن موجودی کارگران انجام نشد.'},{status:503})}}
+type Keeper=Awaited<ReturnType<typeof requireAccess>>;
+async function receivingWarehouses(u:Keeper){
+ const p=u.permissions;
+ if(!flowRole(u,'inventory')||p.salesAgentId||p.serviceAgentId||p.hospitalCenterId||assistantWarehouse(u))fail('مسئولیت انبار مقصد لازم است.',403);
+ const warehouses=(await warehouseDirectory()).filter((w:any)=>w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory')&&(
+  w.data.warehouseType==='storage'&&warehouseAccess(u,'raw')||w.data.warehouseType==='scrap'&&warehouseAccess(u,'nonconforming')));
+ if(!warehouses.length&&!u.isAdmin)fail('مسئولیت انبار مقصد لازم است.',403);
+ return warehouses;
+}
+// Central receivers need the incoming transfers and their own scrap stock only.
+async function centralView(u:Keeper){
+ const ws=await receivingWarehouses(u),scope=JSON.stringify(ws.map((w:any)=>w.id)),db=storage();
+ const rows=(await db.prepare(`SELECT id,type,revision,json_extract(data,'$.warehouseId') warehouseId,
+  json_extract(data,'$.state') state,json_extract(data,'$.quantity') quantity,
+  json_extract(data,'$.actual') actual,json_extract(data,'$.reason') reason
+  FROM flow_entities WHERE type IN ('line_return','scrap_transfer','scrap_sale_request')
+  AND json_extract(data,'$.warehouseId') IN (SELECT value FROM json_each(?))
+  AND json_extract(data,'$.state') IN ('pending','resubmitted','discrepancy') ORDER BY created,id`).bind(scope).all()).results;
+ const transfers=(type:string)=>rows.filter((r:any)=>r.type===type).map(({id,revision,type:_,...data}:any)=>({
+  id,revision,data:{...data,warehouseName:ws.find((w:any)=>w.id===data.warehouseId)?.data.name}
+ }));
+ const scrapWarehouses=ws.filter((w:any)=>w.data.warehouseType==='scrap').map((w:any)=>({id:w.id,name:w.data.name}));
+ const stock=scrapWarehouses.length?(await db.prepare(`SELECT b.item_id,b.warehouse,b.quantity,r.payload FROM inventory_balances b
+  JOIN records r ON r.id=b.item_id AND r.kind='batch' WHERE b.quantity>0
+  AND b.warehouse IN (SELECT 'scrap:'||value FROM json_each(?))`).bind(JSON.stringify(scrapWarehouses.map((w:any)=>w.id))).all()).results.map(({payload,...row}:any)=>({...row,batch:factoryRecord(JSON.parse(payload))})):[];
+ return json({centralWarehouses:ws.filter((w:any)=>w.data.warehouseType==='storage').map((w:any)=>({id:w.id,name:w.data.name,locations:w.data.locations||[]})),
+  scrapWarehouses,stock,lineReturns:transfers('line_return'),scrapTransfers:transfers('scrap_transfer'),scrapSaleRequests:transfers('scrap_sale_request')});
+}
+export async function GET(request?:Request){try{const u=await requireAccess();if(request&&new URL(request.url).searchParams.get('view')==='central')return await centralView(u);
+ const supervision=foreman(u)&&!warehouseAccess(u,'line');
+ if(!supervision)access(u);
+ await syncWorkerCounts();const s=await routineSource();const buffers=s.entities.filter((e:any)=>e.type==='worker_buffer');const needs:any[]=[];for(const position of s.members){const lines=new Map<string,any>();for(const j of s.entities.filter((e:any)=>e.type==='routine_job'&&e.data.custodyVersion===2&&e.data.memberId===position.id&&e.data.state==='open'))for(const l of j.data.step.bom){const key=l.partCode+'|'+l.unit;const old=lines.get(key)||{partCode:l.partCode,unit:l.unit,name:l.name||l.partCode,required:0,reserve:0};old.required+=l.quantity*j.data.remaining;lines.set(key,old);}for(const e of buffers.filter((e:any)=>e.data.positionId===position.id)){const key=e.data.partCode+'|'+e.data.unit;const old=lines.get(key)||{partCode:e.data.partCode,unit:e.data.unit,name:e.data.materialName,required:0,reserve:0};old.reserve=e.data.quantity;lines.set(key,old);}for(const l of lines.values()){const ids=s.records.filter((r:any)=>r.kind==='batch'&&JSON.parse(r.payload).partCode===l.partCode&&JSON.parse(r.payload).unit===l.unit).map((r:any)=>r.id),held=s.balances.filter((b:any)=>b.warehouse===workerStock(position.id)&&ids.includes(b.item_id)).reduce((n:number,b:any)=>n+b.quantity,0),shortage=Math.max(0,l.required+l.reserve-held);if(shortage)needs.push({...l,positionId:position.id,positionName:position.name,held,shortage});}}if(supervision){
+  const positions=s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name}));
+  const stock=s.balances.filter((b:any)=>b.quantity>0&&b.warehouse.startsWith('worker:')).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))}));
+  return json({supervision:true,positions,stock,needs,
+   materials:s.entities.filter((e:any)=>e.type==='material').map((e:any)=>({id:e.id,code:e.data.code,name:e.data.name})),
+   countRounds:s.entities.filter((e:any)=>e.type==='worker_count_round'&&e.data.state==='counting'),
+   nonconforming:s.entities.filter((e:any)=>e.type==='worker_nonconforming'&&e.data.state!=='closed')
+  });
+ }
+ return json({countPolicies:s.entities.filter((e:any)=>e.type==='worker_count_policy'),countRounds:s.entities.filter((e:any)=>e.type==='worker_count_round'),isAdmin:u.isAdmin,centralWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='storage').map((e:any)=>({id:e.id,name:e.data.name,locations:e.data.locations||[]})),lineReturns:s.entities.filter((e:any)=>e.type==='line_return'),builds:s.entities.filter((e:any)=>e.type==='build'&&e.data.workflowVersion===3).map((e:any)=>({...e,serial:JSON.parse(s.records.find((r:any)=>r.id===e.id)?.payload||'{}').code||e.id})),scrapTransfers:s.entities.filter((e:any)=>e.type==='scrap_transfer'),scrapSaleRequests:s.entities.filter((e:any)=>e.type==='scrap_sale_request'),scrapWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='scrap').map((e:any)=>({id:e.id,name:e.data.name})),needs,buffers,materials:s.entities.filter((e:any)=>e.type==='material').map((e:any)=>({id:e.id,...factoryRecord(e.data)})),jobs:s.entities.filter((e:any)=>e.type==='routine_job'&&e.data.custodyVersion===2),positions:s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name})),stock:s.balances.filter((b:any)=>b.quantity>0&&(b.warehouse==='line'||b.warehouse.startsWith('worker:')||b.warehouse==='line_scrap'||b.warehouse.startsWith('scrap:'))).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))})),outputs:s.entities.filter((e:any)=>e.type==='worker_output'),nonconforming:s.entities.filter((e:any)=>e.type==='worker_nonconforming')});}catch(e){return accessResponse(e)||Response.json({error:'خواندن موجودی کارگران انجام نشد.'},{status:503})}}
 
 export async function POST(request:Request){try{
- checkOrigin(request);const u=await requireAccess();access(u);const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,50000)));
+ checkOrigin(request);const u=await requireAccess();const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,50000)));
+ const central=['receive_from_line','receive_scrap','request_scrap_sale'].includes(b.mode);
+ const managesWorkers=foreman(u)&&['count_policy','count_worker','set_buffer','assign_diagnosis'].includes(b.mode);
+ if(!central){if(!managesWorkers)access(u);}
+ else if(!u.isAdmin){
+  const ws=await receivingWarehouses(u);
+  const target=b.mode==='request_scrap_sale'?text(b.warehouseId):(await storage().prepare("SELECT json_extract(data,'$.warehouseId') warehouseId FROM flow_entities WHERE id=? AND type=?").bind(text(b.transferId),b.mode==='receive_from_line'?'line_return':'scrap_transfer').first<{warehouseId:string}>())?.warehouseId;
+  if(!ws.some((w:any)=>w.id===target&&w.data.warehouseType===(b.mode==='receive_from_line'?'storage':'scrap')))fail('این عملیات فقط در اختیار مسئول انبار مقصد است.',403);
+ }
  if(b.confirmed!==true||typeof b.id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(b.id))fail('تأیید و شناسه عملیات لازم است.');
  const db=storage(),signature=JSON.stringify(b),prior:any=await db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(b.id).first();
  if(prior){if(prior.payload!==signature||prior.actor!==u.userId)fail('شناسه تکراری با اطلاعات متفاوت.',409);return json({saved:true,repeated:true});}

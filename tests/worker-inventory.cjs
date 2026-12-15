@@ -29,6 +29,14 @@ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('raw','batch',?
 sql.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES('opening','opening','{}','owner','2026-11-06',1)").run();
 sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES('raw@line','raw','line',15000)").run();sql.prepare("INSERT INTO inventory_entries(id,operation_id,item_id,warehouse,delta) VALUES('opening','opening','raw','line',15000)").run();
 const qrScan=load('lib/batch-qr.ts').batchQrText({id:'raw',data:JSON.parse(sql.prepare('SELECT payload FROM records WHERE id=?').get('raw').payload)},'https://test.local');
+const supervisor={userId:'foreman',isAdmin:false,permissions:load('lib/permissions.ts').resolveRoleAssignment({roles:['production']})};
+user=supervisor;
+entity('fore-material','material',{code:'11',name:'Filter',unit:'عدد'});
+const supervision=await ctx.run(user,()=>api.GET(new Request('https://test.local/api/worker-inventory')));
+assert.equal(supervision.status,200);const managed=await supervision.json();assert.equal(managed.supervision,true);assert.equal(managed.stock.length,0);assert.ok(managed.positions.some(m=>m.id===position));
+await post(body('set_buffer',{positionId:position,materialId:'fore-material',quantity:'2'}));assert.equal(row('worker-buffer:'+position+':fore-material').data.quantity,2000);
+await post(body('allocate',{batchId:'raw',quantity:'1',positionId:position,scannedCode:'RAW'}),403);
+user=admin;
 const wh='worker:'+position,allocation=body('allocate',{positionId:position,batchId:'raw',quantity:'8',scannedCode:qrScan});
 await post({...allocation,scannedCode:'wrong'},400);assert.equal(balance('raw','line'),15000);
 await post(allocation);await post(allocation);assert.equal(balance('raw',wh),8000);assert.equal(balance('raw','line'),7000);
@@ -43,7 +51,7 @@ assert.equal(received.state,'received');assert.equal(received.routeVersion,1);as
 await post(body('receive_output',{outputId:output,revision:3}),409);
 await post(body('allocate',{positionId:position,batchId:'raw',quantity:'3',scannedCode:'RAW'}));
 const reject=body('reject_parts',{positionId:position,batchId:'raw',quantity:'1',scannedCode:'RAW',reason:'Failed incoming part during assembly'});await post(reject);const nc='worker-nc:'+reject.id;assert.equal(balance('raw',wh),2000);assert.equal(balance('raw','nonconforming'),1000);
-await post(body('assign_diagnosis',{nonconformingId:nc,revision:1,positionId:position}));
+user=supervisor;await post(body('assign_diagnosis',{nonconformingId:nc,revision:1,positionId:position}));user=admin;
 await post(body('repair_complete',{nonconformingId:nc,revision:2,quantity:'1',reason:'Fixed and returned'}));assert.equal(balance('raw','nonconforming'),0);assert.equal(balance('raw','line'),3000);
 await post(body('return_to_line',{positionId:position,batchId:'raw',quantity:'1',scannedCode:'RAW'}));assert.equal(balance('raw',wh),1000);assert.equal(balance('raw','line'),4000);
 user={userId:'qc',name:'QC',isAdmin:false,permissions:{read:[],write:[],eventStages:[],flowRoles:['qc']}};await post(body('allocate',{positionId:position,batchId:'raw',quantity:'1',scannedCode:'RAW'}),403);
@@ -71,10 +79,44 @@ console.log('PASS serial QC -> packaging -> line scan/worker consumption -> cent
 await post(body('allocate',{positionId:position,batchId:'raw',quantity:'1',scannedCode:'RAW'}));
 user=admin;beforeBatch=()=>sql.prepare("UPDATE flow_entities SET revision=revision+1 WHERE id='job'").run();const before=balance('raw',wh);await post(body('return_to_line',{positionId:position,batchId:'raw',quantity:'1',scannedCode:'RAW'}),409);assert.equal(balance('raw',wh),before,'Concurrent snapshot rollback');
 
-await post(body('count_policy',{positionId:position,everyDays:7,active:true}));await load('lib/inventory-counts.ts').syncWorkerCounts();assert.equal(sql.prepare("SELECT COUNT(*) n FROM flow_entities WHERE type='worker_count_round'").get().n,1);
+user=supervisor;await post(body('count_policy',{positionId:position,everyDays:7,active:true}));await load('lib/inventory-counts.ts').syncWorkerCounts();assert.equal(sql.prepare("SELECT COUNT(*) n FROM flow_entities WHERE type='worker_count_round'").get().n,1);
+const count=body('count_worker',{positionId:position,batchId:'raw',actual:String(before/1000),returned:'0',scannedCode:'RAW'});await post(count);assert.equal(row('worker-count:'+count.id).data.state,'completed');assert.equal(balance('raw',wh),before);user=admin;
 await post(body('dispatch_to_central',{batchId:'raw',quantity:'1',warehouseId:'central',scannedCode:'RAW'}));const tr=sql.prepare("SELECT * FROM flow_entities WHERE type='line_return'").get();let transfer=JSON.parse(tr.data);assert.equal(balance('raw','line_return_transit'),1000);
+// Scoped real member sessions, without access to the production line.
+entity('scrap-room','material_warehouse',{name:'Scrap',warehouseType:'scrap',active:true});
+entity('other','material_warehouse',{name:'Other',warehouseType:'storage',active:true});
+function receiver(id,ids){
+ const permissions={read:[],write:[],eventStages:[],flowRoles:['inventory'],warehouses:['raw','nonconforming'],warehouseResponsibilities:ids.map(warehouseId=>({warehouseId,role:'inventory'}))};
+ sql.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,revision,created,updated) VALUES(?,?,?,'warehouse','active',?,1,?,?)").run(id,id+'@test.local',id,JSON.stringify(permissions),new Date().toISOString(),new Date().toISOString());
+ return {userId:id,email:id+'@test.local',name:id,isAdmin:false,permissions};
+}
+const central=receiver('keeper',['central','scrap-room']),outsider=receiver('otherKeeper',['other']);
+const incoming=async(u,scope='?view=central')=>ctx.run(u,()=>api.GET(new Request('https://test.local/api/worker-inventory'+scope)));
+assert.equal((await incoming(central,'')).status,403);
+const inbox=await (await incoming(central)).json();
+assert.equal(inbox.lineReturns?.[0]?.id,tr.id,JSON.stringify(inbox));assert.equal(inbox.jobs,undefined);assert.equal(inbox.positions,undefined);
+assert.equal((await (await incoming(outsider)).json()).lineReturns.length,0);
+user=outsider;
+await post(body('receive_from_line',{transferId:tr.id,revision:tr.revision,quantity:'1',scannedCode:'RAW',location:'A-1-1-1'}),403);
+user=central;
+await post(body('allocate',{batchId:'raw',quantity:'1',positionId:position,scannedCode:'RAW'}),403);
+await post(body('receive_from_line',{transferId:tr.id,revision:tr.revision,quantity:'1',scannedCode:'WRONG',location:'A-1-1-1'}),400);
 await post(body('receive_from_line',{transferId:tr.id,revision:tr.revision,quantity:'0.5',scannedCode:'RAW',location:'A-1-1-1'}));assert.equal(JSON.parse(sql.prepare('SELECT data FROM flow_entities WHERE id=?').get(tr.id).data).state,'discrepancy');assert.equal(balance('raw','raw'),0);
-await post(body('revise_line_return',{transferId:tr.id,revision:tr.revision+1,quantity:'0.5',reason:'Both keepers verified actual physical count'}));await post(body('receive_from_line',{transferId:tr.id,revision:tr.revision+2,quantity:'0.5',scannedCode:'RAW',location:'A-1-1-1'}));assert.equal(balance('raw','raw'),500);assert.equal(balance('raw','line_return_transit'),0);assert.equal(sql.prepare("SELECT quantity FROM flow_slots WHERE location='central|A-1-1-1'").get().quantity,500);
+user=admin;await post(body('revise_line_return',{transferId:tr.id,revision:tr.revision+1,quantity:'0.5',reason:'Both keepers verified actual physical count'}));user=central;await post(body('receive_from_line',{transferId:tr.id,revision:tr.revision+2,quantity:'0.5',scannedCode:'RAW',location:'A-1-1-1'}));assert.equal(balance('raw','raw'),500);assert.equal(balance('raw','line_return_transit'),0);assert.equal(sql.prepare("SELECT quantity FROM flow_slots WHERE location='central|A-1-1-1'").get().quantity,500);
+sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES('raw@scrap_transit','raw','scrap_transit',1000)").run();
+sql.prepare("INSERT INTO inventory_entries(id,operation_id,item_id,warehouse,delta) VALUES('scrap-t','opening','raw','scrap_transit',1000)").run();
+entity('scrap-in','scrap_transfer',{warehouseId:'scrap-room',batchId:'raw',state:'pending',quantity:1000});
+const receivedScrap=body('receive_scrap',{transferId:'scrap-in',quantity:'1',revision:1,scannedCode:'RAW'});
+user=outsider;await post(receivedScrap,403);
+user=central;await post(receivedScrap);assert.equal(balance('raw','scrap:scrap-room'),1000);
+const own=await (await incoming(central)).json();
+assert.equal(own.stock.length,1);assert.equal(own.stock[0].batch.code,'RAW');
+const sale=body('request_scrap_sale',{warehouseId:'scrap-room',quantity:'1',reason:'sample',batchId:'raw'});
+user=outsider;await post(sale,403);user=central;await post(sale);await post({...sale,id:crypto.randomUUID()},400);
+assert.equal((await (await incoming(central)).json()).scrapSaleRequests.length,1);
+assert.equal(balance('raw','scrap:scrap-room'),1000);
+user=admin;
+console.log('PASS central-only member receipt, other keeper denial, scoped scrap stock, finance request and repeat prevention');
 console.log('PASS worker count schedule and mandatory line-to-central physical scan, discrepancy return/revision, two-sided agreement and stock conservation.');
 
 sql.exec("UPDATE reset_control SET phase='maintenance'");const frozen=balance('raw',wh);await post(body('return_to_line',{positionId:position,batchId:'raw',quantity:'0.1',scannedCode:'RAW'}),423);assert.equal(balance('raw',wh),frozen,'Reset freeze blocks the whole new worker transaction');sql.exec("UPDATE reset_control SET phase='idle'");

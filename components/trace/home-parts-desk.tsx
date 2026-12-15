@@ -8,7 +8,7 @@ import './home-parts-desk.css';
 
 type Agent={id:string;name:string;city:string};
 type Item={code:string;accountingCode?:string|null;photoId?:string;name:string;unit:string;revision:number;available:number;central:number|null;pending:number;priceRial?:string;tariffId?:string;tariffRevision?:number};
-type Transfer={id:string;revision:number;at:string;lines:OfficeRepairPart[];deliveries:{id:string;partCode:string;code:string;quantity:number}[]};
+type Transfer={id:string;revision:number;at:string;lines:OfficeRepairPart[];deliveries:{awaitingLogistics?:boolean;id:string;partCode:string;code:string;quantity:number}[]};
 type Page={items?:Item[];agents?:Agent[];requests?:Transfer[];more:boolean};
 type Line={item:Item;quantity:string};
 const count=(n:number|null)=>n===null?'نامشخص':(n/1000).toLocaleString('fa-IR');
@@ -101,6 +101,7 @@ export function HomePartsDesk({onBack,agency}:{onBack:()=>void;agency?:Agent}){
     {p.deliveries.map(d=>{
      const part=p.lines.find(l=>l.partCode===d.partCode);
      const label=part?.name+' · '+count(d.quantity)+' '+part?.unit+' · بچ '+d.code;
+     if(d.awaitingLogistics)return <div key={d.id} className="desk-line"><strong>{label}</strong><span>منتظر تحویل‌گیری تدارکات</span></div>
      return <div key={d.id} className="desk-line"><strong>{label}</strong>
       <button className="btn primary" disabled={busy} onClick={()=>{if(window.confirm('دریافت فیزیکی این محموله را تأیید می‌کنید؟\n'+label))
        void submit({mode:'office_receive',requestId:p.id,revision:p.revision,deliveryId:d.id},'دریافت ثبت و موجودی انبار خدمات به‌روز شد.')}}>تأیید دریافت</button></div>;

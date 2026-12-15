@@ -11,7 +11,7 @@ export type OfficeRepairPart = {partCode:string;name:string;unit:string;quantity
 export type OfficeRepairPartsRequest = {
  supply?:boolean; id:string; warehouseId:string; estimateVersion:number; at:string; by:string;
  state:'pending'|'partial'|'complete'|'cancelled'; lines:OfficeRepairPart[];
- deliveries:{id:string;partCode:string;batchId:string;code:string;quantity:number;at:string;by:string;costRial?:string;receivedAt?:string;receivedBy?:string}[];
+ deliveries:{id:string;partCode:string;batchId:string;code:string;quantity:number;at:string;by:string;costRial?:string;requiresLogistics?:boolean;collectedBy?:string;collectedAt?:string;receivedAt?:string;receivedBy?:string}[];
 };
 
 export const awaitingOfficeParts=(request?:OfficeRepairPartsRequest)=>request?.state==='pending'||request?.state==='partial';

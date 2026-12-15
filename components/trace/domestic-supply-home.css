@@ -3,13 +3,6 @@
   gap: 16px;
   padding-block: 18px;
 }
-.domestic-supply-heading {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  justify-content: space-between;
-}
 .domestic-supply-home :is(h1,h2,p) {
   margin-block: 0;
 }
@@ -32,37 +25,28 @@
   min-height: 44px;
   text-align: start;
 }
-.domestic-supply-layout > nav .btn[aria-current="page"],
-.domestic-supply-intro {
+.domestic-supply-layout > nav .btn[aria-current="page"] {
   background: color-mix(in srgb,var(--primary) 9%,var(--card));
 }
 .domestic-supply-content {
   display: grid;
+  grid-template-columns: minmax(0,1fr);
+  overflow-wrap: anywhere;
   gap: 12px;
   min-width: 0;
 }
-.domestic-supply-intro {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-  padding: clamp(14px,3vw,26px);
+.domestic-supply-content :is(.panel,.flow-card,.program-workspace,.tools) {
+  min-width: 0;
+  max-width: 100%;
 }
-.domestic-supply-icon {
-  align-items: center;
-  background: var(--card);
-  border-radius: 10px;
-  display: inline-flex;
-  padding: 9px;
+.domestic-supply-content .tools {
+  flex-wrap: wrap;
 }
-.domestic-supply-work {
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-}
-.domestic-supply-work .domestic-supply-heading {
-  width: 100%;
+.domestic-supply-content .btn {
+  white-space: normal;
+  height: auto;
+  min-height: 40px;
+  max-width: 100%;
 }
 .supplier-link-actions {
   display: grid;

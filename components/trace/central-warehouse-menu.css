@@ -1,20 +1,21 @@
-
-.central-warehouse-menu{container-type:inline-size}
-.central-warehouse-menu :is(.cw-tools,.cw-quick){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.central-warehouse-menu .cw-quick{margin-block:12px 22px}
-.central-warehouse-menu :is(.cw-tools,.cw-quick) button{display:flex;align-items:center;text-align:start;gap:8px;min-height:54px;padding:10px 12px;border:1px solid #dfe6ef;border-radius:12px;background:white;color:#233554;font:inherit;font-weight:600;cursor:pointer}
-.central-warehouse-menu .cw-tools button>svg{margin-inline-start:auto;flex:none}
-.central-warehouse-menu .cw-tools span,.central-warehouse-menu .cw-quick button{background:#e5f5ec;color:#116a49;justify-content:center;border-color:transparent}
-.central-warehouse-menu .cw-tools span{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:10px}
-.central-warehouse-menu .cw-quick button{min-height:46px}
-.central-warehouse-menu :is(.cw-tools,.cw-quick) button:is(:hover,[aria-expanded=true]){border-color:#168359;color:#116a49;background:#f2fbf6}
-.central-warehouse-menu .cw-sub{background:white;border:1px solid #dfe6ef;border-radius:14px;margin-top:12px;padding:14px}
-.central-warehouse-menu .cw-sub .cw-tools{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
-.central-warehouse-menu .cw-sub button{min-height:42px}
-@container (min-width:880px){
- .central-warehouse-menu>.cw-tools:has(>button:nth-child(7)){grid-template-columns:repeat(12,minmax(0,1fr))}
- .central-warehouse-menu>.cw-tools:has(>button:nth-child(7)) button{grid-column:span 3}
- .central-warehouse-menu>.cw-tools:has(>button:nth-child(7)) button:nth-child(n+5){grid-column:span 4}
+.central-warehouse-menu { min-width:0; container-type:inline-size }
+.central-warehouse-menu .line-manager-heading { flex-wrap:wrap; margin-bottom:10px }
+.central-warehouse-menu .line-warehouse-tile { text-align:start; overflow-wrap:anywhere }
+.central-warehouse-menu :is([data-warehouse-entry="requests"],[data-warehouse-group="dispatch"]) .line-manager-icon {
+ color:light-dark(#116649,#92e6c6); background:light-dark(#e4f6ee,#193f39);
 }
-@container (max-width:879px){.central-warehouse-menu :is(.cw-tools,.cw-quick){grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container (max-width:490px){.central-warehouse-menu .cw-tools{grid-template-columns:1fr}.central-warehouse-menu .cw-quick button{padding:7px;flex-wrap:wrap;font-size:13px}}
+.central-warehouse-menu .office-sales { margin-block-start:12px; min-width:0 }
+@container (min-width:1100px) { .central-warehouse-menu .cw-main { grid-template-columns:repeat(4,minmax(0,1fr)) } }
+@container (max-width:900px) { .central-warehouse-menu .line-warehouse-tools { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@container (max-width:620px) { .central-warehouse-menu .line-warehouse-tools { grid-template-columns:1fr } }
+
+.warehouse-dispatch-table { container-type:inline-size }
+@container (max-width:740px) {
+ .warehouse-dispatch-table table[aria-label],.warehouse-dispatch-table table[aria-label] tbody { display:block; min-width:0; width:100% }
+ .warehouse-dispatch-table table[aria-label] thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+ .warehouse-dispatch-table table[aria-label] tbody tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; border:1px solid #d6e0ef; border-radius:12px; margin-block:8px; padding:10px }
+ .warehouse-dispatch-table table[aria-label] tbody td { display:block; min-width:0; padding:4px; white-space:normal; overflow-wrap:anywhere; border:0 }
+ .warehouse-dispatch-table tbody td:nth-child(n+3) { grid-column:1/-1 }
+ .warehouse-dispatch-table tbody td:nth-child(3) { font-weight:700 }
+ .warehouse-dispatch-table tbody button { width:100% }
+}

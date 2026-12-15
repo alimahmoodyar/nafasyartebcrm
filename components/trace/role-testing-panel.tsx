@@ -133,18 +133,13 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
    {assigned&&<a className="btn primary" href="/events?booth=1&view=manager">باز کردن رویدادهای من</a>}
   </section>
  </OperationalRoleHome>;
- if(id==='domestic'&&snapshot?.profile.id===id&&!choosing)return <DomesticSupplyHome
-  canOpenCatalog={snapshot.profile.links.some(link=>link.target==='domestic-suppliers:')}
-  onNavigate={onNavigate} onExit={assigned?.exit}
-  firstTask={assigned?.tasks?.[0]?.title??snapshot.work[0]?.title}
-  loading={assigned?!!assigned.loading:loading} error={assigned?assigned.error:error}/>;
  if(!assigned&&id==='central-store-helper'&&snapshot?.profile.id===id&&!choosing)return <section dir="rtl">
   <button type="button" className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button>
   <p className="notice">صف بچ آغازین انبار مرکزی واقعی و فقط برای مشاهده است. ساخت و چاپ لیبل از حساب کمک‌انباردار انجام می‌شود. سایر بخش‌ها نمایشی هستند.</p>
   <WarehouseHelpers central preview/>
  </section>;
  const hospitalProfile=isHospitalServiceProfile(id);
- if((hospitalProfile||['line-manager','central-store','line-store','office-manager','treasurer'].includes(id))&&snapshot?.profile.id===id&&!choosing){
+ if((hospitalProfile||['domestic','line-manager','central-store','line-store','office-manager','treasurer'].includes(id))&&snapshot?.profile.id===id&&!choosing){
   const treasuryProfile=id==='treasurer';
   const work=assigned?(assigned.tasks||[]).map(row=>{
    const task=row.source.data;
@@ -158,6 +153,7 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
   const selectedWarehouseTitle=!assigned&&id==='central-store'&&user.profileReview?.warehouseId?user.profileReview.title:null;
   const home={profile:selectedWarehouseTitle?{...snapshot.profile,title:selectedWarehouseTitle}:snapshot.profile,work,loading:assigned?!!assigned.loading:loading,error:assigned?assigned.error:error,
    limited:assigned?.limited||snapshot.workHasMore,onExit:assigned?.exit,onNavigate};
+  if(id==='domestic')return <DomesticSupplyHome {...home}/>;
   if(treasuryProfile){
    const links=home.profile.links;
    const tools=treasurerTools.filter(tool=>links.some(link=>link.section===tool.section&&(link.target||'')===tool.target));

@@ -33,7 +33,7 @@ const profile={mode:'employee',code:'A01',memberId:'alice',managerId:'manager',s
  // Production role grants default inclusion even before the HR dossier is completed.
  assert.ok(people.productionEligible(source.members.find(m=>m.id==='factory'),source.entities));
  const read=async()=>{const r=await ctx.run(admin,()=>production.GET());assert.equal(r.status,200);return r.json()};
- let view=await read();assert.ok(view.members.some(m=>m.id==='alice'&&m.title==='Engineer'));assert.ok(view.members.some(m=>m.id==='factory'));assert.ok(!view.members.some(m=>m.id==='accountant'||m.id==='quality'||m.id==='external'));
+ let view=await read();assert.ok(view.members.some(m=>m.id==='alice'&&m.title===(row(hrId).data.title||'')&&m.productionEligible===true));assert.ok(view.members.some(m=>m.id==='factory'));assert.ok(!view.members.some(m=>m.id==='accountant'||m.id==='quality'||m.id==='external'));
  assert.ok(view.qualityMembers.some(m=>m.id==='quality'),'Reviewer pool stays separate');assert.ok(!JSON.stringify(view.members).includes('PRIVATE-'),'No bank or personal HR fields leak to production');
  const ownRole=reports.routineRoles(alice);assert.equal(ownRole.foreman,false);assert.equal(ownRole.quality,false,'Eligibility does not grant operation approval rights');
  const participant=load('lib/production-participant.ts');assert.equal(await participant.productionParticipant(alice),true);assert.equal(await participant.productionParticipant(external),false);

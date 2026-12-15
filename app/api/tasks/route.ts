@@ -96,6 +96,16 @@ async function get(request?:Request,missions?:Awaited<ReturnType<typeof staffMis
   const assigned=new Set(allowedTasks.filter(t=>t.assignee===mid&&!['submitted','completed','cancelled'].includes(t.state)).map(t=>t.template_id));
   positionQueue.work.push(...(await pendingSalesEnrollments(db,u,mid)).filter(w=>!assigned.has('sales:rep-enrollment:'+w.sourceId)));
  }
+ if(!u.profileReview&&(!workspace||workspace.roleId==='logistics')&&u.permissions.transportRoles?.includes('manager')){
+  const queue=await (await import('@/lib/office-supply')).officeLogisticsWork(u);
+  positionQueue.work.push(...queue.work);
+  if(queue.more)positionQueue.workHasMore=true;
+ }
+ if(!u.profileReview&&!u.isAdmin&&(!workspace||workspace.roleId==='central-store')&&u.permissions.flowRoles?.includes('inventory')){
+  const queue=await (await import('@/lib/office-supply')).centralSupplyWork(u,request??new Request("https://internal.invalid/api/tasks"));
+  positionQueue.work.push(...queue.work);
+  if(queue.more)positionQueue.workHasMore=true;
+ }
  if(workspace?.inventory){
   const represented=new Set(allowedTasks.filter(t=>!['completed','cancelled'].includes(t.state)).flatMap(t=>[t.data.sourceId,t.data.receiptId].filter(Boolean)));
   positionQueue.work.push(...(await warehouseRoleWork(workspace.inventory)).filter(w=>!represented.has(w.sourceId)));

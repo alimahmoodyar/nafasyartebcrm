@@ -86,20 +86,31 @@ function go(id,key){return nodes(menu(id)).find(n=>n.type===leaves.SubprogramNav
  const onNavigate=(section,target)=>{last=[section,target]};
  const renderMenu=(list=menus)=>CentralWarehouseMenu({menus:list,activeId,onSelect:v=>activeId=v,onNavigate});
  const buttons=t=>nodes(t).filter(n=>n.type==='button');
+ const rootMenu=buttons(renderMenu());
+ assert.equal(rootMenu.length,8);
+ assert.equal(rootMenu.filter(b=>b.props['data-warehouse-entry']==='requests').length,1);
  for(const m of menus){
-  buttons(renderMenu()).find(b=>text(b)===m.title).props.onClick();
+  const button=buttons(renderMenu()).find(b=>b.props['aria-label']===m.title);
+  button.props.onClick();
   assert.equal(activeId,m.id);
   for(const l of m.links){
-   buttons(renderMenu()).find(b=>text(b)===l.title).props.onClick();
+   if(l.entryKey==='requests'){
+    assert.ok(!buttons(renderMenu()).some(b=>b.props['data-warehouse-entry']==='requests'));
+    rootMenu.find(b=>b.props['data-warehouse-entry']==='requests').props.onClick();
+   }else buttons(renderMenu()).find(b=>text(b)===l.title).props.onClick();
    assert.deepEqual(last,[l.section,l.target]);
   }
+  buttons(renderMenu()).find(b=>text(b)==='بازگشت به ابزارها').props.onClick();
+  assert.equal(activeId,'');
  }
- for(const [label,key] of [['ثبت رسید','receipts'],['تولید بچ آغازین','opening'],['اسکن و خروج کالا','dispatch'],['جست‌وجوی موجودی','material-stock']]){
-  const l=allLinks.find(v=>v.entryKey===key);
-  buttons(renderMenu()).find(b=>text(b)===label).props.onClick();
-  assert.deepEqual(last,[l.section,l.target]);
-  assert.ok(!buttons(renderMenu(menus.map(m=>({...m,links:m.links.filter(x=>x.entryKey!==key)})))).some(b=>text(b)===label));
+ for(const key of ['requests','receipts','opening','dispatch','material-stock']){
+  const reduced=menus.map(m=>({...m,links:m.links.filter(x=>x.entryKey!==key)}));
+  for(const id of ['',...menus.map(m=>m.id)]){
+   activeId=id;
+   assert.ok(!buttons(renderMenu(reduced)).some(b=>b.props['data-warehouse-entry']===key));
+  }
  }
+ activeId='';
  const work=['dispatch','requests','supply','returns','other'].map((target,i)=>({id:String(i),title:target,section:'warehouse',target}));
  slots=[];
  const renderHome=()=>{cursor=0;return OperationalRoleHome({profile:{id:'central-store'},work,onNavigate,children:renderMenu()})};
@@ -109,7 +120,7 @@ function go(id,key){return nodes(menu(id)).find(n=>n.type===leaves.SubprogramNav
  assert.equal(jobs().length,1);jobs()[0].props.onClick();assert.deepEqual(last,['warehouse','returns']);
  buttons(renderHome()).find(b=>text(b).startsWith('همه ')).props.onClick();
  assert.equal(jobs().length,5);
- console.log('PASS central home: all groups, authorized leaves, 4 shortcuts, filtered task routing and fallback.');
+ console.log('PASS central home: all groups, authorized leaves, unique entry points, filtered task routing and fallback.');
  for(const profile of profiles){const scoped=profilePolicy.profileSession(admin,profile.id,physical);for(const link of profile.links){assert.equal(nav.canOpenSection(scoped,link.section),true,profile.id+': '+link.title);if(link.section==='warehouse'){await mount('hub',scoped,link.target);assert.equal(menu('warehouse').props.direct,true,profile.id+': '+link.title+' resolves its real form');}}}
  console.log('PASS every role profile launcher: all declared sections authorized, warehouse stock/supply/shelving aliases, QC builds, production plans and line requests resolve to their actual form without admin grants.');
  console.log('PASS warehouse UI: five daily groups plus lower settings, combined tasks, correct leaf renderers, legacy deep links, treasury denial, stock owner/stage isolation, physical return confirmation and retry-safe revisions without financial actions.');

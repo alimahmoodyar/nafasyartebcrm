@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Home-service warehouse handoff
+
+The existing service-repairs issue records a scanned delivery in transit. For new office supplies, only a transport manager other than the issuer can use get_home_office_pickup and collect_home_office_parts from the transport task. These use the same GET and POST handlers as the form. The manager sees the batch, unit and quantity without purchase prices. No inventory moves on pickup. receive_home_office_parts requires the current revision and a completed pickup for new deliveries. Existing in-transit rows without this marker remain receivable. Repair cases and commercial agency orders retain their separate paths. Existing task reads project the open handoffs. Test with node tests/service-office.cjs --supply and tests/central-store-browser.cjs.
+
 ## Warehouse dossier review
 
 The unified item editor and photo proposals are browser-only. No new MCP write mode, photo upload, thumbnail or catalog read is exposed. Existing get_warehouse_helpers shows the scoped work queue including dossier proposals. Use the warehouse UI to inspect the proposed picture and changes before review. Existing approval/return still requires the keeper, another author's job and its revision. Opening label issuance retains its previous contract. Pending photos remain inactive until approval. Test the browser handler with warehouse-helpers.cjs and the UI transitions with warehouse-dossier-ui.cjs.

@@ -16,7 +16,7 @@ const modules={
  '@/lib/permissions':{isUnscopedRepresentative:()=>false,internalWarehouseUser:()=>true},
  '@/lib/warehouse-workspace':{warehouseTarget:()=>''},'@/lib/incoming-qc-contract':{incomingQcCode:()=>''},
  '@/lib/sales-access':{salesManager:()=>false,salesStaff:()=>false},'@/lib/sales-manager-navigation':{salesEventEntry:()=>false},
- '@/lib/central-warehouse-menu':{centralWarehouseMenus:()=>[]},'@/lib/hospital-role-home':{},
+ '@/lib/line-warehouse-home':{lineCustodySection:()=>null},'@/lib/central-warehouse-menu':{centralWarehouseMenus:()=>[]},'@/lib/hospital-role-home':{},
 
  '@/lib/finance-workspace':{financeHomeApps:a=>a,financeHomeAliases:()=>({})},
  '@/lib/manual-permissions-catalog':{manualPermissionSections:nav},

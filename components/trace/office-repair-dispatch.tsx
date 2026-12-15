@@ -62,9 +62,9 @@ export function OfficeRepairDispatch({caseId,workspace,onSaved}:{caseId:string;w
   finally{pending.current=false;setBusy(false);}
  }
 
- return <section aria-label="تحویل قطعه به انبار تعمیرات">
-  <h3>{data?.supply?'تحویل قطعه برای تأمین انبار خدمات خانگی':'تحویل قطعه به انبار تعمیرات'}</h3>
-  {data?.supply&&<p className="subtle">قطعه پس از تأیید دریافت کارشناس به موجودی خدمات اضافه می‌شود.</p>}
+ return <section aria-label={data?.supply?'تحویل قطعه به تدارکات':'تحویل قطعه به انبار تعمیرات'}>
+  <h3>{data?.supply?'تحویل به تدارکات برای انبار خدمات خانگی':'تحویل قطعه به انبار تعمیرات'}</h3>
+  {data?.supply&&<p className="subtle">پس از تحویل‌گیری تدارکات، کارشناس خدمات دریافت را تأیید می‌کند و قطعه به موجودی خدمات اضافه می‌شود.</p>}
   {error&&<p className="notice error" role="alert">{error}</p>}
   {loading&&<p role="status">در حال دریافت درخواست و موجودی…</p>}
   {!loading&&<RefreshButton retry={!!error} type="button" className="btn" disabled={busy} onRefresh={()=>load()}/>}
@@ -85,7 +85,7 @@ export function OfficeRepairDispatch({caseId,workspace,onSaved}:{caseId:string;w
      <CameraCodeScanner disabled={busy} onScan={setScan}/>
      <label className="field">مقدار تحویل ({line?.unit})<input type="number" step="0.001" min="0.001" max={limit/1000} value={quantity} onChange={event=>setQuantity(event.target.value)} required/></label>
      <label className="field">بهای واحد قطعه (ریال)<input value={cost} onChange={event=>setCost(event.target.value)} inputMode="numeric" pattern="[0-9]{1,18}" required/></label>
-     <label style={data.supply?{display:'flex',gap:8,alignItems:'center'}:undefined}><input style={data.supply?{width:'auto'}:undefined} type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)} required/> قطعه را به انبار تعمیرات تحویل دادم</label>
+     <label style={data.supply?{display:'flex',gap:8,alignItems:'center'}:undefined}><input style={data.supply?{width:'auto'}:undefined} type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)} required/> {data.supply?'قطعه را به تدارکات تحویل دادم':'قطعه را به انبار تعمیرات تحویل دادم'}</label>
      <button className="btn primary" type="submit" disabled={!confirmed||busy}>{busy?'در حال ثبت…':'ثبت تحویل قطعه'}</button>
     </>}
    </fieldset>

@@ -2,7 +2,8 @@ import type {Session} from './permissions';
 import {storage} from './storage';
 import {fail,req,qty} from './after-sales';
 import {agencyAccess} from './home-service-agency-access';
-import {centralRepairWarehouse,type OfficeRepairPartsRequest} from './office-repair-parts';
+import {warehouseTarget} from './warehouse-workspace';
+import {repairWarehouseScope,centralRepairWarehouse,type OfficeRepairPartsRequest} from './office-repair-parts';
 import {warehouseDescendants} from './warehouse-tree';
 import {custodyEntry} from './material-custody';
 import {dayAt} from './duties';
@@ -39,6 +40,49 @@ export async function officeSupplyQueue(warehouseId:string,offset:number){
  AND json_extract(data,'$.officePartsRequest.state') IN ('pending','partial') ORDER BY created,id LIMIT 31 OFFSET ?`)
  .bind(requestType,warehouseId,offset).all();
  return rows.results.map(r=>({id:String(r.id),revision:Number(r.revision),parts:JSON.parse(String(r.parts)) as OfficeRepairPartsRequest}));
+}
+
+
+export async function centralSupplyWork(user:Session,request:Request){
+ const scope=await repairWarehouseScope(user,request);
+ if(!scope)return {work:[],more:false};
+ const open=await officeSupplyQueue(scope.warehouseId,0);
+ return {more:open.length>30,work:open.slice(0,30).map(({id,parts})=>({
+  id:'office-repair:'+id+':dispatch',sourceId:id,section:'warehouse',state:parts.state,warehouseId:scope.warehouseId,
+  title:'تأمین انبار خدمات خانگی · '+parts.id.slice(0,8),
+  context:parts.lines.filter(l=>l.delivered<l.quantity).map(l=>l.name).slice(0,3).join('، '),
+  target:warehouseTarget('fulfillment','office-repair:'+id,'dispatch')
+ }))};
+}
+function logisticsAllowed(u:Session){
+ const p=u.permissions;
+ return !!p.transportRoles?.includes('manager')&&!p.serviceAgentId&&!p.salesAgentId&&!p.hospitalCenterId&&(!u.profileReview||u.profileReview.id==='logistics');
+}
+
+// Old in-transit deliveries have no logistics handoff requirement.
+export async function officePickupQueue(u:Session,requestId='',deliveryId=''){
+ if(!logisticsAllowed(u))fail('فقط مسئول تدارکات می‌تواند تحویل بگیرد.',403);
+ const rows=await storage().prepare(`SELECT f.id requestId,f.revision,
+ json_extract(d.value,'$.id') deliveryId,json_extract(d.value,'$.code') code,
+ json_extract(d.value,'$.at') sentAt,json_extract(d.value,'$.quantity') quantity,
+ json_extract(d.value,'$.partCode') partCode,json_extract(l.value,'$.name') name,json_extract(l.value,'$.unit') unit
+ FROM flow_entities f, json_each(f.data,'$.officePartsRequest.deliveries') d,
+ json_each(f.data,'$.officePartsRequest.lines') l
+ WHERE f.type=? AND json_extract(f.data,'$.closed')=0
+ AND json_extract(f.data,'$.officePartsRequest.supply')=1
+ AND json_extract(l.value,'$.partCode')=json_extract(d.value,'$.partCode')
+ AND json_extract(d.value,'$.requiresLogistics')=1 AND json_extract(d.value,'$.by')<>?
+ AND json_extract(d.value,'$.receivedAt') IS NULL AND json_extract(d.value,'$.collectedAt') IS NULL
+ ${requestId?"AND f.id=? AND json_extract(d.value,'$.id')=?":''}
+ ORDER BY sentAt,f.id,deliveryId LIMIT 31`).bind(requestType,u.userId,...(requestId?[requestId,deliveryId]:[])).all();
+ return {items:rows.results.slice(0,30),more:rows.results.length>30};
+}
+export async function officeLogisticsWork(user:Session){
+ if(!logisticsAllowed(user))return {work:[],more:false};
+ const {items,more}=await officePickupQueue(user);
+ return {more,work:items.map(r=>({id:'office-pickup:'+r.deliveryId,section:'transport',state:'pending',
+  title:'تحویل‌گیری قطعات خدمات خانگی · '+r.name,context:'بچ '+r.code+' · '+Number(r.quantity)/1000+' '+r.unit,
+  sourceId:String(r.requestId),target:String(r.requestId)+':'+r.deliveryId}))};
 }
 
 async function quantities(codes:string[],agent:string){
@@ -104,7 +148,7 @@ export async function serviceSupplyDesk(u:Session,q:URLSearchParams){
    WHERE type=? AND json_extract(data,'$.closed')=0 ORDER BY updated DESC,id LIMIT 11 OFFSET ?`).bind(requestType,offset).all()).results;
   return {more:rows.length>10,requests:rows.slice(0,10).map(row=>{
    const p:OfficeRepairPartsRequest=JSON.parse(String(row.parts));
-   return {id:row.id,revision:row.revision,at:p.at,lines:p.lines,deliveries:p.deliveries.filter(d=>!d.receivedAt).map(({id,partCode,code,quantity})=>({id,partCode,code,quantity}))};
+   return {id:row.id,revision:row.revision,at:p.at,lines:p.lines,deliveries:p.deliveries.filter(d=>!d.receivedAt).map(({id,partCode,code,quantity,requiresLogistics,collectedAt})=>({id,partCode,code,quantity,awaitingLogistics:!!requiresLogistics&&!collectedAt}))};
   })};
  }
  if(view==='agents'){
@@ -137,9 +181,11 @@ export async function serviceSupplyDesk(u:Session,q:URLSearchParams){
 }
 
 export async function applyOfficeSupply(u:Session,b:any){
- authorize(u);
+ const pickup=b.mode==='office_collect';
+ if(pickup){if(!logisticsAllowed(u))fail('ثبت تحویل‌گیری ویژه مسئول تدارکات است.',403);}
+ else authorize(u);
  const db=storage(),id=req(b.id),at=new Date().toISOString(),kind=b.mode;
- if(!/^[a-f0-9-]{36}$/i.test(id)||b.confirmed!==true||b.agentId||b.domain!=='home'||!['office_supply','office_receive'].includes(kind))fail('تأیید عملیات داخلی خدمات خانگی لازم است.');
+ if(!/^[a-f0-9-]{36}$/i.test(id)||b.confirmed!==true||b.agentId||b.domain!=='home'||!['office_supply','office_receive','office_collect'].includes(kind))fail('تأیید عملیات داخلی خدمات خانگی لازم است.');
  const payload=JSON.stringify(b);
  const prior=await db.prepare('SELECT kind,actor,payload FROM inventory_operations WHERE id=?').bind(id).first();
  if(prior){
@@ -176,11 +222,18 @@ export async function applyOfficeSupply(u:Session,b:any){
   if(!row||row.revision!==b.revision)fail('درخواست تغییر کرده است. فهرست را تازه کنید.',409);
   const data=JSON.parse(String(row.data)),p:OfficeRepairPartsRequest=data.officePartsRequest;
   const delivery=p.deliveries.find(d=>d.id===b.deliveryId);
-  if(!delivery||delivery.receivedAt||delivery.costRial==null)fail('این تحویل در انتظار تأیید نیست.',409);
+  if(data.closed||!p.supply||!delivery||delivery.receivedAt||delivery.costRial==null)fail('این تحویل در انتظار تأیید نیست.',409);
   const line=p.lines.find(l=>l.partCode===delivery.partCode);
   if(!line||(line.received||0)+delivery.quantity>line.delivered)fail('مقدار تحویل با درخواست مطابقت ندارد.',409);
   guard('SELECT 1 FROM flow_entities WHERE id=? AND revision=? AND type=?',target,b.revision,requestType);
   guard('SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse=? AND quantity>=?',delivery.batchId,transferStage,delivery.quantity);
+  if(pickup){
+   if(delivery.by===u.userId)fail('ثبت‌کنندهٔ خروج نمی‌تواند تحویل‌گیرنده باشد.',403);
+   if(!delivery.requiresLogistics||delivery.collectedAt)fail('این محموله در انتظار تدارکات نیست.',409);
+   delivery.collectedAt=at;delivery.collectedBy=u.userId;
+   writes.push(db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),at,target,b.revision));
+  }else{
+  if(delivery.requiresLogistics&&!delivery.collectedAt)fail('ابتدا مسئول تدارکات باید تحویل‌گیری را ثبت کند.',409);
   delivery.receivedAt=at;delivery.receivedBy=u.userId;
   line.received=(line.received||0)+delivery.quantity;
   data.closed=p.lines.every(l=>l.received===l.quantity);
@@ -188,6 +241,7 @@ export async function applyOfficeSupply(u:Session,b:any){
     ...custodyEntry(db,id,delivery.batchId,'service:home:office',delivery.quantity),
     db.prepare("INSERT INTO service_lots(id,owner,domain,batch_id,quantity,unit_rial,created) VALUES(?,'office','home',?,?,?,?)").bind(delivery.id,delivery.batchId,delivery.quantity,delivery.costRial,at),
     db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND revision=?').bind(JSON.stringify(data),at,target,b.revision));
+  }
  }
  writes.push(db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(id,u.userId,target,kind,payload,at));
  await db.batch(writes);

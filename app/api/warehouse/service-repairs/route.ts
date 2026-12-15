@@ -60,7 +60,7 @@ async function post(request:Request) {
   const at=new Date().toISOString();
   const allocation={batchId:req(b.batchId),location:req(b.location,200),quantity:b.quantity,scannedCode:req(b.scannedCode,3000)};
   const issue=await prepareCustodyIssue(actor,id,{allocations:[allocation]},material,line.quantity-line.delivered,row.parts.supply?transferStage:'service:home:office',scope.ids);
-  const delivery={id,partCode,batchId:allocation.batchId,code:issue.allocations[0].code,quantity:issue.total,at,by:actor.userId,...(row.parts.supply?{costRial:cost}:{})};
+  const delivery={id,partCode,batchId:allocation.batchId,code:issue.allocations[0].code,quantity:issue.total,at,by:actor.userId,...(row.parts.supply?{costRial:cost,requiresLogistics:true}:{})};
   line.delivered+=issue.total;
   row.parts.state=row.parts.lines.every(line=>line.delivered===line.quantity)?'complete':'partial';
   row.parts.deliveries.push(delivery);

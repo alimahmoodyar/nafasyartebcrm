@@ -22,18 +22,18 @@ type Props = {
 export function LineManagerHome(props:Props){
   const tools = [
     {section:'routine-production',target:'',icon:CalendarDays,hint:'کارتابل تولید، کارهای روزانه و سوابق'},
-    {section:'routine-production',target:'worker-custody',icon:Boxes,hint:'ذخیره، شمارش، تحویل و برگشت مواد'},
+    {section:'routine-production',target:'worker-custody',icon:Boxes,hint:'ذخیرهٔ قطعه، شمارش و ارجاع عیب‌یابی'},
     {section:'build-projects',icon:FolderKanban,hint:'سفارش ساخت، تجهیزات، اجرا و تطبیق'},
-    {section:'warehouse',icon:Barcode,hint:'محصول نهایی، مونتاژ و گزارش کیفیت'},
+    {section:'warehouse',icon:Barcode,hint:'سریال، ثبت مصرف و پیگیری کیفیت'},
   ];
-  return <OperationalRoleHome {...props}>
-    <section aria-label="ابزارهای نقش">
-      <h2>ابزارهای نقش</h2>
-      <div className="line-manager-grid">{tools.map(({section,target,icon:Icon,hint})=>{
+  return <OperationalRoleHome {...props} groupLabel="تولید" queueTitle="کارهای منتظر اقدام">
+    <section aria-label="ابزارهای مسئول خط تولید">
+      <div className="line-warehouse-tools line-store-tools">{tools.map(({section,target,icon:Icon,hint})=>{
         const link=props.profile.links.find(link=>link.section===section&&(target===undefined||(link.target||'')===target));
-        return link&&<button type="button" className="line-manager-tile" key={section+(target??'')} onClick={()=>props.onNavigate(link.section,link.target)}>
+        return link&&<button type="button" className="line-manager-tile line-warehouse-tile" data-foreman-tool={target||section} key={section+(target??'')} onClick={()=>props.onNavigate(link.section,link.target)}>
           <span className="line-manager-icon"><Icon size={20} aria-hidden="true"/></span>
-          <strong>{link.title}</strong><small>{hint}</small>
+          <span className="line-warehouse-tile-copy"><strong>{link.title}</strong><small>{hint}</small></span>
+          <ChevronLeft size={17} className="line-warehouse-arrow" aria-hidden="true"/>
         </button>;
       })}</div>
     </section>
@@ -60,6 +60,7 @@ export function LineWarehouseHome(props:Props){
 const warehouseFilters=['همه','ارسال و خدمات','ورود و انتقال','برگشتی','تأمین و شمارش','سایر'];
 function warehouseFilter(item:Work){
  const path=[item.section,item.target,item.title].join(' ');
+ if(item.target?.includes('office-repair:office-supply:'))return 1;
  if(/return|scrap|برگشت|داغی|ضایعات/.test(path))return 3;
  if(/inventory-counts|supply|sourcing|تأمین|شمارش/.test(path))return 4;
  if(/dispatch|service-orders|ارسال|قطعات خدمات/.test(path))return 1;

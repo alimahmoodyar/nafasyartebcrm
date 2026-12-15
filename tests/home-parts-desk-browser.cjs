@@ -9,7 +9,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const user={userId:'demo',assignedProfileIds:['home-service'],permissions:{serviceRoles:['coordinator','support'],serviceDomains:['home']}};
  const item={code:'10000001',accountingCode:'009652',photoId:'demo-photo',name:'فیلتر ورودی دستگاه',unit:'عدد',revision:2,central:12_000,available:4_000,pending:2000};
  const agency={id:'a',code:'A01',name:'آزمایشی',contactName:'مسئول نمونه',salesAgentId:'linked-sales',city:'تهران',status:'active',active:true,coverage:[],training:[],evaluations:[],history:[]};
- const requests=[{id:'office-supply:abcdef12',revision:3,at:new Date().toISOString(),lines:[{partCode:item.code,name:item.name,unit:'عدد',quantity:2000,received:0,delivered:1000}],deliveries:[{id:'d',code:'B1',quantity:1000,partCode:item.code}]}];
+ const requests=[{id:'office-supply:abcdef12',revision:3,at:new Date().toISOString(),lines:[{partCode:item.code,name:item.name,unit:'عدد',quantity:2000,received:0,delivered:1000}],deliveries:[{id:'waiting',awaitingLogistics:true,code:'B2',quantity:1000,partCode:item.code},{id:'d',code:'B1',quantity:1000,partCode:item.code}]}];
  window.sent=[];
  window.fetch=async (path,options={})=>{
   const url=new URL(path,location.href),params=url.searchParams;
@@ -76,7 +76,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  await check('office');
  await click('ارسال درخواست به انبار مرکزی');
  await page.getByText('درخواست در سفارش‌های باز انبار مرکزی ثبت شد.').waitFor();
- await click('پیگیری و تأیید دریافت');await button('تأیید دریافت').waitFor();await check('delivery');
+ await click('پیگیری و تأیید دریافت');await button('تأیید دریافت').waitFor();assert.equal(await button('تأیید دریافت').count(),1);await page.getByText('منتظر تحویل‌گیری تدارکات').waitFor();await check('delivery');
  page.once('dialog',d=>d.accept());await click('تأیید دریافت');
  await page.getByText('دریافت ثبت و موجودی انبار خدمات به‌روز شد.').waitFor();
  await click('نمایندگی خدمات');await click(/آزمایشی/);
@@ -108,7 +108,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  await click('فهرست نمایندگی‌ها');await click('بازگشت به خانه');
  await page.getByLabel('جست‌وجوی نماینده').fill('مسئول نمونه');await click(/مسئول نمونه/);await button('اطلاعات هویتی').waitFor();
  await page.goto('https://local.test/warehouse#warehouse');
- await page.getByText('تحویل قطعه برای تأمین انبار خدمات خانگی').waitFor();
+ await page.getByText('تحویل به تدارکات برای انبار خدمات خانگی').waitFor();
  await page.getByLabel('بچ و محل برداشت').selectOption('0');
  await page.getByLabel('کد روی لیبل بچ').fill('B1');
  await page.getByLabel(/بهای واحد/).fill('1000');

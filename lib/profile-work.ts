@@ -74,6 +74,7 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
   return {work,pendingQuality:0,workHasMore:missionWork.hasMore||waiting.results.length>50};
  }
  const rows=(await db.prepare("SELECT id,type,data FROM flow_entities WHERE type IN ('receipt','request','sourcing_plan','sourcing_quote','purchase_order','worker_output','scrap_transfer','scrap_sale_request','build','inventory_count','build_project','handoff','worker_nonconforming','line_return','worker_count_round','receipt_observation','purchase_payable','routine_lot','transport') ORDER BY id").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
+ let workHasMore=missionWork.hasMore;
  const work:ProfileWork[]=[...materialProfileWork(profile.id,rows),...missionWork.work];
  const serviceRows=(await db.prepare("SELECT * FROM flow_entities WHERE type IN ('as_commercial_request','as_service_work','as_service_catalog_request','as_case','as_order','as_agent','as_service_contract','as_claim','as_shipment')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.data)}));
  work.push(...commercialProfileWork(user,serviceRows),...serviceContractProfileWork(user,serviceRows),...homeAgencyApprovalWork(user,serviceRows));
@@ -136,6 +137,9 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
   }
  }
  if(profile.id==='logistics'){
+  const queue=await (await import('./office-supply')).officeLogisticsWork(user);
+  work.push(...queue.work);
+  if(queue.more)workHasMore=true;
   for(const mission of rows.filter(row=>row.type==='transport')){
    const d=mission.data;
    const title=d.blocker?.state==='open'?'پیگیری مانع حمل':d.state==='requested'?'تخصیص مأموریت حمل':d.state==='disputed'?'رسیدگی به مغایرت حمل':!d.inbound&&['carrier','offered'].includes(d.state)?'پیگیری تحویل محموله':'';
@@ -151,6 +155,9 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
   if(mission&&title)work.push({id:mission.id+':driver',title:title+' · '+d.code,section:'transport',target:mission.id,sourceId:mission.id,state:d.state});
  }
  if(profile.id==='central-store'){
+  const supply=await (await import('./office-supply')).centralSupplyWork(user,new Request('https://internal.invalid/api/tasks'));
+  work.push(...supply.work);
+  if(supply.more)workHasMore=true;
   const {GET}=await import('@/app/api/warehouse/dispatch/route');
   const response=await mcpActor.run(user,()=>GET(new Request('https://internal.invalid/api/warehouse/dispatch')));
   if(response.ok){
@@ -229,5 +236,5 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
   }
  }
  const allowed=work.filter(w=>!w.warehouseId||!['central-store','line-store','quality'].includes(profile.id)||user.profileReview!.warehouseIds.includes(w.warehouseId));
- return {work:allowed,workHasMore:missionWork.hasMore,pendingQuality:profile.id==='central-store'?rows.filter(r=>r.type==='receipt'&&['pending_qc','awaiting_qc_template'].includes(r.data.state)&&user.profileReview!.warehouseIds.includes(r.data.warehouseId)).length:0};
+ return {work:allowed,workHasMore,pendingQuality:profile.id==='central-store'?rows.filter(r=>r.type==='receipt'&&['pending_qc','awaiting_qc_template'].includes(r.data.state)&&user.profileReview!.warehouseIds.includes(r.data.warehouseId)).length:0};
 }

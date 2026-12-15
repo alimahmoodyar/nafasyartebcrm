@@ -88,6 +88,7 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
  const detail=(user,status)=>call(warehouse.GET,user,'/api/warehouse/service-repairs?case='+fresh,undefined,status);
  const deliver=(body,status)=>call(warehouse.POST,keeper,'/api/warehouse/service-repairs',body,status);
  if(process.argv.includes('--supply')){
+  const logistics=actor('logistics-manager',[],'home',{transportRoles:['manager']}),driver=actor('delivery-driver',[],'home',{transportRoles:['driver']});
   const parts=load('app/api/after-sales/parts/route.ts'),path='/api/after-sales/parts';
   const read=(user,q,status)=>call(parts.GET,user,path+'?desk='+q,undefined,status);
   const submit=(user,b,status)=>call(parts.POST,user,path,b,status);
@@ -111,6 +112,13 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
   assert.equal((await read(coordinator,'office')).items[0].pending,2000);
   assert.ok((await listQueue(keeper)).some(r=>r.sourceId===requestId));
   assert.ok(!(await listQueue(otherKeeper)).some(r=>r.sourceId===requestId));
+  seed('member-role-assignment:central-keeper','member_role_assignment',{bindings:[{profileId:'central-store',warehouseIds:['central']}]});
+  seed('member-role-assignment:logistics-manager','member_role_assignment',{bindings:[{profileId:'logistics'}]});
+  const cartable=async (u,workspace)=>(await call(load('app/api/tasks/route.ts').GET,u,'/api/tasks?workspace='+workspace)).positionWork;
+  const workFor=u=>load('lib/office-supply.ts').centralSupplyWork(u,request('/api/tasks'));
+  assert.equal((await workFor(otherKeeper)).work.length,0);
+  assert.equal(JSON.parse((await workFor(keeper)).work[0].target.slice('warehouse:'.length)).target,'office-repair:'+requestId);
+  assert.ok((await cartable(keeper,'warehouse-role:central')).some(w=>w.sourceId===requestId));
   const pending=async()=> (await read(coordinator,'requests')).requests[0];
   const baseCount=sql.prepare('SELECT COUNT(*) n FROM service_ledger').get().n;
   for(let i=1;i<=2;i++){
@@ -119,10 +127,49 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
    await deliver({...send,scannedCode:'wrong'},400);
    await deliver(send);assert.equal((await deliver(send)).repeated,true);
    assert.equal(balance('raw'),3000-i*1000);assert.equal(balance('transit:home:office'),1000);assert.equal(balance('service:home:office'),(i-1)*1000);
+   const legacy=i===2&&process.argv.includes('--legacy-supply');
+   if(legacy){
+    // Reproduce an in-transit delivery created before the mandatory handoff.
+    const res=sql.prepare("UPDATE flow_entities SET data=json_remove(data,'$.officePartsRequest.deliveries[1].requiresLogistics') WHERE id=? AND json_extract(data,'$.officePartsRequest.deliveries[1].id')=?").run(requestId,send.id);
+    assert.equal(res.changes,1);
+   }
    const current=await pending();
    assert.equal(current.deliveries.length,1);assert.ok(!JSON.stringify(current).includes('costRial'));
    const confirm={id:crypto.randomUUID(),domain:'home',mode:'office_receive',confirmed:true,requestId,revision:current.revision,deliveryId:send.id};
    await submit(keeper,confirm,403);await submit(coordinator,{...confirm,revision:1},409);
+   if(legacy){
+    assert.equal(current.deliveries[0].awaitingLogistics,false);
+    assert.equal((await load('lib/office-supply.ts').officeLogisticsWork(logistics)).work.length,0);
+    await submit(coordinator,confirm);assert.equal(balance('transit:home:office'),0);
+    assert.equal(balance('service:home:office'),2000);
+    console.log('PASS existing delivery without logistics marker remains receivable');
+    continue;
+   }
+   assert.equal(current.deliveries[0].awaitingLogistics,true);
+   await submit(coordinator,confirm,409);
+   const pickup={...confirm,id:crypto.randomUUID(),mode:'office_collect'};
+   const job=await load('lib/office-supply.ts').officeLogisticsWork(logistics);
+   assert.equal(job.work.length,1);assert.equal(job.work[0].target,requestId+':'+send.id);
+   const target='pickup&requestId='+requestId+'&deliveryId='+send.id;
+   assert.ok((await cartable(logistics,'logistics')).some(w=>w.target===job.work[0].target));
+   const identified=await read(logistics,target);
+   assert.equal(identified.items[0].code,code);assert.equal(identified.items[0].quantity,1000);
+   assert.ok(!JSON.stringify(identified).includes('costRial'));
+   assert.equal((await read(logistics,target+'-wrong')).items.length,0);
+   for(const no of [coordinator,driver,keeper,otherKeeper,rep]){
+    await read(no,target,403);await submit(no,pickup,403);
+   }
+   await submit({...keeper,permissions:{...keeper.permissions,transportRoles:['manager']}},pickup,403);
+   await submit(logistics,{...pickup,revision:1},409);
+   await submit(logistics,pickup);assert.equal((await submit(logistics,pickup)).repeated,true);
+   assert.equal(balance('transit:home:office'),1000);assert.equal(balance('service:home:office'),(i-1)*1000);
+   assert.equal((await read(logistics,target)).items.length,0);
+   assert.ok(!(await cartable(logistics,'logistics')).some(w=>w.target===job.work[0].target));
+   const accepted=await pending();
+   assert.equal(accepted.deliveries[0].awaitingLogistics,false);
+   await submit(logistics,{...pickup,id:crypto.randomUUID(),revision:accepted.revision},409);
+   await submit(coordinator,confirm,409);
+   confirm.revision=accepted.revision;
    await submit(coordinator,confirm);assert.equal((await submit(coordinator,confirm)).repeated,true);
    await submit(coordinator,{...confirm,id:crypto.randomUUID(),revision:current.revision+1},409);
    assert.equal(balance('transit:home:office'),0);assert.equal(balance('service:home:office'),i*1000);
@@ -130,6 +177,8 @@ const intake={serial:'LEGACY-01',model:'Old model',customer:'Private customer',p
   }
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM service_ledger').get().n,baseCount);
   assert.equal(await pending(),undefined);assert.ok(!(await listQueue(keeper)).some(r=>r.sourceId===requestId));
+  assert.equal((await workFor(keeper)).work.length,0);
+  console.log('PASS central queue, logistics pickup, no self-approval, service receipt, revision, retry and transit balance');
   console.log('PASS home supply: scope, catalog, pending, partial handovers, scan, custody, receipt, retry, no invoice');return;
  }
  assert.equal((await doc('repair_estimate')).status,409);

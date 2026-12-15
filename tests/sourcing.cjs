@@ -15,7 +15,9 @@ async function call(name,args={},key=token){const r=await http.POST(request('/mc
 async function mint(scope='read'){return (await (await tokens.POST(request('/api/mcp-tokens','POST',{name:'test',scope,days:1}))).json());}
 
 const production=load('app/api/production/route.ts'),recordsApi=load('app/api/records/route.ts');
-async function create(kind,data){const r=await recordsApi.POST(request('/api/records','POST',{kind,data}));const d=await r.json();assert.equal(r.status,201,JSON.stringify(d));return d.record;}
+async function create(kind,data){const r=await recordsApi.POST(request('/api/records','POST',{kind,data}));const d=await r.json();assert.equal(r.status,201,JSON.stringify(d));// Sourcing scenarios start after product activation in the local fixture.
+if(kind==='product'&&data.status==='فعال')sql.prepare("UPDATE records SET payload=json_set(payload,'$.status','فعال') WHERE id=? AND kind='product'").run(d.record.id);
+return d.record;}
 async function operate(b,status=200){const r=await production.POST(request('/api/production','POST',{id:crypto.randomUUID(),...b}));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d;}
 
 const flow=load('app/api/flow/route.ts'),templateApi=load('app/api/quality/templates/route.ts'),qualityApi=load('app/api/quality/reports/route.ts');
@@ -47,7 +49,7 @@ const receivingFixture=require('./helpers/receiving-warehouse.cjs')(sql);
  const bom=await operate({mode:'bom',productId:p.id,previousVersion:0,lines:[{partCode:'01',name:'Part',unit:'عدد',quantity:'2'}]});
  const activate=async(productId,bomId)=>{const api=load('app/api/bom-effectivity/route.ts'),b={productId,bomId,scope:'future',mode:'preview',notes:'QA release reference'};const preview=await api.POST(request('/api/bom-effectivity','POST',b));const d=await preview.json();assert.equal(preview.status,200,JSON.stringify(d));const r=await api.POST(request('/api/bom-effectivity','POST',{...b,mode:'apply',id:crypto.randomUUID(),token:d.token,confirmed:true,qualityConfirmed:true}));assert.equal(r.status,200,JSON.stringify(await r.json()));};
  await activate(p.id,sql.prepare('SELECT id FROM bom_versions WHERE product_id=?').get(p.id).id);
- const supplierLinks={};for(const route of ['domestic','foreign']){const sid=crypto.randomUUID(),lid=crypto.randomUUID();sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(sid,'supplier',JSON.stringify({name:route,active:true,route}),now,now);sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(lid,'supplier_material',JSON.stringify({supplierId:sid,materialId:entities('material')[0].id,status:'approved',unit:'عدد',specs:'V1',supplierRevision:1,reviewDue:future}),now,now);supplierLinks[route]=lid;}
+ const supplierLinks={};for(const key of ['domestic','foreign','alternate']){const route=key==='alternate'?'domestic':key;const sid=crypto.randomUUID(),lid=crypto.randomUUID();sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(sid,'supplier',JSON.stringify({name:key,active:true,route}),now,now);sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(lid,'supplier_material',JSON.stringify({supplierId:sid,materialId:entities('material')[0].id,status:'approved',unit:'عدد',specs:'V1',supplierRevision:1,reviewDue:future}),now,now);supplierLinks[key]=lid;}
  let material=entities('material')[0];await source('routes',{materialId:material.id,revision:material.revision,routes:['domestic','foreign']},403,actor('sales'));
  await source('routes',{materialId:material.id,revision:material.revision,routes:['domestic','foreign']},200,actor('engineering'));
  await op('receipt',{materialId:material.id,day:today,quantity:'4',supplier:'Stock'});const stocked=entities('receipt')[0];await op('incoming_qc',{receiptId:stocked.id,accepted:'4',rejected:'0',values:{purity:'92'},notes:'pass'});await shelveReceipt(stocked.id,'A-1-1-1');
@@ -62,7 +64,8 @@ const receivingFixture=require('./helpers/receiving-warehouse.cjs')(sql);
  await operate({mode:'bom',productId:p.id,previousVersion:1,lines:[{partCode:'01',name:'Part',unit:'عدد',quantity:'3'}]});assert.equal(current(pid).data.bom.lines[0].quantity,'2');
  await source('calculate',{planId:pid,notes:'stock checked'},200,actor('inventory'));
  let review=await detail(pid);await source('inventory_confirm',{planId:pid,confirmed:true,inventoryToken:review.inventoryToken,notes:'reviewed and sent to commerce'},200,actor('inventory'));
- let d=await detail(pid);assert.equal(d.lines[0].required,10000);assert.equal(d.lines[0].stock,4000);assert.equal(d.lines[0].shortage,6000);assert.equal(d.work.filter(w=>w.role==='domestic'||w.role==='foreign').length,2);
+ let d=await detail(pid);assert.equal(d.lines[0].required,10000);assert.equal(d.lines[0].stock,4000);assert.equal(d.lines[0].shortage,6000);assert.equal(d.work.filter(w=>w.role==='domestic'||w.role==='foreign').length,3);
+ if(process.argv.includes('--warehouse-only')){console.log('PASS warehouse sourcing: approval gate, BOM reservation, inventory confirmation, exact shortage and handoff to procurement');return;}
  // Customer allocation within forecast does not create additional demand.
  await source('create',{productId:p.id,count:2,origin:'customer',forecastId:pid,needBy:future,reference:'CUSTOMER-1'},200,actor('sales'));assert.equal(entities('sourcing_plan').length,1);
  await source('create',{productId:p.id,count:4,origin:'customer',forecastId:pid,needBy:future,reference:'OVER'},400,actor('sales'));
@@ -75,19 +78,21 @@ const receivingFixture=require('./helpers/receiving-warehouse.cjs')(sql);
  await op('reject',{batchId:stocked.id,quantity:'1',reason:'attempt to consume reservation'},409);assert.equal(stock(stocked.id,'line'),4000);
  const quote={planId:pid,partCode:'01',supplier:'Domestic',unitPrice:'10',currency:'IRR',fxRate:'1',fxDate:today,fxSource:'approved rate',extrasRial:'0',costNotes:'included',eta:later,validUntil:future,paymentTerms:'cash',specs:'V1',reference:'Q1',unavailable:false};
  const qd=(await source('quote',{...quote,route:'domestic',supplierLinkId:supplierLinks.domestic},200,actor('domestic'))).operationId;
- await source('award',{planId:pid,partCode:'01',quoteId:qd,notes:'selected'},400,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:qd,notes:'selected'},403,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:qd,notes:'selected'},409,actor('commerce_manager'));
  const qf=(await source('quote',{...quote,route:'foreign',supplierLinkId:supplierLinks.foreign,supplier:'Foreign',unitPrice:'1',currency:'USD',fxRate:'5',extrasRial:'5',reference:'Q2'},200,actor('foreign'))).operationId;
  assert.equal(entities('purchase_order').length,0);assert.equal(entities('sourcing_quote').find(q=>q.id===qf).data.totalRial,'35');
- await source('award',{planId:pid,partCode:'01',quoteId:qf,notes:'selected'},400,actor('ceo'));
- for(const qid of [qd,qf])await source('technical',{planId:pid,quoteId:qid,quoteRevision:entities('sourcing_quote').find(q=>q.id===qid).revision,result:'pass',notes:'matches approved spec'},200,actor('engineering'));
- for(const qid of [qd,qf])await source('financial_review',{planId:pid,quoteId:qid,quoteRevision:entities('sourcing_quote').find(q=>q.id===qid).revision,result:'pass',notes:'landed cost checked'},200,actor('finance'));
- const engineering=await detail(pid,actor('engineering'));assert.equal(engineering.quotes.length,2);assert.equal(engineering.quotes[0].data.totalRial,undefined);assert.equal(engineering.plan.data.finance.budgetRial,undefined);
- const domestic=await detail(pid,actor('domestic'));assert.equal(domestic.quotes.length,1);assert.equal(domestic.quotes[0].data.route,'domestic');
- await source('award',{planId:pid,partCode:'01',quoteId:qd,notes:'x'},400,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:qf,notes:'selected'},409,actor('commerce_manager'));
+ const third=(await source('quote',{...quote,route:'domestic',supplierLinkId:supplierLinks.alternate,supplier:'Alternate',unitPrice:'12',reference:'Q3'},200,actor('domestic'))).operationId;
+ for(const qid of [qd,qf,third])await source('technical',{planId:pid,quoteId:qid,quoteRevision:entities('sourcing_quote').find(q=>q.id===qid).revision,result:'pass',notes:'matches approved spec'},200,actor('engineering'));
+ for(const qid of [qd,qf,third])await source('financial_review',{planId:pid,quoteId:qid,quoteRevision:entities('sourcing_quote').find(q=>q.id===qid).revision,result:'pass',notes:'landed cost checked'},200,actor('finance'));
+ const engineering=await detail(pid,actor('engineering'));assert.equal(engineering.quotes.length,3);assert.equal(engineering.quotes[0].data.totalRial,undefined);assert.equal(engineering.plan.data.finance.budgetRial,undefined);
+ const domestic=await detail(pid,actor('domestic'));assert.equal(domestic.quotes.length,2);assert.ok(domestic.quotes.every(q=>q.data.route==='domestic'));
+ await source('award',{planId:pid,partCode:'01',quoteId:qd,notes:'x'},400,actor('commerce_manager'));
  const awardBody={id:crypto.randomUUID(),planId:pid,revision:current(pid).revision,partCode:'01',quoteId:qf,notes:'best landed cost, approved technical spec'};
- const race=await Promise.all([awardBody,{...awardBody,id:crypto.randomUUID(),quoteId:qd}].map(body=>context.run(actor('ceo'),()=>sourcing.POST(request('/api/sourcing','POST',{id:body.id,mode:'award',revision:body.revision,...body})))));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);const winner=entities('purchase_order')[0];const order=winner.id;assert.equal(order,awardBody.id);const awardReplay=await context.run(actor('ceo'),()=>sourcing.POST(request('/api/sourcing','POST',{id:awardBody.id,mode:'award',revision:awardBody.revision,...awardBody})));assert.equal(awardReplay.status,200);
+ const race=await Promise.all([awardBody,{...awardBody,id:crypto.randomUUID(),quoteId:qd}].map(body=>context.run(actor('commerce_manager'),()=>sourcing.POST(request('/api/sourcing','POST',{id:body.id,mode:'award',revision:body.revision,...body})))));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);const winner=entities('purchase_order')[0];const order=winner.id;assert.equal(order,awardBody.id);const awardReplay=await context.run(actor('commerce_manager'),()=>sourcing.POST(request('/api/sourcing','POST',{id:awardBody.id,mode:'award',revision:awardBody.revision,...awardBody})));assert.equal(awardReplay.status,200);
  assert.equal(entities('purchase_order').length,1);assert.equal(entities('purchase_order')[0].data.route,'foreign');assert.equal(entities('purchase_order')[0].data.quantity,6000);
- await source('award',{planId:pid,partCode:'01',quoteId:qd,notes:'another purchase route'},409,actor('ceo'));
+ await source('award',{planId:pid,partCode:'01',quoteId:qd,notes:'another purchase route'},409,actor('commerce_manager'));
  await source('issue_order',{planId:pid,orderId:order,reference:'F1'},400,actor('finance'));
  await source('finance',{planId:pid,status:'approved',budgetRial:'30',availableOn:today,notes:'test budget'},200,actor('finance'));
  await source('issue_order',{planId:pid,orderId:order,reference:'F1'},400,actor('finance'));
@@ -106,12 +111,26 @@ const receivingFixture=require('./helpers/receiving-warehouse.cjs')(sql);
  d=await detail(pid);assert.equal(d.lines[0].stock,7000);assert.equal(d.lines[0].pipeline,2000);assert.equal(d.lines[0].shortage,1000,'Rejected quantity is shortage, never assumed replacement');
  await source('close_order',{planId:pid,orderId:order,notes:'incomplete'},409,actor('inventory'));
  await source('receive',{planId:pid,orderId:order,day:today,quantity:'3',invoiceQuantity:'3',discrepancyNotes:'Replacement for one quality-rejected unit plus balance',notes:'balance plus replacement'},200,actor('inventory'));
- arrival=entities('receipt').filter(r=>r.data.purchaseOrderId===order).find(r=>r.data.state==='pending_qc');await op('incoming_qc',{receiptId:arrival.id,accepted:'3',rejected:'0',values:{purity:'94'},notes:'pass'});await shelveReceipt(arrival.id,'A-1-1-3');
+ arrival=entities('receipt').filter(r=>r.data.purchaseOrderId===order).find(r=>r.data.state==='pending_qc');await op('incoming_qc',{receiptId:arrival.id,accepted:'3',rejected:'0',values:{purity:'94'},notes:'pass'});
+ // The rejected piece creates a shortage but is not an increase in the authorized order.
+ arrival=entities('receipt').find(r=>r.id===arrival.id);assert.ok(arrival.data.purchaseHold);
+ await op('shelve',{receiptId:arrival.id,confirmed:true,placed:true},409);assert.equal(stock(arrival.id,'raw'),0);
+ const original=entities('purchase_order').find(o=>o.id===order);
+ const resolve={planId:pid,receiptId:arrival.id,receiptRevision:arrival.revision,notes:'Reconcile replacement after quality rejection',confirmed:true};
+ await source('resolve_purchase_receipt',{...resolve,orderId:order,orderRevision:original.revision},409,actor('foreign'));
+ // Model an approved amendment to the same order. The original reservations remain attached to it.
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.quantity',7000,'$.totalRial','40'),revision=revision+1 WHERE id=? AND type='purchase_order'").run(order);
+ await source('resolve_purchase_receipt',{...resolve,orderId:order,orderRevision:original.revision+1},200,actor('foreign'));
+ assert.equal(entities('receipt').find(r=>r.id===arrival.id).data.purchaseHold,null);assert.equal(stock(arrival.id,'raw'),0);
+ await shelveReceipt(arrival.id,'A-1-1-3');
  await source('close_order',{planId:pid,orderId:order,notes:'fully accepted, payment still outstanding'},409,actor('inventory'));
  assert.equal((await detail(pid)).lines[0].stock,10000);await source('ready',{planId:pid,notes:'all stock checked'},200,actor('inventory'));
+ await source('release',{planId:pid,reference:'BLOCKED',notes:'Rejected remainder not resolved'},400,actor('inventory'));
+ await source('resolve_order',{planId:pid,orderId:order,orderRevision:entities('purchase_order').find(o=>o.id===order).revision,confirmed:true,remaining:'1',resolution:'cancel_remainder',reference:'QC-rejected',notes:'Supplier confirms no further delivery on rejected unit'},200,actor('foreign'));
+ assert.equal(entities('purchase_order').find(o=>o.id===order).data.state,'closed');
  await source('release',{planId:pid,reference:'PRODUCTION-PLAN-1',notes:'handed to production'},200,actor('inventory'));assert.equal(sql.prepare('SELECT COUNT(*) n FROM sourcing_holds WHERE plan_id=?').get(pid).n,0);assert.equal(stock(stocked.id,'line'),4000);
  // Missing BOM goes to R&D and resumes only with a matching real BOM.
- const p2=await create('product',{code:'SUP2',name:'No BOM',group:'سایر تجهیزات پزشکی',model:'M',warrantyMonths:'12',status:'فعال'}),missing=(await source('create',{productId:p2.id,count:1,origin:'customer',needBy:future,reference:'MISSING'})).planId;
+ const p2=await create('product',{code:'SUP2',name:'No BOM',productionMode:'project',group:'سایر تجهیزات پزشکی',model:'M',warrantyMonths:'12',status:'فعال'}),missing=(await source('create',{productId:p2.id,count:1,origin:'customer',needBy:future,reference:'MISSING'})).planId;
  await source('approve',{planId:missing,count:1,needBy:future,notes:'approved'});assert.equal(current(missing).data.state,'waiting_bom');
  await source('calculate',{planId:missing,notes:'no BOM'},400);await operate({mode:'bom',productId:p2.id,previousVersion:0,lines:[{partCode:'01',name:'Part',unit:'عدد',quantity:'1'}]});
  const bom2=sql.prepare('SELECT id FROM bom_versions WHERE product_id=?').get(p2.id).id;await activate(p2.id,bom2);await source('bom',{planId:missing,bomId:bom2,notes:'released engineering BOM'},200,actor('engineering'));assert.equal(current(missing).data.state,'inventory_review');
