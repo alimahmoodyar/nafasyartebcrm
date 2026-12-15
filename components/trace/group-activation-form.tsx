@@ -9,7 +9,7 @@ type SaleStatus='invoiced'|'recorded'|'missing';
 const saleLabels:Record<SaleStatus,string>={invoiced:'فروش و فاکتور متصل',recorded:'فروش ثبت شده',missing:'سابقهٔ فروش پیدا نشد'};
 const serialPattern=/^[A-Z0-9][A-Z0-9._/-]{0,159}$/;
 const maxDevices=30;
-type Lookup={device:Pick<PhoneActivationDevice,'serial'|'state'|'devicesKnown'>;snapshot:string;grouped:boolean;saleStatus:SaleStatus};
+type Lookup={device:Pick<PhoneActivationDevice,'serial'|'state'|'devicesKnown'>;snapshot:string;grouped:boolean;siteProfile?:boolean;saleStatus:SaleStatus};
 type Draft={name:string;mobile:string;nationalId:string};
 type DeviceRow={
  id:number;serial:string;deviceCode:string;saleStatus?:SaleStatus;error?:string;result?:PhoneActivationResult;
@@ -51,7 +51,7 @@ export function GroupActivationForm({lookup,issue,sendSms,onBack}:Props){
     const found=await lookup(serial);
     setDevices(previous=>previous.map(device=>device.id===candidate.id?{...device,saleStatus:found.saleStatus}:device));
     if(!found.device.devicesKnown||found.device.state==='review')throw new Error('شناسنامهٔ این سریال باید بررسی شود.');
-    if(found.device.state==='activated'&&!found.grouped)throw new Error('این سریال سابقهٔ فعال‌سازی دارد و انتساب آن باید بررسی شود.');
+    if(found.device.state==='activated'&&!found.grouped&&!found.siteProfile)throw new Error('این سریال سابقهٔ فعال‌سازی دارد و انتساب آن باید بررسی شود.');
     const id=requestIds.current.get(candidate.id)||activationRequestId();
     requestIds.current.set(candidate.id,id);
     const result=await issue({id,confirmed:true,purpose:'activate',serial,deviceCode:candidate.deviceCode,snapshot:found.snapshot,group:true,customer});
@@ -144,7 +144,7 @@ export function GroupActivationForm({lookup,issue,sendSms,onBack}:Props){
      <div className="group-activation-output" aria-live="polite">
       <div className={device.result?'group-activation-code':'group-activation-code group-activation-code-pending'}>
        <span>کد پنج‌رقمی</span>
-       {device.result?<><code dir="ltr">{device.result.activationCode}</code><small>شروع گارانتی {formatDate(device.result.activatedDay)}</small></>
+       {device.result?<><code dir="ltr">{device.result.activationCode}</code><small>{device.result.first?'شروع گارانتی':'صدور مجدد · شروع گارانتی قبلی'} {formatDate(device.result.activatedDay)}</small></>
         :<span>{busyId===device.id?'در حال صدور…':'—'}</span>}
       </div>
       {error?<span className="group-activation-error">{error}</span>

@@ -9,6 +9,7 @@ import {contractWarning,serviceContractRows} from './service-contracts';
 import {decode,date,req,txt} from './after-sales';
 import {coverageRows} from './service-coverage';
 import {normalizeIranLocation} from './iran-locations';
+import {serviceCreditExposure} from './service-commercial-contract';
 
 const agencyFilter="type='as_agent' AND json_extract(data,'$.domain')='home'";
 const sequenceId='home-service-agency-sequence';
@@ -30,14 +31,19 @@ function agencyListItem(row: any) {
  const {data:d}=row;
  return {
   id:row.id,revision:row.revision,code:d.code,name:d.name||'',mobile:d.mobile||d.phone||'',
-  city:d.city||'',province:d.province||'',status:agencyStatus(d)
+  contactName:d.contactName||d.contact||'',city:d.city||'',province:d.province||'',status:agencyStatus(d)
  };
 }
 
+const followupPrefix=(id:string)=>'followup:'+encodeURIComponent(id)+':';
+
 async function project(row: any) {
- const {data:d}=row,login=await scopedLogin(storage(),row.id);
+ const {data:d}=row,login=await scopedLogin(storage(),row.id),sales=await otherRepresentativeDossier(storage(),d,'service');
+ const notes=await storage().prepare("SELECT data FROM flow_entities WHERE type='home_agency_followup' AND id BETWEEN ? AND ? ORDER BY created DESC,id DESC LIMIT 50")
+  .bind(followupPrefix(row.id),followupPrefix(row.id)+'~').all<{data:string}>();
  return {
-  ...agencyListItem(row),hasSalesDossier:!!await otherRepresentativeDossier(storage(),d,'service'),active:d.active===true,address:d.address||'',coverage:d.coverage||[],
+  ...agencyListItem(row),hasSalesDossier:!!sales,salesAgentId:sales?.agent||'',active:d.active===true,address:d.address||'',coverage:d.coverage||[],
+  followups:notes.results.reverse().map(note=>JSON.parse(note.data)),
   partyType:d.partyType,partyNumber:d.partyNumber,nationalId:d.nationalId||'',contactName:d.contactName||d.contact||'',
   loginStatus:!login?'missing':login.status==='active'&&login.username?'ready':'needs_review',
   canEnroll:!login&&!d.serviceTermination,terminated:!!d.serviceTermination,
@@ -49,7 +55,25 @@ async function project(row: any) {
 export async function homeAgencyWorkspace(u: Session, q: URLSearchParams) {
  const rights=agencyAccess(u);
  if(!rights.edit)throw new AccessError('دسترسی پروندهٔ نمایندگی خدمات خانگی لازم است.',403);
- if(q.has('id'))return {rights,agency:await project(await agencyRow(req(q.get('id'))))};
+ if(q.has('id')){
+  const row=await agencyRow(req(q.get('id')));
+  if(q.get('desk')==='overview'){
+   const db=storage();
+   const amounts=await db.prepare('SELECT debit,credit FROM service_ledger WHERE agent_id=?').bind(row.id).all();
+   const debt=serviceCreditExposure(amounts.results),limit=row.data.creditLimitRial;
+   const counts=await db.prepare(`SELECT
+    SUM(CASE WHEN type='as_order' AND json_extract(data,'$.state')='requested' THEN 1 ELSE 0 END) AS orders,
+    SUM(CASE WHEN type='as_case' AND json_extract(data,'$.state') NOT IN ('closed','resolved','returned') THEN 1 ELSE 0 END) AS repairs,
+    SUM(CASE WHEN type='as_return_parcel' THEN (SELECT COUNT(*) FROM json_each(data,'$.cartons') c WHERE json_extract(c.value,'$.state') IN ('sent','with_driver','office_partial') OR (json_extract(c.value,'$.state')='received' AND EXISTS (SELECT 1 FROM json_each(c.value,'$.items') i WHERE json_type(i.value,'$.review') IS NULL))) ELSE 0 END) AS cartons
+    FROM flow_entities WHERE type IN ('as_order','as_case','as_return_parcel') AND json_extract(data,'$.domain')='home' AND json_extract(data,'$.agentId')=?`).bind(row.id).first();
+   const recent=await db.prepare(`SELECT id,type,updated AS at,json_extract(data,'$.state') AS state
+    FROM flow_entities WHERE type IN ('as_order','as_case','as_return_parcel','as_service_contract')
+    AND json_extract(data,'$.domain')='home' AND json_extract(data,'$.agentId')=?
+    ORDER BY updated DESC,id LIMIT 4`).bind(row.id).all();
+   return {recent:recent.results,orders:counts?.orders??0,repairs:counts?.repairs??0,cartons:counts?.cartons??0,debt:String(debt),credit:limit==null?null:String(BigInt(limit)>debt?BigInt(limit)-debt:BigInt(0))};
+  }
+  return {rights,agency:await project(row)};
+ }
  if(q.has('contract')) {
   const c=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='as_service_contract' AND json_extract(data,'$.domain')='home'").bind(req(q.get('contract'))).first();
   if(!c)throw new AccessError('قرارداد پیدا نشد.',404);
@@ -61,15 +85,22 @@ export async function homeAgencyWorkspace(u: Session, q: URLSearchParams) {
    const warning=contractWarning(c,rows);
    return warning?[{id:c.id,agentId:warning.agent.id,title:warning.title,daysRemaining:warning.daysRemaining}]:[];
   }).sort((a,b)=>a.daysRemaining-b.daysRemaining);
-  return {rights,warnings:warnings.slice(0,2)};
+  const orders=await storage().prepare(`SELECT o.id,json_extract(o.data,'$.agentId') AS agentId,json_extract(a.data,'$.name') AS name,o.created
+   FROM flow_entities o JOIN flow_entities a ON a.id=json_extract(o.data,'$.agentId') AND a.type='as_agent' AND json_extract(a.data,'$.domain')='home'
+   WHERE o.type='as_order' AND json_extract(o.data,'$.domain')='home' AND json_extract(o.data,'$.state')='requested' ORDER BY o.created,o.id LIMIT 3`).all();
+  return {rights,warnings:warnings.slice(0,2),orders:orders.results};
  }
  const page=Number(q.get('page')||1),search=servicePartText(representativeDigits(txt(q.get('q')||'',100)));
  if(!Number.isSafeInteger(page)||page<1||page>1000000)throw new AccessError('شمارهٔ صفحه معتبر نیست.',400);
  const status=q.get('status')||'';
  if(status&&(!rights.manager||status!=='pending'))throw new AccessError('دسترسی بررسی پرونده لازم است.',403);
  const condition=agencyFilter+(status?" AND json_extract(data,'$.onboarding.state')='pending'":'')+
-  (search?" AND instr(lower(replace(replace(replace(COALESCE(json_extract(data,'$.name'),'')||' '||COALESCE(json_extract(data,'$.code'),'')||' '||COALESCE(json_extract(data,'$.mobile'),'')||' '||COALESCE(json_extract(data,'$.phone'),''),'ي','ی'),'ك','ک'),char(8204),' ')),?)>0":'');
+  (search?" AND instr(lower(replace(replace(replace(COALESCE(json_extract(data,'$.name'),'')||' '||COALESCE(json_extract(data,'$.contactName'),json_extract(data,'$.contact'),'')||' '||COALESCE(json_extract(data,'$.city'),'')||' '||COALESCE(json_extract(data,'$.province'),'')||' '||COALESCE(json_extract(data,'$.code'),'')||' '||COALESCE(json_extract(data,'$.mobile'),'')||' '||COALESCE(json_extract(data,'$.phone'),''),'ي','ی'),'ك','ک'),char(8204),' ')),?)>0":'');
  const args=search?[search]:[];
+ if(q.get('desk')==='quick'){
+  const rows=await storage().prepare(`SELECT id,json_extract(data,'$.name') name,COALESCE(json_extract(data,'$.contactName'),json_extract(data,'$.contact')) contactName,json_extract(data,'$.city') city,json_extract(data,'$.code') code FROM flow_entities WHERE ${condition} ORDER BY updated DESC,id LIMIT 4`).bind(...args).all();
+  return {agencies:rows.results.slice(0,3),more:rows.results.length>3};
+ }
  const db=storage(),count=await db.prepare('SELECT count(*) AS n FROM flow_entities WHERE '+condition).bind(...args).first<{n:number}>();
  const total=count?.n||0;
  const rows=(await db.prepare('SELECT * FROM flow_entities WHERE '+condition+' ORDER BY CASE WHEN json_extract(data,\'$.onboarding.state\')=\'pending\' THEN 0 ELSE 1 END, updated DESC,id LIMIT 24 OFFSET ?').bind(...args,(page-1)*24).all()).results;
@@ -80,7 +111,7 @@ export async function applyHomeAgency(u: Session,b: any,retry=true):Promise<any>
  const rights=agencyAccess(u);
  if(!rights.edit)throw new AccessError('دسترسی ویرایش پروندهٔ نمایندگی لازم است.',403);
  const mode=req(b.mode),operationId=req(b.id);
- if(!['save','submit','approve','return','training','evaluation'].includes(mode)||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(operationId)||b.confirmed!==true)
+ if(!['save','submit','approve','return','training','evaluation','followup'].includes(mode)||! /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(operationId)||b.confirmed!==true)
   throw new AccessError('عملیات و تأیید ثبت معتبر نیست.',400);
  if((mode==='approve'||mode==='return')&&!rights.manager)throw new AccessError('تعیین تکلیف پرونده با مدیر خدمات خانگی است.',403);
  const db=storage(),request=JSON.stringify(b),signature='sha256:'+await digest(request),now=new Date().toISOString(),agentId=b.agentId?req(b.agentId):operationId;
@@ -102,7 +133,12 @@ export async function applyHomeAgency(u: Session,b: any,retry=true):Promise<any>
  let next={...previous},guardSql=old?'EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)':'NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)';
  const guardArgs: (string|number)[]=old?[agentId,old.revision]:[agentId];
  const writes:D1PreparedStatement[]=[];
- if(mode==='training'||mode==='evaluation') {
+ if(mode==='followup'){
+  // Keep internal notes out of the representative record shared with other workspaces.
+  const note={id:operationId,...actor,notes:req(b.notes,1500),day:b.day?date(b.day):''};
+  writes.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'home_agency_followup',?,1,?,?)")
+   .bind(followupPrefix(agentId)+operationId,JSON.stringify(note),now,now));
+ }else if(mode==='training'||mode==='evaluation') {
   if(!old?.data.active)throw new AccessError('نمایندگی باید فعال باشد.',409);
   const model=txt(b.productId,200),statuses=mode==='training'?['planned','completed']:['pending','passed','retrain'];
   if((mode==='evaluation'&&!model)||!statuses.includes(b.status))throw new AccessError('نتیجه یا محصول معتبر را انتخاب کنید.',400);

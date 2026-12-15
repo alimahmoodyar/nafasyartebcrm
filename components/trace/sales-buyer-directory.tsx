@@ -3,11 +3,12 @@ import {useState,type ReactNode} from 'react';
 import {Search} from 'lucide-react';
 import {searchBuyers} from '@/lib/buyer-search';
 import {partnerKinds} from '@/lib/sales-network-contract';
+import {SalesIdentityCard} from './sales-identity-card';
 import {NumberInput} from './number-input';
 import {useWorkspaceBack} from './program-workspace';
 
 const emptyFilters={query:'',kind:'',status:''};
-export function SalesBuyerDirectory({agents,members,onBuyerChange,initialBuyerId='',deferredRegistration=false,createAction,renderDossier}:{agents:any[];members:any[];onBuyerChange?:(id:string)=>void;initialBuyerId?:string;deferredRegistration?:boolean;createAction?:ReactNode;renderDossier:(buyer:any)=>ReactNode}){
+export function SalesBuyerDirectory({agents,members,onBuyerChange,initialBuyerId='',deferredRegistration=false,showIdentity=false,createAction,renderDossier}:{agents:any[];members:any[];onBuyerChange?:(id:string)=>void;initialBuyerId?:string;deferredRegistration?:boolean;showIdentity?:boolean;createAction?:ReactNode;renderDossier:(buyer:any)=>ReactNode}){
  const [opened,setOpened]=useState(initialBuyerId),[query,setQuery]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState('');
  const [filters,setFilters]=useState(emptyFilters);
  const buyer=agents.find(a=>a.id===opened),openBuyer=(id:string)=>{setOpened(id);onBuyerChange?.(id)},back=()=>openBuyer(''),backRef=useWorkspaceBack(back,!!opened,200);
@@ -17,7 +18,10 @@ export function SalesBuyerDirectory({agents,members,onBuyerChange,initialBuyerId
  const rows=agents.filter(a=>visible.has(a.id)).sort((a,b)=>a.data.name.localeCompare(b.data.name,'fa'));
  return <section className="sales-buyer-directory" ref={backRef} aria-label="خریداران و نمایندگان">
   {opened?<>
-   <div className="tools"><button data-pair-open="sales-buyer-directory:aeea6f3c90d9" type="button" className="btn" onClick={back}>فهرست خریداران و نمایندگان</button>{buyer&&<span className="subtle">پروندهٔ {buyer.data.name}</span>}</div>
+   <div className="tools"><button data-pair-open="sales-buyer-directory:aeea6f3c90d9" type="button" className="btn" onClick={back}>فهرست خریداران و نمایندگان</button>{buyer&&<span className="subtle">پروندهٔ {buyer.data.name}</span>}
+    {showIdentity&&buyer&&!buyer.directoryOnly&&buyer.type!=='sales_rep_application'&&buyer.canOperate!==false&&
+     <SalesIdentityCard key={buyer.id} agentId={buyer.id}/>}
+   </div>
    {buyer&&!buyer.directoryOnly?renderDossier(buyer):<p role="alert">این پرونده در فهرست فعلی شما نیست؛ فهرست را تازه‌سازی کنید یا به فهرست خریداران برگردید.</p>}
   </>:<>
    <div className="sales-buyer-directory-heading"><div><h3>خریداران و نمایندگان</h3><p className="subtle">{deferredRegistration?'پیش از ثبت، نام خریدار را جست‌وجو کنید. شما به‌صورت خودکار کارشناس مسئول خریدار جدید می‌شوید. مدیر فروش می‌تواند هنگام تأیید، مسئول را تغییر دهد.':'هر شخص یک پرونده دارد؛ برای دیدن اطلاعات، تماس‌ها، پیگیری‌ها و حساب، پرونده‌اش را باز کنید.'}</p></div>{createAction}</div>

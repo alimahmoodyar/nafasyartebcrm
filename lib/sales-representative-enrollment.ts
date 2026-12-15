@@ -99,7 +99,7 @@ async function enrollmentSnapshot(db:D1Database,u:Session,a:any,editOnly=false){
  for(const key of Object.keys(extraFields))view.fields[key]=draft?.[key]??a.data[key]??'';
  const changes:{label:string;before:string;after:string}[]=[];
  if(a.type==='sales_agent'&&draft){
-  for(const [key,label] of Object.entries({nationalId:'کد ملی مسئول',mobile:'موبایل مسئول',partyType:'نوع شخص',partyNumber:draft.partyType==='company'?'شناسه ملی شرکت':'کد ملی صاحب نمایندگی',kind:'نوع خریدار',name:'نام خریدار',contact:'نام مسئول',province:'استان',city:'شهر',address:'نشانی',...extraFields})){
+  for(const [key,label] of Object.entries({nationalId:'کد ملی مسئول',mobile:'موبایل مسئول',partyType:'نوع شخص',partyNumber:draft.partyType==='company'?'شناسه ملی شرکت':'کد ملی صاحب پرونده',kind:'نوع خریدار',name:'نام خریدار',contact:'نام مسئول',province:'استان',city:'شهر',address:'نشانی',...extraFields})){
    if(!Object.hasOwn(draft,key))continue;
    const display=(v:string)=>key==='kind'?partnerKinds[v||'representative']||v:key==='partyType'&&v?(v==='company'?'حقوقی':'حقیقی'):v||'ثبت نشده';
    const before=display(a.data[key]),after=display(draft[key]);

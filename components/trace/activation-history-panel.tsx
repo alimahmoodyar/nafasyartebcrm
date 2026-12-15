@@ -14,8 +14,8 @@ const smsLabels={sent:'پذیرفته‌شده در پنل',pending:'در انت
 const channelLabel=(row:PhoneActivationHistoryRow)=>row.channel==='site'?'فرم عمومی سایت':row.channel==='staff'?'پروفایل کارشناس':row.kind==='legacy'?'سامانهٔ قبلی':'—';
 const count=(number:number)=>number.toLocaleString('fa-IR');
 
-export function ActivationHistoryPanel({accountId}:{accountId:string}){
- const [draft,setDraft]=useState(defaults),[advanced,setAdvanced]=useState(true);
+export function ActivationHistoryPanel({accountId,agencyKey=''}:{accountId:string;agencyKey?:string}){
+ const [draft,setDraft]=useState({...defaults,agency:agencyKey}),[advanced,setAdvanced]=useState(true);
  const [active,setActive]=useState(defaults),[page,setPage]=useState(1),[more,setMore]=useState(false);
  const [groups,setGroups]=useState<PhoneActivationHistoryGroup[]>([]),[selected,setSelected]=useState('');
  const [attempts,setAttempts]=useState<PhoneActivationHistoryRow[]>([]),[attemptPage,setAttemptPage]=useState(1);
@@ -65,12 +65,13 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
  const [directoryError,setDirectoryError]=useState(false);
  useEffect(()=>{
   const controller=new AbortController();
-  void load(defaults,1,controller.signal);
+  void load({...defaults,agency:agencyKey},1,controller.signal);
+  if(agencyKey)return()=>controller.abort();
   request<{agencies:Agency[]}>(new URLSearchParams({view:'history-agencies'}),controller.signal)
    .then(data=>setAgencies(data.agencies))
    .catch(()=>{if(!controller.signal.aborted)setDirectoryError(true);});
   return()=>controller.abort();
- },[load,request]);
+ },[load,request,agencyKey]);
  const change=(key:keyof Filters,value:string)=>setDraft(current=>({...current,[key]:value}));
  function search(event:FormEvent){
   event.preventDefault();
@@ -108,15 +109,15 @@ export function ActivationHistoryPanel({accountId}:{accountId:string}){
   <h2>سوابق فعال‌سازی</h2>
   <form onSubmit={search}>
    <div className="tools">
-    <label className="field">سریال دستگاه یا نام مشتری<input type="search" value={draft.q} maxLength={160} onChange={event=>change('q',event.target.value)}/></label>
+    <label className="field">سریال دستگاه، نام، کد ملی یا تلفن مشتری<input type="search" autoComplete="off" value={draft.q} maxLength={160} onChange={event=>change('q',event.target.value)}/></label>
     <button className="btn" type="button" aria-expanded={advanced} aria-controls="activation-history-filters" onClick={()=>setAdvanced(value=>!value)}>جست‌وجوی پیشرفته</button>
    </div>
    {advanced&&<div className="formgrid" id="activation-history-filters">
     <label className="field">از تاریخ شمسی<input dir="ltr" placeholder="۱۴۰۵/۰۸/۱۲" maxLength={12} value={draft.from} onChange={event=>change('from',event.target.value)}/></label>
     <label className="field">تا تاریخ شمسی<input dir="ltr" placeholder="۱۴۰۵/۰۸/۳۰" maxLength={12} value={draft.to} onChange={event=>change('to',event.target.value)}/></label>
-    <label className="field">نمایندگی<select value={draft.agency} onChange={event=>change('agency',event.target.value)}>
+    {!agencyKey&&<label className="field">نمایندگی<select value={draft.agency} onChange={event=>change('agency',event.target.value)}>
      <option value="">همهٔ نمایندگی‌ها</option>{agencies.map(agency=><option key={agency.id} value={agency.id}>{agency.name}</option>)}
-    </select></label>
+    </select></label>}
     <label className="field">نوع رویداد<select value={draft.kind} onChange={event=>change('kind',event.target.value)}>
      <option value="">همهٔ رویدادها</option>{Object.entries(types).map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </select></label>

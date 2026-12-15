@@ -10,7 +10,7 @@ const readAgency=async params=>{requests.push({params});return {warnings:[{id:'c
 const fetch=async (url,options)=>{requests.push({url,options});return {ok:true,json:async()=>({rows:[{parcelId:parcel,cartonId:carton,agentId:agency,number:1,code:'RET-1',sender:'Representative'}]})};};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('components/trace/service-expert-dashboard.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports:out,
  require:n=>n==='./workflow-scan-button'?{openWorkflowScan:()=>scans++}:n==='react'?react:n==='react/jsx-runtime'?require(n):n==='@/lib/service-return-parcel-contract'?contract:n==='./home-service-agency-workspace'?{HomeServiceAgencyWorkspace:Workspace,readAgency}:new Proxy({},{get:()=>()=>null}),
- AbortController,Error,console,fetch});
+ AbortController,Error,console,fetch,setTimeout,clearTimeout});
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[];
 const text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
 function render(){cursor=0;return out.ServiceExpertDashboard({user:{userId:'expert'},phoneActivation:true,onNavigate:(...a)=>navigation.push(a)});}
@@ -32,7 +32,10 @@ const click=label=>buttons().find(n=>text(n).includes(label)).props.onClick();
  click('بررسی کارتن داغی');assert.equal(render().props.target,'carton/'+agency+'/'+encodeURIComponent(qr));
  render().props.onBack();await flush();
  click('فعال‌سازی دستگاه');click('سوابق فعال‌سازی');assert.deepEqual(navigation.at(-1),['activation-history']);
- click('کارتابل نقش');assert.deepEqual(navigation.at(-1),['tasks']);
+ for(const [title,mode] of [['فعال‌سازی اولیه','activate'],['فعال‌سازی گروهی','group'],['تعویض برد','board'],['اصلاح سامانه','legacy-correction']]){
+  click(title);assert.ok(nodes(render()).some(n=>n.props.initialMode===mode));click('بازگشت');
+ }
+ click('بازگشت');click('کارتابل نقش');assert.deepEqual(navigation.at(-1),['tasks']);
  click('موجودی خدمات');assert.deepEqual(navigation.at(-1),['after-sales','service-stock:']);
  assert.ok(requests.every(r=>!r.options?.method),'The home reads the real tasks without writing');
  console.log('PASS service expert home: one agency entry, original logo, shared scanner, grouped activation, exact contract/carton paths and cartable.');

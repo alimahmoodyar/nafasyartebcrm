@@ -195,7 +195,7 @@ const send=()=>nodes().find(node=>node.type==='form').props.onSubmit({preventDef
  const groupPosts=[],smsRequests=[];
  const groupProps={
   onBack(){},
-  lookup:async serial=>({device:{serial,devicesKnown:true,state:'new'},snapshot:'snapshot-'+serial,grouped:false,saleStatus:serial==='UNIT-A'?'invoiced':'missing'}),
+  lookup:async serial=>({device:{serial,devicesKnown:true,state:serial==='UNIT-A'?'activated':'new'},snapshot:'snapshot-'+serial,grouped:false,siteProfile:serial==='UNIT-A',saleStatus:serial==='UNIT-A'?'invoiced':'missing'}),
   issue:async body=>{groupPosts.push(body);return {activationCode:'08314',activatedDay:'2026-11-03'};},
   sendSms:async devices=>{
    smsRequests.push(devices);

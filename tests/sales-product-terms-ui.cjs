@@ -87,6 +87,7 @@ async function mount(d){slots=[];effects=[];reply={ok:true,json:async()=>d};tree
  directTree();
  effects.splice(0).forEach(effect=>effect());
  const directDirectory=nodes(directTree()).find(n=>n.type===leaves.SalesBuyerDirectory);
+ assert.equal(directDirectory.props.showIdentity,true,'Home sales can open the shared buyer identity card');
  const agencyProfile=directDirectory.props.renderDossier(agency);
  assert.equal(agencyProfile.type,leaves.HomeSalesPartner);
  const initialLoginButton=nodes(agencyProfile.props.sections.identity).find(n=>n.type==='button'&&text(n)==='اطلاعات ورود اولیه');

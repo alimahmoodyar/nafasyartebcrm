@@ -43,7 +43,7 @@ function Details({agentId}:{agentId:string}){
   </div>
   {saved&&<p role="status">{saved}</p>}
   {fields([['نوع شخص',company?'حقوقی':d.partyType==='person'?'حقیقی':''],
-   [company?'شناسه ملی شرکت':d.partyType==='person'?'کد ملی صاحب نمایندگی':'شناسه صاحب پرونده',d.partyNumber],
+   [company?'شناسه ملی شرکت':d.partyType==='person'?'کد ملی صاحب پرونده':'شناسه صاحب پرونده',d.partyNumber],
    ['نام مسئول',d.contact],['کد ملی مسئول',d.nationalId],['موبایل مسئول',d.mobile],['تلفن ثابت',d.phone],
    ['استان',d.province],['شهر',d.city],['نشانی',d.address],['کد پستی',d.postalCode],['ایمیل',d.email],
    ['نام تجاری',d.tradeName],['سمت مسئول',d.contactRole],['تلفن جایگزین',d.alternatePhone],...(company?[['شماره ثبت شرکت',d.registrationNo]]:[])])}

@@ -44,23 +44,23 @@ function useActivationDay(accountId:string){
   request<ActivationDayDetails>(accountId,'?'+new URLSearchParams({view:'report-day',day,source,page:String(page)}),{signal}),[accountId]);
 }
 
-export function ActivationCenterReport({accountId,onBack}:{accountId:string;onBack:()=>void}){
+export function ActivationCenterReport({accountId,onBack,embedded=false}:{accountId:string;onBack:()=>void;embedded?:boolean}){
  const load=useActivationReport(accountId),loadDay=useActivationDay(accountId);
- return <ActivationReportPanel active load={load} loadDay={loadDay} onBack={onBack}/>;
+ return <ActivationReportPanel active load={load} loadDay={loadDay} onBack={onBack} embedded={embedded}/>;
 }
 
-export function PhoneActivationPanel({accountId}:{accountId:string}){
- const [group,setGroup]=useState(false);
+export function PhoneActivationPanel({accountId,initialMode='activate',onExit}:{accountId:string;initialMode?:PhoneActivationPurpose|'group';onExit?:()=>void}){
+ const [group,setGroup]=useState(initialMode==='group');
  return <>
-  <div hidden={group}><IndividualActivationPanel key={accountId} accountId={accountId} onGroup={()=>setGroup(true)}/></div>
-  {group&&<GroupActivationForm key={accountId} onBack={()=>setGroup(false)}
+  <div hidden={group}><IndividualActivationPanel key={accountId} accountId={accountId} initialPurpose={initialMode==='group'?'activate':initialMode} onGroup={()=>setGroup(true)}/></div>
+  {group&&<GroupActivationForm key={accountId} onBack={()=>initialMode==='group'&&onExit?onExit():setGroup(false)}
    lookup={serial=>request(accountId,'?'+new URLSearchParams({serial,purpose:'activate',view:'group-device'}))}
    issue={body=>request(accountId,'',{method:'POST',body:JSON.stringify(body)})}
    sendSms={devices=>request(accountId,'',{method:'POST',body:JSON.stringify({mode:'group-sms',confirmed:true,devices})})}/>}
  </>;
 }
 
-function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup:()=>void}){
+function IndividualActivationPanel({accountId,onGroup,initialPurpose='activate'}:{accountId:string;onGroup:()=>void;initialPurpose?:PhoneActivationPurpose}){
  const [reportOpen,setReportOpen]=useState(false);
  const reportButton=useRef<HTMLButtonElement>(null);
  const loadReport=useActivationReport(accountId),loadDay=useActivationDay(accountId);
@@ -68,7 +68,7 @@ function IndividualActivationPanel({accountId,onGroup}:{accountId:string;onGroup
   setReportOpen(false);
   requestAnimationFrame(()=>reportButton.current?.focus());
  }
- const [purpose,setPurpose]=useState<PhoneActivationPurpose>('activate');
+ const [purpose,setPurpose]=useState<PhoneActivationPurpose>(initialPurpose);
  const [serial,setSerial]=useState(''),[code,setCode]=useState('');
  const [found,setFound]=useState<(Lookup&{purpose:PhoneActivationPurpose})|null>(null);
  const [warrantyStartDay,setWarrantyStartDay]=useState('');

@@ -147,7 +147,7 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  assert.equal(older.device.state,'activated');
  assert.equal(older.device.activatedDay,'2021-03-23');
  assert.equal(older.device.customer.name,undefined);
- put('legacy-act-2','legacy_activation_event',{event:{activeId:'2',serial:'1200123499',deviceSetSerial:'00777002',setSerial:'777002',agencyName:'نماینده نمونه',agencyCode:'0100',agencyId:'70',activeDate:'2026-11-03T23:45:08.000Z',status:'0',details:{firstName:'سارا',lastName:'احمدی',nationalId:'0012345678',email:'sample@example.test',issuedCode:'08314',profileId:'12'}}});
+ put('legacy-act-2','legacy_activation_event',{event:{activeId:'2',serial:'1200123499',deviceSetSerial:'00777002',setSerial:'777002',agencyName:'نماینده نمونه',agencyCode:'0100',agencyId:'70',activeDate:'2026-11-03T23:45:08.000Z',status:'0',details:{firstName:'سارا',lastName:'احمدی',nationalId:'0012345678',telephone:'(021) 5555-4444',email:'sample@example.test',issuedCode:'08314',profileId:'12'}}});
  put('legacy-activation-agency:70','legacy_activation_agency',{legacyId:'70',salesId:'agencyNew'});
  put('agencyNew','sales_agent',{name:'نمایندگی تصحیح‌شده',active:true,kind:'representative'});
  const oldDossier=(await readPhone(actors[1],'00777002')).data.device;
@@ -163,6 +163,9 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  };
  const filters={view:'history',q:'سارا احمدي',agency:'sales:agencyNew',from:'۱۴۰۵/۰۸/۱۲',to:'۱۴۰۵/۰۸/۱۲'};
  const matched=await history(actors[0],filters);
+ assert.equal((await history(actors[0],{...filters,q:'+۹۸۲۱۵۵۵۵۴۴۴۴',grouped:'1'})).data.groups[0].key,'00777002');
+ assert.equal((await history(actors[0],{...filters,q:'۰۰۱۲۳۴۵۶۷۸',grouped:'1'})).data.groups[0].key,'00777002');
+ assert.equal((await history(actors[0],{...filters,q:'0012345678',agency:'sales:other'})).data.rows.length,0);
  assert.equal(matched.status,200,JSON.stringify(matched.data));
  assert.equal(matched.data.rows.length,1);
  assert.equal(matched.data.rows[0].dealer,'نمایندگی تصحیح‌شده');
@@ -763,6 +766,37 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
   return response.json();
  };
  const group=true,dispatchId='test-group-dispatch',invoiceId='test-group-invoice';
+ const webBuyer={name:details.name,nationalId:details.nationalId,mobile:details.mobile};
+ const webRegistration=()=>sql.prepare('SELECT * FROM service_activations WHERE serial=?').get(details.serial);
+ const originalWeb=webRegistration(),webReview=await readGroup(details.serial);
+ assert.equal(webReview.siteProfile,true);
+ assert.equal(webReview.device.customer,undefined);
+ for(const wrong of [{...webBuyer,mobile:differentPhone.mobile},{...webBuyer,nationalId:differentId.nationalId}]){
+  assert.equal((await writePhone(actors[1],draft(webReview,'activate',{customer:wrong,group}))).status,409);
+ }
+ const webReceipts=[];
+ for(const sn of ['GROUP-AFTER-WEB-A','GROUP-AFTER-WEB-B',details.serial]){
+  if(sn!==details.serial)newDevice(sn);
+  const op=draft(await readGroup(sn),'activate',{customer:webBuyer,group});
+  const result=await writePhone(actors[1],op);
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  assert.equal(result.data.first,sn!==details.serial);
+  assert.deepEqual((await writePhone(actors[1],op)).data,result.data);
+  webReceipts.push({receiptId:op.id,deviceCode:op.deviceCode});
+ }
+ assert.deepEqual(webRegistration(),originalWeb);
+ assert.equal((await readGroup(details.serial)).grouped,false);
+ const sendWeb={mode:'group-sms',confirmed:true,devices:webReceipts};
+ assert.equal((await writePhone(actors[0],sendWeb)).status,403);
+ assert.equal((await writePhone(actors[1],sendWeb)).status,200);
+ for(const q of [webBuyer.nationalId,webBuyer.mobile,'+98 '+webBuyer.mobile.slice(1),webBuyer.mobile.replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d])]){
+  const result=await history(actors[1],{view:'history',q,grouped:'1'});
+  assert.equal(result.status,200);
+  for(const sn of ['GROUP-AFTER-WEB-A','GROUP-AFTER-WEB-B',details.serial])assert.ok(result.data.groups.some(row=>row.key===sn));
+ }
+ assert.equal((await history(manager,{view:'history',q:webBuyer.nationalId})).status,403);
+ assert.equal((await writePhone(actors[1],draft(staffOrdinary,'activate',{customer:webBuyer}))).status,409);
+ console.log('PASS site buyer, two additional devices, same-owner reissue, history identity search, group SMS and immutable warranty.');
  const firstGroupDevice='GROUP-BUYER-1';
  put('device:'+firstGroupDevice,'build',{saleId:dispatchId});
  put(dispatchId,'sale',{deviceIds:['device:'+firstGroupDevice],dispatchedAt:now,salesOrderId:'test-group-order'});

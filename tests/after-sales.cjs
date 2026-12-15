@@ -136,6 +136,22 @@ async function evidence(cid,user,id=crypto.randomUUID(),contents=new Uint8Array(
  await get('&scopeAgent='+agencyId,agent,403);
  // The agency can use the same commercial order path with its own scoped account.
  await op('order',{lines:[{tariffId:part,quantity:'1'}]},200,actor('agent',agencyId));
+ const quick=(await agencyRead('desk=quick&q=representative',expert)).agencies;
+ assert.ok(quick.some(a=>a.id===agencyId));
+ assert.ok(quick.every(a=>a.nationalId===undefined&&a.mobile===undefined));
+ const overview=await agencyRead('id='+agencyId+'&desk=overview',expert);
+ assert.equal(overview.orders,2);assert.equal(overview.debt,'300');
+ assert.equal(overview.repairs,0);assert.equal(overview.cartons,0);
+ assert.ok(overview.recent.length>0&&overview.recent.length<=4);
+ assert.ok(overview.recent.every(row=>entity(row.id).data.agentId===agencyId));
+ assert.ok((await agencyRead('summary=1',expert)).orders.some(o=>o.agentId===agencyId));
+ await agencyRead('id='+agencyId+'&desk=overview',agent,403);
+ await agencyWrite('followup',{agentId:agencyId,revision:entity(agencyId).revision,notes:'fixture'},agent,403);
+ const follow=await agencyWrite('followup',{agentId:agencyId,revision:entity(agencyId).revision,notes:'fixture',day:today},expert);
+ assert.equal(follow.agency.followups[0].day,today);
+ assert.equal(entity(agencyId).data.agencyFollowups,undefined);
+ assert.equal((await agencyWrite('followup',follow.payload,expert)).agency.followups.length,1);
+ await agencyWrite('followup',{agentId:agencyId,revision:follow.payload.revision,notes:'stale'},expert,409);
  const contractId=crypto.randomUUID(),metadata={id:contractId,domain:'home',mode:'register',confirmed:true,agentId:agencyId,agentRevision:entity(agencyId).revision,number:'KH-TEST-CONTRACT',startsOn:today,endsOn:load('lib/duties.ts').addDay(today,30),notes:'Signed test term'};
  const form=new FormData();form.set('metadata',JSON.stringify(metadata));form.set('file',new Blob(['%PDF-1.4 test']),'contract.pdf');
  const contract=await context.run(expert,()=>contractsApi.POST(new Request(base+'/api/after-sales/contracts',{method:'POST',headers:{origin:base},body:form})));

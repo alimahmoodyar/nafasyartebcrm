@@ -133,7 +133,8 @@ export async function lookup(serial:string){
  const correctionCustomer=details?{...result.customer,name:legacyCustomerName(details)||result.customer.name,
   mobile:details.mobile||result.customer.mobile,nationalId:details.nationalId||result.customer.nationalId,
   postalCode:details.postalCode||result.customer.postalCode,referrer:details.doctor||result.customer.referrer}:result.customer;
- return {registeredMobile:registered?.customer?.mobile,result,snapshot,profileId,historyPrefix,device,dist,activation,issued,legacyEvents,caseRow,legacyRows:legacy.results,correctionCustomer,productId:data?.product||'',activationGroup:registered?.activationGroup};
+ const siteProfile=activation?.source==='public-warranty'&&registered?.actorId==='public-warranty'&&registered?.serial===serial;
+ return {registeredMobile:registered?.customer?.mobile,result,snapshot,profileId,profileData:profile?.data,siteProfile,historyPrefix,device,dist,activation,issued,legacyEvents,caseRow,legacyRows:legacy.results,correctionCustomer,productId:data?.product||'',activationGroup:registered?.activationGroup};
 }
 
 export function customerInput(raw:unknown,existing:Partial<PhoneActivationCustomer>,group=false):PhoneActivationCustomer{
@@ -199,7 +200,7 @@ export async function GET(request:Request){
   const found=await lookup(deviceSerial(q.get('serial')));
   const {result,snapshot,productId,correctionCustomer,activationGroup}=found;
   if(purpose==='activate'&&q.get('view')==='group-device'){
-   return json({accountId:user.userId,snapshot,grouped:!!activationGroup,saleStatus:await groupSaleStatus(db,found),
+   return json({accountId:user.userId,snapshot,grouped:!!activationGroup,siteProfile:found.siteProfile,saleStatus:await groupSaleStatus(db,found),
     device:{serial:result.serial,state:result.state,devicesKnown:!!found.device}});
   }
   const legacy=result.legacy;
@@ -264,7 +265,7 @@ export async function POST(request:Request){
   const found=await lookup(serial),known=found.result;
   if(snapshot!==found.snapshot)failure('شناسنامه تغییر کرده است. سریال را دوباره بررسی کنید.',409);
   if(activationGroup&&!found.device)failure('برای ثبت گروهی باید سریال در شناسنامهٔ دستگاه موجود باشد.',409);
-  if(groupCustomer&&known.state==='activated'&&(!found.activationGroup||known.customer.nationalId!==groupCustomer.nationalId))
+  if(groupCustomer&&known.state==='activated'&&(!(found.activationGroup||found.siteProfile)||known.customer.nationalId!==groupCustomer.nationalId))
    failure('این سریال سابقهٔ فعال‌سازی دارد و برای انتساب به خریدار دیگری باید بررسی شود.',409);
   if(groupCustomer&&known.state==='activated'&&known.customer.mobile!==groupCustomer.mobile)
    failure('شمارهٔ تماس با شمارهٔ ثبت‌شده برای این سریال همخوانی ندارد.',409);
@@ -296,6 +297,8 @@ export async function POST(request:Request){
   };
   const ops=[db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'phone_activation',?,?,?,1)").bind(id,JSON.stringify(details),user.userId,at)];
   const guard=(sql:string,...args:unknown[])=>ops.push(db.prepare("UPDATE inventory_operations SET guard=CASE WHEN "+sql+" THEN 1 ELSE 0 END WHERE id=?").bind(...args,id));
+  // Reissue only for the same buyer. Preserve the original registration and warranty.
+  if(activationGroup&&!first)guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='phone_activation_device' AND data=?)",found.profileId,found.profileData||'');
   if(member)guard("EXISTS(SELECT 1 FROM app_members m JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment' WHERE m.id=? AND m.status='active' AND m.permissions=? AND m.subject IS ? AND a.data=?)",member!.id,member!.permissions,member!.subject,member!.assignment);
   guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+hospitalMatch+')',serial,serial,found.device?.id||'',found.device?.id||'');
   if(found.device)guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='device' AND payload=?)",found.device.id,found.device.payload);

@@ -6,7 +6,7 @@ import {ChartColumn,Copy,Factory,History,KeyRound,ShieldCheck} from 'lucide-reac
 export const activationTools=[
  {id:'activation-code',title:'تولید کد پنج‌رقمی',hint:'با کد ده‌رقمی نمایشگر',icon:KeyRound},
  {id:'phone-activation',title:'صدور کد فعال‌سازی',hint:'فعال‌سازی اولیه، تعویض برد و اصلاح سابقه',icon:ShieldCheck},
- {id:'activation-history',title:'سوابق فعال‌سازی',hint:'جست‌وجو با سریال یا نام مشتری',icon:History},
+ {id:'activation-history',title:'سوابق فعال‌سازی',hint:'جست‌وجو با سریال، نام، کد ملی یا تلفن مشتری',icon:History},
 ] as const;
 export const activationReports=[
  {id:'activation-report',title:'گزارش فعال‌سازی',hint:'فعال‌سازی از سایت و پروفایل کارشناسان',icon:ChartColumn},

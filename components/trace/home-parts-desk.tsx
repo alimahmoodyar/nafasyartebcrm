@@ -23,8 +23,8 @@ function PartPhoto({item,agent}:{item:Item;agent:Agent|null}){
  return <img className="desk-thumb" src={endpoint+'?'+params} alt={item.name} loading="lazy" onError={()=>setFailed(true)}/>;
 }
 
-export function HomePartsDesk({onBack}:{onBack:()=>void}){
- const [destination,setDestination]=useState<'office'|'agency'>('office'),[agent,setAgent]=useState<Agent|null>(null);
+export function HomePartsDesk({onBack,agency}:{onBack:()=>void;agency?:Agent}){
+ const [destination,setDestination]=useState<'office'|'agency'>(agency?'agency':'office'),[agent,setAgent]=useState<Agent|null>(agency||null);
  const [requests,setRequests]=useState(false),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[offset,setOffset]=useState(0);
  const [data,setData]=useState<Page|null>(null),[reload,setReload]=useState(0),[cart,setCart]=useState<Line[]>([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
@@ -80,11 +80,11 @@ export function HomePartsDesk({onBack}:{onBack:()=>void}){
  const total=cart.reduce((sum,l)=>sum+BigInt(partLineTotal(l.item.priceRial,l.quantity)||0),BigInt(0));
  return <section className="panel home-parts-desk" dir="rtl" aria-label="درخواست و سفارش قطعه">
   <header className="tools"><button className="btn" disabled={busy} onClick={()=>{if(leave())onBack()}}><ArrowRight size={17}/>بازگشت</button><h2>درخواست و سفارش قطعه</h2></header>
-  <div className="tools" aria-label="مقصد قطعات">{(['office','agency'] as const).map(d=><button key={d} disabled={busy} className={'btn'+(destination===d?' primary':'')} aria-pressed={destination===d}
-   onClick={()=>{if(d!==destination&&leave()){setDestination(d);setAgent(null);setRequests(false)}}}>{d==='office'?'انبار خدمات خودم':'نمایندگی خدمات'}</button>)}</div>
+  {!agency&&<div className="tools" aria-label="مقصد قطعات">{(['office','agency'] as const).map(d=><button key={d} disabled={busy} className={'btn'+(destination===d?' primary':'')} aria-pressed={destination===d}
+   onClick={()=>{if(d!==destination&&leave()){setDestination(d);setAgent(null);setRequests(false)}}}>{d==='office'?'انبار خدمات خودم':'نمایندگی خدمات'}</button>)}</div>}
   {office?<div className="desk-line"><span className="subtle">تأمین داخلی از انبار مرکزی، بدون صدور فاکتور</span>
    <button className="btn" disabled={busy} onClick={()=>{reset();setRequests(v=>!v)}}>{requests?'بازگشت به درخواست قطعه':'پیگیری و تأیید دریافت'}</button></div>:
-   agent&&<div className="desk-line"><strong>{[agent.name,agent.city].filter(Boolean).join(' · ')}</strong><button className="btn" disabled={busy} onClick={()=>{if(leave())setAgent(null)}}>تغییر نمایندگی</button></div>}
+   agent&&<div className="desk-line"><strong>{[agent.name,agent.city].filter(Boolean).join(' · ')}</strong>{!agency&&<button className="btn" disabled={busy} onClick={()=>{if(leave())setAgent(null)}}>تغییر نمایندگی</button>}</div>}
   {message&&<p role="status" className="notice">{message}</p>}
   {error&&<p className="notice error" role="alert">{error} <button className="btn" disabled={busy} onClick={()=>setReload(n=>n+1)}>تازه‌سازی</button></p>}
   {!requests&&<form role="search" className="tools" onSubmit={e=>{e.preventDefault();setOffset(0);setQuery(search.trim());setReload(n=>n+1)}}>

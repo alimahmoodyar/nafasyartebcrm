@@ -15,7 +15,7 @@ const shortDay=(iso:string)=>{
 const monthName=(iso:string)=>solarMonths[solarParts(iso).month-1];
 const percent=new Intl.NumberFormat('fa-IR',{style:'percent',maximumFractionDigits:1});
 
-export function ActivationReportPanel({active,load,loadDay,onBack}:{active:boolean;load:(signal:AbortSignal)=>Promise<ActivationReport>;
+export function ActivationReportPanel({active,load,loadDay,onBack,embedded=false}:{active:boolean;embedded?:boolean;load:(signal:AbortSignal)=>Promise<ActivationReport>;
  loadDay:(day:string,source:string,page:number,signal:AbortSignal)=>Promise<ActivationDayDetails>;onBack:()=>void}){
  const [selectedDay,setSelectedDay]=useState(''),[page,setPage]=useState(1);
  const [detail,setDetail]=useState<ActivationDayDetails|null>(null),[detailError,setDetailError]=useState('');
@@ -85,7 +85,7 @@ export function ActivationReportPanel({active,load,loadDay,onBack}:{active:boole
  return <section dir="rtl" className="panel inside activation-report" aria-label="گزارش فعال‌سازی">
   <header className="activation-report-heading">
    <h2>گزارش فعال‌سازی</h2>
-   <button ref={back} className="btn" type="button" onClick={onBack}><ArrowRight size={17} aria-hidden="true"/>بازگشت به فعال‌سازی</button>
+   {!embedded&&<button ref={back} className="btn" type="button" onClick={onBack}><ArrowRight size={17} aria-hidden="true"/>بازگشت به فعال‌سازی</button>}
   </header>
   <div className="activation-report-actions">
    <button className="btn" type="button" disabled={loading} onClick={()=>setRefresh(n=>n+1)}>

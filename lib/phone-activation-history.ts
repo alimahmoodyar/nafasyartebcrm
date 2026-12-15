@@ -84,10 +84,27 @@ export async function phoneActivationHistory(q:URLSearchParams){
   WHERE (?='' OR dealerKey=?) AND (?='' OR kind=?) AND (?='' OR day>=?) AND (?='' OR day<=?)
  ) `;
  const filters=[agency,agency,kind,kind,from,from,to,to];
- const search="(?='' OR instr("+text('name')+",?)>0 OR instr("+text('aliases')+",?)>0)";
+ const criteria=["?=''","instr("+text('name')+",?)>0","instr("+text('aliases')+",?)>0"];
+ const params=[term,term,term];
+ const digits=term.replace(/[()-]/g,'');
+ if(/^\+?\d{7,14}$/.test(digits)){
+  // Match complete identifiers only, without losing leading zeros on national IDs.
+  const phone=digits.replace(/^(?:\+98|0098|98|0)(?=\d{10}$)/,'');
+  const numbers=phone.length===10?[phone,'0'+phone,'98'+phone,'+98'+phone,'0098'+phone]:[digits];
+  const fields=(key:string)=>["json_extract(f.payload,'$.customer."+key+"')","json_extract(f.profile,'$.customer."+key+"')","json_extract(f.legacy,'$.event.details."+key+"')"];
+  const clean=(expr:string)=>"replace(replace(replace(replace("+expr+",' ',''),'-',''),'(',''),')','')";
+  if(/^\d{10,11}$/.test(digits)){
+   criteria.push('? IN ('+fields('nationalId').map(clean).join(',')+')');
+   params.push(digits);
+  }
+  const phones=[...fields('mobile'),...fields('telephone')].map(clean);
+  criteria.push('EXISTS (SELECT 1 FROM json_each(?) AS numbers WHERE numbers.value IN ('+phones.join(',')+'))');
+  params.push(JSON.stringify(numbers));
+ }
+ const search='('+criteria.join(' OR ')+')';
  const paging=[pageSize+1,(page-1)*pageSize];
  if(q.get('grouped')==='1'){
-  const grouped=await db.prepare(eligible+`, matching AS (SELECT DISTINCT deviceKey FROM eligible WHERE ${search}), ranked AS (
+  const grouped=await db.prepare(eligible+`, matching AS (SELECT DISTINCT deviceKey FROM eligible f WHERE ${search}), ranked AS (
    SELECT *,ROW_NUMBER() OVER (PARTITION BY deviceKey ORDER BY day DESC,at DESC,id DESC) AS position,
    COUNT(*) OVER (PARTITION BY deviceKey) AS count,
    SUM(actorId='public-warranty') OVER (PARTITION BY deviceKey) AS siteCount,
@@ -95,7 +112,7 @@ export async function phoneActivationHistory(q:URLSearchParams){
    SUM(kind='legacy') OVER (PARTITION BY deviceKey) AS legacyCount
    FROM eligible WHERE deviceKey IN (SELECT deviceKey FROM matching)
   ) SELECT * FROM ranked WHERE position=1 ORDER BY day DESC,at DESC,id DESC LIMIT ? OFFSET ?`)
-   .bind(...filters,term,term,term,...paging).all<HistorySource&{deviceKey:string;count:number;siteCount:number;staffCount:number;legacyCount:number}>();
+   .bind(...filters,...params,...paging).all<HistorySource&{deviceKey:string;count:number;siteCount:number;staffCount:number;legacyCount:number}>();
   return {groups:grouped.results.slice(0,pageSize).map(row=>({key:row.deviceKey,latest:toHistoryRow(row),
    count:row.count,siteCount:row.siteCount,staffCount:row.staffCount,legacyCount:row.legacyCount})),more:grouped.results.length>pageSize};
  }
@@ -112,6 +129,6 @@ export async function phoneActivationHistory(q:URLSearchParams){
    AND op.kind='phone_activation' AND op.id=substr(f.id,89)
   WHERE ${device?'f.deviceKey=?':search}
   ORDER BY f.day DESC,f.at DESC,f.id DESC LIMIT ? OFFSET ?`)
-   .bind(...filters,...(device?[device]:[term,term,term]),...paging).all<HistorySource>();
+   .bind(...filters,...(device?[device]:params),...paging).all<HistorySource>();
  return {rows:rows.results.slice(0,pageSize).map(toHistoryRow),more:rows.results.length>pageSize};
 }

@@ -70,13 +70,14 @@ async function run(){
  console.log('PASS household sales shortcuts and cartable');
  const desk={};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/home-sales-partner.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports:desk,require:n=>n.endsWith('representative-orders')?pure(path.join(root,'lib/representative-orders.ts')):requireModule(n)});
- for(const kind of ['representative','reseller']){
+ for(const kind of ['representative','reseller','branch','end_customer']){
   slots=[];const buyer=agent(kind,kind,kind),account={...emptyAccount(),agentId:kind,returns:[]},calls=[];
   const profile=()=>{cursor=0;return desk.HomeSalesPartner({buyer,data:{accounts:[account],orders:[]},sections,begin:(mode,d)=>calls.push([mode,d.agentId])})};
   const click=label=>button(profile(),label).props.onClick();
   click('ثبت سفارش');click('پرداخت و چک');click('اعلام پرداخت یا چک');click('مرجوعی');click('درخواست مرجوعی');
   assert.deepEqual(calls,[['order',kind],['payment',kind],['return_request',kind]]);
-  click('انتقال سوابق');assert.equal(flatten(profile()).find(n=>n.type==='SalesCutover').props.focus,kind);
+  if(kind==='end_customer')assert.ok(!text(profile()).includes('انتقال سوابق'));
+  else{click('انتقال سوابق');assert.equal(flatten(profile()).find(n=>n.type==='SalesCutover').props.focus,kind);}
   account.overdue='1';click('ثبت سفارش');assert.match(text(profile()),/رفع بدهی/);
   buyer.canOperate=false;click('پرداخت و چک');assert.match(text(profile()),/فقط خواندنی/);assert.equal(calls.length,3);
  }

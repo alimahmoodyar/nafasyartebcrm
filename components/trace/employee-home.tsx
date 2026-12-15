@@ -61,7 +61,7 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
   {profile.id!=='booth-manager'&&<BoothIntakeLink accountId={user.userId}/>}
   <RoleTestingPanel user={user} assigned={{profile:{...profile,title:active.title,links:active.links},count:current?.tasks.length||0,taskTitles:current?.tasks.map(row=>row.title),tasks:current?.tasks,loading:!current&&!error,error,limited:current?.limited,exit:()=>selectWorkspace('')}} targetId={profile.id} onNavigate={onNavigate} onProfile={()=>{}} representativeDashboard={<SalesPanel demo={false} targetId="rep-dashboard" onNavigate={onNavigate}/>} serviceRepresentativeDashboard={<ServiceRepresentativeDashboard user={user} onNavigate={onNavigate}/>} centralWarehouseTools={warehouseTools} officeServiceDashboard={<ServiceOfficeWorkspace customerWorkspace={active.id==='home-service-customer-support'} taskTitles={current?.tasks.slice(0,2).map(row=>row.title)} user={user} onNavigate={onNavigate}/>}/>
   {['personnel-hr','home-service-technician','driver','sales-representative','home-service-representative'].includes(active.id)&&<button className="btn primary" onClick={()=>onNavigate('tasks')}>کارتابل {active.title}</button>}
-  <RoleTaskTools accountId={user.userId} workspace={active.id} onNavigate={onNavigate}/>
+  {profile.id!=='home-service'&&<RoleTaskTools accountId={user.userId} workspace={active.id} onNavigate={onNavigate}/>}
  </section>;
  return <section className="employee-home" dir="rtl" aria-label="خانهٔ شخصی کارکنان">
   <header className="employee-home-header"><div><h2>{'خانهٔ من'}</h2><p>{user.name}، خوش آمدید</p></div></header>

@@ -16,5 +16,48 @@
 .agency-facts dt{color:#526674;font-size:.88rem}
 .agency-facts dd{margin:0}
 .agency-home .employee-home-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;text-align:start}
-.agency-home .agency-activation{display:flex;gap:.5rem;flex-wrap:wrap;padding:.75rem}
+.agency-role-banner.expert-banner{background:linear-gradient(115deg,#303f65,#25415a 54%,#255245);color:white;flex-wrap:wrap;border:0;padding:1.3rem;overflow-wrap:anywhere}
+.expert-banner :is(h2,p){color:inherit}
+.expert-banner img{padding:4px;background:white;border-radius:.65rem}
+.expert-banner .btn{margin-inline-start:auto;background:#fff2;color:white;border:1px solid #fff5}
+.expert-banner .btn:hover{background:#fff3}
+.expert-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem}
+.expert-heading :is(.tools,h3){margin:0}
+.expert-search{display:grid;gap:.65rem;min-width:0}
+.expert-search form{display:flex;align-items:center;gap:.65rem;background:var(--soft,#f4f7fb);border:1px solid #d6e0ef;padding:.4rem .8rem;border-radius:.8rem}
+.expert-search form:focus-within{outline:2px solid #147c61}
+.expert-search form input[type=search]{flex:1;background:transparent;min-width:0;border:0;box-shadow:none;padding:.25rem;font-size:1rem}
+.expert-results,.expert-modes,.expert-tabs,.expert-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem;min-width:0}
+.expert-results{grid-template-columns:repeat(3,minmax(0,1fr))}
+.expert-modes{grid-template-columns:repeat(4,minmax(0,1fr))}
+.expert-results small,.expert-modes small{display:block;color:light-dark(#516078,#bfcbde);margin-top:.25rem;font-weight:400}
+.expert-modes .employee-workspace-tile{flex-direction:column;align-items:flex-start}
+.expert-tabs .employee-workspace-tile,.expert-results .employee-workspace-tile,.expert-modes .employee-workspace-tile{display:flex;min-width:0;gap:.6rem;overflow-wrap:anywhere;text-align:start;padding:.8rem;justify-content:flex-start}
+.expert-tabs .employee-workspace-tile{align-items:center}
+.expert-tabs .employee-workspace-tile[aria-pressed=true]{background:#12664b;color:white;border-color:#12664b}
+.expert-stats{gap:0;background:light-dark(#fff,#263147);border-radius:.85rem;padding:.65rem}
+.expert-stats button{display:grid;gap:.3rem;min-width:0;background:none;color:inherit;border:0;border-inline-end:1px solid #8391a333;padding:.45rem;overflow-wrap:anywhere}
+.expert-stats button:hover{background:#15866515}
+.expert-stats strong{font-size:.92rem}
+.agency-home.employee-home>*{min-width:0}
+.agency-home .panel.expert-search{padding:clamp(10px,2vw,18px)}
+.home-service-agency:has(.expert-tabs)>.panel{padding:clamp(.75rem,2vw,1.15rem)}
+.home-service-agency:has(.expert-tabs)>details.panel summary{cursor:pointer}
+.home-service-agency:has(.expert-tabs)>.panel form:has(textarea){min-width:0}
+.home-service-agency:has(.expert-tabs)>.panel form>.btn.primary{margin-block-start:.5rem}
+.agency-home.employee-home .employee-workspace-grid.expert-home-tools{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+@media(max-width:900px){.expert-tabs,.expert-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){
+ .agency-home.employee-home .employee-workspace-grid.expert-home-tools{grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem}
+ .agency-home .expert-home-tools .employee-workspace-tile{min-width:0;display:flex;flex-direction:column;justify-content:center;text-align:center;padding:.65rem .3rem;gap:.45rem}
+ .agency-home .expert-home-tools .employee-workspace-tile strong{font-size:.82rem;line-height:1.55}
+ .expert-results{grid-template-columns:1fr}
+ .expert-tabs,.expert-modes,.expert-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .expert-tabs .employee-workspace-tile,.expert-modes .employee-workspace-tile{font-size:.86rem;padding:.55rem;gap:.45rem}
+ .expert-banner.agency-role-banner{gap:.65rem;padding:1rem}
+ .expert-banner .btn{margin-inline-start:0}
+ .expert-heading .tools{gap:.35rem}
+ .expert-heading .tools .btn{padding:.45rem;font-size:.84rem}
+ .expert-tabs .employee-service-icon{height:1.85rem;width:1.85rem;flex:0 0 1.85rem}
+}
 @media(max-width:520px){.agency-role-banner{padding:.75rem}.agency-role-banner img{width:2.5rem;height:2.5rem}.agency-directory-rows .as-badge{font-size:.75rem}.agency-tabs .btn{flex:1 0 auto}}

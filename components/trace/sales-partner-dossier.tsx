@@ -11,27 +11,30 @@ const states:Record<string,string>={pending:'در انتظار بررسی',appro
 const recordNames:Record<string,string>={sales_contact:'تماس / بازدید',sales_case:'درخواست همکاری',sales_contract:'قرارداد پورسانت',sales_commission_settlement:'تسویه پورسانت'};
 const channels:Record<string,string>={call:'تماس',visit:'بازدید',meeting:'جلسه',message:'پیام'};
 
-export function SalesPartnerDossier({agent:a,portfolio:p,records,roles,onBegin,onAssign,modeNames,profileContent,sections}:{agent:any;portfolio:any;records:any[];roles:any;onBegin:(mode:string,agent:any,record?:any)=>void;onAssign?:(buyerId:string)=>void;modeNames:Record<string,string>;profileContent?:ReactNode;sections?:AgencySections}){
+export type ReferralSection='payments'|'contacts'|'history';
+export function SalesPartnerDossier({focus,agent:a,portfolio:p,records,roles,onBegin,onAssign,modeNames,profileContent,sections}:{agent:any;portfolio:any;records:any[];roles:any;onBegin:(mode:string,agent:any,record?:any)=>void;onAssign?:(buyerId:string)=>void;modeNames:Record<string,string>;focus?:ReferralSection;profileContent?:ReactNode;sections?:AgencySections}){
  const [tab,setTab]=useState<keyof typeof agencyTabs>('identity');
- const tabNav=sections&&<nav className="agency-dossier-tabs" aria-label="بخش‌های پرونده نماینده">{(Object.keys(agencyTabs) as (keyof typeof agencyTabs)[]).map(key=><button type="button" className={'btn'+(tab===key?' primary':'')} aria-pressed={tab===key} key={key} onClick={()=>setTab(key)}>{agencyTabs[key]}</button>)}</nav>;
- const tabBody=sections&&tab in sections?sections[tab as keyof AgencySections]:null;
+ const referral=a.data.kind==='referrer',agency=['representative','reseller'].includes(a.data.kind||'representative');
+ const tabNav=sections&&!focus&&<nav className="agency-dossier-tabs" aria-label="بخش‌های پرونده خریدار">{(Object.keys(agencyTabs) as (keyof typeof agencyTabs)[]).filter(key=>referral?!['sales','credit','guarantees'].includes(key):key!=='guarantees'||agency||a.data.kind==='branch').map(key=><button type="button" className={'btn'+(tab===key?' primary':'')} aria-pressed={tab===key} key={key} onClick={()=>setTab(key)}>{key==='contract'&&!agency?'قرارداد و مدارک':referral&&key==='payments'?'پورسانت و تسویه':agencyTabs[key]}</button>)}</nav>;
+ const visible=(key:keyof typeof agencyTabs)=>focus?focus===key:!sections||tab===key;
+ const tabBody=sections&&!focus&&tab in sections?tab==='identity'&&profileContent?profileContent:referral&&tab==='payments'?null:sections[tab as keyof AgencySections]:null;
  const scope='sales-partner-'+a.id,kind=partnerKinds[a.data.kind as keyof typeof partnerKinds]||partnerKinds.representative;
- if(!p?.account)return <article className="sales-partner-card" aria-labelledby={scope+'-name'}><h3 id={scope+'-name'}>{a.data.name}</h3>{tabNav}{tabBody}{profileContent&&<section className="sales-partner-section"><h4>اطلاعات و مدارک</h4>{profileContent}</section>}<p role="alert">گزارش حساب این پرونده دریافت نشده است؛ گزارش را تازه‌سازی کنید.</p></article>;
+ if(!p?.account)return <article className="sales-partner-card" aria-labelledby={scope+'-name'}><h3 id={scope+'-name'}>{a.data.name}</h3>{tabNav}{tabBody}{!sections&&profileContent&&<section className="sales-partner-section"><h4>اطلاعات و مدارک</h4>{profileContent}</section>}<p role="alert">گزارش حساب این پرونده دریافت نشده است؛ گزارش را تازه‌سازی کنید.</p></article>;
  const ac=p.account,referrer=a.data.kind==='referrer',bounced=ac.payments.filter((row:any)=>row.data.state==='bounced');
  const metrics=referrer?[['پورسانت وصول‌شده',p.commission.earned],['پورسانت پرداخت‌شده',p.commission.paid],['در انتظار تسویه',p.commission.reserved],['قابل درخواست',p.commission.available]]:[['مانده حساب',ac.balance],['بدهی خریدها',ac.debt],['وجه تخصیص‌نیافته',ac.credit],['بدهی سررسیدگذشته',ac.overdue]];
  return <article className="sales-partner-card" aria-labelledby={scope+'-name'}>
-  <header className="sales-partner-heading">
+  {!focus&&<header className="sales-partner-heading">
    <div><h3 id={scope+'-name'}>{a.data.name}</h3><p className="subtle">پرونده پیگیری {kind}</p></div>
    <span className={'badge '+(a.data.active?'good':'warn')}>{a.data.active?'فعال':'غیرفعال'}</span>
-  </header>
+  </header>}
   {tabNav}{tabBody}
-  {!sections&&(profileContent?<section className="sales-partner-section"><h4>اطلاعات و مدارک</h4>{profileContent}</section>:(a.data.contact||a.data.mobile||a.data.phone||a.data.address)&&<dl className="sales-partner-identity">
+  {!sections&&!focus&&(profileContent?<section className="sales-partner-section"><h4>اطلاعات و مدارک</h4>{profileContent}</section>:(a.data.contact||a.data.mobile||a.data.phone||a.data.address)&&<dl className="sales-partner-identity">
    {a.data.contact&&<div><dt>مسئول تماس</dt><dd>{a.data.contact}</dd></div>}
    {a.data.mobile&&<div><dt>شماره موبایل</dt><dd><bdi>{a.data.mobile}</bdi></dd></div>}
    {a.data.phone&&<div><dt>شماره ثابت</dt><dd><bdi>{a.data.phone}</bdi></dd></div>}
    {a.data.address&&<div className="sales-partner-address"><dt>نشانی</dt><dd>{a.data.address}</dd></div>}
   </dl>)}
-  {(!sections||tab==='contacts')&&<section className="sales-partner-section" aria-labelledby={scope+'-followup'}>
+  {visible('contacts')&&<section className="sales-partner-section" aria-labelledby={scope+'-followup'}>
    <h4 id={scope+'-followup'}>پیگیری و تماس</h4>
    <dl className="sales-partner-dates">
     <div><dt>آخرین خرید</dt><dd>{p.lastPurchase?formatDate(p.lastPurchase):'هنوز خریدی ثبت نشده است.'}</dd></div>
@@ -50,9 +53,9 @@ export function SalesPartnerDossier({agent:a,portfolio:p,records,roles,onBegin,o
     {roles.manager&&referrer&&<button type="button" className="btn" onClick={()=>onBegin('contract',a)}><FileText size={18} aria-hidden="true"/>قرارداد پورسانت</button>}
    </div>
   </section>}
-  {(!sections||tab==='payments')&&<section className="sales-partner-section" aria-labelledby={scope+'-account'}>
-   <h4 id={scope+'-account'}>حساب و خریدها</h4>
-   <dl className="sales-partner-metrics">{metrics.map(([label,amount])=><div key={label}><dt>{label}</dt><dd><bdi>{cash(amount)}</bdi></dd></div>)}</dl>
+  {visible('payments')&&<section className="sales-partner-section" aria-labelledby={scope+'-account'}>
+   <h4 id={scope+'-account'}>{referrer?'حساب پورسانت':'حساب و خریدها'}</h4>
+   {focus!=='payments'&&<dl className="sales-partner-metrics">{metrics.map(([label,amount])=><div key={label}><dt>{label}</dt><dd><bdi>{cash(amount)}</bdi></dd></div>)}</dl>}
    {referrer?<>
     <p className="subtle">حساب این عامل بر اساس پورسانت فروش‌های معرفی‌شده محاسبه می‌شود.</p>
     {BigInt(p.commission.available)<0&&<p className="sales-partner-alerts" role="alert">به علت برگشت فروش یا وصول، مانده پورسانت نیاز به تعدیل دارد؛ پرداخت جدید متوقف است.</p>}
@@ -67,7 +70,7 @@ export function SalesPartnerDossier({agent:a,portfolio:p,records,roles,onBegin,o
    </>}
    {bounced.length>0&&<div className="sales-partner-alerts"><h5>چک‌های برگشتی</h5><p>مبلغ چک برگشتی در مانده خرید لحاظ شده و دوباره به بدهی اضافه نمی‌شود.</p>{bounced.map((row:any)=><div data-pair-row={JSON.stringify(row.id)} key={row.id}><p>{row.data.reference} · مبلغ چک {cash(row.data.amount)}</p>{!row.data.checkInvoiceId&&!ac.allocations.some((link:any)=>link.data.creditId===row.id)&&<><p>خرید مرتبط مشخص نیست؛ اولویت وجه نقد خرید جدید متوقف است.</p>{roles.finance&&<button type="button" className="btn" onClick={()=>onBegin('check_link',a,row)}>اتصال به خرید</button>}</>}</div>)}</div>}
   </section>}
-  {(!sections||tab==='history')&&<section className="sales-partner-section" aria-labelledby={scope+'-history'}>
+  {visible('history')&&<section className="sales-partner-section" aria-labelledby={scope+'-history'}>
    <h4 id={scope+'-history'}>سوابق اقدامات ({records.length.toLocaleString('fa-IR')})</h4>
    {sections&&a.data.history?.map((h:any,i:number)=><p key={i}>{formatDate(h.at)} · {({rep_enrollment_approve:'تأیید پرونده و ساخت حساب',rep_application_create:'ایجاد پرونده',rep_enrollment_save:'ذخیره پیش‌نویس',rep_enrollment_submit:'ارسال برای تأیید',rep_enrollment_return:'برگشت برای اصلاح',agent:'ثبت مشخصات',terms:'تغییر شرایط اعتباری'} as Record<string,string>)[h.mode]||modeNames[h.mode]||'به‌روزرسانی پرونده'} · {h.actorName}</p>)}
    {records.length?<div className="sales-partner-history">{[...records].reverse().map((r:any)=><article data-pair-row={JSON.stringify(r.id)} className="sales-partner-record" key={r.id}>

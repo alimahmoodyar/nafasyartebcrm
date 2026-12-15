@@ -109,7 +109,7 @@ export async function serviceSupplyDesk(u:Session,q:URLSearchParams){
  }
  if(view==='agents'){
   const rows=(await db.prepare(`SELECT id,json_extract(data,'$.name') name,json_extract(data,'$.city') city FROM flow_entities a
-   WHERE ${activeAgency} AND instr(lower(json_extract(data,'$.name')),?)>0 ORDER BY name,id LIMIT 21 OFFSET ?`).bind(search,offset).all()).results;
+   WHERE ${activeAgency} AND instr(lower(COALESCE(json_extract(data,'$.name'),'')||' '||COALESCE(json_extract(data,'$.contactName'),json_extract(data,'$.contact'),'')),?)>0 ORDER BY name,id LIMIT 21 OFFSET ?`).bind(search,offset).all()).results;
   return {more:rows.length>20,agents:rows.slice(0,20)};
  }
  if(view!=='office'&&view!=='agency')fail('مقصد را انتخاب کنید.');

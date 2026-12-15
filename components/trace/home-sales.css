@@ -3,6 +3,7 @@
 .hs-box :is(h2,h3,p),.hs-stack>h2{margin:0}
 .hs-grid,.hs-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .hs-grid.hs-actions{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(min-width:951px){.hs-figures.hs-commission,.hs-grid.hs-actions.hs-commission{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .hs-grid button{display:flex;align-items:center;text-align:right;gap:9px;min-height:56px;padding:10px;border:1px solid var(--border,#dce5ef);border-radius:13px;background:var(--card,#fff);font-weight:650;font-size:.92rem;color:inherit}
 .hs-grid button span{display:grid;place-items:center;min-width:34px;height:34px;background:#e8f7ef;color:#116842;border-radius:10px}
 .hs-grid button:hover{border-color:#16815a}

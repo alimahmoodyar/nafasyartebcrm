@@ -89,8 +89,8 @@ export async function sendGroupWarrantySms(db:D1Database,actorId:string,raw:unkn
  let identity:Pick<PhoneActivationCustomer,'mobile'|'nationalId'>|undefined;
  for(const {receiptId,deviceCode}of requested){
   const row=byId.get(receiptId)!;
-  const {serial,customer,activationGroup}=JSON.parse(row.data) as {serial:string;customer:PhoneActivationCustomer;activationGroup?:true};
-  if(!activationGroup||row.proof!==await smsChallengeProof(receiptId,deviceCode)||seenSerials.has(serial))
+  const {serial,customer,activationGroup,actorId:registeredBy}=JSON.parse(row.data) as {serial:string;customer:PhoneActivationCustomer;activationGroup?:true;actorId?:string};
+  if((!activationGroup&&registeredBy!=='public-warranty')||row.proof!==await smsChallengeProof(receiptId,deviceCode)||seenSerials.has(serial))
    return fail('کد نمایشگر یا سابقهٔ صدور گروهی این دستگاه معتبر نیست.',409);
   if(!/^09\d{9}$/.test(customer.mobile))return fail('برای پیامک گروهی، شمارهٔ همراه معتبر لازم است.');
   if(identity&&(identity.mobile!==customer.mobile||identity.nationalId!==customer.nationalId))return fail('همهٔ کدها باید متعلق به یک خریدار باشند.');

@@ -382,13 +382,25 @@ const salesBody={id:crypto.randomUUID(),mode:'agent',agentId:'',confirmed:true,n
    const card=await cardRead(homeExpert);assert.equal(card.status,200);assert.equal((await card.json()).sales.mobile,intake.mobile);
    assert.equal((await cardRead(peerExpert)).status,404);
   }
-  const updatedFields={...info.fields,address:'Demo address '+kind,mobile:'09000000001'};
+  sql.exec('SAVEPOINT buyer_details');
+  const updatedFields={...info.fields,address:'Demo address '+kind,mobile:'09000000001',phone:'02112345678',email:'buyer@example.com',postalCode:'1234567890',tradeName:'Updated '+kind,contactRole:'Buyer',alternatePhone:'09350000000'};
   assert.equal((await previewAction(intakeId,'agent',info.revision,homeExpert,updatedFields)).status,403);
   assert.equal((await previewAction(intakeId,'rep_enrollment_save',info.revision,homeExpert,updatedFields)).status,200);
   const draftFields=(await (await previewEnrollment(homeExpert,intakeId)).json()).fields;
   assert.equal(draftFields.address,updatedFields.address);
   assert.equal(draftFields.mobile,updatedFields.mobile);assert.equal(JSON.parse(savedBuyer.data).mobile,info.fields.mobile);
-  sql.prepare('DELETE FROM flow_entities WHERE id=?').run('rep-sales-enrollment:'+intakeId);
+  const current=()=>sql.prepare('SELECT data,revision FROM flow_entities WHERE id=?').get(intakeId);
+  const submit=await previewAction(intakeId,'rep_enrollment_submit',current().revision,homeExpert,{...updatedFields,identityEdit:true});
+  assert.equal(submit.status,200,kind+' submission '+JSON.stringify(submit.data.error));
+  assert.equal(JSON.parse(current().data).mobile,info.fields.mobile);
+  assert.notEqual((await previewAction(intakeId,'rep_enrollment_approve',current().revision,homeExpert)).status,200);
+  const pending=await (await previewEnrollment(manager,intakeId)).json();
+  assert.ok(pending.canReview&&pending.changes.some(c=>c.after===updatedFields.email),kind);
+  const approval=await previewAction(intakeId,'rep_enrollment_approve',current().revision,manager);
+  assert.equal(approval.status,200,kind+' approval '+JSON.stringify(approval.data.error));
+  const approved=(await (await cardRead(homeExpert)).json()).sales;
+  for(const key of ['kind','phone','email','mobile','address','postalCode','tradeName','contactRole','alternatePhone'])assert.equal(approved[key],updatedFields[key],kind+' '+key);
+  sql.exec('ROLLBACK TO buyer_details; RELEASE buyer_details');
   sql.prepare('UPDATE flow_entities SET data=?,revision=?,updated=? WHERE id=?').run(savedBuyer.data,savedBuyer.revision,savedBuyer.updated,intakeId);
  }
  console.log('PASS home sales assigned buyer edits across five kinds, linked mobile staged for approval and sales identity card scoped.');
