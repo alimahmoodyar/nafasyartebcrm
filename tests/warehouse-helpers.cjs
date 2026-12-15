@@ -83,7 +83,7 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
   const fields=new FormData();
   fields.set('confirmed','true');fields.set('change',JSON.stringify({...dossier,revision,confirmed:true,id:crypto.randomUUID(),warehouseId:'a'}));
   for(const key of ['thumb','file'])fields.set(key,new Blob([image]),'test.jpg');
-  const r=await context.run(user,()=>api.POST(new Request('https://test.local/api/warehouse/helpers?photo=1&dossier=1',{method:'POST',headers:{origin:'https://test.local'},body:fields})));
+  const r=await context.run(user,()=>api.POST(new Request('http://127.0.0.1:8080/api/warehouse/helpers?photo=1&dossier=1',{method:'POST',headers:{origin:base,'x-forwarded-host':'test.local','x-forwarded-proto':'https'},body:fields})));
   assert.equal(r.status,201,await r.clone().text());
  };
  await uploadDossier(b,3);
@@ -189,9 +189,21 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const passportMulti=await get(plain,wh.id+'&view=passport&materialId='+multi.id);
  assert.equal(passportMulti.location,'');
  assert.ok(passportMulti.photos.length);
- const multiple=await post(plain,{...order,materialId:multi.id,locations:multi.locations.map(location=>({location}))});
+ // IIS terminates HTTPS; the worker receives an internal HTTP URL.
+ const proxied=async(actor,change,origin=base,status=200)=>{
+  const headers={'Content-Type':'application/json','x-forwarded-host':'test.local','x-forwarded-proto':'https'};
+  if(origin)headers.origin=origin;
+  const r=await context.run(actor,()=>api.POST(new Request('http://127.0.0.1:8080/api/warehouse/helpers',{
+   method:'POST',headers,body:JSON.stringify({id:crypto.randomUUID(),confirmed:true,...change})
+  })));
+  const result=await r.json();assert.equal(r.status,status,JSON.stringify(result));return result;
+ };
+ await proxied(plain,order,'https://other.invalid',403);
+ await proxied(plain,order,'',403);
+ await proxied(b,order,base,403);
+ const multiple=await proxied(plain,{...order,materialId:multi.id,locations:multi.locations.map(location=>({location}))});
  assert.equal(multiple.batches.length,2);
- const labels=await post(plain,order);
+ const labels=await proxied(a,order);
  assert.equal(labels.batches.length,1);
  assert.equal((await queue()).items.length,0);
  assert.equal((await queue()).recent[0].id,labels.batches[0].id);

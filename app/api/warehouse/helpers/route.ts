@@ -129,6 +129,13 @@ export async function GET(request:Request){try{
 const jsonError=()=>Response.json({error:'عملیات انجام نشد. فهرست را تازه کنید.'},{status:409});
 export async function POST(request:Request){try{
  checkOrigin(request);
+ // Keep the validated public origin and IIS forwarding context on nested POSTs.
+ // The target handlers independently recheck the same origin.
+ const originHeaders:Record<string,string>={origin:request.headers.get('origin')!};
+ for(const key of ['x-forwarded-host','x-forwarded-proto']){
+  const value=request.headers.get(key);
+  if(value)originHeaders[key]=value;
+ }
  const c=await context(),{u,db,now,me}=c;
  const q=new URL(request.url).searchParams,upload=q.get('photo')==='1';
  const withImage=upload&&q.get('dossier')==='1';
@@ -143,7 +150,7 @@ export async function POST(request:Request){try{
   const target=new URL(request.url);
   target.searchParams.set('materialId',str(proposal.materialId));
   target.searchParams.set('requestId',str(proposal.id));
-  photoRequest=new Request(target,{method:'POST',headers:{origin:request.headers.get('origin')||target.origin},body:form});
+  photoRequest=new Request(target,{method:'POST',headers:originHeaders,body:form});
  }
  const b=withImage?proposal:upload?{mode:'photo',warehouseId:q.get('warehouseId'),id:q.get('requestId'),materialId:q.get('materialId'),confirmed:true}:JSON.parse(new TextDecoder().decode(await boundedBody(request,16000)));
  const wid=str(b.warehouseId),id=str(b.id),w=c.ws.find(w=>w.id===wid),role=c.list.find(r=>r.id===wid);
@@ -224,7 +231,7 @@ export async function POST(request:Request){try{
    guard(openingGuard,wid,wid,wid,materialId,location);
    return {warehouseId:wid,location,manufacturerLot:v.manufacturerLot?str(v.manufacturerLot,200):''};
   });
-  const next=new Request(request.url,{method:'POST',headers:{origin:request.headers.get('origin')||new URL(request.url).origin,'Content-Type':'application/json'},
+  const next=new Request(request.url,{method:'POST',headers:{...originHeaders,'Content-Type':'application/json'},
    body:JSON.stringify({id,confirmed:true,mode:'opening_labels',materialId,locations})});
   return production(assistantRequest(next,u,wid,commit));
  }
@@ -291,7 +298,7 @@ export async function POST(request:Request){try{
   if(!immediate)return finish();
  }
  // Construct the exact previously submitted operation. No reviewer-supplied payload is forwarded.
- const next=new Request(request.url,{method:'POST',headers:{origin:request.headers.get('origin')||new URL(request.url).origin,'Content-Type':'application/json'},body:JSON.stringify({...action,id,confirmed:true})});
+ const next=new Request(request.url,{method:'POST',headers:{...originHeaders,'Content-Type':'application/json'},body:JSON.stringify({...action,id,confirmed:true})});
  const scoped=assistantRequest(next,u,wid,commit);
  return action.mode==='receipt'?receipt(scoped):movements.POST(scoped);
  }catch(e){return accessResponse(e)||jsonError()}}

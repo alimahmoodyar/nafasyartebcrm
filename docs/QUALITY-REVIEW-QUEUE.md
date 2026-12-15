@@ -844,3 +844,7 @@ Verify station registration, credential revocation, employee binding, retries an
 ### Release 221 — representative sign-in and administrator preview
 
 Reviewed the password form and users panel against auth/login and users GET. Sign-in remains browser-only. Digit conversion for initial automatic sales logins keeps exact usernames first and shares the attempt counter. No credential tool is appropriate. The administrator-only sales-profiles view combines account status and buyer labels for a read-only role preview. It neither creates a session nor runs role actions. Existing list_users and list_sales_agent_accounts retain their separate scopes and schemas. The preview does not accept a new MCP parameter. Representative fixtures cover denial, hidden credentials, missing and disabled accounts and initial versus changed passwords.
+
+### Release 222 — warehouse requests behind IIS
+
+Reviewed the warehouse dossier and helper actions. The existing get_warehouse_helpers and warehouse_helper_action contracts are unchanged. Only the already validated origin and proxy context follow the internal handoff. No new fields, grants or operations. Warehouse fixtures cover untrusted origins, warehouse isolation, keeper and helper issuance and print access.
