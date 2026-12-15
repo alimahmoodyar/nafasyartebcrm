@@ -19,14 +19,20 @@ export async function materialDuplicateReport(db:D1Database){
  json_extract(m.data,'$.unit') unit,json_extract(m.data,'$.kind') kind,json_extract(m.data,'$.accountingCode') accountingCode,
  json_extract(m.data,'$.importKind') importKind,coalesce(json_extract(m.data,'$.importSource'),'')<>'' hasSource,
  coalesce(json_extract(m.data,'$.deletedAt'),'')<>'' archived,
- (SELECT count(*) FROM json_each(m.data,'$.defaultLocations') WHERE trim(value)<>'') locations,
+ (SELECT json_group_array(json_object('warehouseId',slot.key,'warehouseName',json_extract(w.data,'$.name')))
+  FROM json_each(m.data,'$.defaultLocations') slot
+  LEFT JOIN flow_entities w ON w.id=slot.key AND w.type='material_warehouse'
+  WHERE trim(slot.value)<>'') placementJson,
  coalesce(r.photos,0) photos,coalesce(r.links,0) supplierLinks,coalesce(b.n,0) batches,coalesce(v.n,0) bomVersions
  FROM flow_entities m LEFT JOIN referencesByItem r ON r.mid=m.id
  LEFT JOIN bomByCode v ON v.code=json_extract(m.data,'$.code')
  LEFT JOIN batchesByCode b ON b.code=json_extract(m.data,'$.code')
- WHERE m.type='material' ORDER BY m.id LIMIT 20001`).all<Row>()).results;
+ WHERE m.type='material' ORDER BY m.id LIMIT 20001`).all<Omit<Row,'locations'>&{placementJson:string}>()).results;
  if(rows.length>20000)throw new AccessError('تعداد شناسنامه‌ها از سقف ۲۰ هزار ردیف گزارش بیشتر است.',409);
- return duplicateGroups(rows);
+ return duplicateGroups(rows.map(({placementJson,...row})=>{
+  const placements=JSON.parse(placementJson) as {warehouseId:string;warehouseName:string|null}[];
+  return {...row,locations:placements.length,placements};
+ }));
 }
 export function duplicateGroups<T extends {id:string;code:string;name:string;accountingCode:string|null;hasSource:number;importKind:string|null}>(rows:T[]){
  const affected=new Set<string>();
@@ -44,9 +50,8 @@ export function duplicateGroups<T extends {id:string;code:string;name:string;acc
  }
  const byAccounting=groups(r=>accountKey(r.accountingCode)),byName=groups(r=>materialNameKey(r.name)),byCode=groups(r=>accountKey(r.code));
  const byBoth=groups(r=>accountKey(r.accountingCode)&&materialNameKey(r.name)?JSON.stringify([accountKey(r.accountingCode),materialNameKey(r.name)]):'');
- return {schema:'hamnafas-material-audit-v1',asOf:new Date().toISOString(),scope:'تمام شناسنامه‌های کالا شامل بایگانی، بدون ادغام. شمارش بچ بر اساس کد داخلی است.',
+ return {asOf:new Date().toISOString(),
  total:rows.length,missingAccounting:rows.filter(r=>!accountKey(r.accountingCode)).length,affected:affected.size,
  groupCounts:{both:byBoth.length,accounting:byAccounting.length,name:byName.length,internal:byCode.length},byBoth,byAccounting,byName,byCode,
  materials:rows.filter(r=>affected.has(r.id)).map(({hasSource,importKind,...r})=>({...r,origin:importKind||(hasSource?'import_unspecified':'unknown')}))};
 }
-export type MaterialAuditResult=Awaited<ReturnType<typeof materialDuplicateReport>>;

@@ -4,6 +4,9 @@ import {clean} from './bom-import';
 export const materialAccountingSql="upper(COALESCE(json_extract(data,'$.accountingCode'),''))";
 export const materialAccountingKey=(code:string)=>code.replace(/[a-z]/g,letter=>letter.toUpperCase());
 
+export const validMaterialAccount=(code:string)=>/^[0-9]{8}$/.test(code);
+export const invalidMaterialAccountMessage="کد حسابداری کالا باید دقیقاً ۸ رقم باشد. کد را با مرجع حسابداری تطبیق دهید.";
+
 export function materialAccountingCode(value:unknown){
  if(typeof value!=='string')throw new AccessError('کد حسابداری باید متن باشد.',400);
  const code=clean(value);

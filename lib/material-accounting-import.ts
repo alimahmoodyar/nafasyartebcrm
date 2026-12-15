@@ -1,3 +1,4 @@
+import {validMaterialAccount,invalidMaterialAccountMessage} from './material-accounting-code';
 import {AccessError} from './authorization';
 import {clean} from './bom-import';
 import {materialAccountingCode,materialAccountingSql,nextMaterialCode} from './material-accounting-code';
@@ -13,7 +14,7 @@ type Change={row:number;accountingCode:string;internalCode:string;name:string;st
 type Plan=Change&{match?:CatalogEntry;source:SourceRow};
 const operation='material_accounting_import';
 const fail=(message:string,status=400):never=>{throw new AccessError(message,status)};
-import {materialNameKey as normName,accountKey,catalogVersion} from './material-identity';
+import {materialNameKey as normName,accountKey,catalogVersion,productKeys} from './material-identity';
 const short=(value:unknown,max:number)=>typeof value==='string'&&value.length<=max?clean(value):'';
 
 function importRows(value:unknown,finance:boolean){
@@ -22,7 +23,7 @@ function importRows(value:unknown,finance:boolean){
   if(!entry||typeof entry!=='object'||['code','name','unit'].some(k=>typeof entry[k]!=='string'))fail('کد، نام و واحد قلم '+(i+1)+' باید متن باشند.');
   if(finance){
    const code=short(entry.code,80),name=short(entry.name,200),unit=normalizeMaterialUnit(short(entry.unit,40));
-   const issue=!/^\d{8}$/.test(code)||!name?'کد حسابداری یا نام کالا ناقص یا نامعتبر است.':
+   const issue=!validMaterialAccount(code)?invalidMaterialAccountMessage:!name?'کد حسابداری یا نام کالا ناقص یا نامعتبر است.':
     entry.financeIssue==='classification'?'نوع قلم یا عنوان اجرت نیاز به بررسی دارد.':
     entry.financeIssue==='catalog'?'ردیف در فهرست اصلی یافت نشد یا کد، عنوان یا واحد آن مغایرت دارد.':
     !unit?'واحد اصلی خالی است یا در هم‌نفس پشتیبانی نمی‌شود.':undefined;
@@ -56,6 +57,9 @@ export async function accountingMaterialImport(user:Session,input:any){
   }
  }
  const masters=(await db.prepare("SELECT id,data,revision FROM flow_entities WHERE type='material' ORDER BY id").all<Master>()).results.map(master=>({...master,values:JSON.parse(master.data)}) as CatalogEntry);
+ const products=await productKeys(db);
+ const productNames=new Map(products.rows.map(r=>[normName(r.name),r.code]));
+ const productAccounts=new Map(products.rows.filter(r=>r.accountingCode).map(r=>[accountKey(r.accountingCode),r.code]));
  const byCode=new Map(masters.map(m=>[m.values.code,m]));
  const byAccounting=new Map<string,CatalogEntry[]>(),byName=new Map<string,CatalogEntry[]>();
  for(const master of masters){
@@ -73,6 +77,7 @@ export async function accountingMaterialImport(user:Session,input:any){
    plans.push({row:rowNumber,status:finance&&status==='review'?'excluded':status,message,match,internalCode:code,name:match?.values.name||row.name,accountingCode:row.code,source:row});
    if(status==='review'&&!finance)errors.push('قلم '+rowNumber+' ('+row.code+'): '+message);
   };
+  if(row.code&&!validMaterialAccount(row.code)){add('review',invalidMaterialAccountMessage);continue;}
   if(row.issue){add('excluded',row.issue);continue;}
   if(finance&&(financeCodes.get(key)||0)>1){add('excluded','کد حسابداری در برگه تکرار شده است.');continue;}
   if(!row.code){
@@ -89,6 +94,7 @@ export async function accountingMaterialImport(user:Session,input:any){
   }
   seen.set(key,row);
   const registered=byAccounting.get(key)||[],explicit=byCode.get(row.existingCode),legacy=byCode.get(row.code);
+  if(productAccounts.has(key)){add('review','کد حسابداری متعلق به محصول '+productAccounts.get(key)+' است.');continue;}
   if(registered.length>1){add('review','این کد حسابداری به بیش از یک شناسنامه وصل است.');continue;}
   if(row.existingCode&&!explicit){add('review','کد هم‌نفس واردشده پیدا نشد.');continue;}
   if(registered.length&&(row.createNew||explicit&&explicit.id!==registered[0].id)){
@@ -108,6 +114,7 @@ export async function accountingMaterialImport(user:Session,input:any){
   const suggestions=byName.get(normName(row.name))||[];
   const nameKey=normName(row.name);
   if(!nameKey){add('review','نام معتبر کالا را وارد کنید.');continue;}
+  if(productNames.has(nameKey)){add('review','نام متعلق به محصول '+productNames.get(nameKey)+' است.');continue;}
   if(proposedNames.has(nameKey)){add('review','نام تکراری در همین فایل با کد حسابداری '+proposedNames.get(nameKey));continue;}
   if(suggestions.length||(!row.createNew&&legacy)){
    const options=[...new Set([legacy,...suggestions].flatMap(m=>m?[m.values.code]:[]))].slice(0,5);
@@ -149,7 +156,7 @@ export async function accountingMaterialImport(user:Session,input:any){
   OR (c.revision IS NOT NULL AND (f.id IS NULL OR f.type<>'material' OR f.revision<>c.revision OR f.data<>c.original))
   OR (c.accounting_key IS NOT NULL AND EXISTS(SELECT 1 FROM flow_entities WHERE type='material' AND ${materialAccountingSql}=c.accounting_key))
  ) THEN guard ELSE 0 END WHERE id=?`,id);
- if(inserts.length||updates.length)checks.push(catalogVersion(masters).check(db,id));
+ if(inserts.length||updates.length)checks.push(catalogVersion(masters,products.raw).check(db,id));
  const writes=[
   ...statements(inserts,"WITH incoming AS (SELECT value FROM json_each(?)) INSERT INTO flow_entities(id,type,data,revision,created,updated) SELECT json_extract(value,'$[0]'),'material',json_extract(value,'$[1]'),1,?,? FROM incoming",now,now),
   ...statements(updates,"WITH changes AS (SELECT json_extract(value,'$[0]') AS item_id,json_extract(value,'$[1]') AS expected,json_extract(value,'$[2]') AS next FROM json_each(?)) UPDATE flow_entities AS f SET data=c.next,revision=f.revision+1,updated=? FROM changes c WHERE f.id=c.item_id AND f.revision=c.expected",now)

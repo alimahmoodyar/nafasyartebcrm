@@ -1,5 +1,4 @@
 import {readMaterialReport} from '@/lib/material-report';
-import {materialDuplicateReport} from '@/lib/material-duplicate-report';
 import {inspectNewMaterials} from '@/lib/material-identity';
 import {storage} from '@/lib/storage';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
@@ -16,10 +15,7 @@ export async function GET(request?:Request){
    if(user.rolePreview)fail('گزارش فقط در حساب مدیر سامانه در دسترس است.',403);
    return json(await readMaterialReport(storage(),new URL(request.url).searchParams));
   }
-  if(request&&new URL(request.url).searchParams.get('audit')==='duplicates'){
-   if(user.rolePreview)fail('گزارش فقط در حساب مدیر سامانه در دسترس است.',403);
-   return json(await materialDuplicateReport(storage()));
-  }
+  if(request&&new URL(request.url).searchParams.has('audit'))fail('مسیر گزارش معتبر نیست.',404);
   const rows=(await storage().prepare("SELECT data FROM flow_entities WHERE type='material' ORDER BY id LIMIT 20001").all<{data:string}>()).results;
   if(rows.length>20000)fail('تعداد کالاها بیش از سقف این خروجی است.',409);
   const XLSX=await import('xlsx'),book=XLSX.utils.book_new();

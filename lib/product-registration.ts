@@ -1,3 +1,6 @@
+import {inspectNewMaterials,materialNameKey} from './material-identity';
+import {validMaterialAccount,invalidMaterialAccountMessage} from './material-accounting-code';
+import {clean} from './bom-import';
 import {AccessError} from './authorization';
 
 const sequenceId='product-code-sequence:v1';
@@ -15,10 +18,24 @@ function registrationSignature(data:Record<string,string>){
  return JSON.stringify(Object.fromEntries(Object.entries(data).filter(([key])=>key!=='code').sort(([a],[b])=>a.localeCompare(b))));
 }
 
-export async function registerProduct(db:D1Database,actorId:string,data:Record<string,string>,requestedId:unknown){
+export async function productIdentityGuard(db:D1Database,data:Record<string,string>,old?:Record<string,string>,id=''){
+ const changed=data.accountingCode!==old?.accountingCode;
+ if(changed&&data.accountingCode){
+  data.accountingCode=clean(data.accountingCode);
+  if(!validMaterialAccount(data.accountingCode))throw new AccessError(invalidMaterialAccountMessage,400);
+ }
+ if(old&&materialNameKey(old.name)===materialNameKey(data.name)&&!changed)return;
+ const errors:string[]=[];
+ const version=await inspectNewMaterials(db,[{name:data.name,code:'',accountingCode:data.accountingCode}],errors,'',id);
+ if(errors.length)throw new AccessError(errors[0],409);
+ return version;
+}
+
+export async function registerProduct(db:D1Database,actorId:string,data:Record<string,string>,requestedId:unknown,retries=3):Promise<{record:{id:string;kind:string;data:Record<string,string>;created:string};replayed:boolean}>{
  if(requestedId!==undefined&&(typeof requestedId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedId)))
   throw new AccessError('شناسه ثبت محصول معتبر نیست.',400);
  const operationId='create-product:'+String(requestedId??crypto.randomUUID()).toLowerCase();
+ if(data.accountingCode)data.accountingCode=clean(data.accountingCode);
  const signature=registrationSignature(data);
 
  async function saved(){
@@ -35,16 +52,18 @@ export async function registerProduct(db:D1Database,actorId:string,data:Record<s
  const prior=await saved();
  if(prior)return {record:prior,replayed:true};
 
+ const version=await productIdentityGuard(db,data);
+ if(!version)throw new AccessError('بررسی محصول انجام نشد.',409);
  const now=new Date().toISOString();
  const currentAllocation="id=? AND type='product_code_sequence' AND json_extract(data,'$.operationId')=? AND json_extract(data,'$.last') BETWEEN 1001 AND "+limit;
  try{
   const writes=await db.batch([
    db.prepare(`INSERT INTO flow_entities(id,type,data,revision,created,updated)
-    VALUES(?,'product_code_sequence',json_object('last',CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=?) THEN 1001 ELSE ${firstNumber} END,'operationId',?),1,?,?)
+    SELECT ?,'product_code_sequence',json_object('last',CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=?) THEN 1001 ELSE ${firstNumber} END,'operationId',?),1,?,? WHERE ${version.sql}
     ON CONFLICT(id) DO UPDATE SET data=json_object('last',json_extract(flow_entities.data,'$.last')+1,'operationId',?),
     revision=flow_entities.revision+1,updated=excluded.updated
     WHERE flow_entities.type='product_code_sequence' AND json_extract(flow_entities.data,'$.last') BETWEEN 1000 AND ?`)
-    .bind(sequenceId,sequenceId,operationId,now,now,operationId,limit-1),
+    .bind(sequenceId,sequenceId,operationId,now,now,...version.args,operationId,limit-1),
    db.prepare(`INSERT INTO records(id,kind,payload,created)
     SELECT 'product:'||${internalCode},'product',json_set(?,'$.code',${internalCode}),? FROM flow_entities WHERE ${currentAllocation}`)
     .bind(JSON.stringify(data),now,sequenceId,operationId),
@@ -54,6 +73,7 @@ export async function registerProduct(db:D1Database,actorId:string,data:Record<s
     WHERE s.id=? AND s.type='product_code_sequence' AND json_extract(s.data,'$.operationId')=?
     AND json_extract(s.data,'$.last') BETWEEN 1001 AND ${limit}`).bind(operationId,actorId,now,sequenceId,operationId)
   ]);
+  if(!writes[0].meta.changes&&retries>0)return await registerProduct(db,actorId,data,requestedId,retries-1);
   if(!writes[1].meta.changes)throw new AccessError('شمارنده کد محصول نیازمند بررسی است.',409);
   const record=await saved();
   if(!record)throw new AccessError('نتیجه ثبت محصول دریافت نشد؛ با همان اطلاعات دوباره تلاش کنید.',503);

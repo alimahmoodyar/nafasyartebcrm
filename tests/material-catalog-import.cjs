@@ -44,34 +44,42 @@ const commit=(data,p,extra={},status=200,user=inventory)=>invoke({mode:'commit',
  const inspect=rows=>invoke(accounting(rows),200,admin);
  const apply=(rows,view,expected=200,other={})=>invoke(accounting(rows,'commit',{id:crypto.randomUUID(),confirmed:true,catalogSnapshot:view.catalogSnapshot,...other}),expected,admin);
  const accountingRow=(code,name,unit='عدد',existingCode='')=>({code,name,unit,existingCode});
- const migration=[accountingRow('10100000','Material 0'),accountingRow('A-001','New accounting item'),accountingRow('A-001','New accounting item')];
+ for(const code of ['1020088','102008888','10200A88']){
+  const invalid=await inspect([accountingRow(code,'Invalid code')]);assert.match(invalid.errors.join(' '),/۸ رقم/);
+ }
+ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('product:test','product',?,'now')").run(JSON.stringify({code:'PRD-201',name:'فن ۴۰۲',accountingCode:'10109991'}));
+ for(const candidate of [accountingRow('10109991','Other'),accountingRow('10109992','فن402')]){
+  assert.match((await inspect([candidate])).errors.join(' '),/PRD-201/);
+ }
+ sql.exec("DELETE FROM records WHERE id='product:test'");
+ const migration=[accountingRow('10100000','Material 0'),accountingRow('00100122','New accounting item'),accountingRow('00100122','New accounting item')];
  const previewMigration=await inspect(migration);assert.equal(previewMigration.linkedCount,1);assert.equal(previewMigration.newMaterialCount,1);assert.equal(previewMigration.duplicateCount,1);assert.equal(previewMigration.errors.length,0);
  assert.equal(master('10100000').data.accountingCode,undefined);
  await invoke(accounting(migration),403,inventory);
  const newInternalCode=previewMigration.changes[1].internalCode,materialId=master('10100000').id;
  const migrationId=crypto.randomUUID();
  assert.equal((await apply(migration,previewMigration,200,{id:migrationId})).linkedCount,1);
- assert.equal(master('10100000').id,materialId);assert.equal(master('10100000').data.accountingCode,'10100000');assert.equal(master(newInternalCode).data.accountingCode,'A-001');
+ assert.equal(master('10100000').id,materialId);assert.equal(master('10100000').data.accountingCode,'10100000');assert.equal(master(newInternalCode).data.accountingCode,'00100122');
  assert.match(newInternalCode,/^\d{12}$/);assert.equal((await apply(migration,previewMigration,200,{id:migrationId})).repeated,true);
  assert.equal((await inspect(migration)).existingCount,2);
- const ambiguous=[accountingRow('000777','Material 1','ست')];assert.equal((await inspect(ambiguous)).changes[0].status,'review');
+ const ambiguous=[accountingRow('00000777','Material 1','ست')];assert.equal((await inspect(ambiguous)).changes[0].status,'review');
  const resolved=[{...ambiguous[0],existingCode:'10100001'}],resolvedPreview=await inspect(resolved);assert.equal(resolvedPreview.linkedCount,1);
- await apply(resolved,resolvedPreview);assert.equal(master('10100001').data.accountingCode,'000777');
+ await apply(resolved,resolvedPreview);assert.equal(master('10100001').data.accountingCode,'00000777');
  for(const conflicting of [
-  [accountingRow('A-001','New accounting item','کیلوگرم')],
-  [accountingRow('A-001','Linked elsewhere','عدد','10100000')],
-  [accountingRow('Conflicting','Part'),accountingRow('Conflicting','Different part')]
+  [accountingRow('00100122','New accounting item','کیلوگرم')],
+  [accountingRow('00100122','Linked elsewhere','عدد','10100000')],
+  [accountingRow('11009876','Part'),accountingRow('11009876','Different part')]
  ]){const reviewed=await inspect(conflicting);assert.ok(reviewed.errors.length);await apply(conflicting,reviewed,400);}
- const raceRow=[accountingRow('RACE-ACCT','New racing item')],raceView=await inspect(raceRow);
- beforeBatch=()=>sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.accountingCode','race-acct') WHERE id='material:10100002'").run();
+ const raceRow=[accountingRow('10000992','New racing item')],raceView=await inspect(raceRow);
+ beforeBatch=()=>sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.accountingCode','10000992') WHERE id='material:10100002'").run();
  await apply(raceRow,raceView,409);assert.equal(master(raceView.changes[0].internalCode),null);
- const workbookGrid=[['کد هم‌نفس','کد حسابداری','نام کالا','واحد'],['10100001','۰۰۰۷۷۷','Material 1','ست']];
+ const workbookGrid=[['کد هم‌نفس','کد حسابداری','نام کالا','واحد'],['10100001','۰۰۰۰۰۷۷۷','Material 1','ست']];
  const accountingMapping=parser.guessMaterialImportMapping(workbookGrid[0],true),accountingFileRows=parser.parseMaterialImportGrid(workbookGrid,0,accountingMapping,true);
- assert.equal(accountingFileRows[0].code,'000777');assert.equal(accountingFileRows[0].existingCode,'10100001');
+ assert.equal(accountingFileRows[0].code,'00000777');assert.equal(accountingFileRows[0].existingCode,'10100001');
  assert.equal((await inspect([accountingRow('','Material 3','سانتی‌متر','10100003')])).skippedCount,1);
  const workbook=await context.run(admin,()=>route.GET());assert.equal(workbook.status,200);
  const xlsx=require('xlsx'),wb=xlsx.read(await workbook.arrayBuffer(),{type:'array'}),sheet=xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});
- assert.ok(sheet.some(row=>row[0]==='10100001'&&row[1]==='000777'));
+ assert.ok(sheet.some(row=>row[0]==='10100001'&&row[1]==='00000777'));
  const formattedBook=xlsx.utils.book_new(),formattedSheet=xlsx.utils.aoa_to_sheet([['کد حسابداری','نام کالا','واحد'],[77,'Formatted code','عدد']]);
  formattedSheet.A2.z='000000';
  xlsx.utils.book_append_sheet(formattedBook,formattedSheet,'اقلام');
@@ -121,20 +129,26 @@ const commit=(data,p,extra={},status=200,user=inventory)=>invoke({mode:'commit',
  const tp=await preview(twins);assert.match(tp.errors.join(' '),/730001/);await commit(twins,tp,{},400);
  const single=input([twins.rows[0]]);await commit(single,await preview(single));
  assert.ok((await preview(input([twins.rows[1]]))).errors.length);
- assert.ok((await inspect([{...accountingRow('XYZ13','موتورفن۲۰۶'),createNew:true}])).errors.length);
+ assert.ok((await inspect([{...accountingRow('12000014','موتورفن۲۰۶'),createNew:true}])).errors.length);
  const raceName=input([sample('730004','پمپ مدل ۲')]),nr=await preview(raceName);
  const insert=(code,name,accountingCode)=>sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'material',?,1,'now','now')").run('material:'+code,JSON.stringify({code,name,accountingCode,unit:'عدد',importSource:'private-source'}));
  beforeBatch=()=>insert('730005','پمپ مدل 2','');
  await commit(raceName,nr,{},409);assert.equal(master('730004'),null);
  insert('730002','موتورفن‌ ۲۰۶','۰۱۰۹');insert('730003','موتور فن 206','0109');
+ sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES('wh1','material_warehouse',?,1,'now','now')").run(JSON.stringify({name:'انبار آزمایشی'}));
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.defaultLocations',json(?)) WHERE id='material:730002'").run(JSON.stringify({wh1:'A',wh2:'B',wh3:' '}));
  const audit=user=>context.run(user,()=>route.GET(new Request(base+'/api/material-import?audit=duplicates')));
  const startReport=counts();
  assert.equal((await audit(inventory)).status,403);
  assert.equal((await audit({...admin,profileReview:{id:'warehouse'}})).status,403);
- const response=await audit(admin);assert.equal(response.status,200);const report=await response.json();
- assert.equal(report.total,startReport.masters);assert.equal(report.byBoth.find(g=>g.key.includes("موتورفن206")).ids.length,2);assert.equal(report.byName.find(g=>g.key==='موتورفن206').ids.length,3);
- assert.equal(report.byAccounting.find(g=>g.key==='0109').ids.length,2);
- assert.equal(report.materials.filter(m=>m.code.startsWith('73000')).length,3);
+ assert.equal((await audit(admin)).status,404);
+ const response=await context.run(admin,()=>route.GET(new Request(base+'/api/material-import?audit=report&view=dependencies&query=73000')));
+ assert.equal(response.status,200);const report=await response.json();
+ assert.equal(report.total,startReport.masters);assert.equal(report.items.length,3);
+ const twin=report.items.find(m=>m.code==='730002');
+ assert.equal(twin.locations,2);assert.equal(twin.placements.find(p=>p.warehouseId==='wh1').warehouseName,'انبار آزمایشی');
+ assert.equal(twin.placements.find(p=>p.warehouseId==='wh2').warehouseName,null);
+ assert.equal(twin.groupSizes.name,3);assert.equal(twin.groupSizes.accounting,2);assert.equal(twin.groupSizes.both,2);
  assert.ok(!JSON.stringify(report).includes('private-source'));assert.deepEqual(counts(),startReport);
  console.log('PASS material catalog import: independent 81-row catalog, no invented stock/BOM, incomplete/QC handling, permissions, preserve masters, duplicates, stale/racing snapshots, atomic rollback, idempotency, reset freeze and MCP parity.');
 })().catch(e=>{console.error(e);process.exitCode=1});

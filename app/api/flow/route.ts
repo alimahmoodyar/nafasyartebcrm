@@ -1,4 +1,5 @@
-import {inspectNewMaterials,materialNameKey} from '@/lib/material-identity';
+import {invalidateMaterialReports} from '@/lib/material-report';
+import {inspectNewMaterials,materialNameKey,accountKey} from '@/lib/material-identity';
 import {assistantExecution} from '@/lib/warehouse-assistance';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {openingControlId} from '@/lib/opening-stock-control';
@@ -39,7 +40,7 @@ import {flowRole,flowRoles,entity,suggestion,warehouseAccess} from '@/lib/materi
 import {materialQualityFields,qualityValues} from '@/lib/quality';
 import {scaled} from '@/lib/production';
 import {normalizeMaterialUnit} from '@/lib/material-units';
-import {materialAccountingCode,materialAccountingKey,materialAccountingSql,nextMaterialCode} from '@/lib/material-accounting-code';
+import {validMaterialAccount,invalidMaterialAccountMessage,materialAccountingCode,materialAccountingKey,materialAccountingSql,nextMaterialCode} from '@/lib/material-accounting-code';
 import {normalizePartCode,receiptDay,suggestBatchNumber} from '@/lib/batch-number';
 import {tehranDay,serialPrefix,nextSerials} from '@/lib/serials';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -277,6 +278,7 @@ async function previewPOST(request:Request){try{
   const value=materialAccountingCode(b.accountingCode);
   if(value!==String(previous.accountingCode||'')){
    if(value){
+    if(!validMaterialAccount(value))fail(invalidMaterialAccountMessage,400);
     const key=materialAccountingKey(value),where="type='material' AND "+materialAccountingSql+"=? AND id<>?";
     if(await db.prepare('SELECT id FROM flow_entities WHERE '+where+' LIMIT 1').bind(key,eid).first())fail('این کد حسابداری قبلاً به کالای دیگری وصل شده است.',409);
     guard('NOT EXISTS(SELECT 1 FROM flow_entities WHERE '+where+')',key,eid);
@@ -527,9 +529,10 @@ async function previewPOST(request:Request){try{
  }catch(e){const denial=accessResponse(e);if(denial)return denial;const s=String(e);return Response.json({error:/constraint|SQLITE|D1|Database/i.test(s)?'اطلاعات هم‌زمان تغییر کرده، محل اشغال است یا موجودی کافی نیست؛ هیچ تغییری ثبت نشد. تازه‌سازی کنید.':e instanceof Error?e.message:'ثبت انجام نشد.'},{status:/constraint|SQLITE/i.test(s)?409:400});}}
 
 // The same predicates run again inside the delete transaction.
-const unusedMaterial=`
+const unusedMaterial=(retirePhotos:boolean)=>`
  NOT EXISTS (SELECT 1 FROM flow_entities related, json_tree(related.data) field
   WHERE related.id<>flow_entities.id AND field.type='text'
+  ${retirePhotos?"AND NOT (related.type='material_photo' AND coalesce(json_extract(related.data,'$.materialId'),'')=flow_entities.id)":""}
   AND (field.value=flow_entities.id OR (field.value=json_extract(flow_entities.data,'$.code')
    AND (lower(field.key) LIKE '%part%code%' OR lower(field.key) LIKE '%material%code%' OR lower(field.path) LIKE '%part%codes%' OR lower(field.path) LIKE '%material%codes%'))))
  AND NOT EXISTS (SELECT 1 FROM records record, json_tree(record.payload) field
@@ -551,13 +554,45 @@ export async function DELETE(request:Request){
   const current=await db.prepare("SELECT data,revision FROM flow_entities WHERE id=? AND type='material'").bind(body.materialId).first<{data:string;revision:number}>();
   if(!current)throw new AccessError('شناسنامهٔ کالا پیدا نشد.',404);
   if(current.revision!==body.revision)throw new AccessError('شناسنامه تغییر کرده است؛ صفحه را تازه کنید.',409);
-  const condition="id=? AND type='material' AND revision=? AND "+unusedMaterial;
-  const prepare=(sql:string,...prefix:unknown[])=>db.prepare(sql+condition).bind(...prefix,body.materialId,body.revision);
-  const results=await db.batch([
-   prepare("INSERT INTO access_audit(id,actor,target,action,before,after,at) SELECT ?,?,id,'delete_material',data,'{}',? FROM flow_entities WHERE ",crypto.randomUUID(),actor.userId,new Date().toISOString()),
-   prepare('DELETE FROM flow_entities WHERE '),
-  ]);
-  if(!results[1].meta.changes)throw new AccessError('حذف ممکن نیست. این کالا به سوابق، موجودی، BOM یا پیوست متصل است، یا شناسنامهٔ آن تغییر کرده است.',409);
+  const auditId=crypto.randomUUID(),now=new Date().toISOString();
+  let condition="id=? AND type='material' AND revision=? AND "+unusedMaterial(body.duplicate!==undefined);
+  const args:unknown[]=[body.materialId,body.revision];
+  const duplicate=body.duplicate;
+  if(duplicate!==undefined){
+   if(!actor.isAdmin||actor.rolePreview||actor.profileReview)throw new AccessError('فقط در حساب اصلی مدیر امکان حذف مورد تکراری وجود دارد.',403);
+   const item=JSON.parse(current.data);
+   if(!duplicate||typeof duplicate.peerId!=='string'||duplicate.peerId===body.materialId||
+      !item.code||duplicate.code!==item.code||item.deletedAt||!Number.isSafeInteger(duplicate.photos)||
+      !Number.isSafeInteger(duplicate.locations)||!Number.isSafeInteger(duplicate.peerRevision))
+    throw new AccessError('کد تأیید یا اطلاعات ردیف معتبر نیست.',400);
+   const peer=await db.prepare("SELECT data FROM flow_entities WHERE id=? AND type='material' AND revision=?")
+    .bind(duplicate.peerId,duplicate.peerRevision).first<{data:string}>();
+   const other=peer&&JSON.parse(peer.data);
+   if(!other||other.deletedAt||!((materialNameKey(item.name)&&materialNameKey(item.name)===materialNameKey(other.name))||
+      (accountKey(item.accountingCode)&&accountKey(item.accountingCode)===accountKey(other.accountingCode))))
+    throw new AccessError('ردیف مشابه فعال پیدا نشد یا تغییر کرده است. فهرست را دوباره بررسی کنید.',409);
+   // Only the passport's own photos may be retired. All other references retain the ordinary guard.
+   condition+=`
+    AND data=? AND EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='material' AND revision=? AND data=?)
+    AND (SELECT count(*) FROM flow_entities photo WHERE photo.type='material_photo'
+     AND json_extract(photo.data,'$.materialId')=flow_entities.id AND json_extract(photo.data,'$.active')=1)=?
+    AND (SELECT count(*) FROM json_each(flow_entities.data,'$.defaultLocations') WHERE trim(value)<>'')=?`;
+   args.push(current.data,duplicate.peerId,duplicate.peerRevision,peer!.data,duplicate.photos,duplicate.locations);
+  }
+  // The audit row authorizes the following statements in the same atomic batch only.
+  const statements=[
+   db.prepare("INSERT INTO access_audit(id,actor,target,action,before,after,at) SELECT ?,?,id,'delete_material',data,?,? FROM flow_entities WHERE "+condition)
+    .bind(auditId,actor.userId,JSON.stringify(duplicate?{duplicateOf:duplicate.peerId,photos:duplicate.photos,locations:duplicate.locations}:{}),now,...args),
+   db.prepare("DELETE FROM flow_entities WHERE id=? AND type='material' AND revision=? AND EXISTS(SELECT 1 FROM access_audit WHERE id=? AND target=flow_entities.id)")
+    .bind(body.materialId,body.revision,auditId)
+  ];
+  if(duplicate)statements.push(db.prepare(`UPDATE flow_entities SET revision=revision+1,updated=?,
+    data=json_set(data,'$.active',json('false'),'$.removedAt',?,'$.removedBy',?)
+    WHERE type='material_photo' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.active')=1
+    AND EXISTS(SELECT 1 FROM access_audit WHERE id=?)`).bind(now,now,actor.userId,body.materialId,auditId));
+  const results=await db.batch(statements);
+  if(!results[1].meta.changes)throw new AccessError('حذف ممکن نیست. سوابق، موجودی، فهرست مواد یا پیوست وجود دارد یا اطلاعات تغییر کرده است.',409);
+  invalidateMaterialReports(db);
   return json({deleted:true,id:body.materialId});
  }catch(error){
   return accessResponse(error)||Response.json({error:'حذف کالا انجام نشد.'},{status:503});

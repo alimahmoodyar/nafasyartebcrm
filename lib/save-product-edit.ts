@@ -1,3 +1,4 @@
+import {asciiDigits} from './batch-number';
 import {productProductionMode,type Row} from './model';
 
 export async function saveProductEdit(old:Row,draft:Row['data'],accountId:string,send=fetch){
@@ -7,7 +8,7 @@ export async function saveProductEdit(old:Row,draft:Row['data'],accountId:string
  const body=JSON.stringify({id:old.id,previous,data:draft});
  const expected={...draft};
  if(productProductionMode(expected)==='project')delete expected.warrantyMonths;
- if(expected.accountingCode!==undefined)expected.accountingCode=expected.accountingCode.trim();
+ if(expected.accountingCode!==undefined)expected.accountingCode=expected.accountingCode===old.data.accountingCode?expected.accountingCode:asciiDigits(expected.accountingCode.trim());
  else if(old.data.accountingCode!==undefined)expected.accountingCode=old.data.accountingCode;
  const conflict='اطلاعات محصول تغییر کرده است. پیش از ادامه، محصول را دوباره باز کنید.';
  const unknown='نتیجهٔ ذخیره مشخص نشد. وضعیت محصول را در فهرست بررسی کنید.';

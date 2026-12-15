@@ -34,6 +34,7 @@ type Slot={value?:Snapshot;busy?:boolean};
 // At most one catalog and one dependency snapshot per DB in this isolate. Authorization precedes every lookup.
 // Never share an in-flight promise across worker requests or enqueue a second costly computation.
 const caches=new WeakMap<D1Database,{basic:Slot;details:Slot}>();
+export function invalidateMaterialReports(db:D1Database){caches.delete(db)}
 export async function readMaterialReport(db:D1Database,p:URLSearchParams){
  const view=p.get('view')??'summary',group=p.get('group') as Group|null,raw=p.get('query')??'',query=materialNameKey(raw);
  const limit=Number(p.get('limit')??10),offset=Number(p.get('offset')??0),snapshot=p.get('snapshot'),fresh=p.get('fresh')==='true';
