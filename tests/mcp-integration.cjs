@@ -60,6 +60,8 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.ok((await call('create_record',{kind:'product',data:product,confirmed:true})).error);assert.equal(sql.prepare('SELECT count(*) AS n FROM records').get().n,0);
  identity=owner;const write=await mint('read_write');token=write.token;identity=null;
  let made=await call('create_record',{kind:'product',data:product,confirmed:true});assert.ok(made.record?.id);const prod=made.record;
+ assert.ok((await call('create_record',{kind:'product',data:{...product,name:'Invalid code',accountingCode:'1020088'},confirmed:true})).error);
+ assert.ok((await call('create_record',{kind:'product',data:{...product,name:'T e s t'},confirmed:true})).error);
 
  const warehouseDraft={id:crypto.randomUUID(),warehouseId:'',confirmed:true,revision:0,locations:[],warehouseType:'storage',active:true,name:'MCP dispatch',stockCategories:['finished'],postalSales:true};
  assert.match((await call('save_material_warehouse',warehouseDraft,read.token)).error,/read-only/);
@@ -125,7 +127,7 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  sql.prepare('INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,?)').run('linked-event','event',JSON.stringify({batch:batch.record.id}),new Date().toISOString());
  const corrected=await call('update_record',{id:batch.record.id,previous:JSON.stringify(batch.record.data),data:{...batch.record.data,quantity:'100'},confirmed:true});assert.equal(corrected.record.data.quantity,'100');batch.record=corrected.record;
  const notes=await call('update_record',{id:batch.record.id,previous:JSON.stringify(batch.record.data),data:{...batch.record.data,notes:'Inspection note'},confirmed:true});assert.equal(notes.record.data.notes,'Inspection note');
- const unusedProduct=await call('create_record',{kind:'product',data:{...product,code:'UNUSED'},confirmed:true});assert.equal((await call('delete_record',{id:unusedProduct.record.id,previous:JSON.stringify(unusedProduct.record.data),confirmed:true})).deleted,true);
+ const unusedProduct=await call('create_record',{kind:'product',data:{...product,code:'UNUSED',name:'Unused product'},confirmed:true});assert.equal((await call('delete_record',{id:unusedProduct.record.id,previous:JSON.stringify(unusedProduct.record.data),confirmed:true})).deleted,true);
  // A read-only member token cannot gain admin or production privileges.
  const permissions={read:['device'],write:[],eventStages:[],finance:'none'};sql.prepare('INSERT INTO app_members(id,email,name,unit,status,subject,permissions,created,updated) VALUES(?,?,?,?,?,?,?,?,?)').run('reader','reader@example.com','Reader','unit','active','reader',JSON.stringify(permissions),new Date().toISOString(),new Date().toISOString());
  const restricted='nfy_'+'a'.repeat(64),hash=await load('lib/mcp/auth.ts').tokenHash(restricted);sql.prepare('INSERT INTO mcp_tokens(id,token_hash,subject,email,name,scope,expires,created) VALUES(?,?,?,?,?,?,?,?)').run('r',hash,'reader','reader@example.com','R','read_write',new Date(Date.now()+100000).toISOString(),new Date().toISOString());

@@ -302,7 +302,7 @@
     ],
     "flow": [
       "flow",
-      "e15b8f5e980eb2d8f51e82ce2ab1a634a15a4c9d5fc8c7158789c0e0fa9586c8"
+      "25ac1277733c59e40c83196ddd913e91cae48feb2acabc259ed3c7d06005314b"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -434,7 +434,7 @@
     ],
     "material-import": [
       "materialImport",
-      "1fad8ed8306ad13ba113aa4fb6b54d2b515ae069441f92dfd9654caa2ab892b0"
+      "9b7d6e35620607ebd290bf4ef2d8d029636cebc2d93c19391b00822a868f1649"
     ],
     "material-photos": [
       "materialPhotosApi",
@@ -638,7 +638,7 @@
     ],
     "records": [
       "records",
-      "44a1fe19e426292f1c32d42f7a54f9ccf8a4cdee01c444a595836d3d387e3f29"
+      "6a6e6c5fe629eea26d218f4e2abfb187070bf6f0c82285ec9a134725d0474b1b"
     ],
     "reminders/check": [
       "reminderCheck",
@@ -1272,7 +1272,7 @@
     ],
     "create_record": [
       "write",
-      "8b14cbc586f969d765155bb060da76bf49617975cb626b0a5c59e8fc684254ea"
+      "30c6d714f20daf20d650324b0a24d72725f96b490476248a70491986eff80252"
     ],
     "create_sales_agent_account": [
       "write",
@@ -1840,7 +1840,7 @@
     ],
     "get_material_report": [
       "read",
-      "5196eef9380eaea1d1aaaa66c3945c359a41ce580093acdc4f8863225017aa25"
+      "3582f6b2832dbaed9b68a6c177bf8d57ea1c73cb14a0204bbb70573c5fa040dd"
     ],
     "get_material_visual_candidates": [
       "read",
@@ -2020,7 +2020,7 @@
     ],
     "get_record_schema": [
       "read",
-      "32e3e92f578ace346b82f9e47351fa50ae13efe9b6cbeb0d625a6450dbd28085"
+      "cf693c02da6b8f4c5c70c4089c27e4eb122708ec5aa5bd533ae0fb8712a39360"
     ],
     "get_registered_form": [
       "read",
@@ -3136,7 +3136,7 @@
     ],
     "save_material_master": [
       "write",
-      "106e0c9092a31b2bd05ee37e63603f774d064d46fc4e38a43fce9d1e0b8cc099"
+      "85b0a035c62b822923534f3d5c14d267fc5c088b070de74a992d8194164e5d79"
     ],
     "save_material_warehouse": [
       "write",
@@ -3384,7 +3384,7 @@
     ],
     "update_record": [
       "write",
-      "e6bcdf853de4a935b100802c17aa66104c41cb46b4cda5ab1f6ca6cec8ecf1ee"
+      "2b1ed5be53746958f195a94d712715e928150d0e2f398575b97b0a3c0de4a05b"
     ],
     "update_user": [
       "write",
