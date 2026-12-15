@@ -86,7 +86,7 @@
     ],
     "after-sales": [
       "afterSales",
-      "482ed7be5608c717473fce201d9247b6802bc99c705146539cbf996960f3b8e0"
+      "a612679b56edfbd2f55a3028cdfda6acbdb6c9e9854d799e732463296e62db08"
     ],
     "after-sales/warranty": [
       "serviceWarrantyApi",
@@ -2348,7 +2348,7 @@
     ],
     "home_service_agency_apply": [
       "write",
-      "7cd00b1303485338d990306e83b8b1fd3a1855275ae0bdcfd4347626c24873f4"
+      "adf1ad26cdb491fb6ac64a9b573be0819854a6e363a044dd1d0731da9673d36c"
     ],
     "hospital_apply": [
       "write",
