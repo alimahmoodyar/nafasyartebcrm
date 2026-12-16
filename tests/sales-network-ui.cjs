@@ -63,8 +63,8 @@ async function run(){
  const home={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/home-sales-dashboard.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports:home,require:n=>n.includes("buyer-search")?pure(path.join(root,"lib/buyer-search.ts")):requireModule(n)});
  const links=[['مصرف‌کننده','sales','sales-view:consumer_order'],['نمایندگان','sales','sales-view:profiles'],['سفارش جدید','sales','sales-view:new_order'],['سفارش‌ها','sales','sales-view:orders'],['مرجوعی','sales-returns',''],['سرنخ','sales','sales-view:leads'],['گزارش','sales','sales-view:home'],['فایل فروش','sales','sales-view:resources'],['مأموریت','personnel','missions:']].map(([title,section,target])=>({title,section,target}));
  let dest;slots=[];const dashboard=()=>{cursor=0;return home.HomeSalesDashboard({profile:{links},work:[{id:'1',title:'بررسی درخواست',section:'sales',target:'sales-view:profiles:123'}],count:1,onNavigate:(...args)=>{dest=args}})};
- const start=dashboard();assert.ok(start.props.queueTitle.includes('کارهای فرایندی باز'));assert.equal(start.props.work[0].target,'sales-view:profiles:123');
- for(const [label,l] of [['نمایندگان و عوامل فروش',1],['فروش مستقیم به مصرف‌کننده',0],['سرنخ‌ها و فرصت‌ها',5],['گزارش عملکرد فروش',6],['فایل‌های فروش و آموزش',7],['مأموریت‌های کاری',8]]){
+ const start=dashboard();assert.ok(start.props.queueTitle.includes('کارتابل فروش خانگی'));assert.equal(start.props.work[0].target,'sales-view:profiles:123');
+ for(const [label,l] of [['خریداران و نمایندگان',1],['ثبت سفارش و پیش‌فاکتور',2],['پیگیری سفارش‌ها',3],['پیگیری مرجوعی دستگاه',4],['فروش مستقیم به مصرف‌کننده',0],['سرنخ‌ها و فرصت‌ها',5],['گزارش عملکرد فروش',6],['فایل‌های فروش و آموزش',7],['مأموریت‌های کاری',8]]){
   button(dashboard(),label).props.onClick();assert.deepEqual(dest,[links[l].section,links[l].target]);
  }
  console.log('PASS household sales shortcuts and cartable');

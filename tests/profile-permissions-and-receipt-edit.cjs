@@ -49,12 +49,20 @@ for(const [id,manager] of [['home-sales',false],['sales-manager',true]]){
  const session=review.profileSession(admin,id,ws());
  assert.ok(navigation.canOpenSection(session,'sales'));
  assert.equal(session.permissions.salesRoles.includes('manager'),manager);
- const context={roles:{staff:session.permissions.salesRoles.includes('staff'),manager}};
+ const context={roles:{staff:session.permissions.salesRoles.includes('staff'),manager,homeSales:id==='home-sales',leads:true}};
  const profile=profiles.roleProfiles.find(p=>p.id===id);
- for(const view of ['new_order','orders','profiles','targets',...(manager?['terms','prices','assignments']:[])]){
+ for(const view of ['new_order','orders','profiles','targets',...(manager?['terms','assignments']:['consumer_order','cutover','leads','home','resources'])]){
   const target='sales-view:'+view;
   assert.ok(profile.links.some(link=>link.section==='sales'&&link.target===target));
   assert.equal(directSalesView(target,context),view);
+ }
+ if(manager){
+  assert.equal(directSalesView('sales-view:prices',context),'terms','Price history is nested under terms');
+  assert.ok(!profile.links.some(link=>link.target==='sales-view:prices'),'No duplicate manager pricing tile');
+ }else{
+  assert.ok(profile.links.some(link=>link.section==='sales'&&link.target==='sales-view:calls'));
+  assert.ok(profile.links.some(link=>link.section==='sales-returns'));
+  assert.ok(profile.links.some(link=>link.section==='personnel'&&link.target==='missions:'));
  }
  if(!manager)for(const view of ['terms','prices','assignments'])assert.equal(directSalesView('sales-view:'+view,context),'');
 }

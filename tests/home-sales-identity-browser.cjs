@@ -71,7 +71,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const full=button('مشخصات کامل و سوابق همکاری');await full.waitFor();
   await check('profile-'+kind);
   if(id==='e'){assert.equal(await button('ثبت سفارش').count(),0);await button('درخواست تسویه پورسانت').waitFor()}
-  if(id==='c'){await button('اعتبار و تضامین').click();await page.getByText('ضمانت‌های شعبه',{exact:true}).waitFor()}
+  if(id==='c'){await button('اعتبار و ضمانت‌ها').click();await page.getByText('ضمانت‌های شعبه',{exact:true}).waitFor()}
   if(id==='d'){assert.equal(await button('انتقال سوابق').count(),0);await button('اعتبار خرید').waitFor()}
   await full.click();
   const tabs=page.getByRole('navigation',{name:'بخش‌های پرونده خریدار'});

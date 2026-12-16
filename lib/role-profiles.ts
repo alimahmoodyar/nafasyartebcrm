@@ -58,9 +58,9 @@ export const roleProfiles:RoleProfile[]=[
  {id:'sales',title:'فروش',group:'نقش‌های مرتبط',operational:true,workflowRoles:['sales'],links:[link('مأموریت‌های کاری','personnel','missions:'),link('سفارش فروش و درخواست ارسال','sales'),link('ظرفیت‌سنجی گازهای بیمارستانی','oxygen-capacity')],gaps:[]},
  {id:'home-sales',title:homeSalesTitle,group:'فروش',operational:true,workflowRoles:['sales'],buyerScope:'optional',links:[link('مأموریت‌های کاری','personnel','missions:'),
   salesLink('فروش به مصرف‌کننده','consumer_order'),salesLink('انتقال سوابق خریداران','cutover'),salesLink('ثبت فروش و پیش‌فاکتور','new_order'),salesLink('پیگیری سفارش‌ها','orders'),
-  salesLink('خریداران و نمایندگان','profiles'),salesLink('سرنخ و فرصت فروش','leads'),
+  salesLink('خریداران و نمایندگان','profiles'),salesLink('سرنخ‌ها و فرصت‌ها','leads'),salesLink('ثبت و پیگیری تماس‌ها','calls'),
   link('مرجوعی دستگاه','sales-returns'),salesLink('گزارش و پیگیری فروش','home'),
-  salesLink('تارگت و تخفیف','targets'),salesLink('فایل‌های فروش و آموزش','resources')
+  salesLink('اهداف و تخفیف پلکانی','targets'),salesLink('فایل‌های فروش و آموزش','resources')
  ],gaps:[]},
  {id:'hospital-sales',title:'کارشناس فروش بیمارستانی',group:'فروش',operational:true,workflowRoles:['sales'],buyerScope:'optional',links:[link('مأموریت‌های کاری','personnel','missions:'),salesLink('فایل‌های فروش و آموزش','resources'),link('ظرفیت‌سنجی گازهای بیمارستانی','oxygen-capacity'),link('مشخصات سفارش ساخت','build-intake'),link('سفارش‌ها و پرونده فروش','sales'),link('مرجوعی دستگاه','sales-returns')],gaps:[]},
  {id:'sales-representative',title:'نماینده فروش',group:'فروش',operational:true,workflowRoles:[],buyerScope:'required',links:[link('ثبت درخواست خرید','sales','rep-new-order'),link('پیگیری سفارش‌ها','sales','rep-orders'),link('حساب و اعتبار نماینده','sales','rep-account'),salesLink('تطبیق سوابق من','cutover'),link('ثبت پرداخت یا چک','sales','rep-new-payment'),link('درخواست مرجوعی دستگاه','sales','rep-new-return'),link('پیگیری مرجوعی‌ها','sales-returns'),link('پیگیری ارسال و دریافت','transport','rep-shipments'),link('آزمون واریز بانکی','sales','rep-test-payment'),salesLink('کالاهای امانی من','custody')],gaps:[]},

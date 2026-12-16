@@ -105,8 +105,16 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
  const scopedBuyer=snapshot?.buyerChoices?.find(choice=>choice.id===snapshot.buyerId)?.name;
  if(snapshot&&['home-service-customer-support','home-service-technician'].includes(snapshot.profile.id)&&officeServiceDashboard&&!choosing)return <>{officeServiceDashboard}</>;
  if(snapshot?.profile.id==='home-sales'&&!choosing){
-  const work=assigned?(assigned.tasks||[]).map(row=>({id:row.id,title:row.title,section:row.kind==='position'?row.source.section||'tasks':row.source.data?.sourceSection||'tasks',target:row.kind==='position'?row.source.target:row.source.data?.sourceId})):snapshot.work;
-  return <>{!assigned&&<div className="tools"><button className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button><button className="btn" onClick={()=>void open(snapshot.profile,true)}>{scopedBuyer||'انتخاب پرونده برای آزمون'}</button></div>}<HomeSalesDashboard profile={snapshot.profile} onExit={assigned?.exit} limited={assigned?.limited} work={work} count={assigned?.count??work.length} error={assigned?.error||error} loading={assigned?.loading} onNavigate={onNavigate}/></>;
+  const work=assigned?(assigned.tasks||[]).map(row=>({
+   id:row.id,title:row.title,context:row.context,
+   ...(row.kind==='position'?{section:row.source.section||'tasks',target:row.source.target}:
+    row.source.data?.sourceSection&&row.source.data.sourceId?{section:row.source.data.sourceSection,target:row.source.data.sourceId}:{section:'tasks',target:row.id})
+  })):snapshot.work;
+  return <HomeSalesDashboard key={user.userId+':'+(snapshot.buyerId||'')} profile={snapshot.profile}
+   headerActions={!assigned&&<button type="button" className="btn" onClick={()=>void open(snapshot.profile,true)}>{scopedBuyer||'انتخاب پرونده برای آزمون'}</button>}
+   onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'}
+   limited={assigned?.limited||snapshot.workHasMore} work={work} count={assigned?.count??work.length}
+   error={assigned?.error||error} loading={assigned?.loading??loading} onNavigate={onNavigate}/>;
  }
  if(snapshot?.profile.id===salesManagerProfileId&&!choosing&&salesManager(user)){
   const work=assigned?(assigned.tasks||[]).map(row=>({

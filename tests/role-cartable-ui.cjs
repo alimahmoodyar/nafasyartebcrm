@@ -44,7 +44,9 @@ response={activeProfile:home.id,profile:home,work:[],unverified:[],buyerChoices:
 const renderHome=()=>{cursor=0;return RoleTestingPanel({targetId:home.id,onNavigate:navigate,onProfile(){}})};
 await mount(renderHome);
 assert.ok(!nodes(renderHome()).some(n=>n.type==='select'),'Home sales opens directly');
-nodes(renderHome()).find(n=>n.type==='button'&&text(n)==='انتخاب پرونده برای آزمون').props.onClick();
+const homeHeader=nodes(renderHome()).find(n=>n.type===leaves.HomeSalesDashboard).props.headerActions;
+assert.equal(text(homeHeader),'انتخاب پرونده برای آزمون');
+homeHeader.props.onClick();
 await new Promise(r=>setImmediate(r));
 nodes(renderHome()).find(n=>n.type==='select').props.onChange({target:{value:'sepehr'}});
 profileRequests=[];

@@ -8,7 +8,7 @@ import {SalesRewards} from './sales-rewards';
 import {SalesCutover} from './sales-cutover';
 import './home-sales.css';
 
-const tools=[['ثبت سفارش',ShoppingCart],['پیگیری سفارش‌ها',Package],['شناسنامه مالی',Wallet],['پرداخت و چک',Banknote],['اعتبار و تضامین',ShieldCheck],['عملکرد فروش',ChartColumn],['قرارداد و مدارک',Files],['مرجوعی',Undo2],['تماس و پیگیری',Phone],['انتقال سوابق',History]] as const;
+const tools=[['ثبت سفارش',ShoppingCart],['پیگیری سفارش‌ها',Package],['گردش حساب و بدهی',Wallet],['پرداخت و چک',Banknote],['اعتبار و ضمانت‌ها',ShieldCheck],['عملکرد و پاداش',ChartColumn],['قرارداد و مدارک',Files],['مرجوعی',Undo2],['تماس و پیگیری',Phone],['انتقال سوابق',History]] as const;
 const number=(n:number)=>n.toLocaleString('fa-IR');
 const money=(n:any)=>n==null?'—':BigInt(n).toLocaleString('fa-IR')+' ریال';
 type Props={commission?:Record<string,string>;referralPanel?:(tab:'payments'|'contacts'|'history')=>ReactNode;buyer:any;data:any;sections:Record<string,ReactNode>;original:ReactNode;begin:(mode:string,extra:any)=>void;run:(body:any)=>Promise<void>;navigate:(s:string,t?:string)=>void;track:()=>void};
@@ -43,7 +43,7 @@ export function HomeSalesPartner({buyer,data,sections,original,commission,referr
  return <div dir="rtl" className="hs-stack">
   <section className="hs-box hs-stack">
    <div className="tools"><h2>{label} · {d.name}</h2><span className="badge">{d.active?'فعال':'غیرفعال'}</span>{late&&<strong className="hs-late">بدهی معوق</strong>}</div>
-   <div>{[d.province,d.city,d.contact,d.phone||d.mobile].filter(Boolean).join(' · ')}</div>
+   <div>{[d.province,d.city,d.contact,d.mobile,d.phone!==d.mobile?d.phone:''].filter(Boolean).join(' · ')}</div>
    <div className={referrer?'hs-figures hs-commission':'hs-figures'}>{figures.map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
    <div className="tools">
     <button className="btn" type="button" aria-expanded={full} onClick={()=>expand(!full)}>{full?'بستن جزئیات':'مشخصات کامل و سوابق همکاری'}</button>
