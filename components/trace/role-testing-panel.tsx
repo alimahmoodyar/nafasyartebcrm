@@ -115,7 +115,7 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
     row.source.template_id?.startsWith('sales:rep-enrollment:')?{section:'sales',target:row.source.data.sourceId}:{section:'tasks',target:row.id}),
    review:row.review,
   })):snapshot.work.filter(row=>row.state!=='awaiting_other_reviewer');
-  return <SalesManagerHome user={user} profile={snapshot.profile} work={work} count={assigned?.count??work.length}
+  return <SalesManagerHome onExit={assigned?.exit||(()=>void select(null))} exitLabel={assigned?undefined:'بازگشت به نقش‌ها'} user={user} profile={snapshot.profile} work={work} count={assigned?.count??work.length}
    loading={assigned?.loading??loading} error={assigned?.error||error} limited={assigned?.limited||snapshot.workHasMore} onNavigate={onNavigate}/>;
  }
  if(snapshot?.profile.id==='home-service'&&!choosing)return <ServiceExpertDashboard headerScan phoneActivation={snapshot.profile.links.some(link=>link.section==='phone-activation')} taskCount={assigned?.count??snapshot.work.length} user={user} onNavigate={onNavigate}/>;

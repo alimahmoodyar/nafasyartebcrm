@@ -29,7 +29,7 @@ export function SalesCutover({data,focus,run}:Props){
  const [dirty,setDirty]=useState(false);
  const change=(value:string)=>{if(value===id)return;if(!dirty||window.confirm('تغییرات ذخیره نشده است. از این پرونده خارج می‌شوید؟')){choose(value);setDirty(false)}};
  return <section className="sales-cutover">
- <div className="sc-top"><span>{data.roles.agent?'حساب خریدار':data.roles.finance?'کارشناس حسابداری فروش':homeSalesTitle}</span><h2>{data.roles.agent?'تطبیق سوابق من':'انتقال سوابق خریداران'}</h2></div>
+ <div className="sc-top"><span>{data.roles.agent?'حساب خریدار':data.roles.finance?'کارشناس حسابداری فروش':data.roles.manager?'مدیر فروش':homeSalesTitle}</span><h2>{data.roles.agent?'تطبیق سوابق من':'انتقال سوابق خریداران'}</h2></div>
  {!data.roles.agent&&<BuyerSelect value={id||''} onChange={change} choices={buyers.map((a:any)=>({id:a.id,name:a.data.name,detail:[a.data.kind==='branch'?'شعبه':a.data.kind==='reseller'?'عامل فروش':'نماینده',a.data.city].join(' · ')}))}/>}
  {buyer?<Entry key={id+':'+record?.revision} data={data} buyer={buyer} record={record} run={run} dirty={setDirty}/>:<p className="notice">{data.roles.agent?'پرونده‌ای در دسترس نیست.':'برای ثبت یا ادامه کار، خریدار را انتخاب کنید.'}</p>}
  </section>

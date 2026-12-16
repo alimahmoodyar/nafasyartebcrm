@@ -1,4 +1,5 @@
 'use client';
+import {salesManager} from '@/lib/sales-access';
 import {WarehouseHelpers} from './warehouse-helpers';
 import {useEffect,useState} from 'react';
 import {Inbox,ContactRound,Mail,Send,Bell,ListTodo,UserRound,BriefcaseBusiness,Boxes,ClipboardList,type LucideIcon} from 'lucide-react';
@@ -57,11 +58,11 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  </section>;
  if(active?.id==='foreign'&&profile)return <><BoothIntakeLink accountId={user.userId}/><ForeignCommerceHome profile={{...profile,links:active.links}} name={user.name} count={current?.tasks.length||0} limited={current?.limited} personnel={apps.some(app=>app.key==='personnel')} onNavigate={onNavigate}/></>;
  if(active&&profile)return <section dir="rtl" key={active.id}>
-  {!isHospitalServiceProfile(profile.id)&&!['line-manager','central-store','line-store','domestic','office-manager','booth-manager','treasurer','home-sales'].includes(profile.id)&&<button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>}
+  {!isHospitalServiceProfile(profile.id)&&!['line-manager','central-store','line-store','domestic','office-manager','booth-manager','treasurer','home-sales','sales-manager'].includes(profile.id)&&<button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>}
   {profile.id!=='booth-manager'&&profile.id!=='line-store'&&<BoothIntakeLink accountId={user.userId}/>}
   <RoleTestingPanel user={user} assigned={{profile:{...profile,title:active.title,links:active.links},count:current?.tasks.length||0,taskTitles:current?.tasks.map(row=>row.title),tasks:current?.tasks,loading:!current&&!error,error,limited:current?.limited,exit:()=>selectWorkspace('')}} targetId={profile.id} onNavigate={onNavigate} onProfile={()=>{}} representativeDashboard={<SalesPanel demo={false} targetId="rep-dashboard" onNavigate={onNavigate}/>} serviceRepresentativeDashboard={<ServiceRepresentativeDashboard user={user} onNavigate={onNavigate}/>} centralWarehouseTools={warehouseTools} officeServiceDashboard={<ServiceOfficeWorkspace customerWorkspace={active.id==='home-service-customer-support'} taskTitles={current?.tasks.slice(0,2).map(row=>row.title)} user={user} onNavigate={onNavigate}/>}/>
   {['personnel-hr','home-service-technician','driver','sales-representative','home-service-representative'].includes(active.id)&&<button className="btn primary" onClick={()=>onNavigate('tasks')}>کارتابل {active.title}</button>}
-  {profile.id!=='home-service'&&profile.id!=='line-store'&&<RoleTaskTools accountId={user.userId} workspace={active.id} onNavigate={onNavigate}/>}
+  {profile.id!=='home-service'&&profile.id!=='line-store'&&<RoleTaskTools hasSalesCalls={profile.id==='sales-manager'&&salesManager(user)} accountId={user.userId} workspace={active.id} onNavigate={onNavigate}/>}
  </section>;
  return <section className="employee-home" dir="rtl" aria-label="خانهٔ شخصی کارکنان">
   <header className="employee-home-header"><div><h2>{'خانهٔ من'}</h2><p>{user.name}، خوش آمدید</p></div></header>
