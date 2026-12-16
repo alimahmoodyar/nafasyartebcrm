@@ -24,9 +24,11 @@
   const settings = get('printer-settings');
   function reflectPrinter(){
     if(!settings)return;
+    if(panel.querySelector('.settings'))get('install').hidden=!get('install').open;
     const ready=!get('controls').hidden && !!printer.value;
     get('current-printer').textContent=ready?printer.value:'چاپگر متصل نیست';
     get('send').disabled=!ready;
+    if(!ready)settings.open=true;
     if(ready && printer.options.length>1 && printer.value!==localStorage.getItem(key))settings.open=true;
   }
   printer.onchange = () => {
@@ -147,7 +149,8 @@
   let busy = false;
   async function send(test) {
     if (busy) return;
-    if (fields() !== initial) { status.textContent='تنظیمات تغییر کرده است. ابتدا پیش‌نمایش را بزنید.'; return; }
+    if (fields() !== initial) { if(settings)settings.open=true;
+      status.textContent=panel.querySelector('.settings')?'تنظیمات تغییر کرده است. ابتدا «اعمال اندازه و چیدمان» را بزنید.':'تنظیمات تغییر کرده است. ابتدا پیش‌نمایش را بزنید.'; return; }
     const x=get('x'), y=get('y');
     if ((copies&&!copies.reportValidity()) || !x.reportValidity() || !y.reportValidity()) return;
     if(copies)syncBatchLabelCopies(copies.valueAsNumber);
@@ -197,7 +200,7 @@
       busy=false; panel.querySelectorAll('button,select,input').forEach(e=>e.disabled=false);
     }
   }
-  get('test').onclick=()=>send(true);
+  get('test').onclick=()=>settings?panel.requestPrint(true):send(true);
   get('send').onclick=()=>settings?panel.requestPrint(false):send(false);
   void connect();
 })();

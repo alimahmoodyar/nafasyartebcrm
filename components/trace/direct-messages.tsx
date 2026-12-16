@@ -6,7 +6,7 @@ import {VoiceMessageRecorder} from './voice-message-recorder';
 import {formatDate} from '@/lib/persian-date';
 import {directAttachmentLimit,inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
 import {ConversationAttachments} from './conversation-attachments';
-import {DirectInboxRequestError,directInboxRequest} from '@/lib/direct-inbox-request';
+import {DirectInboxRequestError,directInboxRequest,followDirectMailbox} from '@/lib/direct-inbox-request';
 import {chatClockMismatch,orderedChatTimeline} from '@/lib/direct-chat-timeline';
 import './direct-message-reply.css';
 
@@ -17,7 +17,7 @@ type SendPayload={id:string;body:string;expectedMailbox:string;replyToMessageId?
  {mode:'reply';threadId:string;revision:number}|{mode:'create';recipientId:string;recipientType:'person';kind:'message';priority:'normal';title:string});
 type Outgoing={payload:SendPayload;recipient:string;created:string;quote:InboxReplyQuote|null;status:'sending'|'sent'|'failed';error?:string;conflict?:boolean};
 type Conversation={me:string;thread:Thread;messages:Message[];nextOffset:number|null;peerReadRevision:number;files:{id:string;filename:string;purpose?:string;audioMime?:string;byteSize?:number;durationMs?:number}[]};
-type Mailbox={serverNowUtc?:string;me:string;threads:Thread[];limited:boolean;directAccountName?:string};
+type Mailbox={liveCursor?:number;serverNowUtc?:string;me:string;threads:Thread[];limited:boolean;directAccountName?:string};
 const clock=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'});
 const direct=(t:Thread)=>t.kind==='message'&&t.recipientType==='person';
 const peer=(t:Thread)=>t.isSender?t.recipientId:t.sender;
@@ -104,7 +104,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
  const composer=useRef<HTMLTextAreaElement>(null),list=useRef<HTMLDivElement>(null),contactRef=useRef(''),operation=useRef(false),refreshVersion=useRef(0);
  const recent=useRef(new Map<string,Conversation>());
  const detailCache=useRef<Conversation[]>([]);
- const refreshPending=useRef<{version:number;result:Promise<void>;controller:AbortController}|null>(null);
+ const refreshPending=useRef<{version:number;result:Promise<void>;after?:Promise<void>;controller:AbortController}|null>(null);
  const listFailures=useRef(0),hasMailbox=useRef(false),recoverDetails=useRef(false),liveHealthy=useRef(false);
  const seenIncomingVersion=useRef(incomingVersion);
  detailCache.current=details;
@@ -129,6 +129,14 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   const label=searchKey([contact.name,...(contact.positions||[])].join(' '));
   return terms.every(term=>label.includes(term));
  }).sort((a,b)=>(grouped.get(b.id)?.[0]?.updated||'').localeCompare(grouped.get(a.id)?.[0]?.updated||'')||a.name.localeCompare(b.name,'fa'));
+ // Multiple notifications during one list read need at most one trailing read.
+ function refreshAfterChange(){
+  const pending=refreshPending.current;
+  if(!pending)return refresh();
+  return pending.after??=pending.result.catch(()=>{}).then(()=>{
+   if(!pending.controller.signal.aborted&&pending.version===refreshVersion.current)return refresh();
+  });
+ }
  async function refresh(force=false){
   if(!force&&refreshPending.current?.version===refreshVersion.current)return refreshPending.current.result;
   const version=++refreshVersion.current;
@@ -137,7 +145,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   const result=(async()=>{
    try{
    const started=Date.now();
-   const result=await request<Mailbox>('/api/inbox',{signal:controller.signal});
+   const result=await request<Mailbox>(history?'/api/inbox':'/api/inbox?sync=1',{signal:controller.signal});
    if(typeof result?.me!=='string'||!Array.isArray(result.threads))throw new DirectInboxRequestError('فهرست گفتگوها از سرور کامل دریافت نشد.',undefined,true);
    if(version===refreshVersion.current){
     setClockMismatch(chatClockMismatch(result.serverNowUtc,started,Date.now()));
@@ -145,7 +153,8 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
     if(recoverDetails.current){recoverDetails.current=false;setDetailRetry(value=>value+1);}
    }
    }catch(e){
-    if(version===refreshVersion.current&&(!hasMailbox.current||++listFailures.current>=2||!(e instanceof DirectInboxRequestError&&e.retryable)))
+    if(version===refreshVersion.current)listFailures.current++;
+    if(version===refreshVersion.current&&(!hasMailbox.current||listFailures.current>=2||!(e instanceof DirectInboxRequestError&&e.retryable)))
      setListError((e as Error).message);
     throw e;
    }finally{if(refreshPending.current?.version===version)refreshPending.current=null;}
@@ -174,7 +183,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
    }catch(e){if(active)failed(e as Error)}finally{directoryPending=false}
   };
   const photoChanged=()=>{void refreshContacts(true)};
-  const wake=()=>{if(!document.hidden){void refreshContacts();}};
+  const wake=()=>{if(!document.hidden&&navigator.onLine!==false){void refreshContacts();}};
   wake();
   window.addEventListener('focus',wake);
   window.addEventListener('online',wake);
@@ -185,71 +194,29 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
  },[retryVersion,fullDirectory,history,panelVisible]);
  useEffect(()=>{
   if(!panelVisible)return;
-  const wake=()=>{if(!document.hidden)void refresh().catch(()=>{})};
+  const wake=()=>{if(!document.hidden&&navigator.onLine!==false)void refresh().catch(()=>{})};
   wake();window.addEventListener('focus',wake);window.addEventListener('online',wake);document.addEventListener('visibilitychange',wake);
   const safety=setInterval(wake,30000);
-  const fallback=setInterval(()=>{if(!history&&!liveHealthy.current)wake();},4000);
+  let tick=0;
+  const fallback=setInterval(()=>{
+   if(!history&&(!liveHealthy.current||recoverDetails.current)&&++tick%2**Math.min(listFailures.current,3)===0)wake();
+  },4000);
   return()=>{refreshVersion.current++;refreshPending.current?.controller.abort();clearInterval(safety);clearInterval(fallback);window.removeEventListener('focus',wake);window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake)};
  },[retryVersion,panelVisible,history]);
  useEffect(()=>{
   if(seenIncomingVersion.current===incomingVersion)return;
   seenIncomingVersion.current=incomingVersion;
   if(!panelVisible||history)return;
-  let active=true;
-  async function refreshAfterSignal(){
-   // A list response already in flight can predate the push. Read again once it settles.
-   await refreshPending.current?.result.catch(()=>{});
-   if(active)void refresh().catch(()=>{});
-  }
-  void refreshAfterSignal();
-  return()=>{active=false;};
+  void refreshAfterChange().catch(()=>{});
  },[incomingVersion,panelVisible,history]);
- // One live request covers the whole mailbox, even when no conversation is open.
  useEffect(()=>{
   if(!panelVisible||history||!box?.me)return;
-  const mailbox=box.me;
-  let controller:AbortController|null=null;
-  let retry:ReturnType<typeof setTimeout>;
-  let cursor=-1,delay=750;
-  async function listen(signal:AbortSignal){
-   while(!signal.aborted){
-    const params=new URLSearchParams({mailbox,scope:'mailbox',cursor:String(cursor)});
-    try{
-     const result=await request<{cursor:number;scope?:string}>('/api/inbox/live?'+params,{signal},1,9000);
-     if(signal.aborted)return;
-     if(result.scope!=='mailbox'||!Number.isSafeInteger(result.cursor)||result.cursor<0)throw Error('Invalid chat cursor');
-     liveHealthy.current=true;
-     if(result.cursor!==cursor||recoverDetails.current){
-      await refresh(true);
-      if(signal.aborted)return;
-      window.dispatchEvent(new Event('hamnafas-messenger-changed'));
-     }
-     cursor=result.cursor;
-     delay=750;
-    }catch{
-     if(!signal.aborted){liveHealthy.current=false;retry=setTimeout(start,delay);delay=Math.min(delay*2,12000);}
-     return;
-    }
-   }
-  }
-  function start(){
-   clearTimeout(retry);
-   controller?.abort();
-   if(document.hidden)return;
-   controller=new AbortController();
-   void listen(controller.signal);
-  }
-  start();
-  window.addEventListener('online',start);
-  document.addEventListener('visibilitychange',start);
-  return()=>{
-   clearTimeout(retry);
-   controller?.abort();
-   liveHealthy.current=false;
-   window.removeEventListener('online',start);
-   document.removeEventListener('visibilitychange',start);
-  };
- },[history,box?.me,panelVisible]);
+  liveHealthy.current=Number.isSafeInteger(box.liveCursor);
+  return followDirectMailbox(box.me,box.liveCursor,false,async()=>{
+   await refreshAfterChange();
+   window.dispatchEvent(new CustomEvent('hamnafas-messenger-changed',{detail:{source:'mailbox'}}));
+  },healthy=>{liveHealthy.current=healthy});
+ },[history,box?.me,panelVisible,retryVersion]);
  useEffect(()=>{
   let active=true;
   if(!panelVisible)return;
@@ -312,7 +279,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
      .then(()=>{
       onRead?.(d.thread.id,d.thread.revision);
       window.dispatchEvent(new Event(history?'nafasyar-tasks-changed':'hamnafas-messenger-changed'));
-      return refresh(true);
+      return refreshAfterChange();
      })
      .catch(()=>{}).finally(()=>pendingReads.current.delete(key));
    }

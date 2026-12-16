@@ -34,7 +34,12 @@ export function wakeDirectChat(id:string) {
   listeners.get(id)?.forEach(wake=>wake());
 }
 
-function waitForWrite(id:string,signal:AbortSignal) {
+export async function readMailboxCursor(db:D1Database,me:string){
+ const row=await db.prepare("SELECT revision FROM flow_entities WHERE id=? AND type='direct_chat_cursor'").bind(directMailboxCursorId(me)).first<{revision:number}>();
+ return row?.revision??0;
+}
+
+function waitForWrite(id:string,signal:AbortSignal,interval:number) {
   return new Promise<void>(resolve=>{
     const group=listeners.get(id)??new Set<()=>void>();
     const wake=()=>{
@@ -45,7 +50,7 @@ function waitForWrite(id:string,signal:AbortSignal) {
       resolve();
     };
     // A write may commit on a different worker. Check only the indexed cursor.
-    const timer=setTimeout(wake,900);
+    const timer=setTimeout(wake,interval);
     group.add(wake);
     listeners.set(id,group);
     signal.addEventListener('abort',wake,{once:true});
@@ -53,11 +58,11 @@ function waitForWrite(id:string,signal:AbortSignal) {
   });
 }
 
-export async function watchDirectChat(db:D1Database,id:string,previous:number,signal:AbortSignal,maxChecks=6) {
+export async function watchDirectChat(db:D1Database,id:string,previous:number,signal:AbortSignal,maxChecks=6,interval=900) {
   const query=db.prepare("SELECT revision FROM flow_entities WHERE id=? AND type='direct_chat_cursor'").bind(id);
   for(let checks=0;;checks++){
     const cursor=(await query.first<{revision:number}>())?.revision??0;
     if(cursor!==previous||checks>=maxChecks||signal.aborted)return cursor;
-    await waitForWrite(id,signal);
+    await waitForWrite(id,signal,interval);
   }
 }

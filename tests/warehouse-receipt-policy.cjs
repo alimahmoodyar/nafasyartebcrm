@@ -165,10 +165,21 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  assert.match((await labelContext.batchLabelContext(labelB.id,m.data.code)).printDefaultLocation,/A-1-1-2/);
  bwip=await import('@bwip-js/generic');
  const labelApi=load('app/api/batch-labels/route.ts');
- const printOpeningLabel=actor=>context.run(actor,()=>labelApi.GET(request('/api/batch-labels?id='+encodeURIComponent(labelB.id),'GET')));
+ const printOpeningLabel=(actor,options='')=>context.run(actor,()=>labelApi.GET(request('/api/batch-labels?id='+encodeURIComponent(labelB.id)+options,'GET')));
  const printable=await printOpeningLabel(inv);
  assert.equal(printable.status,200);
- assert.match(await printable.text(),/A-1-1-2/);
+ const compact=await printable.text();
+ assert.match(compact,/class="opening-location".*A-1-1-2/);
+ assert.match(compact,/size:45mm 30mm/);
+ assert.match(compact,/data-width="45" data-height="30"/);
+ assert.doesNotMatch(compact,/<select name="location"/);
+ assert.match(compact,/class="label compact-product"/);
+ assert.doesNotMatch(compact,/<div class="storage">/);
+ const large=await (await printOpeningLabel(inv,'&location=show&width=60&height=75')).text();
+ assert.match(large,/size:60mm 75mm/);
+ assert.match(large,/<div class="storage">.*A-1-1-2/);
+ const custom=await (await printOpeningLabel(inv,'&width=50&height=32')).text();
+ assert.match(custom,/size:50mm 32mm/);
  assert.equal((await printOpeningLabel(other)).status,403);
 
  const scan=async(user,code)=>context.run(user,()=>production.GET(request('/api/production?openingScan='+encodeURIComponent(code),'GET')));

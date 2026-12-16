@@ -4,7 +4,7 @@ import React from 'react';import {createRoot} from 'react-dom/client';import {Di
 const nativeFetch=window.fetch.bind(window),calls:any[]=[],now=new Date().toISOString();const thread:any={id:'fixture-thread',title:'گفت‌وگو',kind:'message',recipientType:'person',sender:'alice',senderName:'علی رضایی',recipientId:'bob',recipientName:'مریم احمدی',isSender:true,state:'open',updated:now,revision:1,unread:true,unreadCount:3,lastMessage:'فهرست تجهیزات را فرستادم.'};let messages:any[]=[{id:'m1',author:'bob',created:now,body:'سلام، فهرست تجهیزات سفارش را بررسی می‌کنی؟',mode:'reply'},{id:'m2',author:'alice',created:now,body:'سلام، حتماً. فایل را همین‌جا بفرست.',mode:'reply',sentRevision:1},{id:'initial-unread',author:'bob',created:now,body:'فهرست تجهیزات را فرستادم.',mode:'reply'}];
 let failHistory=true,clockDelay=210*60000;
 let peerReadRevision=1,liveCursor=0;
-const watchers=new EventTarget();
+const watchers=new EventTarget(),badgeWatchers=new EventTarget();
 function notifyPeer(){liveCursor++;watchers.dispatchEvent(new Event('change'))}
 let releaseDetail:undefined|(()=>void),holdDetail=false;
 let releaseSend:undefined|(()=>void),holdFirst=true,lostAcknowledgements=0;
@@ -23,7 +23,7 @@ const savedOperations=new Set<string>(),attempts:string[]=[];
 window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),location.origin);if(!url.pathname.startsWith('/api/inbox'))return nativeFetch(input,options);calls.push({url:url.href,method:options.method||'GET'});let data:any;
  if(url.searchParams.get("view")==="unread-count"){
   if(holdBadge){holdBadge=false;await new Promise<void>(resolve=>{releaseBadge=resolve});}
-  return Response.json({accountId:"alice",count:badgeThreads.reduce((sum,t)=>sum+t.unread,0),threads:badgeThreads});
+  return Response.json({accountId:"alice",me:"alice",liveCursor,count:badgeThreads.reduce((sum,t)=>sum+t.unread,0),threads:badgeThreads});
  }
  if(url.pathname==='/api/inbox/files'&&url.searchParams.has('peer')){
   const base={thread:thread.id,authorName:'مریم احمدی',created:now};
@@ -32,10 +32,11 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  if(url.pathname==='/api/inbox/files'&&url.searchParams.get('id')==='doc')return new Response('name,qty\nX,1');
  if(url.pathname==='/api/inbox/live'){
   if(Number(url.searchParams.get('cursor'))===liveCursor)await new Promise<void>(resolve=>{
-   const done=()=>{watchers.removeEventListener('change',done);options.signal.removeEventListener('abort',done);resolve()};
-   watchers.addEventListener('change',done);options.signal.addEventListener('abort',done,{once:true});
+   const source=url.searchParams.get('mode')==='badge'?badgeWatchers:watchers;
+   const done=()=>{source.removeEventListener('change',done);options.signal.removeEventListener('abort',done);resolve()};
+   source.addEventListener('change',done);options.signal.addEventListener('abort',done,{once:true});
   });
-  return Response.json({cursor:liveCursor});
+  return Response.json({cursor:liveCursor,scope:'mailbox'});
  }
  if(options.method==='POST'&&url.pathname.endsWith('/files')){
   const file=options.body.get('file'),bytes=new Uint8Array(await file.arrayBuffer());
@@ -69,9 +70,9 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
  else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['مسئول فروش محصولات خانگی']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
  else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:messages.map(m=>({messageRevision:1,...m})),nextOffset:null,peerReadRevision,files:uploadedPhotos};}
- else data={me:'alice',serverNowUtc:new Date(Date.now()-clockDelay).toISOString(),threads:[{...thread,peerReadRevision},...(newThread?[{...newThread,peerReadRevision:0}]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
+ else data={me:'alice',liveCursor,serverNowUtc:new Date(Date.now()-clockDelay).toISOString(),threads:[{...thread,peerReadRevision},...(newThread?[{...newThread,peerReadRevision:0}]:[])],limited:false};return new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});};
 let mediaCalls=0;Object.defineProperty(navigator,'mediaDevices',{value:{async getUserMedia(options:any){if(options.audio?.channelCount?.ideal!==1||options.video!==false)throw Error('wrong media request');mediaCalls++;const context=new AudioContext(),oscillator=context.createOscillator(),target=context.createMediaStreamDestination();oscillator.frequency.value=440;oscillator.connect(target);oscillator.start();target.stream.getAudioTracks()[0].addEventListener('ended',()=>{oscillator.stop();void context.close()},{once:true});return target.stream;}}});
-createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sleep=(ms=20)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<150;i++){const v=test();if(v)return v;await sleep(30);}throw Error('UI wait timed out')},check=(ok:any,msg:string)=>{if(!ok)throw Error(msg)},contact=()=>Array.from(document.querySelectorAll('button[data-pair-item]')).find((b:any)=>b.getAttribute('data-pair-item')==='["bob"]') as HTMLButtonElement,click=(q:string)=>{const b=document.querySelector(q) as HTMLButtonElement;if(!b)throw Error('Missing '+q);b.click();};
+const standalone=createRoot(document.getElementById('root')!);standalone.render(<DirectMessages/>);const sleep=(ms=20)=>new Promise(r=>setTimeout(r,ms)),wait=async(test:()=>any)=>{for(let i=0;i<150;i++){const v=test();if(v)return v;await sleep(30);}throw Error('UI wait timed out')},check=(ok:any,msg:string)=>{if(!ok)throw Error(msg)},contact=()=>Array.from(document.querySelectorAll('button[data-pair-item]')).find((b:any)=>b.getAttribute('data-pair-item')==='["bob"]') as HTMLButtonElement,click=(q:string)=>{const b=document.querySelector(q) as HTMLButtonElement;if(!b)throw Error('Missing '+q);b.click();};
 (async()=>{await sleep(250);await wait(contact);const countInName=()=>contact().parentElement!.querySelector('strong .direct-chat-unread');check(countInName()?.textContent==='۳'&&contact().getAttribute('aria-label')?.includes('۳ پیام')&&!contact().parentElement!.textContent?.includes('خوانده‌نشده'),'unread message count appears only as a badge next to the contact name');check(mediaCalls===0,'microphone started without click');contact().click();await wait(()=>document.querySelector('textarea'));const alert=await wait(()=>document.querySelector('[role=alert]')?.textContent?.includes('پاسخ سرور پیام‌رسان قابل خواندن نبود'));check(alert&&!document.querySelector('.inbox-messages')?.textContent?.includes('هنوز پیامی'),'failed history must not be reported empty');failHistory=false;click('[role=alert] button');await wait(()=>!document.querySelector('[role=alert]')&&document.querySelector('[data-pair-row]'));await wait(()=>!countInName());const textarea=document.querySelector('textarea') as HTMLTextAreaElement,send=document.querySelector('[aria-label="ارسال پیام"]') as HTMLElement,list=document.querySelector('.direct-chat>.inbox-list') as HTMLElement,conversation=document.querySelector('.inbox-conversation') as HTMLElement;const layout={width:innerWidth,height:innerHeight,list:list.getBoundingClientRect().toJSON(),conversation:conversation.getBoundingClientRect().toJSON(),send:send.getBoundingClientRect().toJSON(),textarea:textarea.getBoundingClientRect().toJSON()};check(layout.send.left>=layout.textarea.right-1,'send icon is not right of text field');if(innerWidth>760)check(layout.list.left>=layout.conversation.right-1,'contacts must be RIGHT of conversation');else{check(getComputedStyle(list).display==='none','mobile contacts must hide after selection');check(Math.abs(layout.conversation.width-innerWidth)<2&&layout.conversation.top<3,'mobile conversation must fill screen');}
  await wait(()=>document.querySelector('.inbox-conversation header .direct-chat-identity small')?.textContent==='مسئول فروش محصولات خانگی');
  check(contact().parentElement!.querySelector('.direct-chat-identity small')?.textContent==='مسئول فروش محصولات خانگی','Assigned title appears below the contact name');
@@ -179,6 +180,9 @@ createRoot(document.getElementById('root')!).render(<DirectMessages/>);const sle
  const priorRequests=requestsForBob();contact().click();
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
  check(requestsForBob()===priorRequests,'returning to unchanged conversation reuses message history');
+ // Switch from the standalone fixture to the launcher. Only one messenger is mounted in the real workspace.
+ standalone.render(<DirectMessages visible={false}/>);
+ await sleep(60);
  thread.unread=true;thread.unreadCount=3;thread.revision+=4;
  messages.push({id:'launcher-unread',author:'bob',created:new Date().toISOString(),body:'پیام خوانده‌نشده',mode:'reply',sentRevision:thread.revision-1});
  messages.push({id:'launcher-deleted',author:'bob',created:new Date().toISOString(),body:'پیام حذف شد',mode:'deleted',sentRevision:thread.revision});
@@ -193,6 +197,11 @@ async function updateBadge(peer:string,revision:number,count:number){
  await wait(()=>launch.querySelector('.messenger-count')?.textContent===count.toLocaleString('fa-IR'));
 }
  check(chimes===0,'existing unread messages stay silent');
+ badgeThreads[0].unread=2;liveCursor++;badgeWatchers.dispatchEvent(new Event('change'));
+ await wait(()=>launch.querySelector('.messenger-count')?.textContent==='۴');
+ badgeThreads[0].unread=3;liveCursor++;badgeWatchers.dispatchEvent(new Event('change'));
+ await wait(()=>launch.querySelector('.messenger-count')?.textContent==='۵');
+ check(chimes===0,'closed messenger syncs counts without a duplicate sound');
  launch.click();const dialog=await wait(()=>work.querySelector('dialog[open]') as HTMLDialogElement);
  const pick=await wait(()=>Array.from(dialog.querySelectorAll<HTMLButtonElement>('[data-pair-item]')).find(button=>button.getAttribute('data-pair-item')===JSON.stringify(['bob'])));const rowPhoto=pick.parentElement!.querySelector<HTMLButtonElement>('.chat-avatar-trigger')!;
  async function checkPhoto(trigger:HTMLButtonElement){
@@ -286,7 +295,7 @@ async function updateBadge(peer:string,revision:number,count:number){
  const loads=countDirectory(),detailsBeforeRestore=countDetails();
  launch.click();await wait(()=>dialog.open);await sleep(150);
  check(dialog.querySelector('[aria-label="متن پیام"]')===draftInput&&draftInput.value==='پیش‌نویس محفوظ','restore selected chat and unsent draft');
- check(countDirectory()===loads&&countDetails()===detailsBeforeRestore,'restoring unchanged chat must reuse contacts and history');
+ check(countDirectory()===loads&&countDetails()===detailsBeforeRestore,'restoring unchanged chat must reuse contacts and history '+JSON.stringify([loads,countDirectory(),detailsBeforeRestore,countDetails()]));
  dialog.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:-1,clientY:-1}));await wait(()=>!dialog.open&&launch.getAttribute('aria-expanded')==='false');check((work.querySelector('input') as HTMLInputElement).value==='یادداشت ناتمام'&&document.activeElement===launch,'return to existing work and restore focus');
  await updateBadge('bob',thread.revision+1,5);await wait(()=>chimes===1);
  await updateBadge('charlie',6,6);await sleep(120);

@@ -119,6 +119,47 @@ for (const [origin, identity, target] of [
 }
 console.log('PASS: sales, administrator and role preview restore visited destinations in reverse order');
 
+
+// Passive session checks and full workspace loads share a generation.
+(async()=>{
+ const start=source.indexOf(' useEffect(()=>{\n  let pending:AbortController',source.indexOf('async function loadWorkspace('));
+ const end=source.indexOf('\n },[]);',start);
+ assert.ok(start>0&&end>start);
+ const compile=code=>ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const doc=new EventTarget(),win=new EventTarget(),navigator={onLine:true};
+ let cleanup,tick,expire,finish,signal,calls=0,loaded=0,loading=true;
+ const user={userId:'keeper',permissions:{},profileReview:{id:'line-store',warehouseId:'parand'}};
+ const principal={current:user},sessionRequest={current:4};
+ Object.assign(win,{setInterval(fn){tick=fn},clearInterval(){},setTimeout(fn){expire=fn},clearTimeout(){}});
+ const context={window:win,document:doc,navigator,AbortController,sessionRequest,principal,
+  useEffect:fn=>{cleanup=fn()},changingPreview:{current:false},
+  setIdentity:v=>principal.current=v,setLive(){},setLoading:v=>loading=v,
+  loadWorkspace:v=>{loaded++;principal.current=v;sessionRequest.current++},
+  fetch:(_,options)=>new Promise((resolve,reject)=>{
+   calls++;signal=options.signal;signal.addEventListener('abort',()=>reject(signal.reason));finish=resolve;
+  })};
+ vm.runInNewContext(compile(source.slice(start,end+8)),context);
+ let result=tick();win.dispatchEvent(new Event('focus'));assert.equal(calls,1);
+ finish(Response.json(user));await result;assert.equal(sessionRequest.current,4);assert.ok(loading);
+ result=tick();finish(new Response('',{status:503}));await result;assert.equal(principal.current.userId,'keeper');
+ result=tick();expire();await result;assert.ok(signal.aborted);
+ result=tick();sessionRequest.current++;finish(new Response('',{status:401}));await result;
+ assert.equal(principal.current.userId,'keeper');
+ result=tick();finish(Response.json({...user,profileReview:{id:'line-store',warehouseId:'other'}}));await result;
+ assert.equal(loaded,1);
+ navigator.onLine=false;const prior=calls;await tick();assert.equal(calls,prior);
+ navigator.onLine=true;win.dispatchEvent(new Event('online'));assert.equal(calls,prior+1);
+ finish(new Response('',{status:403}));await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(principal.current,null);assert.equal(loading,false);
+ cleanup();win.dispatchEvent(new Event('online'));assert.equal(calls,prior+1);
+ const lib={};let status=503;
+ vm.runInNewContext(compile(fs.readFileSync(path.join(__dirname,'../lib/read-session.ts'),'utf8')),
+  {exports:lib,fetch:async()=>Response.json({error:'test'},{status})});
+ await assert.rejects(lib.readSession(),e=>!(e instanceof lib.SessionResponseError));
+ status=401;await assert.rejects(lib.readSession(),lib.SessionResponseError);
+ console.log('PASS session wake, timeout, role switch, offline recovery and confirmed expiry');
+})().catch(error=>{console.error(error);process.exitCode=1});
+
 const switches=[];
 ts.forEachChild(page,function collect(node){
  if(ts.isFunctionDeclaration(node)&&['changePreview','leavePreview'].includes(node.name?.text))switches.push(node.getText(page));

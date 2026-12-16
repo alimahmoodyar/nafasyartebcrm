@@ -16,8 +16,27 @@ export async function GET(request:Request){try{
  if(!['','material','product'].includes(kind)||query.length>200||warehouse.length>200||stage.length>200||materialId.length>200)throw new AccessError('فیلتر موجودی معتبر نیست.',400);
  const includeChildren=params.get('includeChildren')!=='false';if(params.has('includeChildren')&&!['true','false'].includes(params.get('includeChildren')!))throw new AccessError('فیلتر زیرانبار معتبر نیست.',400);
  const inventory=await inventoryWorkspaceScope(u,request);
+ const allWarehouses=await materialWarehouses();
+ const openingWarehouses=u.profileReview||u.rolePreview?[]:allOpening(allWarehouses);
+ function allOpening(rows:any[]){
+  return rows.filter(w=>w.data.active&&!w.data.deletedAt&&w.data.periodOpening&&(!inventory||inventory.ids.has(w.id))&&
+   (u.isAdmin||u.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory'&&g.warehouseId===w.id)))
+   .map(w=>({id:w.id,name:w.data.name,revision:w.revision,line:w.data.warehouseType==='production_line',receiving:w.data.warehouseType==='storage'&&!!w.data.directReceiptEnabled}));
+ }
+ if(params.has('opening')){
+  const w=openingWarehouses.find(w=>w.id===warehouse);
+  if(!w)throw new AccessError('ثبت ابتدای دوره برای این انبار فعال نیست.',403);
+  const db=storage();
+  const recent=(await db.prepare("SELECT data FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=? ORDER BY created DESC,id LIMIT 20").bind(warehouse).all<{data:string}>()).results.map(r=>{
+   const {code,name,quantity,unit,serial,state,stockId}=JSON.parse(r.data);return {code,name,quantity,unit,serial,state,stockId};
+  });
+  const product=kind==='product',source=product?"records WHERE kind='product'":"flow_entities WHERE type='material'",field=product?'payload':'data';
+  const items=query.trim().length<2?[]:(await db.prepare("SELECT id,json_extract("+field+",'$.name') name,json_extract("+field+",'$.code') code,json_extract("+field+",'$.unit') unit FROM "+source+
+    " AND coalesce(json_extract("+field+",'$.deletedAt'),'')='' AND coalesce(json_extract("+field+",'$.active'),1)=1 AND (instr(json_extract("+field+",'$.name'),?) OR instr(json_extract("+field+",'$.code'),?)) ORDER BY name,id LIMIT 15").bind(query.trim(),query.trim()).all()).results;
+  return Response.json({recent,items},{headers:{'Cache-Control':'private, no-store'}});
+ }
  const snapshot=await flowSnapshot(request);if(!snapshot.ok&&(snapshot.status!==403||!inventory&&!stockServiceDomains(u).length))return snapshot;
- const data:any=snapshot.ok?await snapshot.json():{},allWarehouses=await materialWarehouses(),warehouses=(data.warehouses||[]).filter((w:any)=>u.isAdmin||warehouseMember(u,w,'inventory')),entries=materialStockEntries(data,u);
+ const data:any=snapshot.ok?await snapshot.json():{},warehouses=(data.warehouses||[]).filter((w:any)=>u.isAdmin||warehouseMember(u,w,'inventory')),entries=materialStockEntries(data,u);
  const service=await serviceWarehouseStock(u,allWarehouses,inventory?.ids);
  entries.push(...service.entries);
  const visibleIds=inventory?new Set(inventory.ids):new Set<string>([...warehouses.map((w:any)=>w.id),...service.warehouseIds]);
@@ -41,6 +60,14 @@ export async function GET(request:Request){try{
    }
   }
  }
+ const lines=allWarehouses.filter(w=>w.data.warehouseType==='production_line'&&w.data.active&&!w.data.deletedAt&&(!inventory||inventory.ids.has(w.id))&&(u.isAdmin||u.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory'&&g.warehouseId===w.id)));
+ if(lines.length){
+  const devices=await storage().prepare("SELECT r.id,r.payload,b.quantity FROM inventory_balances b JOIN records r ON r.id=b.item_id WHERE b.warehouse='line_finished' AND b.quantity>0 AND r.kind='device' AND json_extract(r.payload,'$.origin')='period_opening' AND json_extract(r.payload,'$.warehouseId') IN (SELECT value FROM json_each(?))").bind(JSON.stringify(lines.map(w=>w.id))).all<{id:string;payload:string;quantity:number}>();
+  for(const r of devices.results){
+   const d=JSON.parse(r.payload),w=lines.find(v=>v.id===d.warehouseId)!;
+   entries.push({item_id:r.id,warehouse:'line',warehouseId:w.id,warehouseName:w.data.name,locations:'',quantity:r.quantity,row:{id:r.id,kind:'device',data:d},quality:stockQuality('line',r.quantity),kind:'product',name:d.productName,itemCode:d.productCode,unit:'دستگاه'});
+  }
+ }
  if(warehouseAccess(u,'finished')){
   const db=storage(),builds=(await db.prepare("SELECT * FROM flow_entities WHERE type='build'").all()).results.map(entity),products=(data.rows||[]).filter((r:any)=>r.kind==='product');
   const finished=(await db.prepare("SELECT r.id,r.kind,r.payload,r.created,b.quantity FROM records r JOIN inventory_balances b ON b.item_id=r.id WHERE r.kind='device' AND b.warehouse='finished' AND b.quantity>0").all()).results;
@@ -56,5 +83,5 @@ export async function GET(request:Request){try{
  const scopedEntries=inventory?entries.filter((entry:{warehouseId:string})=>inventory.ids.has(entry.warehouseId)):entries;
  const matching=materialId?scopedEntries.filter((entry:any)=>entry.kind==='material'&&entry.passport?.materialId===materialId):scopedEntries;
  const filtered=filterWarehouseStock(matching,{kind,query,warehouse,stage,includeChildren},directory);
- return Response.json({warehouses:directory,assignedWarehouses:inventory?.warehouses,unassignedLineStock:inventory?.profileId==='line-store'&&allWarehouses.filter(w=>w.data.warehouseType==='production_line'&&w.data.active&&!w.data.deletedAt).length>1,entries:filtered,groups:groupWarehouseStock(filtered)},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
+ return Response.json({openingWarehouses,warehouses:directory,assignedWarehouses:inventory?.warehouses,unassignedLineStock:inventory?.profileId==='line-store'&&allWarehouses.filter(w=>w.data.warehouseType==='production_line'&&w.data.active&&!w.data.deletedAt).length>1,entries:filtered,groups:groupWarehouseStock(filtered)},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت موجودی ممکن نشد.'},{status:503});}}

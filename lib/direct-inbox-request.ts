@@ -42,6 +42,70 @@ export async function directInboxRequest<T>(url:string,options:RequestInit={},at
    clearTimeout(timer);
    caller?.removeEventListener('abort',cancel);
   }
-  await new Promise(resolve=>setTimeout(resolve,wait));
+  await new Promise<void>((resolve,reject)=>{
+   const abort=()=>{clearTimeout(pause);reject(caller?.reason)};
+   const pause=setTimeout(()=>{caller?.removeEventListener('abort',abort);resolve()},wait);
+   caller?.addEventListener('abort',abort,{once:true});
+   if(caller?.aborted)abort();
+  });
  }
+}
+
+// Keep one outstanding read per visible messenger. The cursor is advanced only
+// after the consumer has processed the signal, so a failed refresh can be replayed.
+export function followDirectMailbox(mailbox:string,initial:number|undefined,idle:boolean,
+ onChange:()=>Promise<void>,health:(healthy:boolean)=>void){
+ let cursor=Number.isSafeInteger(initial)?initial!:-1;
+ let controller:AbortController|undefined,timer:ReturnType<typeof setTimeout>|undefined;
+ let stopped=false,failures=0;
+ const available=()=>!stopped&&!document.hidden&&navigator.onLine!==false;
+ function pause(){
+  clearTimeout(timer);
+  controller?.abort();
+  controller=undefined;
+  health(false);
+ }
+ async function listen(){
+  if(!available()||controller)return;
+  const current=new AbortController();
+  controller=current;
+  const {signal}=current;
+  try{
+   while(available()&&!signal.aborted){
+    const started=Date.now();
+    const params=new URLSearchParams({channel:'direct',scope:'mailbox',mailbox,cursor:String(cursor)});
+    if(idle)params.set('mode','badge');
+    const result=await directInboxRequest<{cursor:number;scope?:string}>('/api/inbox/live?'+params,{signal},1,idle?18000:11000);
+    if(signal.aborted)return;
+    if(result.scope!=='mailbox'||!Number.isSafeInteger(result.cursor)||result.cursor<0)throw Error('Invalid chat cursor');
+    if(cursor===result.cursor&&Date.now()-started<150)throw Error('Live read returned too early');
+    if(cursor!==result.cursor)await onChange();
+    if(signal.aborted)return;
+    cursor=result.cursor;
+    failures=0;
+    health(true);
+   }
+  }catch(error){
+   if(signal.aborted)return;
+   health(false);
+   const status=error instanceof DirectInboxRequestError?error.status:undefined;
+   const wait=status===401||status===403||status===409?30000:status===429?15000:Math.min(15000,750*2**Math.min(failures++,5));
+   if(available())timer=setTimeout(listen,wait+Math.floor(Math.random()*350));
+  }finally{if(controller===current)controller=undefined}
+ }
+ function resume(){
+  if(!available()){pause();return}
+  clearTimeout(timer);
+  void listen();
+ }
+ window.addEventListener('offline',pause);
+ window.addEventListener('online',resume);
+ document.addEventListener('visibilitychange',resume);
+ resume();
+ return ()=>{
+  stopped=true;pause();
+  window.removeEventListener('offline',pause);
+  window.removeEventListener('online',resume);
+  document.removeEventListener('visibilitychange',resume);
+ };
 }

@@ -15,7 +15,9 @@ export async function GET(request:Request) {
     const previous=Number(params.get('cursor')??-1);
     if((!all&&(!peer||peer===me||peer.length>200))||!Number.isSafeInteger(previous)||previous< -1)
       throw new AccessError('درخواست گفت‌وگو معتبر نیست.',400);
-    const cursor=await watchDirectChat(storage(),all?directMailboxCursorId(me):directCursorId(me,peer!),previous,request.signal);
+    // An idle badge needs fewer indexed checks. A local write still wakes it immediately.
+    const idle=all&&params.get('mode')==='badge';
+    const cursor=await watchDirectChat(storage(),all?directMailboxCursorId(me):directCursorId(me,peer!),previous,request.signal,idle?4:6,idle?3000:900);
     return Response.json({cursor,...(all?{scope:'mailbox'}:{})},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
   } catch(error) {
     return accessResponse(error)??Response.json({error:'ارتباط زنده برقرار نشد.'},{status:503});

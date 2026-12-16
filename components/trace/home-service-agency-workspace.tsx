@@ -1,5 +1,6 @@
 'use client';
 
+import {ServiceCustody} from './service-custody';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowRight,Plus,Search,ContactRound,Files,GraduationCap,PackageOpen,Boxes,PackageCheck,Wrench,Wallet,ChartNoAxesCombined,PhoneCall,History} from 'lucide-react';
 import type {Session} from '@/lib/permissions';
@@ -72,6 +73,7 @@ export async function readAgency<T>(params:Record<string,string>,body?:Record<st
 
 export function HomeServiceAgencyWorkspace({user,expertDesk=false,target='',initialSearch='',onBack,onNavigate}:Props){
  const separateOrders=expertDesk||user.profileReview?.id==='home-service'||(!user.isAdmin&&!user.profileReview&&!!user.permissions.serviceRoles?.includes('coordinator'));
+ const [showCustody,setShowCustody]=useState(false);
  const [agency,setAgency]=useState<Agency|null>(null),[directory,setDirectory]=useState<Directory|null>(null),[manager,setManager]=useState(false);
  const [query,setQuery]=useState(initialSearch),[search,setSearch]=useState(initialSearch),[page,setPage]=useState(1),[pendingOnly,setPendingOnly]=useState(false);
  const [selection,setSelection]=useState(target),[tab,setTab]=useState<AgencyTab>('profile'),[form,setForm]=useState(target==='new'?'profile':''),[values,setValues]=useState<Record<string,any>>({});
@@ -158,6 +160,8 @@ export function HomeServiceAgencyWorkspace({user,expertDesk=false,target='',init
   if(next==='followup')setValues({});
   setTab(next);setSubview('dossier');setForm('');setError('');setMessage('');setCarton('');setOrderId('');setRepairId('');
  }
+ const canCustody=agency?.status==='active'&&(user.isAdmin||user.permissions.serviceRoles?.includes('coordinator'));
+ if(agency&&canCustody&&showCustody)return <ServiceCustody key={agency.id} seat="coordinator" agency={agency.id} onBack={()=>setShowCustody(false)}/>;
  if(separateOrders&&agency&&subview==='orders')return <HomePartsDesk key={agency.id} agency={agency} onBack={()=>{setSubview('dossier');setOverviewVersion(n=>n+1);}}/>;
  const scoped=(which:string)=>agency&&<AfterSalesPanel hideOrderEntry={separateOrders} key={tab+':'+which+':'+agency.id+':'+orderId} dispatchOrderId={which==='orders'?orderId:''} onSaved={()=>setOverviewVersion(n=>n+1)} demo={false} user={user} domain="home" embedded agencyId={agency.id} initialTab={which} agencyActive={active} workTarget={which==='cases'?repairId:separateOrders&&which==='orders'?tab==='claims'?'dashboard-claims':'expert-orders':''} transportAvailable={false} onNavigate={onNavigate}/>;
  return <section dir="rtl" className="home-service-agency" aria-label="پروندهٔ یکپارچهٔ نمایندگی">
@@ -178,7 +182,7 @@ export function HomeServiceAgencyWorkspace({user,expertDesk=false,target='',init
    </button>)}</div>
    {directory.pages>1&&<div className="tools"><button className="btn" disabled={page<=1} onClick={()=>setPage(page-1)}>قبلی</button><span>{page.toLocaleString('fa-IR')} از {directory.pages.toLocaleString('fa-IR')}</span><button className="btn" disabled={page>=directory.pages} onClick={()=>setPage(page+1)}>بعدی</button></div>}
   </section>}
-  {agency&&<>{!separateOrders&&<div className="tools"><bdi>{agency.code}</bdi><span className="as-badge">{agencyStatuses[agency.status]}</span></div>}
+  {agency&&<>{canCustody&&<button type="button" className="btn" onClick={()=>setShowCustody(true)}>اموال امانی نمایندگی</button>}{!separateOrders&&<div className="tools"><bdi>{agency.code}</bdi><span className="as-badge">{agencyStatuses[agency.status]}</span></div>}
    {separateOrders?<>
     <div className="agency-role-banner expert-banner"><div><h2>{agency.name}</h2><p>{[agency.contactName,agency.city,agency.mobile].filter(Boolean).join(' · ')}</p></div>
      {agency.mobile&&<a className="btn" href={'tel:'+agency.mobile.replace(/[^+0-9]/g,'')}><PhoneCall size={17}/>تماس</a>}

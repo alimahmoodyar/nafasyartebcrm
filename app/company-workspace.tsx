@@ -253,33 +253,44 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
   try{account=knownAccount??await readSession();}
   catch(error){if(sequence===sessionRequest.current&&error instanceof SessionResponseError){setIdentity(null);setLive([])}throw error}
   if(sequence!==sessionRequest.current)return;
-  if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId)setLive([]);
+  if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId||principal.current?.profileReview?.warehouseId!==account.profileReview?.warehouseId)setLive([]);
   setIdentity(account);setReviewProfile(account.profileReview?{id:account.profileReview.id,title:account.profileReview.title}:null);if(account.mustChangePassword||account.permissions.hospitalCenterId||isUnscopedRepresentative(account)){setLive([]);return;}const r=await fetch("/api/records");const d=await r.json() as {accountId?:string;error?:string;records:Row[]};if(sequence!==sessionRequest.current)return;if(d.accountId&&d.accountId!==account.userId)throw new Error("حساب ورود تغییر کرده است؛ صفحه را تازه کنید.");if(!r.ok)throw new Error(d.error);setLive(d.records);}catch(e){if(sequence===sessionRequest.current)setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد.");}finally{if(sequence===sessionRequest.current){setLoading(false)}}}
  useEffect(()=>{void loadWorkspace(initialAccount)},[initialAccount]);
  useEffect(()=>{
-  let checking=false;
+  let pending:AbortController|undefined;
   const refresh=async()=>{
-   if(document.visibilityState==='hidden'||checking||changingPreview.current)return;
-   checking=true;
-   const sequence=++sessionRequest.current;
+   if(document.visibilityState==='hidden'||navigator.onLine===false||pending||changingPreview.current)return;
+   // A passive session check must not supersede a foreground workspace load.
+   const sequence=sessionRequest.current;
+   const controller=new AbortController();
+   pending=controller;
+   const timeout=window.setTimeout(()=>controller.abort(),10000);
    try{
-    const r=await fetch('/api/session',{cache:'no-store'});
-    if(sequence!==sessionRequest.current)return;
+    const r=await fetch('/api/session',{cache:'no-store',signal:controller.signal});
+    if(controller.signal.aborted||sequence!==sessionRequest.current)return;
     // A temporary gateway failure is not a sign-out. Retry on the next wake or interval.
     if(!r.ok){
-     if(r.status===401||r.status===403){setIdentity(null);setLive([])}
+     if(r.status===401||r.status===403){sessionRequest.current++;setLoading(false);setIdentity(null);setLive([])}
      return;
     }
     const account=await r.json() as Session;
-    if(sequence!==sessionRequest.current||!account?.userId||!account.permissions)return;
-    if(principal.current?.userId!==account.userId||principal.current?.profileReview?.id!==account.profileReview?.id||principal.current?.profileReview?.buyerId!==account.profileReview?.buyerId)setLive([]);
+    if(controller.signal.aborted||sequence!==sessionRequest.current||!account?.userId||!account.permissions)return;
+    const prior=principal.current;
+    if(prior?.userId!==account.userId||prior?.profileReview?.id!==account.profileReview?.id||
+     prior?.profileReview?.buyerId!==account.profileReview?.buyerId||prior?.profileReview?.warehouseId!==account.profileReview?.warehouseId||
+     prior?.mustChangePassword!==account.mustChangePassword){
+     void loadWorkspace(account);
+     return;
+    }
     setIdentity(account);
-   }catch{}finally{checking=false}
+   }catch{/* Keep the current view until a confirmed session response. */}
+   finally{window.clearTimeout(timeout);pending=undefined}
   };
   window.addEventListener('focus',refresh);
   document.addEventListener('visibilitychange',refresh);
+  window.addEventListener('online',refresh);
   const timer=window.setInterval(refresh,60000);
-  return()=>{window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer)}
+  return()=>{pending?.abort();window.removeEventListener('online',refresh);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);window.clearInterval(timer)}
  },[]);
  useEffect(()=>{
   if(tab==='home'&&identity?.profileReview){

@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Minus} from 'lucide-react';
 import {directInboxUrl} from '@/lib/cartable-url';
-import {directInboxRequest} from '@/lib/direct-inbox-request';
+import {directInboxRequest,followDirectMailbox} from '@/lib/direct-inbox-request';
 import {DirectMessages} from './direct-messages';
 import {MessengerDeviceNotifications,syncMessengerBadge} from './messenger-device-notifications';
 
@@ -11,6 +11,9 @@ type UnreadThread={id:string;peer:string;revision:number;unread:number};
 export function MessengerLauncher({workspace,accountId}:{workspace:string;accountId:string}){
  const [panelState,setPanelState]=useState<'idle'|'open'|'minimized'>('idle');
  const open=panelState==='open';
+ const [position,setPosition]=useState<{accountId:string;me:string;cursor:number}|null>(null);
+ const badgeHealthy=useRef(false);
+ const syncBadge=useRef<(()=>Promise<boolean>)|null>(null);
  const visiblePeer=useRef('');
  const rememberPeer=useCallback((peer:string)=>{visiblePeer.current=peer},[]);
  const [unreadThreads,setUnreadThreads]=useState<UnreadThread[]>([]);
@@ -34,35 +37,47 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
   let audio:HTMLAudioElement|undefined;
   let lastSound=-Infinity;
   let controller:AbortController|undefined;
-  let queued=false;
-  async function refresh(){
-   if(controller){queued=true;return;}
+  let lastSnapshot=0,stopped=false;
+  let pending:Promise<boolean>|undefined,queued:Promise<boolean>|undefined;
+  function refresh(event?:Event):Promise<boolean>{
+   if(stopped||navigator.onLine===false||event?.type==='visibilitychange'&&document.hidden)return Promise.resolve(false);
+   if(pending)return queued??=pending.then(()=>{
+    queued=undefined;
+    return refresh(event);
+   });
+   const fromMailbox=event instanceof CustomEvent&&event.detail?.source==='mailbox';
+   return pending=readBadge(fromMailbox).finally(()=>{pending=undefined});
+  }
+  async function readBadge(fromMailbox:boolean){
    const request=new AbortController();controller=request;
    try{
-    const value=await directInboxRequest<{accountId:string;threads:UnreadThread[]}>(directInboxUrl('/api/inbox?view=unread-count'),{signal:request.signal},1,8000);
-    if(request.signal.aborted)return;
-    if(value.accountId!==accountId){previous=null;setUnreadThreads([]);setHasUnreadSnapshot(false);return;}
+    const value=await directInboxRequest<{accountId:string;me?:string;liveCursor?:number;threads:UnreadThread[]}>(directInboxUrl('/api/inbox?view=unread-count&sync=1'),{signal:request.signal},1,8000);
+    if(request.signal.aborted)return false;
+    if(value.accountId!==accountId){previous=null;setPosition(null);setUnreadThreads([]);setHasUnreadSnapshot(false);return false;}
     const threads=value.threads;
-    if(!Array.isArray(threads))return;
+    if(!Array.isArray(threads))return false;
+    lastSnapshot=Date.now();
+    setPosition(value.me&&Number.isSafeInteger(value.liveCursor)?{accountId,me:value.me,cursor:value.liveCursor!}:null);
     setUnreadThreads(threads);
     setHasUnreadSnapshot(true);
     const heard=previous;
     previous=new Map(threads.map(t=>[t.id,t.revision]));
     const incoming=heard?threads.filter(t=>t.revision>(heard.get(t.id)??0)):[];
-    if(incoming.length)setIncomingVersion(version=>version+1);
+    if(incoming.length&&!fromMailbox)setIncomingVersion(version=>version+1);
     if(incoming.some(t=>document.hidden||t.peer!==visiblePeer.current)&&performance.now()-lastSound>=5000){
      lastSound=performance.now();
      audio??=new Audio('/audio/hamnafas-message-chime.wav');
      void audio.play().catch(()=>{});
     }
-   }catch{/* Retry when the inbox changes or the page becomes visible. */}
-   finally{
-    controller=undefined;
-    if(queued&&!request.signal.aborted){queued=false;void refresh();}
-   }
+    return true;
+   }catch{return false}
+   finally{controller=undefined}
   }
+  syncBadge.current=refresh;
   void refresh();
-  const timer=setInterval(refresh,15000);
+  const timer=setInterval(()=>{
+   if(!document.hidden&&(!badgeHealthy.current||Date.now()-lastSnapshot>=60000))void refresh();
+  },15000);
   const onPush=(event:MessageEvent)=>{
    if(event.data?.type!=='hamnafas-inbox-push'||event.data.accountId!==accountId)return;
    setIncomingVersion(version=>version+1);
@@ -73,8 +88,15 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
   window.addEventListener('nafasyar-tasks-changed',refresh);
   window.addEventListener('hamnafas-messenger-changed',refresh);
   window.addEventListener('online',refresh);
-  return ()=>{queued=false;audio?.pause();controller?.abort();clearInterval(timer);navigator.serviceWorker?.removeEventListener('message',onPush);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);window.removeEventListener('hamnafas-messenger-changed',refresh);window.removeEventListener('online',refresh);};
+  return ()=>{stopped=true;syncBadge.current=null;audio?.pause();controller?.abort();clearInterval(timer);navigator.serviceWorker?.removeEventListener('message',onPush);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('nafasyar-tasks-changed',refresh);window.removeEventListener('hamnafas-messenger-changed',refresh);window.removeEventListener('online',refresh);};
  },[accountId,workspace]);
+ // While the dialog is open its list owns the live connection instead.
+ useEffect(()=>{
+  if(open||position?.accountId!==accountId)return;
+  return followDirectMailbox(position.me,position.cursor,true,async()=>{
+   if(!await syncBadge.current?.())throw Error('Badge read incomplete');
+  },healthy=>{badgeHealthy.current=healthy});
+ },[accountId,workspace,open,position?.me,position?.accountId]);
  const trigger=useRef<HTMLButtonElement>(null);
  const dialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{

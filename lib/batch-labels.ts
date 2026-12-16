@@ -37,8 +37,15 @@ export async function batchLabelHtml(batch:{id:string;data:Record<string,string>
  const scale=Math.min(1,o.width/design.width,o.height/design.height);
  const rows=roll?rollRows(Array(o.copies).fill(label),roll):label.repeat(o.copies);
  const geometry=roll??readRoll(new URLSearchParams(),{width:o.width,height:o.height});
- const sizes=Object.fromEntries((['barcode','qr','both'] as const).map(symbol=>[symbol,symbol==='qr' && o.hideLocation && qrContent==='scan'?productLabelSize:batchLabelSize(symbol,code,defaultLocation)])),recommended=sizes[o.symbol];
+
  const select=(key:string,choices:[string,string][],value:string)=>`<select name="${key}">${choices.map(([v,title])=>`<option value="${v}"${value===v?' selected':''}>${title}</option>`).join('')}</select>`;
+ const advanced=`<div class="settings">
+ <h2>اندازه و چیدمان</h2>
+ <div class="options"><label>کاغذ${select('layout',[['thermal','لیبل تکی'],['roll','رول چندستونه'],...(o.layout==='a4'?[['a4','A4'] as [string,string]]:[])],o.layout)}</label><label>عرض، میلی‌متر<input name="width" type="number" step="0.01" min="0.01" value="${o.width}" required></label><label>ارتفاع، میلی‌متر<input name="height" type="number" step="0.01" min="0.01" value="${o.height}" required></label><fieldset id="roll-settings" ${roll?'':'hidden disabled'}><legend>اندازه‌های رول، میلی‌متر</legend><div style="display:flex;gap:10px;flex-wrap:wrap">${rollInputs(geometry,['width','height'])}</div><small>چاپ از چپ شروع می‌شود. فضای باقی‌مانده تا لبهٔ راست خالی می‌ماند. ارتفاع صفحهٔ چاپ برابر ارتفاع لیبل به‌علاوهٔ فاصلهٔ ردیف است.</small></fieldset></div>
+ ${presets?`<div class="options">${templatePicker(presets.templates.filter(t=>t.layout!=='a4'),presets.manageUrl,presets.admin,presets.selected,presets.admin&&presets.canSave!==false)}</div>`:''}
+ <button id="label-preview" type="submit">اعمال اندازه و چیدمان</button>
+ <div class="actions pdf-options"><button type="submit" name="print" value="test" id="test-roll" ${roll?'':'hidden'}>یک ردیف آزمایشی در PDF</button>
+ <button id="batch-pdf-submit" type="submit" name="print" value="1">دریافت PDF برای چاپ</button></div></div>`;
  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>چاپ لیبل بچ ${human}</title><style>
  @font-face{font-family:Vazirmatn;src:url('/fonts/Vazirmatn.woff2') format('woff2');font-display:swap}*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#111;font-family:Vazirmatn,Tahoma,sans-serif}header{max-width:900px;margin:16px auto;padding:16px;background:white;border-radius:12px;line-height:1.9}h1{font-size:20px;margin:0}.recommendation{padding:10px 12px;background:#eef8f3;border-radius:8px;font-weight:600}form{display:flex;gap:12px;flex-wrap:wrap;align-items:end}label{display:flex;flex-direction:column;font-size:13px}input,select,button{font:inherit;padding:7px;border:1px solid #bbc7d4;border-radius:6px}input{width:90px}button{cursor:pointer}.print{margin-top:12px;background:#177a4c;color:white;padding:8px 20px}.sheet{display:grid;grid-template-columns:repeat(${o.layout==='a4'?columns:1},${o.width}mm);gap:${o.layout==='a4'?'2mm':'0'};width:max-content;margin:16px auto}.label{width:${o.width}mm;height:${o.height}mm;background:white;break-inside:avoid;border:1px dashed #aaa;overflow:hidden;direction:rtl}.label-content{padding:2mm;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between}${labelContentCss(o,design)}.name{display:flex;flex-direction:column;justify-content:center;flex-shrink:0;min-width:0;height:10mm;font-size:9pt;font-weight:bold;line-height:1.15;overflow:hidden;overflow-wrap:anywhere;text-align:center}.name-line{flex-shrink:0;white-space:nowrap}.symbols{display:flex;flex-direction:${o.symbol==='both'?'column':'row'};gap:1mm;align-items:center;justify-content:center;direction:ltr;height:${o.symbol==='both'?qrSize+15:o.symbol==='barcode'?14:qrSize}mm;flex-shrink:0}.barcode{width:100%;min-width:0;height:14mm}.barcode svg{width:100%;height:100%;display:block}.qr{width:${qrSize}mm;height:${qrSize}mm;flex-shrink:0}.qr svg{width:100%;height:100%;display:block}.batch{font:700 ${code.length>35?'6':'8'}pt monospace;text-align:center;white-space:nowrap}.storage{font-size:6.5pt;line-height:1.25;text-align:center;overflow-wrap:anywhere}small{color:#526276}${roll?rollCss(roll)+`.roll-row .label{padding:1.5mm} .roll-row .name{font-size:8pt}.roll-row .symbols,.roll-row .barcode{${o.symbol==='barcode'&&o.height<30?'height:8mm':''}}.roll-row .batch{font-size:${o.width<35?5:7}pt}`:''}@page{size:${roll?`${roll.rollWidth}mm ${pitch}mm`:o.layout==='thermal'?`${o.width}mm ${o.height}mm`:'A4'};margin:${o.layout==='a4'?'8mm':'0'}}@media print{body{background:white}header{display:none}.sheet{margin:0;${o.layout==='thermal'?'display:block;':''}}.label{border:0;${o.layout==='thermal'?'break-after:page;':''}}.label:last-child{break-after:auto}}
  .compact-product .label-content{display:grid;padding:1mm;grid-template-columns:minmax(0,1fr) 24mm;grid-template-rows:9mm 14.5mm 3.5mm;gap:.5mm;align-items:center}
@@ -70,19 +77,47 @@ export async function batchLabelHtml(batch:{id:string;data:Record<string,string>
  header>details{order:3}
  details>summary{padding-block:3px}
  header .direct-label [data-printer-settings]{margin-top:8px}
- .sheet{max-width:100%;overflow:auto}
+ header{max-width:620px;padding:20px;border:1px solid #dfe8eb}
+ .product,.quick{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+ .product bdi{color:#496478;font-size:14px}.opening-location{color:#496478}
+ .quick{padding:10px 0;border-top:1px solid #dae5e7}
+ .quick label{flex-direction:row;align-items:center;gap:10px;font-weight:600}
+ .quick input{text-align:center;width:78px;font-size:16px}
+ .print-now{align-items:center}.print-now [data-current-printer]{order:-1;color:#28465c;font-weight:600}
+ .direct-label [data-status]:empty{display:none}
+ .settings h2{font-size:15px;margin:10px 0 0}.settings{border-top:1px solid #dae5e7;margin-top:12px}
+ .settings fieldset{margin:0;border:1px solid #dae5e7;border-radius:10px;width:100%}
+ .settings .actions{margin:12px 0 0}.settings button,.direct-label [data-connect],.direct-label [data-test]{color:#145c52}
+ .direct-label [data-printer-settings]>label,.direct-label [data-printer-settings] button{margin:4px 0;max-width:100%}
+ .direct-label [data-printer]{min-width:0;max-width:100%}
+ .sheet{max-width:100%;overflow:auto;max-height:44vh;box-shadow:0 6px 22px #14364b12}
+ @media(max-width:540px){header{margin:8px;padding:14px}.quick span{font-size:12px}.print-now .print{width:100%}.print-now{gap:4px}}
+
  }
  ${batchLabelPdfViewerCss}
- </style><style id="batch-pdf-page-style"></style></head><body><header><h1>چاپ لیبل بچ</h1><p>${name} · <bdi>${human}</bdi></p><form id="label-options" method="get"><input type="hidden" name="id" value="${id}"><div class="quick"><label>تعداد لیبل<input name="copies" type="number" min="1" max="100" value="${o.requestedCopies??o.copies}" required></label><span>${roll?'رول':o.layout==='a4'?'برگه A4':'لیبل تکی'} · ${o.width} × ${o.height} میلی‌متر</span><button id="label-preview" type="submit">پیش‌نمایش</button></div><details class="settings"><summary>تنظیمات رول و کاغذ</summary><div class="options"><label>کاغذ${select('layout',[['thermal','لیبل تکی'],['roll','رول چندستونه'],['a4','برگه A4']],o.layout)}</label><label>عرض، میلی‌متر<input name="width" type="number" step="0.01" min="0.01" value="${o.width}" required></label><label>ارتفاع، میلی‌متر<input name="height" type="number" step="0.01" min="0.01" value="${o.height}" required></label><fieldset id="roll-settings" ${roll?'':'hidden disabled'}><legend>اندازه‌های رول، میلی‌متر</legend><div style="display:flex;gap:10px;flex-wrap:wrap">${rollInputs(geometry,['width','height'])}</div><small>چاپ از چپ شروع می‌شود. فضای باقی‌مانده تا لبهٔ راست خالی می‌ماند. ارتفاع صفحهٔ چاپ برابر ارتفاع لیبل به‌علاوهٔ فاصلهٔ ردیف است.</small></fieldset></div><p id="label-size-hint" class="recommendation" role="status" aria-live="polite">رول پیشنهادی: عرض ${recommended.width} × ارتفاع ${recommended.height} میلی‌متر؛ اندازهٔ چاپ را می‌توانید مطابق لیبل خودتان تغییر دهید.</p></details><details><summary>محتوای لیبل و قالب‌های ذخیره‌شده</summary><div class="options"><label>محتوای لیبل${select('symbol',[['barcode','بارکد و نام کالا'],['qr','QR و نام کالا'],['both','بارکد، QR و نام کالا']],o.symbol)}</label>${o.symbol==='barcode'?'':`<label>محتوای QR${select('qrContent',[['scan','شماره بچ برای اسکنر'],['details','اطلاعات کالا و لینک']],qrContent)}</label>`}<label>محل نگهداری${select('location',[['show','نمایش روی لیبل'],['hide','حذف از لیبل کوچک']],o.hideLocation?'hide':'show')}</label>${presets?templatePicker(presets.templates,presets.manageUrl,presets.admin,presets.selected,presets.canSave!==false):''}</div></details><details class="pdf-options"><summary>${roll?'چاپ PDF و ردیف آزمایشی':'چاپ PDF'}</summary><div class="actions"><button type="submit" name="print" value="test" id="test-roll" ${roll?'':'hidden'}>چاپ یک ردیف آزمایشی</button><button class="print" id="batch-pdf-submit" type="submit" name="print" value="1">باز کردن PDF برای چاپ</button></div></details></form><p id="roll-feedback" role="status"></p><p id="batch-pdf-status" role="status" aria-live="polite"></p>${(o.layout!=='a4')?directLabelPanel(roll?.rollWidth??o.width,o.height,".sheet .label",true):documentPrintButton()}<details><summary>راهنمای چاپ و محتوای بارکد</summary><p><small>PDF فقط شامل لیبل‌هاست. در نمایشگر PDF با اندازهٔ واقعی (۱۰۰٪) چاپ کنید. بارکد فقط شمارهٔ بچ است؛ QR می‌تواند فقط شمارهٔ بچ یا اطلاعات کالا و لینکِ نیازمند ورود را داشته باشد. متن QR برای هر اسکن‌کننده قابل خواندن است و موجودی فعلی یا تأیید کیفیت نیست. محل درج‌شده، پیش‌فرض شناسنامه هنگام چاپ است؛ محل واقعی و آدرس به‌روز در صفحه QR دیده می‌شود. چاپ مجدد بچ یا موجودی تازه ایجاد نمی‌کند. لیبل شناسهٔ محموله است و تأیید کیفیت محسوب نمی‌شود.</small></p></details></header><main class="sheet">${rows}</main>
+ </style><style id="batch-pdf-page-style"></style></head><body><header>
+ <h1>چاپ لیبل بچ</h1>
+ <p class="product"><strong>${name}</strong> <bdi dir="ltr">${human}</bdi></p>
+ ${batch.data.openingLocation&&o.hideLocation?`<p class="opening-location"><small>محل بچ هنگام لیبل‌گذاری: <bdi>${esc(batch.data.openingLocation)}</bdi> (فقط نمایش در صفحه)</small></p>`:''}
+ <form id="label-options" method="get">
+ <input type="hidden" name="id" value="${id}">
+ ${o.symbol!=='qr'?'<input type="hidden" name="symbol" value="'+o.symbol+'">':''}
+ ${qrContent==='details'?'<input type="hidden" name="qrContent" value="details">':''}
+ ${!o.hideLocation?'<input type="hidden" name="location" value="show">':''}
+ <div class="quick"><label>تعداد لیبل<input name="copies" type="number" min="1" max="100" value="${o.requestedCopies??o.copies}" required></label>
+ <span>${roll?'رول':o.layout==='a4'?'برگه A4':'لیبل تکی'} · عرض ${o.width} × ارتفاع ${o.height} میلی‌متر</span></div>
+ ${o.layout!=='a4'?directLabelPanel(roll?.rollWidth??o.width,o.height,".sheet .label",true,advanced,!!roll):advanced}
+ </form><p id="roll-feedback" role="status"></p><p id="batch-pdf-status" role="status"></p>${o.layout==='a4'?documentPrintButton():''}
+ </header><main class="sheet" aria-label="پیش‌نمایش لیبل">${rows}</main>
  ${batchLabelPdfViewer()}<script>
-const form=document.getElementById('label-options'),sizes=${JSON.stringify(sizes)};
+const form=document.getElementById('label-options');
 const layout=form.elements.namedItem('layout');
 function updateRoll(){
  const roll=layout.value==='roll',settings=document.getElementById('roll-settings');
  settings.hidden=settings.disabled=!roll;
  document.getElementById('test-roll').hidden=!roll;
 }
-layout.addEventListener('change',()=>{updateRoll();if(layout.value==='roll')form.querySelector?.('.settings')?.setAttribute('open','')});
+layout.addEventListener('change',updateRoll);
 form.addEventListener('invalid',e=>e.target.closest?.('details')?.setAttribute('open',''),true);
 const feedback=document.getElementById('roll-feedback');
 function validRoll(){
@@ -90,21 +125,15 @@ function validRoll(){
  const read=key=>Number(form.elements.namedItem(key).value);
  const columns=read('columns'),used=read('left')+columns*read('width')+(columns-1)*read('gapX');
  if(used-read('rollWidth')>0.00001||read('top')>read('gapY')){
-  form.querySelector?.('.settings')?.setAttribute('open','');feedback.textContent='عرض رول برای این چیدمان کافی نیست یا جابه‌جایی بالا از فاصلهٔ ردیف بیشتر است.';
+  form.querySelector?.('[data-printer-settings]')?.setAttribute('open','');feedback.textContent='عرض رول برای این چیدمان کافی نیست یا جابه‌جایی بالا از فاصلهٔ ردیف بیشتر است.';
   return false;
  }
  return true;
 }
 form.addEventListener('submit',event=>{if(!validRoll())event.preventDefault();});
-let previousSymbol=form.elements.namedItem('symbol').value;
-form.elements.namedItem('symbol').addEventListener('change',()=>{
- if(layout.value==='roll')return;
- const next=form.elements.namedItem('symbol').value,size=sizes[next],previous=sizes[previousSymbol];
- const width=form.elements.namedItem('width'),height=form.elements.namedItem('height');
- if(Number(width.value)===previous.width&&Number(height.value)===previous.height){width.value=String(size.width);height.value=String(size.height);}
- previousSymbol=next;
- document.getElementById('label-size-hint').textContent='رول پیشنهادی: عرض '+size.width+' × ارتفاع '+size.height+' میلی‌متر؛ اندازهٔ چاپ را می‌توانید مطابق لیبل خودتان تغییر دهید.';
- form.requestSubmit(document.getElementById('label-preview'));
+const copiesInput=form.elements.namedItem('copies');
+copiesInput.addEventListener('input',()=>{
+ if(copiesInput.validity.valid)syncBatchLabelCopies(copiesInput.valueAsNumber);
 });
 ${batchLabelPdfScript({layout:o.layout,width:o.width,height:o.height,roll,columns,pitch,scale},printRequested)}
 </script>${presets?'<script>'+selectRollScript+'</script>':''}</body></html>`;

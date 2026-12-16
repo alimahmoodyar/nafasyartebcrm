@@ -27,13 +27,13 @@ export function WarehouseKeeperField({draft,warehouses,onChange}:{draft:any;ware
   },250);
   return ()=>{clearTimeout(timer);controller.abort()};
  },[query,profileId,available,choice]);
- async function choose(id:string){
+ async function choose(id:string,confirmTransition=false){
   wait(true);warn('');
   try{
    const r=await fetch('/api/users/roles?memberId='+encodeURIComponent(id),{cache:'no-store'});
    const data=await r.json() as {error?:string;people:any[];selected:{name:string;memberRevision:number;assignmentRevision:number}};if(!r.ok)throw Error(data.error);
    const p=data.selected;
-   onChange({keeperChoice:{id,profileId,name:p.name,revision:p.memberRevision,assignmentRevision:p.assignmentRevision}});
+   onChange({keeperChoice:{id,profileId,confirmTransition,name:p.name,revision:p.memberRevision,assignmentRevision:p.assignmentRevision}});
    search('');
   }catch{warn('بررسی دسترسی فرد انجام نشد.')}finally{wait(false)}
  }
@@ -41,12 +41,13 @@ export function WarehouseKeeperField({draft,warehouses,onChange}:{draft:any;ware
  return <div className="wide">
   <strong>مسئول انبار</strong>
   {keepers.length>0&&<p>مسئول فعلی · {keepers.map((m:any)=>m.name).join('، ')} — برای لغو مسئولیت از «افراد و نقش‌ها» اقدام کنید.</p>}
-  {choice?<p>{choice.name} · {office?'فروش و ورود و خروج همین دفتر':profileId==='line-store'?'مسئول انبار خط تولید':'مسئول انبار'} <button type="button" className="btn" onClick={()=>onChange({keeperChoice:undefined})}>لغو انتخاب</button></p>:<>
+  {!choice&&!office&&current&&((current.data.warehouseType==='production_line')!==(profileId==='line-store'))&&keepers.map((m:any)=><button type="button" className="btn" key={m.id} disabled={busy} onClick={()=>choose(m.id,true)}>تغییر ابزار {m.name} به مسئول انبار {draft.name} با حفظ سایر نقش‌ها</button>)}
+  {choice?<p>{choice.confirmTransition?'تغییر ابزار با ذخیره انبار · ':''}{choice.name} · {office?'فروش و ورود و خروج همین دفتر':'مسئول '+(/^انبار /.test(draft.name)?draft.name:'انبار '+draft.name)} <button type="button" className="btn" onClick={()=>onChange({keeperChoice:undefined})}>لغو انتخاب</button></p>:<>
    <label className="field">{keepers.length?'افزودن مسئول دیگر':'انتخاب مسئول'}<input disabled={busy} value={query} placeholder={office?'نام مسئول فروش محصولات خانگی':'نام یا کد پرسنلی'} onChange={e=>search(e.target.value)}/></label>
    {people.map(p=><button type="button" className="btn" disabled={busy||keepers.some((m:any)=>m.id===p.id)} key={p.id} onClick={()=>choose(p.id)}>{p.name} · {p.code}</button>)}
   </>}
   {error&&<p role="status">{error}</p>}
-  <p className="subtle">با تأیید و ثبت، مسئولیت این انبار به دسترسی‌های فرد اضافه می‌شود. دسترسی‌های قبلی حفظ می‌شوند.</p>
+  <p className="subtle">{choice?.confirmTransition?'با ثبت، ابزارهای قبلی همین انبار جایگزین می‌شوند. سایر نقش‌ها حفظ می‌شوند.':'با تأیید و ثبت، مسئولیت این انبار به دسترسی‌های فرد اضافه می‌شود. دسترسی‌های قبلی حفظ می‌شوند.'}</p>
  </div>
 }
 export function OfficeWarehouseFields({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
@@ -76,6 +77,7 @@ export function WarehouseReceiptPolicyFields({draft,warehouses,onChange}:{draft:
  const type=draft.warehouseType||'other',enabled=type==='storage'&&draft.directReceiptEnabled===true;
  const selected:StockCategory[]=draft.stockCategories||[];
  return <><label className="field">نوع انبار<select required value={type} onChange={e=>onChange({warehouseType:e.target.value,...(e.target.value!=='storage'?{directReceiptEnabled:false}:{})})}>{Object.entries(warehouseTypes).map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>
+ <label className="flow-check"><input type="checkbox" checked={draft.periodOpening===true} onChange={e=>onChange({periodOpening:e.target.checked})}/>ثبت موجودی ابتدای دوره در همین انبار</label>
  <label className="flow-check"><input type="checkbox" disabled={type!=='storage'} checked={enabled} onChange={e=>onChange({directReceiptEnabled:e.target.checked})}/>اجازه دریافت مستقیم مواد اولیه از خرید دارد</label>
  <fieldset className="wide" style={{border:'1px solid #ccd7e4',borderRadius:12,padding:16}}>
   <legend>اقلام قابل نگهداری</legend>
@@ -88,7 +90,7 @@ export function WarehouseReceiptPolicyFields({draft,warehouses,onChange}:{draft:
   <p className="subtle">{draft.stockCategories===undefined&&draft.warehouseId?'هنوز تنظیم نشده است. تا زمان انتخاب، دریافت اقلام طبق روال قبلی ادامه دارد.':'یک یا چند دسته را انتخاب کنید. این انتخاب فقط روی ورودهای بعدی اثر دارد.'}</p>
  </fieldset>
  {enabled&&<><label className="field">قرنطینه ورودی<select value={draft.quarantineWarehouseId||''} onChange={e=>onChange({quarantineWarehouseId:e.target.value})}><option value="">ساخت خودکار قرنطینه زیر این انبار</option>{warehouses.filter(w=>w.data.active&&w.data.parentId===draft.warehouseId&&w.data.warehouseType==='quarantine').map(w=><option key={w.id} value={w.id}>{w.data.name}</option>)}</select></label><p className="notice wide">هر محموله ابتدا به این قرنطینه و کارتابل کنترل کیفیت می‌رود. موجودی فقط پس از کنترل کیفیت و تأیید جانمایی قابل استفاده می‌شود.</p></>}
- {type==='production_line'&&<p className="notice wide">خط تولید فقط مواد تأییدشده را با حواله داخلی دریافت می‌کند؛ ورود مستقیم خرید مجاز نیست.</p>}</>;
+ {type==='production_line'&&<p className="notice wide">ورود مستقیم خرید به خط تولید مجاز نیست. ثبت ابتدای دوره با مجوز مستقل مدیر سامانه انجام می‌شود.</p>}</>;
 }
 export function ReceiptWarehouseFields({warehouses,value,qcOwner='',onChange,onQcChange}:{warehouses:any[];value:string;qcOwner?:string|string[];onChange:(id:string)=>void;onQcChange:(id:any)=>void}){
  const w=warehouses.find(w=>w.id===value),members=w?.receiptQcMembers||[];

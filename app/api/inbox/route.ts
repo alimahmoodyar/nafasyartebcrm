@@ -1,4 +1,4 @@
-import {advanceDirectCursor,changedDirectCursors,wakeDirectChat} from '@/lib/direct-chat-live';
+import {readMailboxCursor,advanceDirectCursor,changedDirectCursors,wakeDirectChat} from '@/lib/direct-chat-live';
 import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -44,13 +44,16 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
   return json({accountId:u.userId,me:t.me,thread,peerReadRevision:peerState?.readRevision||0,messages:messages.slice(0,pageSize).reverse().map((r:any)=>({id:r.id,created:r.created,...JSON.parse(r.data),messageRevision:r.revision})),nextOffset:messages.length>pageSize?offset+pageSize:null,link,files});
  }
  const mailbox=await inboxMailbox(u);
- if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,...await unreadDirectMessages(mailbox.id)});
+ // Take the watermark before the snapshot. A concurrent write may cause a
+ // redundant wake, but can never be skipped by the next long poll.
+ const liveCursor=u.inboxChannel==='direct'&&q.get('sync')==='1'?await readMailboxCursor(db,mailbox.id):undefined;
+ if(u.inboxChannel==='direct'&&q.get('view')==='unread-count')return json({accountId:u.userId,...(liveCursor===undefined?{}:{me:mailbox.id,liveCursor}),...await unreadDirectMessages(mailbox.id)});
  if(u.inboxChannel==='direct'&&q.get('view')==='badge')return json({accountId:u.userId,count:(await unreadDirectMessages(mailbox.id)).count});
  const availability=u.inboxChannel==='history'&&q.get('view')==='availability';
  const direct=u.inboxChannel?await directInboxList(mailbox.id,u.inboxChannel,availability):null;
  if(availability)return json({available:direct!.available});
  const d=direct?{threads:direct.threads,limited:direct.limited}:await inboxList(u);
- const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.inboxChannel==='direct'?{serverNowUtc:new Date().toISOString()}:{}),...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
+ const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.inboxChannel==='direct'?{serverNowUtc:new Date().toISOString(),liveCursor}:{}),...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت صندوق ممکن نشد؛ دوباره تلاش کنید.'},{status:503})}}
 export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();const changing=mode==='edit_message'||mode==='delete_message';if(mode==='ceo-consent')return json({tokens:await ceoConsent(u,id,b.enabled)});
  if(!/^[a-f0-9-]{36}$/i.test(id)||!(changing?u.inboxChannel==='direct':inboxModes[mode]))fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);

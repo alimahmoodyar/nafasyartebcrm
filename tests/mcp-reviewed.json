@@ -136,6 +136,10 @@
       "assetsApi",
       "ff9cdd76f507582fd3eb01cbbe3687d740792148cf3428ab1b2c9264f93d8742"
     ],
+    "assets/service-custody": [
+      "serviceCustodyApi",
+      "d75d303a6a0f762295b12d4459f6e8835f7507ff1b7eb67e5a671c5050999ec8"
+    ],
     "assets/workflow": [
       "assetWorkflowApi",
       "fc14918994d5f6c607570c3bf0e711c286c5096ec188b7d6b7970f6e3c064dfe"
@@ -182,7 +186,7 @@
     ],
     "batch-labels": [
       "batchLabels",
-      "8e05c82bf3202282c4e5675e41cc7245ef1b59e5553319e523dfc6f1f2db9287"
+      "9b8c8424d9a6549bb0234a3eb72daabc123877c14f4aacfe36b282d394f56306"
     ],
     "batch-suggestion": [
       "batches",
@@ -302,7 +306,7 @@
     ],
     "flow": [
       "flow",
-      "25ac1277733c59e40c83196ddd913e91cae48feb2acabc259ed3c7d06005314b"
+      "5bae98d111024794f95c1d500c239d32cc547c7121fec5df7080ded69db553e7"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -378,7 +382,7 @@
     ],
     "inbox/live": [
       "notification stream",
-      "c5b6bb1fd093f987eb146321527ed06898dc1f5961b9d08d24f9d24de30c5f26"
+      "36cedec7945a037b3dfa052c13940099953d9e19dd2e83ae3d2a2d6615b315c9"
     ],
     "inbox/push": [
       "browser push subscription",
@@ -386,7 +390,7 @@
     ],
     "inbox": [
       "inbox",
-      "1b2a0ae7b1255d0d0f4295524d6a616005704efa38d04342d9ce1f818913f14e"
+      "22efe6c65141ac9b14e0a2baf84db3e621bc4f3a9c8e7bb6dd4cd239a194c4a2"
     ],
     "incoming-qc": [
       "incomingQcApi",
@@ -410,7 +414,7 @@
     ],
     "label-templates": [
       "labelTemplates",
-      "15bc025ffee8a84ec2e9572ca5cb96af0254366c61b1df44e4a4824a025456d6"
+      "848354ad0dce85efa2aa3dbd2ba9677aefc7622492d937c24bdbcecb03ffd34c"
     ],
     "legacy-activations": [
       "legacyActivationApi",
@@ -666,7 +670,7 @@
     ],
     "role-profiles": [
       "roleProfilesApi",
-      "44e8aabb6ca92ec992a54e51564b59b42aa13f4b2827706055c721e6e4d0c719"
+      "76c2f02bd0f4d43120b892c6542bdf0b42105940fef639124d87f54d1fce8d0b"
     ],
     "role-profiles/warehouse-setup": [
       "retired HTTP 410",
@@ -942,7 +946,7 @@
     ],
     "warehouse/stock": [
       "warehouseStockApi",
-      "ab85707904d2501ec26e6be669c0e07fdc282224a5b00350a8bc56bad1be8cbf"
+      "072e262fa2e16d17e8aa51d1928b066c69a01f4c73f8a68fd18bbcef0c1bfb25"
     ],
     "worker-inventory": [
       "workerInventoryApi",
@@ -1025,6 +1029,10 @@
     "apply_sales_reward": [
       "write",
       "abf0ce5e8aea113c730dcb91cb73fb6459f16084a2bfcd6d2b95bfbd4fbe495b"
+    ],
+    "apply_service_custody": [
+      "write",
+      "f7c5e9980acf5f45d6de3b4de93e4d8f3b12dd0bfffb660ffbb3cca0a7113922"
     ],
     "apply_sms_accounting": [
       "write",
@@ -1914,6 +1922,10 @@
       "read",
       "ca2cba23fe89d29e7852c714f51bf5c69db5598e40650e5093fc5ef5b888c88c"
     ],
+    "get_period_opening": [
+      "read",
+      "684798ff13474bb50cdbe28ff9ae3c019539f56c293b9a29209968706810aa2a"
+    ],
     "get_person_asset_custody": [
       "read",
       "fe0bf2aff9e2840defa5af1473389cb352f319f733f817372111d6e937adae71"
@@ -2181,6 +2193,14 @@
     "get_service_contracts": [
       "read",
       "88c7e5b520e114c9adff4d8244882d1f5832f1d63f4b7499476c3aa993c35f3c"
+    ],
+    "get_service_custody": [
+      "read",
+      "fd872cd87de034e452300c488bb5fb07d27a4139ef5e72788c31bd4e6d13f2a7"
+    ],
+    "get_service_custody_photo": [
+      "read",
+      "aa0fdd8acb86da3e58ab887070ed7e22f327538443980a573e8b26893972bc96"
     ],
     "get_service_parts_guide": [
       "read",
@@ -2834,6 +2854,10 @@
       "write",
       "9adb06d9049309d4a718eafa30fec97cd364cdeee8105b272a14eb41b3f06855"
     ],
+    "register_period_opening": [
+      "write",
+      "8377bf34618831293b6567db8e20bf3987c4620238b32fa491d7a85ce980a479"
+    ],
     "register_phone_activation": [
       "write",
       "5aa1dd626cbeadf3f7887a3e7af6e457b48974bb90fc1f0ee4d02b1b06186aa8"
@@ -3148,7 +3172,7 @@
     ],
     "save_label_template": [
       "write",
-      "4b6e5e0973762523635106eca6e69e55a44bf885aa1cd0eb7da9f2b2e2e8dd93"
+      "93827d09200bc144b5631b417601df3e9185d4dd116757128d08b3d11ef8b6a1"
     ],
     "save_llm_config": [
       "write",
@@ -3164,7 +3188,7 @@
     ],
     "save_material_warehouse": [
       "write",
-      "d4dca9c1d76513eb1c0657ad6fab808ea4a7e9e7cf416cf45e84e80c9eb2525f"
+      "2d0792e031fac1dfe57e46f58e8983baf77232a77c3f708cbfa5529e69163165"
     ],
     "save_order_shipment": [
       "write",

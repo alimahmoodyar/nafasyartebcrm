@@ -6,9 +6,9 @@ const ts=require('typescript');
 const source=ts.transpileModule(fs.readFileSync('lib/direct-inbox-request.ts','utf8'),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText;
-const exportsObject={};
+const exportsObject={},window=new EventTarget(),document=new EventTarget(),navigator={onLine:true};
 let respond,requests=[];
-vm.runInNewContext(source,{exports:exportsObject,AbortController,URL,Headers,
+vm.runInNewContext(source,{exports:exportsObject,AbortController,URL,Headers,window,document,navigator,URLSearchParams,
  setTimeout,clearTimeout,fetch:async(url,options)=>{requests.push({url,options});return respond(options);}});
 const {directInboxRequest}=exportsObject;
 const timeline={};
@@ -63,5 +63,34 @@ const post={method:'POST',body:JSON.stringify({id:'stable-operation-id',body:'me
 
  respond=({signal})=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
  await assert.rejects(directInboxRequest('/api/inbox',{},1,5),error=>error.retryable&&/به‌موقع/.test(error.message));
+ // A missed change must replay from the prior cursor; pause/resume never leaves a second reader.
+ requests=[];
+ let version=8,changes=0,healthy=false,failOnce=true;
+ const settle=()=>new Promise(resolve=>setImmediate(resolve));
+ respond=({signal})=>{
+  const cursor=Number(new URL(requests.at(-1).url,'https://local.test').searchParams.get('cursor'));
+  if(cursor!==version)return Response.json({cursor:version,scope:'mailbox'});
+  return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+ };
+ const stop=exportsObject.followDirectMailbox('bob',7,true,async()=>{
+  if(failOnce){failOnce=false;throw Error('lost list response')}
+  changes++;
+ },value=>{healthy=value});
+ await settle();
+ assert.equal(healthy,false);assert.equal(requests.length,1);
+ window.dispatchEvent(new Event('online'));await settle();
+ assert.equal(changes,1);assert.equal(healthy,true);
+ assert.match(requests[1].url,/cursor=7&mode=badge/);
+ assert.match(requests[2].url,/cursor=8&mode=badge/);
+ window.dispatchEvent(new Event('online'));assert.equal(requests.length,3);
+ document.hidden=true;document.dispatchEvent(new Event('visibilitychange'));
+ assert.ok(requests.at(-1).options.signal.aborted);
+ version++;document.hidden=false;document.dispatchEvent(new Event('visibilitychange'));
+ await settle();assert.equal(changes,2);
+ navigator.onLine=false;window.dispatchEvent(new Event('offline'));
+ assert.ok(requests.at(-1).options.signal.aborted);
+ navigator.onLine=true;window.dispatchEvent(new Event('online'));await settle();
+ stop();assert.ok(requests.at(-1).options.signal.aborted);
+ const total=requests.length;window.dispatchEvent(new Event('online'));assert.equal(requests.length,total);
  console.log('PASS direct inbox retry: transient network and gateway recovery, same operation ID, revision conflict, login and caller cancellation.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

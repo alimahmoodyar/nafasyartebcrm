@@ -1,5 +1,6 @@
 'use client';
 
+import {ServiceCustody} from './service-custody';
 import {useEffect,useState} from 'react';
 import {ArrowLeft,ArrowRight,Plus,Search,History,CircuitBoard,Layers,CalendarClock,ShoppingCart,Boxes,Camera,ChartNoAxesCombined,Inbox,KeyRound,ReceiptText,Store} from 'lucide-react';
 import type {Session} from '@/lib/permissions';
@@ -55,6 +56,7 @@ export function ServiceExpertDashboard({user,headerScan=false,phoneActivation=fa
   }).catch(()=>{if(!abort.signal.aborted)setSummaryError(true);});
   return ()=>abort.abort();
  },[destination,reload,user.userId]);
+ if(destination==='custody')return <ServiceCustody seat="coordinator" onBack={()=>setDestination(null)}/>;
  if(destination==='supply')return <HomePartsDesk onBack={()=>setDestination(null)}/>;
  if(destination!==null)return <HomeServiceAgencyWorkspace expertDesk key={destination} user={user} target={destination} initialSearch={destination===''?query.trim():''} onBack={()=>setDestination(null)} onNavigate={onNavigate}/>;
  if(activation&&phoneActivation)return <section dir="rtl" className="agency-home employee-home">
@@ -100,6 +102,7 @@ export function ServiceExpertDashboard({user,headerScan=false,phoneActivation=fa
    <h3>ابزارهای مشترک</h3><div className="employee-workspace-grid expert-home-tools">
     {phoneActivation&&tap(KeyRound,'فعال‌سازی دستگاه',()=>setActivation(v=>!v))}
     {tap(ShoppingCart,'درخواست و سفارش قطعه',()=>setDestination('supply'))}
+    {tap(Boxes,'پیگیری اموال امانی',()=>setDestination('custody'))}
     {tap(Boxes,'موجودی خدمات',()=>onNavigate('after-sales','service-stock:'))}
     {tap(ReceiptText,'تعرفه‌های خدمات',()=>onNavigate('after-sales','service-commercial:rates'))}
     {tap(ChartNoAxesCombined,'گزارش عملکرد شبکه',()=>onNavigate('after-sales','service-reports:'))}

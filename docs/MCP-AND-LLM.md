@@ -1,5 +1,11 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 233
+
+The warehouse definition accepts periodOpening and keeperChoice.confirmTransition. The same warehouse checks apply to get_period_opening and register_period_opening, including actual account, assignment, generation, confirmation, stock rules and atomic replay by operation ID. The warehouse preview lists the same named roles but cannot post counts. get_service_custody, get_service_custody_photo and apply_service_custody delegate to the custody handlers with the same agency scope, stage, receipt and pledge checks. Photo reads are bounded. The sample pledge cannot authorize production signing.
+
+save_label_template requires an administrator for both creation and edits. The batch print screen defaults to 45 by 30 mm and a batch-only QR. Existing explicit print parameters remain compatible. The optional direct mailbox sync cursor and idle listener use the same authenticated inbox and do not expose another account's data.
+
 ## Home-service warehouse handoff
 
 The existing service-repairs issue records a scanned delivery in transit. For new office supplies, only a transport manager other than the issuer can use get_home_office_pickup and collect_home_office_parts from the transport task. These use the same GET and POST handlers as the form. The manager sees the batch, unit and quantity without purchase prices. No inventory moves on pickup. receive_home_office_parts requires the current revision and a completed pickup for new deliveries. Existing in-transit rows without this marker remain receivable. Repair cases and commercial agency orders retain their separate paths. Existing task reads project the open handoffs. Test with node tests/service-office.cjs --supply and tests/central-store-browser.cjs.

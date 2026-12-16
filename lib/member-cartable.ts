@@ -49,9 +49,9 @@ function warehouseScope(result:Awaited<ReturnType<typeof assignedInventoryWareho
  return {ids,warehouses,profileId,singleLineWarehouseId:lines.length===1?lines[0].id:undefined};
 }
 export async function inventoryWorkspaceScope(user:Session,request?:Request|string){
- if(user.profileReview?.id==='central-store'&&user.profileReview.warehouseId){
-  const {warehouseId,warehouseIds,title}=user.profileReview;
-  return {ids:new Set(warehouseIds),profileId:'central-store',warehouses:[{id:warehouseId,name:title.replace(/^مسئول /,''),profileId:'central-store'}],singleLineWarehouseId:undefined};
+ if(user.profileReview&&isWarehouseKeeperProfile(user.profileReview.id)&&user.profileReview.warehouseId){
+  const {warehouseId,warehouseIds,title,id:profileId}=user.profileReview;
+  return {ids:new Set(warehouseIds),profileId,warehouses:[{id:warehouseId,name:title.replace(/^مسئول /,''),profileId}],singleLineWarehouseId:undefined};
  }
  if(user.isAdmin||user.profileReview)return null;
  const requested=typeof request==='string'?request:request&&new URL(request.url).searchParams.get('workspace')||'';

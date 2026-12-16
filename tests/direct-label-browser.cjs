@@ -26,7 +26,12 @@ function load(file) {
   const multi=process.argv.includes('--multi');
   if(multi){query.set('layout','roll');query.set('columns','2');query.set('rollWidth','92');query.set('copies','3');}
   const opening=process.argv.includes('--opening');
-  if(opening){query.set('width','60');query.set('height','75');query.set('symbol','qr');query.set('location','show');}
+  const largeOpening=opening&&process.argv.includes('--large');
+  if(opening){
+    for(const key of ['width','height','symbol','copies'])query.delete(key);
+    code='907046694235-14050925-001';
+    if(largeOpening){query.set('width','60');query.set('height','75');query.set('location','show');query.set('copies','2');}
+  }
   const changedCopies=process.argv.includes('--changed-copies');
   if(changedCopies)query.set('copies','1');
   const location=opening?'راهرو ۲، قفسه ۳، طبقه ۱':'';
@@ -77,6 +82,14 @@ function load(file) {
         if(status.textContent.startsWith('ساخت PDF لیبل انجام نشد'))void originalFetch('/status',{method:'POST',body:status.textContent});
       }).observe(status,{childList:true});
     }else{
+      if(${opening&&!largeOpening}){
+        await batchNamesReady;
+        const code=document.querySelector('.compact-product .batch');
+        if(!code||code.scrollWidth>code.clientWidth||document.querySelector('.sheet .storage')){
+          await originalFetch('/status',{method:'POST',body:'Clipped opening code or unexpected location'});
+          return;
+        }
+      }
       await document.querySelector('[data-connect]').onclick();
       const send=document.querySelector('[data-send]');
       if(document.querySelector('[data-printer-settings]')){
@@ -125,7 +138,7 @@ function load(file) {
     const status=await done;
     assert.ok(job,status);
     assert.equal(submissions,1);
-    assert.deepEqual([job.width,job.height,job.pages.length],device?[360,240,1]:multi?[736,240,2]:receipt?[480,320,1]:opening?[480,600,2]:[360,240,2]);
+    assert.deepEqual([job.width,job.height,job.pages.length],device?[360,240,1]:multi?[736,240,2]:receipt?[480,320,1]:largeOpening?[480,600,2]:opening&&!changedCopies?[360,240,1]:[360,240,2]);
     if(changedCopies&&!multi)assert.equal(job.pages[0],job.pages[1]);
     if(multi){
       const stride=Math.ceil(job.width/8);
@@ -147,6 +160,6 @@ function load(file) {
         }
       }else assert.equal(new zx.MultiFormatReader().decode(bitmap,hints).getText(),code);
     }
-    console.log(device?'PASS 45x30 mm device label through shared PDF viewer and label print queue with decodable device QR':multi?'PASS two-column 92 mm roll, both codes readable in each column, partial final row':asset?'PASS approved asset layout at 45x30 mm with decodable asset QR':receipt?'PASS single receipt label QR at 60x40 mm':opening?'PASS two opening batch labels at 60x75 mm, with a readable QR':'PASS direct print actual batch page: selected printer, two 45x30 mm labels, QR and Code128 decoded.');
+    console.log(device?'PASS 45x30 mm device label through shared PDF viewer and label print queue with decodable device QR':multi?'PASS two-column 92 mm roll, both codes readable in each column, partial final row':asset?'PASS approved asset layout at 45x30 mm with decodable asset QR':receipt?'PASS single receipt label QR at 60x40 mm':largeOpening?'PASS two opening batch labels at 60x75 mm, with a readable QR':opening?'PASS compact opening batch at 45x30 mm, with a readable QR':'PASS direct print actual batch page: selected printer, two 45x30 mm labels, QR and Code128 decoded.');
   }finally{clearTimeout(timer);child.kill();server.close();server.closeAllConnections();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

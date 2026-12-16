@@ -34,7 +34,9 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
 
  const list=discovery.result.tools,byName=new Map(list.map(t=>[t.name,t]));
  for(const [name,params] of Object.entries({
-  save_material_warehouse:['keeperChoice','stockCategories','directOffice','postalSales','officeSourceId'],
+  get_service_custody:['seat','agency'],apply_service_custody:['action','record','confirmed'],get_service_custody_photo:['seat','record'],
+  get_period_opening:['warehouse','query'],register_period_opening:['warehouseRevision','itemId','confirmed'],
+  save_material_warehouse:['periodOpening','keeperChoice','stockCategories','directOffice','postalSales','officeSourceId'],
   save_material_master:['stockCategory','serviceConsumable','serviceWithoutLabor','sourcingRoutes'],office_sales_apply:['customer','nationalId','officeId','tracking','onlineRef','pct','off','amount','codes'],
   get_office_sales:['view','officeId'],attach_product_photo:['productId','imageBase64','thumbBase64'],
   set_primary_product_photo:['photoId','revision'],remove_product_photo:['photoId','revision'],

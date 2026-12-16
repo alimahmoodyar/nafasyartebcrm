@@ -1,4 +1,4 @@
-import {centralWarehouseTitle,isCentralWarehouseName,normalizedWarehouseName,preferredCentralAlias} from './warehouse-tree';
+import {keeperRoot,centralKeeperRoot,isCentralWarehouseRoot,centralWarehouseTitle,isCentralWarehouseName,normalizedWarehouseName,preferredCentralAlias} from './warehouse-tree';
 import {accessPermissions,type Session} from './permissions';
 import {centralWarehouseMenus,type WarehouseMenu} from './central-warehouse-menu';
 import {roleProfiles,type RoleLink} from './role-profiles';
@@ -19,6 +19,18 @@ export function warehouseKeeperTitle(warehouses:{name:string;central?:boolean}[]
   return /^انبار(?: |$)/.test(normalizedWarehouseName(label))?label:'انبار '+label;
  });
  return 'مسئول '+([...new Set(names)].join('، ')||'انبار');
+}
+export function warehouseRoleCatalog(warehouses:{id:string;data:any}[]){
+ const roots=warehouses.filter(keeperRoot);
+ const centralAliases=roots.filter(isCentralWarehouseRoot);
+ const centralWarehouse=centralKeeperRoot(centralAliases)||centralAliases[0];
+ const warehouseRoles=roots.filter(w=>w===centralWarehouse||!centralAliases.includes(w)).map(w=>({
+  id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:warehouseKeeperProfile(w.data.warehouseType),
+  title:warehouseKeeperTitle([{name:w.data.name,central:isCentralWarehouseRoot(w)}]),
+  active:!!w.data.active,central:w===centralWarehouse,untyped:!w.data.warehouseType,
+  ...(w===centralWarehouse?{aliasWarehouseIds:centralAliases.filter(alias=>alias!==w).map(alias=>alias.id)}:{}),
+ }));
+ return warehouseRoles;
 }
 export type AssignedWarehouseRole=AssignedWarehouse&{profileId:string;central:boolean};
 export const isCentralWarehouseRole=(warehouse:AssignedWarehouseRole)=>warehouse.profileId==='central-store'&&warehouse.central;

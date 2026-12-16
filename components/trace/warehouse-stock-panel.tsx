@@ -10,6 +10,7 @@ import {Fragment,useEffect,useState} from 'react';
 import type {Session} from '@/lib/permissions';
 import type {Row} from '@/lib/model';
 import {filterWarehouseStock,groupWarehouseStock,warehouseStockBreakdown} from '@/lib/warehouse-stock';
+import {PeriodOpening} from './period-opening';
 import {WarehouseStockBreakdown} from './warehouse-stock-breakdown';
 import {warehouseName} from '@/lib/production';
 type TestStockPreview={batchId:string;code:string;name:string;unit:string;quantity:number;revision:number;balances:{warehouse:string;quantity:number}[]};
@@ -56,6 +57,7 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
  return <section className="panel warehouse-stock"><div className="inside">
   {lineOnly&&<h2>موجودی خط</h2>}
   {assignedWarehouses?.length===1&&<p><strong>موجودی {assignedWarehouses[0].name}</strong></p>}
+  {!finishedOnly&&!!data?.openingWarehouses?.length&&<PeriodOpening key={workspace} warehouses={data.openingWarehouses} workspace={workspace} reload={load}/>}
   <div className="warehouse-stock__filters">
    <label className="field warehouse-stock__search">جست‌وجو با نام یا کد<input type="search" placeholder="نام، کد کالا یا محصول، بچ یا سریال" value={query} onChange={e=>setQuery(e.target.value)}/></label>
    {!finishedOnly&&<label className="field">نوع موجودی<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">همه</option><option value="material">مواد اولیه</option><option value="product">محصول نهایی</option></select></label>}

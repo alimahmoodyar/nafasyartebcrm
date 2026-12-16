@@ -25,7 +25,7 @@ import {routineSource} from '../routine-production/route';
 import {workMembers} from '@/lib/routine-planning';
 import {trainingContext} from '@/lib/training-context';
 import {receiptPurchases,materialPurchases} from '@/lib/receipt-purchases';
-import {warehouseDescendants} from '@/lib/warehouse-tree';
+import {normalizedWarehouseName,warehouseDescendants} from '@/lib/warehouse-tree';
 import {slotWarehouse,ownsSlot} from '@/lib/warehouse-custody';
 import {captureForm} from '@/lib/form-control';
 import {materialWarehouses,warehouseDirectory,warehouseMember,receiptQcOwners,receiptQcOwner,receiptWarehouse,warehousePerson,canReceiveWarehouse,storageLocation,displayLocation} from '@/lib/material-warehouses';
@@ -109,11 +109,12 @@ async function previewPOST(request:Request){try{
  if(mode==='warehouse'){const denied=warehouseSettingsDenied(u);if(denied)return denied;}
  if(mode==='receipt'&&b.receiptVersion===2&&b.confirmed!==true)fail('تأیید ثبت دریافت لازم است.');
  const technicalMaterialEdit=['material','material_location'].includes(mode)&&materialCatalogEngineer(u);
- const role:Record<string,string>={warehouse:'inventory',remove_test_stock:'inventory',material_location:'inventory',material:'inventory',receipt:'inventory',start_incoming_qc:'qc',edit_receipt:'inventory',request_receipt_edit:'inventory',correct_receipt_material:'qc',confirm_receipt_relabel:'inventory',return_rejected_purchase:'inventory',incoming_qc:'qc',assign_qc:'inventory',shelve:'inventory',request:'production',request_edit:'production',confirm_material_request:'production',agree_line_quantity:'inventory',return_line_discrepancy:'inventory',issue:'inventory',confirm_line_receipt:'production',supply:'inventory',supply_close:'procurement',capacity:'production',plan:'production',assign:'production',prepare:'production',build:'production',reject:'production',repair:'production',print:'production'};
+ const role:Record<string,string>={period_opening:'inventory',warehouse:'inventory',remove_test_stock:'inventory',material_location:'inventory',material:'inventory',receipt:'inventory',start_incoming_qc:'qc',edit_receipt:'inventory',request_receipt_edit:'inventory',correct_receipt_material:'qc',confirm_receipt_relabel:'inventory',return_rejected_purchase:'inventory',incoming_qc:'qc',assign_qc:'inventory',shelve:'inventory',request:'production',request_edit:'production',confirm_material_request:'production',agree_line_quantity:'inventory',return_line_discrepancy:'inventory',issue:'inventory',confirm_line_receipt:'production',supply:'inventory',supply_close:'procurement',capacity:'production',plan:'production',assign:'production',prepare:'production',build:'production',reject:'production',repair:'production',print:'production'};
  if(!role[mode]||(!flowRole(u,role[mode])&&!technicalMaterialEdit&&!(['request','request_edit','confirm_material_request','confirm_line_receipt'].includes(mode)&&flowRole(u,'inventory')&&warehouseAccess(u,'line'))))fail('دسترسی این عملیات را ندارید.',403);
  if(mode==='material'&&!u.isAdmin&&!u.permissions.flowRoles?.includes('inventory')&&!technicalMaterialEdit)fail('تعریف کالا به نقش عمومی انبار نیاز دارد.',403);
  if(['receipt','return_rejected_purchase'].includes(mode)&&!warehouseAccess(u,'quarantine')||mode==='shelve'&&(!warehouseAccess(u,'quarantine')||!warehouseAccess(u,'raw'))||mode==='issue'&&!warehouseAccess(u,'raw'))fail('این انبار در مسئولیت شما نیست.',403);
- const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.payload!==signature||prior.actor!==u.userId)fail('شناسه درخواست تکراری است.',409);
+ // The form and the integration may serialize the same opening count in different key order.
+ const signature=JSON.stringify(mode==='period_opening'?Object.fromEntries(Object.keys(b).sort().map(key=>[key,b[key]])):b),prior:any=await db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.payload!==signature||prior.actor!==u.userId)fail('شناسه درخواست تکراری است.',409);
   if(mode==='material'){
    const audit=await db.prepare("SELECT json_extract(after,'$.materialId') AS materialId FROM access_audit WHERE target=? AND actor=? AND action='flow_material'").bind(id,u.userId).first<{materialId:string|null}>();
    return json({saved:true,repeated:true,materialId:audit?.materialId||'material:'+normalizePartCode(b.code)});
@@ -185,10 +186,82 @@ async function previewPOST(request:Request){try{
   }
   stmts.push(db.prepare('DELETE FROM flow_slots WHERE batch_id=?').bind(batch.id));
   put(receipt.id,'receipt',{...receipt.data,state:'test_stock_removed',testStockRemoval:{at:now,actor:u.userId,reason,balances}},receipt);
+ }else if(mode==='period_opening'){
+  if(u.profileReview||u.rolePreview||b.confirmed!==true)fail('ثبت فقط با تأیید در حساب اصلی امکان دارد.',403);
+  const wid=needed(b.warehouseId),w=await get(wid,'material_warehouse');
+  const scope=await inventoryWorkspaceScope(u,request);
+  if(!w.data.active||w.data.deletedAt||!w.data.periodOpening||scope&&!scope.ids.has(wid)||
+    !u.isAdmin&&!u.permissions.warehouseResponsibilities?.some(r=>r.role==='inventory'&&r.warehouseId===wid))
+   fail('ثبت ابتدای دوره برای این انبار در دسترس نیست.',403);
+  if(w.revision!==b.warehouseRevision)fail('تنظیمات انبار تغییر کرده است. صفحه را تازه کنید.',409);
+  await assertWarehouseNotCounting(db,wid);
+  guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='inventory_count' AND json_extract(data,'$.kind')='annual' AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.state') IN ('counting','review','awaiting_reopen'))",wid);
+  if(!['material','product'].includes(b.kind))fail('نوع قلم را مشخص کنید.');
+  const product=b.kind==='product',itemId=needed(b.itemId);
+  const item=product?await record(itemId,'product'):await get(itemId,'material');
+  const d=item.data;
+  if(d.deletedAt||d.active===false||!acceptsStock(w.data,product?'finished':materialCategory(d)))fail('نگهداری این قلم در انبار مجاز نیست.');
+  const serial=product?needed(b.serial,100).trim().toUpperCase():'';
+  const quantity=product?1000:Math.round(Number(b.quantity)*1000);
+  if(product&&!/^[A-Z0-9._/-]+$/.test(serial)||!product&&!/^\d{1,10}(?:\.\d{1,3})?$/.test(String(b.quantity))||!Number.isSafeInteger(quantity)||quantity<=0||!product&&d.unit==='عدد'&&quantity%1000)
+   fail('تعداد یا سریال معتبر نیست.');
+  const key='period-opening:'+JSON.stringify(product?['serial',serial]:['material',wid,itemId]);
+  if(await db.prepare('SELECT 1 FROM flow_entities WHERE id=?').bind(key).first())fail('این شمارش قبلاً ثبت شده است.',409);
+  if(product){
+   if(await db.prepare("SELECT 1 FROM serial_reservations WHERE serial=?").bind(serial).first())fail('این سریال پیش‌تر رزرو شده است.',409);
+   const unused="NOT EXISTS(SELECT 1 FROM records WHERE kind='device' AND upper(trim(json_extract(payload,'$.code')))=?)";
+   if(!await db.prepare('SELECT 1 WHERE '+unused).bind(serial).first())fail('این سریال قبلاً در سامانه ثبت شده است.',409);
+   guard(unused,serial);
+  }
+  const line=w.data.warehouseType==='production_line';
+  let stockId='';
+  if(line){
+   const day=tehranDay(),origin='period_opening';
+   if(product){
+    stockId='device:'+serial;
+    guard("NOT EXISTS(SELECT 1 FROM serial_reservations WHERE serial=?)",serial);
+    stmts.push(
+     db.prepare('INSERT INTO serial_runs(id,product_id,actor,day,payload,created) VALUES(?,?,?,?,?,?)').bind(id,itemId,u.userId,day,JSON.stringify({origin,serials:[serial],name:d.name,code:d.code,model:d.model||'',count:1,operator:u.name,jalaliDate:receiptDay(day).display}),now),
+     db.prepare('INSERT INTO serial_reservations(serial,run_id,product_id) VALUES(?,?,?)').bind(serial,id,itemId),
+     db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").bind(stockId,JSON.stringify({product:itemId,productName:d.name,productCode:d.code,code:serial,model:d.model,date:day,origin,warehouseId:wid}),now));
+    put(stockId,'build',{deviceId:stockId,origin,warehouseId:wid,state:'assembled',workflowVersion:3,materials:[],lineReceived:true,materialsConsumed:true,openingOperationId:id});
+    entry(stockId,'line_finished',1000);
+   }else{
+    // Existing consumption uses a shared line stage, so never pool different lines.
+    const single="NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND id<>? AND json_extract(data,'$.warehouseType')='production_line' AND json_extract(data,'$.active')=1 AND coalesce(json_extract(data,'$.deletedAt'),'')='')";
+    if(!await db.prepare("SELECT 1 WHERE "+single).bind(wid).first())fail('برای چند انبار خط فعال، ابتدا مسیر مصرف هر خط باید جدا شود.',409);
+    guard(single,wid);
+    const emptyLine="NOT EXISTS(SELECT 1 FROM inventory_balances b JOIN inventory_batches i ON i.batch_id=b.item_id WHERE b.warehouse='line' AND b.quantity>0 AND i.part_code=?)";
+    if(!await db.prepare("SELECT 1 WHERE "+emptyLine).bind(d.code).first())fail('این کالا در خط موجودی دارد. برای جلوگیری از دوباره‌شماری، مانده را بررسی کنید.',409);
+    guard(emptyLine,d.code);
+    const code=suggestBatchNumber(d.code,day,await reservedBatchCodes()).code;
+    stockId='batch:'+code;
+    const batch={partCode:d.code,part:d.name,unit:d.unit,code,date:day,quantity:String(quantity/1000),warehouseId:wid,origin,status:'موجودی ابتدای دوره',batchScheme:'part-jalali-v1'};
+    stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").bind(stockId,JSON.stringify(batch),now),
+     db.prepare('INSERT INTO inventory_batches(batch_id,part_code,unit,created) VALUES(?,?,?,?)').bind(stockId,d.code,d.unit,now));
+    entry(stockId,'line',quantity);
+   }
+  }
+  if(!line&&!product&&w.data.directReceiptEnabled&&w.data.warehouseType==='storage'){
+   const placement=await receiptWarehouse(u,wid);
+   guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)",placement.quarantineWarehouseId,placement.quarantineWarehouseRevision);
+   const day=tehranDay(),code=suggestBatchNumber(d.code,day,await reservedBatchCodes()).code;
+   stockId='batch:'+code;
+   const batch={partCode:d.code,part:d.name,unit:d.unit,code,date:day,quantity:String(quantity/1000),warehouseId:wid,origin:'period_opening',status:'قرنطینه',batchScheme:'part-jalali-v1'};
+   stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").bind(stockId,JSON.stringify(batch),now),
+    db.prepare('INSERT INTO inventory_batches(batch_id,part_code,unit,created) VALUES(?,?,?,?)').bind(stockId,d.code,d.unit,now));
+   put(stockId,'receipt',{...placement,batchId:stockId,materialId:itemId,materialRevision:item.revision,fields:d.fields||[],specs:d.specs||'',quantity,accepted:0,rejected:0,
+    state:d.fields?.length?'pending_qc':'awaiting_qc_template',purchaseOrderId:'',day,origin:'period_opening',openingOperationId:id,actor:u.userId});
+   entry(stockId,'quarantine',quantity);
+   materialResult={queuedForQuality:true};
+  }
+  put(key,'period_opening',{stockId,warehouseId:wid,itemId,kind:b.kind,code:d.code,name:d.name,unit:product?'دستگاه':d.unit,quantity,serial,state:line?'posted':stockId?'quarantine':'counted',actor:u.userId,operationId:id,at:now});
  }else if(mode==='warehouse'){
  if(!u.isAdmin||b.confirmed!==true)fail('تعریف انبار به تأیید مدیر سامانه نیاز دارد.',403);
  const eid=b.warehouseId?needed(b.warehouseId):'warehouse:'+id,old=b.warehouseId?await get(eid,'material_warehouse'):undefined;if(old?.data.deletedAt)fail('این انبار حذف شده و قابل ویرایش یا فعال‌سازی مجدد نیست.',409);if(b.revision!==(old?.revision||0))fail('تعریف انبار تغییر کرده است.',409);
- const name=needed(b.name);guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.name')=? AND COALESCE(json_extract(data,'$.deletedAt'),'')='' AND id<>?)",name,eid);if(typeof b.active!=='boolean')fail('وضعیت انبار مشخص شود.');
+ const name=needed(b.name);
+ if(normalizedWarehouseName(name).replace(/[\s‌ـ_-]/g,'').includes('پایکار'))fail('برای انبار تولید از عنوان «خط تولید» و نام محل استفاده کنید.');
+ guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.name')=? AND COALESCE(json_extract(data,'$.deletedAt'),'')='' AND id<>?)",name,eid);if(typeof b.active!=='boolean')fail('وضعیت انبار مشخص شود.');
  if(!Array.isArray(b.locations)||b.locations.length>500||b.locations.some((l:any)=>typeof l!=='string'||l.length>60||!/^[^\s|]+-[^\s|]+-[^\s|]+-[^\s|]+$/.test(l))||new Set(b.locations).size!==b.locations.length)fail('محل‌های انبار به صورت راهرو-قفسه-طبقه-خانه و بدون تکرار باشند.');
  if(old){const used=(await db.prepare(`SELECT location FROM flow_slots WHERE quantity>0 AND location LIKE ? AND NOT ${floorAddressSql('location')}`).bind(eid+'|%').all()).results as any[];guard(`NOT EXISTS(SELECT 1 FROM flow_slots WHERE quantity>0 AND location LIKE ? AND NOT ${floorAddressSql('location')} AND location NOT IN (SELECT ? || value FROM json_each(?)))`,eid+'|%',eid+'|',JSON.stringify(b.locations));if(used.some(l=>!b.locations.includes(displayLocation(l.location))))fail('محل دارای موجودی را حذف نکنید.');}
  const ws=await materialWarehouses(),parentId=b.parentId===undefined?old?.data.parentId||'':text(b.parentId,200);
@@ -201,7 +274,7 @@ async function previewPOST(request:Request){try{
  }
  const warehouseType=b.warehouseType===undefined?old?.data.warehouseType||'other':text(b.warehouseType,30),directReceiptEnabled=b.directReceiptEnabled===undefined?old?.data.directReceiptEnabled===true:b.directReceiptEnabled;
  if(!Object.hasOwn(warehouseTypes,warehouseType)||typeof directReceiptEnabled!=='boolean')fail('نوع انبار و اجازه دریافت مستقیم را مشخص کنید.');
- if(directReceiptEnabled&&warehouseType!=='storage')fail('ورود مستقیم مواد اولیه فقط برای انبار نگهداری مجاز است؛ پای کار و خط تولید اجازه ورود مستقیم ندارند.');
+ if(directReceiptEnabled&&warehouseType!=='storage')fail('ورود مستقیم مواد اولیه فقط برای انبار نگهداری مجاز است؛ خط تولید اجازه ورود مستقیم ندارد.');
  if(old?.data.quarantineFor){
   if(warehouseType!=='quarantine'||parentId!==old.data.quarantineFor)fail('نوع و انبار مادر قرنطینه ورودی ثابت است.');
   const parent=await get(parentId,'material_warehouse');if(!b.active&&parent.data.directReceiptEnabled&&parent.data.quarantineWarehouseId===eid)fail('ابتدا اجازه دریافت مستقیم انبار مادر را غیرفعال کنید.');
@@ -245,7 +318,18 @@ async function previewPOST(request:Request){try{
  }
  if((old?.data.directOffice||old?.data.officeSourceId)&&(!directOffice||!b.active||old.data.officeSourceId&&old.data.officeSourceId!==officeSourceId))fail('برای حفظ تعهدات باز، تغییر اتصال انبار فروش مجاز نیست.');
  if(!b.active||directOffice)guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='material_warehouse' AND json_extract(data,'$.officeSourceId')=?)",eid);
- const warehouseData={...(old?.data||{}),...(postalSales||old?.data.postalSales?{postalSales}:{}),...(directOffice?{directOffice,officeSourceId}:{}),name,parentId,serviceDomain,serviceOwner,warehouseType,...(stockCategories?{stockCategories}:{}),directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2};
+ if(b.periodOpening!==undefined&&typeof b.periodOpening!=='boolean')fail('وضعیت ثبت ابتدای دوره معتبر نیست.');
+ const warehouseData={...(old?.data||{}),...(b.periodOpening!==undefined?{periodOpening:b.periodOpening}:{}),...(postalSales||old?.data.postalSales?{postalSales}:{}),...(directOffice?{directOffice,officeSourceId}:{}),name,parentId,serviceDomain,serviceOwner,warehouseType,...(stockCategories?{stockCategories}:{}),directReceiptEnabled,quarantineWarehouseId,locations:b.locations,active:b.active,assignmentVersion:2};
+ if(old&&(old.data.warehouseType==='production_line')!==(warehouseType==='production_line')){
+  const mismatched=`SELECT 1 FROM flow_entities a,json_each(a.data,'$.bindings') b,json_each(b.value,'$.warehouseIds') w
+   WHERE a.type='member_role_assignment' AND w.value=? AND json_extract(b.value,'$.profileId')=?`;
+  const previous=warehouseType==='production_line'?'central-store':'line-store';
+  if(!b.keeperChoice?.confirmTransition&&await db.prepare(mismatched).bind(eid,previous).first())
+   fail('برای تغییر نوع انبار، تغییر ابزار مسئول فعلی را هم تأیید کنید.',409);
+  // Executed after the role update in the same transaction. Reject any remaining old assignment.
+  flush();
+  guard('NOT EXISTS('+mismatched+')',eid,previous);
+ }
  if(b.keeperChoice){
   const {warehouseKeeperStatements}=await import('@/lib/member-role-assignments');
   checks.push(...await warehouseKeeperStatements(u,{id:eid,type:'material_warehouse',revision:(old?.revision||0)+1,data:warehouseData},b.keeperChoice));
@@ -524,6 +608,7 @@ async function previewPOST(request:Request){try{
  }
  const formStatements=await captureForm(id,'flow.'+mode,reportBody,u,reportProduct,reportCriteria,reportExtra);
  flush();await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'flow_'+mode,signature,u.userId,now),...(helper?.commit||[]),...checks,...await annualCountMovementStatements(db,id,b,countMovements),...stmts,...holdChecks(db,id,touchedStock),...formStatements,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,id,'flow_'+mode,mode==='material'?JSON.stringify({...b,materialId:materialResult.materialId}):signature,now)]);
+ if(mode==='period_opening'&&!materialResult.queuedForQuality)return json({saved:true});
  try{await syncMaterialTasks();}catch{return json({saved:true,...materialResult,reportId:formStatements.length?id:undefined,followupPending:true});}
  await drainAccountingQueue().catch(()=>{});return json({saved:true,...materialResult,reportId:formStatements.length?id:undefined});
  }catch(e){const denial=accessResponse(e);if(denial)return denial;const s=String(e);return Response.json({error:/constraint|SQLITE|D1|Database/i.test(s)?'اطلاعات هم‌زمان تغییر کرده، محل اشغال است یا موجودی کافی نیست؛ هیچ تغییری ثبت نشد. تازه‌سازی کنید.':e instanceof Error?e.message:'ثبت انجام نشد.'},{status:/constraint|SQLITE/i.test(s)?409:400});}}

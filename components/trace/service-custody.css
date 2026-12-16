@@ -1,0 +1,27 @@
+.sc-office{width:100%;display:grid;gap:16px;padding:clamp(10px,2vw,24px);background:#f4f7fb;color:#192e49;line-height:1.9;container-type:inline-size}
+.sc-office,.sc-office *{min-width:0;box-sizing:border-box;overflow-wrap:anywhere}
+.sc-office :is(header,.sc-actions,.sc-row,.sc-photo,.sc-agree){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sc-office header{justify-content:space-between}
+.sc-office :is(article,fieldset){margin:0;display:grid;gap:14px;background:white;border:1px solid #dbe3ee;border-radius:16px;padding:clamp(12px,2vw,22px)}
+.sc-office :is(h2,h3,p){margin:0}
+.sc-office h2{font-size:1.25rem;font-weight:700}
+.sc-office h3{font-size:1.05rem;font-weight:700}
+.sc-office small{display:block;color:#526783}
+.sc-office :is(button,input,textarea,select,.sc-pick){font:inherit;color:inherit;min-height:46px;border-radius:10px;border:1px solid #cedaea;background:white;padding:8px 13px;max-width:100%}
+.sc-office :is(button,.sc-pick){display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-weight:650}
+.sc-office button.sc-primary{background:#08775e;color:white;border-color:#08775e}
+.sc-office button:disabled{opacity:.55;cursor:default}
+.sc-office .sc-row{padding-top:14px;border-top:1px solid #dbe3ee}
+.sc-office .sc-grow{flex:1 1 190px}
+.sc-office .sc-row span,.sc-office [role=status],.sc-office .sc-photo{color:#00634e;background:#e6f6f0;padding:8px 12px;border-radius:10px}
+.sc-office [role=alert]{color:#a02224}
+.sc-office label,.sc-office .sc-grid,.sc-office .sc-terms{display:grid;gap:7px}
+.sc-office .sc-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sc-office .sc-terms{padding:14px;background:#f4f7fb;border-radius:12px}
+.sc-office .sc-pick{position:relative;overflow:hidden}
+.sc-office .sc-pick input{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;opacity:0}
+.sc-office .sc-pick:focus-within{outline:2px solid #08775e}
+.sc-office img{width:140px;height:120px;object-fit:contain}
+.sc-office .sc-agree{display:flex;flex-wrap:nowrap;min-height:44px}
+.sc-office input[type=checkbox]{width:20px;min-height:20px;height:20px;flex:none;accent-color:#08775e}
+@container(max-width:590px){.sc-office .sc-grid{grid-template-columns:1fr}.sc-office .sc-row button{flex:auto}.sc-office :is(input,textarea,select){font-size:16px}.sc-office .sc-actions{gap:7px}}

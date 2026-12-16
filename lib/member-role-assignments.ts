@@ -1,10 +1,10 @@
-import {centralKeeperRoot,isCentralWarehouseRoot,keeperRoot} from './warehouse-tree';
+import {centralKeeperRoot,keeperRoot} from './warehouse-tree';
 import {personnelCodeKey} from './personnel-code';
 import {ensurePersonnelCodes,projectPersonnelCodes} from './personnel-code-storage';
 import {env} from 'cloudflare:workers';
 import {storage} from './storage';
 import {AccessError} from './authorization';
-import {warehouseKeeperProfile,warehouseKeeperTitle,warehouseRoleWorkspace,isWarehouseKeeperProfile} from './employee-workspaces';
+import {warehouseKeeperProfile,warehouseRoleCatalog,isWarehouseKeeperProfile} from './employee-workspaces';
 import {roleProfiles} from './role-profiles';
 import {profileSession,profileJobRoles} from './profile-review';
 import {servicePreviewAgent} from './service-role-preview';
@@ -106,15 +106,7 @@ export function memberRoleCatalog(ctx:Context){
   const profile=ctx.entities.find(r=>r.type==='hr_employee'&&r.data.memberId===m.id),assignment=ctx.entities.find(r=>r.id===entityId(m.id)),isProtected=protectedMember(ctx,m),internal=personnelStaff(m);
   return {id:m.id,name:m.name,status:m.status,ready:valid&&!isProtected&&m.status==='active'&&(internal?!!profile&&personnelBaseApproved(profile.data):!JSON.parse(m.permissions).hospitalCenterId),reason:!valid?'دسترسی‌های قبلی معتبر نیستند؛ ابتدا حساب بررسی شود.':isProtected?'حساب مدیر جاری یا مدیر اصلی محافظت‌شده است.':m.status!=='active'?'ابتدا حساب فعال شود.':internal&&(!profile||!personnelBaseApproved(profile.data))?'ابتدا اطلاعات پایه پرونده در اداری تأیید شود.':'',code:profile?.data.code||'',profileId:profile?.id||'',internal,bindings:assignment?.data.bindings||[],hasPreviousAccess:tokens(priorPermissions).some(t=>!t.startsWith('program:')),revision:assignment?.revision||0};
  });
- const roots=warehouses.filter(keeperRoot);
- const centralAliases=roots.filter(isCentralWarehouseRoot);
- const centralWarehouse=centralKeeperRoot(centralAliases)||centralAliases[0];
- const warehouseRoles=roots.filter(w=>w===centralWarehouse||!centralAliases.includes(w)).map(w=>({
-  id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:warehouseKeeperProfile(w.data.warehouseType),
-  title:warehouseKeeperTitle([{name:w.data.name,central:isCentralWarehouseRoot(w)}]),
-  active:!!w.data.active,
-  ...(w===centralWarehouse?{aliasWarehouseIds:centralAliases.filter(alias=>alias!==w).map(alias=>alias.id)}:{}),
- }));
+ const warehouseRoles=warehouseRoleCatalog(warehouses);
  return {warehouseRoles,accountId:ctx.actor.userId,total:ctx.total,page:ctx.page,policyVersion,profiles:roleProfiles.map(p=>({id:p.id,title:p.title,group:p.group,operational:p.operational&&Object.hasOwn(profileJobRoles,p.id),scope:roleBindingScope(p.id),actions:p.id==='legal-manager'?['کارتابل امور ارجاع‌شده به مسئول واحد حقوقی','این نقش به‌تنهایی دسترسی مالی یا اختیار تأیید پرداخت نمی‌دهد.']:p.id==='central-store-helper'?['مشاهدهٔ موجودی و اسکن، عکس کالا، جانمایی و بچ آغازین در انبار مرکزی','شمارش، گزارش مغایرت و آماده‌سازی ورود و خروج برای بررسی انباردار','بدون اختیار تأیید نهایی']:p.links.filter(l=>!l.taskOnly).map(l=>l.title)})),warehouses:warehouses.filter(w=>w.data.active&&!w.data.deletedAt).map(w=>({id:w.id,name:w.data.name,postalSales:!!w.data.postalSales,officeSales:!!(w.data.directOffice||w.data.officeSourceId||w.data.postalSales),kind:w.data.warehouseType||'',serviceDomain:w.data.serviceDomain||''})),agents:agents.filter(a=>a.data.active&&a.id!==servicePreviewAgent&&!/^(role-sample|training)[-:]/.test(a.id)).map(a=>({id:a.id,name:a.data.name,type:a.type,domain:a.data.domain,kind:a.data.kind})),people};
 }
 export async function previewMemberRoles(ctx:Context,b:any){
@@ -190,6 +182,14 @@ export async function warehouseKeeperStatements(actor:Session,warehouse:any,choi
  if(choice.profileId!==profileId||!office&&!keeperRoot(warehouse))fail('نوع مسئولیت با این انبار سازگار نیست.');
  const record=ctx.entities.find(r=>r.id===entityId(choice.id));
  const bindings:ProfileBinding[]=(record?.data.bindings||[]).map((x:ProfileBinding)=>({...x}));
+ const prior=bindings.find(x=>isWarehouseKeeperProfile(x.profileId)&&x.profileId!==profileId&&x.warehouseIds?.includes(warehouse.id));
+ if(prior){
+  const original=ctx.entities.find(w=>w.id===warehouse.id&&w.type==='material_warehouse');
+  if(office||!original||!keeperRoot(original)||warehouseKeeperProfile(original.data.warehouseType)!==prior.profileId||choice.confirmTransition!==true)
+   fail('تغییر ابزار مسئول فعلی را در فرم انبار تأیید کنید.',409);
+  prior.warehouseIds=prior.warehouseIds!.filter(id=>id!==warehouse.id);
+  if(!prior.warehouseIds.length)bindings.splice(bindings.indexOf(prior),1);
+ }else if(choice.confirmTransition)fail('مسئول فعلی تغییر کرده است. اطلاعات انبار را تازه کنید.',409);
  let binding=bindings.find(x=>x.profileId===profileId);
  if(!binding){
   if(office)fail('مسئول دفتر باید نقش فروش محصولات خانگی داشته باشد.');
@@ -199,7 +199,7 @@ export async function warehouseKeeperStatements(actor:Session,warehouse:any,choi
  const draft={memberId:choice.id,revision:choice.revision,assignmentRevision:choice.assignmentRevision,bindings,legacyMode:'keep',reason:'تخصیص مسئول از شناسنامه انبار '+warehouse.data.name};
  const pending={...ctx,entities:[...ctx.entities.filter(r=>r.id!==warehouse.id),warehouse]};
  const preview=await previewMemberRoles(pending,draft);
- if(preview.removed.length||preview.blocked)fail('تغییر دسترسی قبلی را در افراد و نقش‌ها بررسی کنید.',409);
+ if((preview.removed.length&&!prior)||preview.blocked)fail('تغییر دسترسی قبلی را در افراد و نقش‌ها بررسی کنید.',409);
  const body={...draft,confirmed:true,previewToken:preview.previewToken,requestId:crypto.randomUUID()};
  return roleStatements(ctx,body,preview,json(body));
 }

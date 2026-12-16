@@ -1,4 +1,5 @@
 'use client';
+import {ServiceCustody} from './service-custody';
 import {ServiceReturnParcelsPanel} from './service-return-parcels-panel';
 import {RepresentativeIdentityPanel} from './representative-identity-panel';
 import {ServicePaymentsPanel} from './service-payments-panel';
@@ -11,17 +12,20 @@ import {formatDate} from '@/lib/persian-date';
 const money=(v:any)=>v==null?'—':BigInt(v).toLocaleString('fa-IR')+' ریال';
 const ledgerLabels:Record<string,string>={invoice:'فاکتور قطعات',order_cancel:'اصلاح درخواست',return_credit:'بستانکاری داغی',labor_credit:'اجرت گارانتی',payment_received:'واریزی تأییدشده',payment_paid:'پرداخت به نماینده',payment_reversed:'برگشت تأیید واریزی'};
 export function ServiceRepresentativeDashboard({user,onNavigate}:{user:Session;onNavigate:(section:string,target?:string)=>void}){
+ const [showCustody,setShowCustody]=useState(false);
  const [snapshotScope,setSnapshotScope]=useState(''),[workspace,setWorkspace]=useState<any>(null),[commercial,setCommercial]=useState<any>(null),[contracts,setContracts]=useState<any>(null),[filter,setFilter]=useState('all'),[errors,setErrors]=useState<string[]>([]),[loading,setLoading]=useState(false);
  const scope=user.userId+':'+(user.permissions.serviceAgentId||''),current=useRef(scope),sequence=useRef(0);current.current=scope;
  async function refresh(){const n=++sequence.current,s=scope;setLoading(true);const values=await Promise.all(['/api/after-sales?domain=home','/api/after-sales/commercial','/api/after-sales/contracts'].map(async url=>{try{const r=await fetch(url,{cache:'no-store'}),d=await r.json() as any;if(!r.ok)throw Error(d.error||'دریافت اطلاعات انجام نشد.');return {data:d,error:''}}catch(e){return {data:null,error:(e as Error).message}}}));if(current.current!==s||n!==sequence.current)return;setSnapshotScope(s);setWorkspace(values[0].data);setCommercial(values[1].data);setContracts(values[2].data);setErrors(values.filter(v=>v.error).map(v=>v.error));setLoading(false)}
  useEffect(()=>{setWorkspace(null);setCommercial(null);setContracts(null);setFilter('all');void refresh();const changed=()=>{void refresh()};window.addEventListener('nafasyar-tasks-changed',changed);window.addEventListener('focus',changed);return()=>{sequence.current++;window.removeEventListener('nafasyar-tasks-changed',changed);window.removeEventListener('focus',changed)}},[scope]);
  const own=user.permissions.serviceAgentId||'';
  if(!own||!user.permissions.serviceDomains?.includes('home')||!user.permissions.serviceRoles?.includes('agent'))return <p className="notice">این پنل مخصوص نقش نمایندهٔ خدمات خانگی است.</p>;
+ if(showCustody)return <ServiceCustody key={scope} seat="representative" onBack={()=>setShowCustody(false)}/>;
  if(snapshotScope!==scope)return <section className="panel"><h2>پنل نماینده خدمات پس از فروش خانگی</h2><p role="status">در حال دریافت اطلاعات حساب…</p></section>;
  const summary=serviceDashboardSummary(workspace,commercial,contracts,own),contract=summary.contract,rows=(workspace?.account||[]).filter((r:any)=>filter==='all'||filter==='parts'&&['invoice','order_cancel','return_credit'].includes(r.kind)||filter==='labor'&&r.kind==='labor_credit'||filter==='payments'&&['payment_received','payment_paid'].includes(r.kind));
  function open(target:string){onNavigate('after-sales',target)}
  return <section className="service-representative-dashboard" dir="rtl" aria-label="پنل یکپارچه نماینده خدمات خانگی">
  <div className="service-rep-heading"><div><h2>پنل نماینده خدمات پس از فروش خانگی</h2><p className="subtle">خلاصه حساب، قرارداد و پیگیری کارها</p></div><img src="/brand/nafasyar-logo.png" alt="نفس‌یار"/><button type="button" className="btn" disabled={loading} onClick={()=>void refresh()}><RefreshCw size={16}/>تازه‌سازی</button></div>
+ <button className="btn primary" type="button" onClick={()=>setShowCustody(true)}>اموال امانی من</button>
  {workspace?.unassignedProfile&&<p className="notice">هنوز سفارش، گزارش تعمیر یا پرداختی برای این پروفایل ثبت نشده است.</p>}
  {errors.map((e,i)=><p className="notice error" role="alert" key={i}>{e}</p>)}{loading&&<p role="status">در حال دریافت اطلاعات حساب…</p>}
  <div className="service-rep-contract"><strong>قرارداد نمایندگی</strong><span>{contracts?contract?({awaiting_signature:'در انتظار نسخه امضاشده',active:'معتبر',expired:'منقضی',not_started:'شروع اعتبار در آینده',terminated:'قطع همکاری',renewed:'تمدیدشده'} as any)[contract.status.state]:'قراردادی ثبت نشده است':loading?'در حال دریافت':'اطلاعات قرارداد دریافت نشد'}</span>{contract&&<span className={contract.status.warning?'service-rep-warning':''}>{contract.status.remainingText}</span>}<button data-pair-open="service-representative-dashboard:87d12d752181" type="button" className="link" onClick={()=>open('service-contract:')}>مشاهده و چاپ قرارداد</button></div>

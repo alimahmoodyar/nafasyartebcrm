@@ -67,6 +67,12 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const bobBefore=await watch(b,'alice'),aliceBefore=await watch(a,'bob');
  const mailboxWatch=(user,cursor=-1,mailbox=user.userId)=>run(user,()=>live.GET(request('/api/inbox/live?channel=direct&scope=mailbox&mailbox='+mailbox+'&cursor='+cursor)));
  const mailboxBefore=(await (await mailboxWatch(b)).json()).cursor;
+ for(const view of ['', '&view=unread-count']){
+  const snapshot=(await get(b,'','&channel=direct&sync=1'+view)).data;
+  assert.equal(snapshot.me,'bob');
+  assert.equal(snapshot.liveCursor,mailboxBefore);
+ }
+ const badgeDelivery=run(b,()=>live.GET(request('/api/inbox/live?channel=direct&scope=mailbox&mode=badge&mailbox=bob&cursor='+mailboxBefore)));
  const mailboxDelivery=mailboxWatch(b,mailboxBefore);
  const delivery=watch(b,'alice',bobBefore);
  r=await post(a,{mode:'create',title:'Question',body:'Hello',recipientType:'person',recipientId:'bob',kind:'message',priority:'normal'});const message=r.data.threadId;
@@ -74,6 +80,7 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const liveMailbox=await (await mailboxDelivery).json();
  assert.equal(liveMailbox.scope,'mailbox');
  assert.equal(liveMailbox.cursor,mailboxBefore+1);
+ assert.equal((await (await badgeDelivery).json()).cursor,liveMailbox.cursor);
  assert.equal((await mailboxWatch(c,-1,'bob')).status,409);
  assert.equal((await (await mailboxWatch(c)).json()).cursor,0);
  assert.equal(await watch(c,'alice'),0);

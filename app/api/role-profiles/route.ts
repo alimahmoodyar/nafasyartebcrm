@@ -1,5 +1,5 @@
-import {warehouseKeeperTitle} from '@/lib/employee-workspaces';
-import {centralKeeperRoot,isCentralWarehouseRoot,namedKeeperRoot} from '@/lib/warehouse-tree';
+import {warehouseRoleCatalog,isWarehouseKeeperProfile} from '@/lib/employee-workspaces';
+import {namedKeeperRoot} from '@/lib/warehouse-tree';
 import {mcpActor} from '@/lib/mcp/context';
 import {materialWarehouses} from '@/lib/material-warehouses';
 import {staffMissionProfileWork} from '@/lib/staff-mission-tasks';
@@ -27,9 +27,9 @@ export async function GET(request:Request){try{
  if(!profile){
   const rows=await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse' ORDER BY json_extract(data,'$.name'),id").all<{id:string;data:string}>();
   const warehouses=rows.results.map(w=>({...w,data:JSON.parse(w.data)})).filter(namedKeeperRoot);
-  const centralWarehouseId=centralKeeperRoot(warehouses)?.id||'';
-  const warehouseRoles=warehouses.filter(w=>!isCentralWarehouseRoot(w))
-   .map(w=>({id:w.id,title:warehouseKeeperTitle([{name:w.data.name,central:false}])}));
+  const catalog=warehouseRoleCatalog(warehouses);
+  const centralWarehouseId=catalog.find(w=>w.central)?.warehouseId||'';
+  const warehouseRoles=catalog.filter(w=>!w.central).map(({warehouseId:id,title,profileId,untyped})=>({id,title,profileId,untyped}));
   return json({profiles:roleProfiles.map(visibleProfile),warehouseRoles,centralWarehouseId,activeProfile:active?.id||''});
  }
  if(profile.id==='booth-manager')return json({profile:visibleProfile(profile),work:[],activeProfile:active?.id||'',unverified:[],personalPreview:false});
@@ -40,7 +40,7 @@ export async function GET(request:Request){try{
   const work=active?.id===profile.id?await runRepresentativeSample(profileSession(admin,profile.id,[]),async position=>(await profileWork(position)).work):[];
   return json({profile:visibleProfile(profile),work,activeProfile:active?.id||'',buyerChoices:await profileScopeChoices(profile.id),sample:true,unverified:[],personalPreview:false});
  }
- const previewWarehouses=profile.id==='central-store'&&buyerId?await materialWarehouses():[];
+ const previewWarehouses=isWarehouseKeeperProfile(profile.id)&&buyerId?await materialWarehouses():[];
  const previewPosition=profileSession(admin,profile.id,previewWarehouses,buyerId);
  if(serviceRolePreview(previewPosition)){
   return await runServiceRolePreview(previewPosition,async position=>{

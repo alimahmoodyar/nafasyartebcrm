@@ -26,8 +26,7 @@ export function centralKeeperRoot<T extends {id:string;data:{name:string}}>(ware
  return preferredCentralAlias(warehouses.filter(w=>isCentralWarehouseRoot(w)&&namedKeeperRoot(w)),w=>w.data.name);
 }
 export function namedKeeperRoot(w:any){
- return keeperRoot(w)&&w.data.active&&(isCentralWarehouseRoot(w)||
-  w.data.warehouseType==='storage'&&(w.data.assignmentVersion===2||isCentralWarehouseName(w.data.name)));
+ return keeperRoot(w)&&!!w.data.active;
 }
 export function warehouseDisplayName(w:any,snapshotName=''){
  const name=snapshotName||(isCentralWarehouseRoot(w)&&warehouseNameLabel(w.data.name)!=='مرجع پرند'?centralWarehouseTitle:w?.data.name)||'انبار ثبت‌شده';

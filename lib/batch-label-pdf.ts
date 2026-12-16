@@ -79,6 +79,12 @@ function batchNameLineEnd(characters,start,fits,suffix=''){
 function fitBatchNames(){
  const names=document.querySelectorAll('.sheet .name'),name=names[0];
  if(!name)return;
+ // The compact label must also fit opening codes with a long part number.
+ const codes=document.querySelectorAll('.sheet .compact-product .batch'),code=codes[0];
+ if(code&&code.clientWidth&&code.scrollWidth>code.clientWidth){
+  const px=parseFloat(getComputedStyle(code).fontSize)*(code.clientWidth-3)/code.scrollWidth;
+  for(const node of codes)node.style.fontSize=px+'px';
+ }
  const style=getComputedStyle(name),size=parseFloat(style.fontSize);
  const lineHeight=parseFloat(style.lineHeight)/size;
  const box=name.getBoundingClientRect();
