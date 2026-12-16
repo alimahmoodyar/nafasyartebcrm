@@ -26,8 +26,9 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  const workspaces=user.assignedWorkspaces||[],selection=onWorkspaceChange?workspace:localWorkspace;
  const selectWorkspace=(id:string)=>{const next={accountId:user.userId,id:id||'personal'};if(onWorkspaceChange)onWorkspaceChange(next);else setLocalWorkspace(next)};
  const active=selectedEmployeeWorkspace(user,selection);
+ const [localMenu,setLocalMenu]=useState('');
  const warehouseMenus=active?.menus;
- const warehouseTools=warehouseMenus?.length&&onWarehouseMenuChange?<CentralWarehouseMenu assigned={!!active?.warehouse} menus={warehouseMenus} activeId={warehouseMenu} onSelect={onWarehouseMenuChange} onNavigate={onNavigate}/>:null;
+ const warehouseTools=warehouseMenus?.length?<CentralWarehouseMenu assigned={!!active?.warehouse} menus={warehouseMenus} activeId={onWarehouseMenuChange?warehouseMenu:localMenu} onSelect={onWarehouseMenuChange||setLocalMenu} onNavigate={onNavigate}/>:null;
  const scope=active?.id||'personal';
  const query=workspaces.length?'?workspace='+encodeURIComponent(scope):'';
  const covered=new Set(workspaces.flatMap(w=>w.programs));

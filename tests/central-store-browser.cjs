@@ -4,7 +4,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const vite=await import(require('url').pathToFileURL(require.resolve('vite')));
  const src=`
  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
- import {OperationalRoleHome} from './components/trace/line-manager-home';
+ import {RoleTestingPanel} from './components/trace/role-testing-panel';
  import {CentralWarehouseMenu} from './components/trace/central-warehouse-menu';
  import {centralWarehouseMenus} from './lib/central-warehouse-menu';
  import {OfficePickup} from './components/trace/office-pickup';
@@ -14,9 +14,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  import {AfterSalesHub} from './components/trace/after-sales-hub';
  import {RoutineProductionPanel} from './components/trace/routine-production-panel';
  const {roleAssignment,...grants}=resolveRoleAssignment({roles:['inventory','service_inventory'],serviceDomains:['home'],warehouses:['raw','finished','quarantine','nonconforming'],warehouseResponsibilities:[{warehouseId:'central',role:'inventory'}]});
- const permissions={...grants,warehouseResponsibilities:[{warehouseId:'central',role:'inventory'}],manualPrograms:['flow','routine-production','after-sales','inventory','fulfillment','sourcing','build-projects','sales']};
+ const permissions={...grants,warehouseResponsibilities:[{warehouseId:'central',role:'inventory'}],manualPrograms:['flow','routine-production','after-sales','inventory','fulfillment','sourcing','build-projects']};
  const user={userId:'keeper',isAdmin:false,assignedProfileIds:['central-store'],permissions};
- const profile=roleProfiles.find(p=>p.id==='central-store'),menus=centralWarehouseMenus(user);
+ const profile={...roleProfiles.find(p=>p.id==='central-store'),title:'مسئول انبار مرکزی'},menus=centralWarehouseMenus(user);
  const target='office-supply:req:delivery',part={id:'m',name:'فیلتر ورودی',code:'01',unit:'عدد',accountingCode:'01234567',revision:1,location:'A-1-2-3',photos:1};
  const order={id:'office-repair:office-supply:req',source:'office-repair',sourceId:'office-supply:req',category:'home',reference:'12345678',created:'2026-12-15',destination:'تأمین انبار خدمات خانگی',state:'منتظر تحویل قطعه',lines:[{...part,quantity:2}]};
  const work=[{id:'one',title:'تأمین انبار خدمات خانگی',context:'فیلتر ورودی',section:'warehouse',target:'warehouse:'+JSON.stringify({view:'dispatch',source:'fulfillment',target:order.id})}];
@@ -24,6 +24,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  window.fetch=async (input,opts={})=>{
   const url=new URL(input,location.href),p=url.pathname,q=url.searchParams;
   window.calls.push(p);
+  if(p==='/api/role-profiles')return Response.json({profile,work,activeProfile:profile.id,unverified:[]});
   if(opts.method==='POST'){
    const body=JSON.parse(opts.body);window.sent.push(body);
    return Response.json({saved:true,complete:true,batches:[{code:'B1',id:'b',location:'A-1-2-3'}]});
@@ -65,9 +66,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const navigate=(s,t)=>go([s,t]);
   window.home=()=>{set('');go(['','']);window.calls=[]};
   if(location.hash==='#pickup')return <OfficePickup target={target} onBack={()=>{}}/>;
-  if(!section)return <OperationalRoleHome profile={profile} work={work} loading={false} onNavigate={navigate} groupLabel="انبار">
-    <CentralWarehouseMenu menus={menus} activeId={active} onSelect={set} assigned onNavigate={navigate}/>
-  </OperationalRoleHome>;
+  if(!section)return <RoleTestingPanel user={{...user,profileReview:{id:profile.id,warehouseId:'central',title:profile.title}}} targetId={profile.id}
+    onProfile={()=>{}} onNavigate={navigate} centralWarehouseTools={<CentralWarehouseMenu menus={menus} activeId={active} onSelect={set} assigned onNavigate={navigate}/>}/>;
   if(section==="after-sales")return <AfterSalesHub target={id} user={user} demo={false} onNavigate={navigate}/>;
   if(section==="routine-production")return <RoutineProductionPanel targetId={id}/>;
   return <WarehouseHub workspace="warehouse:central" user={user} scanInHeader records={[]} demo={false} targetId={id} onSaved={()=>{}} onOpen={()=>{}} onNavigate={navigate}/>;
@@ -113,6 +113,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const group=k=>page.locator('[data-warehouse-group="'+k+'"]');
   const entry=k=>page.locator('[data-warehouse-entry="'+k+'"]');
   await entry('requests').waitFor();
+  assert.equal(await page.locator('[data-warehouse-group]').count(),7);
+  assert.equal(await page.locator('[data-line-tool]').count(),0);
+  assert.equal(await page.locator('h1').innerText(),'مسئول انبار مرکزی');
   await check('home');
   const screens={dispatch:['orders-list','agencies'],locations:['passport','floor'],operations:['receipts','finished-receive','shelving','move','opening'],stock:['stock','batches','finished'],supply:['direct','needs','history'],returns:['line-return','sales-return','service-return','scrap'],counts:['open-count','history-count']};
   const goHome=async()=>{await page.evaluate(()=>window.home());await entry('requests').waitFor()};

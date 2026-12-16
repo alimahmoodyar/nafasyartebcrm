@@ -12,6 +12,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  import {BuildProjectsPanel} from './components/trace/build-projects-panel';
  import {WarehouseHub} from './components/trace/warehouse-hub';
  import {roleProfiles} from './lib/role-profiles';
+ import {warehouseRoleCatalog} from './lib/employee-workspaces';
+ import {warehouseEditData} from './lib/warehouse-tree';
+ const legacy={id:'line',data:{active:true,name:'انبار پای کار تولید پرند'}};
+ const roots=warehouseRoleCatalog([{id:'central',data:{active:true,name:'انبار مرجع پرند'}},legacy]);
  import {resolveRoleAssignment} from './lib/permissions';
  const permissions=resolveRoleAssignment({roles:['production_store_assistant'],warehouses:['line'],warehouseResponsibilities:[{warehouseId:'line',role:'inventory'}]});
  const user={userId:'keeper',isAdmin:false,assignedProfileIds:['line-store'],permissions};
@@ -23,7 +27,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  window.fetch=async (input,opts={})=>{
   const url=new URL(input,location.href);
   window.calls.push([url.pathname,opts.method||'GET']);
-  if(url.pathname==='/api/role-profiles')return Response.json({profiles:[profile,roleProfiles.find(p=>p.id==='central-store')],warehouseRoles:[{id:'line',profileId:'line-store',title:profile.title}]});
+  if(url.pathname==='/api/role-profiles')return Response.json({profiles:[profile,roleProfiles.find(p=>p.id==='central-store')],centralWarehouseId:roots.find(w=>w.central).warehouseId,warehouseRoles:roots.filter(w=>!w.central).map(w=>({...w,id:w.warehouseId}))});
   if(url.pathname==='/api/users/roles'&&location.hash==='#assign'){
    const person={id:'a',name:'کاربر آزمایشی',code:'123',internal:true,ready:true,status:'active',bindings:[{profileId:'line-store',warehouseIds:['line']}],history:[],permissionTokens:[],permissions:{},legacyPermissions:{}};
    return Response.json({accountId:'admin',people:[person],total:1,selected:person,warehouseRoles:[{id:'warehouse-role:line',warehouseId:'line',active:true,profileId:'line-store',title:profile.title}],profiles:[],agents:[],warehouses:[{id:'line',name:'خط تولید پرند'}]});
@@ -54,7 +58,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  function Fixture(){
   const [[section,target],navigate]=useState(['','']);
   const go=(s,t='')=>navigate([s,t]);
-  const [draft,setDraft]=useState({name:'خط تولید پرند',warehouseId:'line',warehouseType:'other',active:true});
+  const [draft,setDraft]=useState({...warehouseEditData(legacy),warehouseId:'line'});
   const admin={userId:'admin',name:'مدیر',isAdmin:true,permissions:{}};
   if(location.hash==='#profiles')return <RoleTestingPanel user={admin} changePreview={async (id,wid)=>{window.preview=[id,wid]}}/>;
   if(location.hash==='#assign')return <RoleAssignmentWorkspace owner={admin} onSaved={()=>{}}/>;
@@ -145,7 +149,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.goto('https://local.test/?scope=admin#profiles');
   const named=page.getByRole('button',{name:/مسئول انبار خط تولید پرند/});
   await named.waitFor();assert.equal(await named.count(),1);
-  await check('profiles');await named.click();
+  const central=page.getByRole('button',{name:/مسئول انبار مرکزی/});
+  assert.equal(await central.count(),1);
+  assert.equal(await page.getByText(/پای کار/).count(),0);
+  await check('profiles');await central.click();
+  assert.deepEqual(await page.evaluate(()=>window.preview),['central-store','central']);
+  await named.click();
   assert.deepEqual(await page.evaluate(()=>window.preview),['line-store','line']);
   await page.goto('https://local.test/?scope=keeper#assign');
   await page.locator('.role-person').click();
@@ -153,7 +162,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await choice.waitFor();assert.ok(await choice.isChecked());await choice.uncheck();await choice.check();
   await check('assign');
   await page.goto('https://local.test/?scope=admin#settings');
-  await page.getByLabel('نوع انبار').selectOption('production_line');
+  assert.equal(await page.getByLabel('نوع انبار').inputValue(),'production_line');
   await page.getByLabel('ثبت موجودی ابتدای دوره در همین انبار').check();
   await page.getByRole('button',{name:/تغییر ابزار کاربر/}).click();
   await page.getByText(/تغییر ابزار با ذخیره/).waitFor();

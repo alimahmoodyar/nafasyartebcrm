@@ -8,6 +8,16 @@ function warehouseNameLabel(name:string){
  return normalizedWarehouseName(name).replace(/[()[\]{}\-–—/،,]/g,' ')
   .split(/\s+/).filter(word=>word&&word!=='انبار').join(' ');
 }
+// Older Parand records predate warehouseType. Only match the known independent line.
+export function legacyParandLine(w:any){
+ if(!w?.data||!keeperRoot(w)||w.data.warehouseType||w.data.serviceDomain||w.data.postalSales||w.data.directReceiptEnabled||typeof w.data.name!=='string')return false;
+ const label=warehouseNameLabel(w.data.name).replace(/[ ـ]/g,'');
+ return ['پایکارتولیدپرند','پایکارپرند','پایکارخطتولیدپرند','خطتولیدپرند'].includes(label);
+}
+export const parandLineName='خط تولید پرند';
+export function warehouseEditData(w:any){
+ return legacyParandLine(w)?{...w.data,name:parandLineName,warehouseType:'production_line'}:w.data;
+}
 const centralWarehouseNames=['پرند','مرکزی پرند','پرند مرکزی','مرکزی','مرجع پرند'];
 export const centralWarehouseTitle='انبار مرکزی';
 export function isCentralWarehouseName(name:unknown){return typeof name==='string'&&centralWarehouseNames.includes(warehouseNameLabel(name));}
@@ -29,7 +39,7 @@ export function namedKeeperRoot(w:any){
  return keeperRoot(w)&&!!w.data.active;
 }
 export function warehouseDisplayName(w:any,snapshotName=''){
- const name=snapshotName||(isCentralWarehouseRoot(w)&&warehouseNameLabel(w.data.name)!=='مرجع پرند'?centralWarehouseTitle:w?.data.name)||'انبار ثبت‌شده';
+ const name=snapshotName||(legacyParandLine(w)?'انبار '+parandLineName:isCentralWarehouseRoot(w)&&warehouseNameLabel(w.data.name)!=='مرجع پرند'?centralWarehouseTitle:w?.data.name)||'انبار ثبت‌شده';
  return w?.data.deletedAt?name+' (حذف‌شده)':name;
 }
 export function warehouseDescendants(warehouses:any[],id:string){

@@ -9,7 +9,7 @@ import './role-assignment.css';
 
 const roleKey=(value:string)=>value.replace(/[\s\u200c]+/g,'').replace(/ك/g,'ک').replace(/[يى]/g,'ی');
 type Binding={profileId:string;warehouseIds?:string[];agentId?:string};
-type WarehouseRole={id:string;warehouseId:string;profileId:string;title:string;active:boolean;untyped?:boolean;aliasWarehouseIds?:string[]};
+type WarehouseRole={id:string;warehouseId:string;profileId:string;title:string;active:boolean;untyped?:boolean;pendingLineSetup?:boolean;aliasWarehouseIds?:string[]};
 type Catalog={warehouseRoles:WarehouseRole[];accountId:string;people:any[];profiles:any[];warehouses:any[];agents:any[];total?:number;page?:number;selected?:any};
 const categories:Record<string,string>={read:'مشاهده',write:'ثبت و ویرایش',eventStages:'مرحله تولید',financialRead:'مشاهده مالی',financialWrite:'عملیات مالی',treasuryWorkflowRoles:'خزانه‌داری',assetRoles:'اموال',qmsRoles:'کیفیت',personnelRoles:'اداری و پرسنلی',salesRoles:'فروش',transportRoles:'حمل‌ونقل',serviceRoles:'خدمات',serviceDomains:'حوزه خدمات',supplyRoles:'تأمین',warehouses:'نوع انبار',flowRoles:'گردش مواد',program:'برنامه',warehouse:'مسئولیت انبار',finance:'مالی قدیمی',salesAgentId:'نمایندگی فروش',serviceAgentId:'نمایندگی خدمات',hospitalCenterId:'مرکز درمانی'};
 const terms:Record<string,string>={personnel:'پرسنلی',inventory:'انبار',qc:'کنترل کیفیت',custodian:'اموال‌دار',disposal:'اسقاط',hr:'اداری',payroll:'حقوق و دستمزد',approver:'تأییدکننده',finance:'مالی',treasury:'خزانه',executive_viewer:'گزارش مدیریت',reporter:'گزارش',manager:'مدیر',staff:'کارشناس',viewer:'مشاهده',report_viewer:'گزارش فروش',agent:'نماینده',driver:'راننده',support:'پشتیبانی',intake:'پذیرش',technician:'سرویسکار',coordinator:'هماهنگی',logistics:'تدارکات',sales:'فروش',production_planning:'برنامه‌ریزی تولید',ceo:'مدیرعامل',engineering:'فنی',domestic:'بازرگانی داخلی',foreign:'بازرگانی خارجی',commerce_manager:'مدیریت بازرگانی',raw:'مواد اولیه',semi:'نیمه‌ساخته',line:'خط تولید',quarantine:'قرنطینه',nonconforming:'نامنطبق',finished:'محصول نهایی',production:'تولید',procurement:'تأمین',home:'خانگی',hospital:'بیمارستانی',product:'محصول',batch:'بچ',device:'دستگاه',event:'رویداد',service:'خدمت',action:'اقدام',distribution:'توزیع',firmware:'نرم‌افزار دستگاه',read:'مشاهده',write:'ویرایش',flow:'گردش مواد',assets:'اموال',sourcing:'استعلام و تأمین',fulfillment:'تحویل خرید',pricing:'قیمت‌گذاری',costing:'بهای تمام‌شده',overview:'نمای کلی',analytics:'گزارش‌ها',serials:'سریال‌ها',guarantees:'ضمانت‌نامه‌ها','finance-control':'کنترل مالی','after-sales':'خدمات پس از فروش','routine-production':'تولید جاری','build-intake':'سفارش ساخت','build-projects':'پروژه ساخت','sales-bank':'بانک فروش','activation-code':'کد فعال‌سازی'};
@@ -50,8 +50,8 @@ export function RoleAssignmentWorkspace({owner,onSaved}:{owner:Session;onSaved:(
   const options=values.flatMap(binding=>{
    if(!isWarehouseKeeperProfile(binding.profileId))return [{key:binding.profileId,label:title(binding.profileId),remove:()=>toggle(binding.profileId)}];
    return (binding.warehouseIds||[]).map(warehouseId=>{
-    const role=warehouseRoles.find(w=>w.profileId===binding.profileId&&(w.warehouseId===warehouseId||w.aliasWarehouseIds?.includes(warehouseId)))||{id:warehouseRoleWorkspace(warehouseId),warehouseId,profileId:binding.profileId,title:warehouseId,active:false};
-    return {key:role.id,label:role.title,remove:()=>toggleWarehouse(role)};
+    const role=warehouseRoles.find(w=>w.pendingLineSetup&&w.warehouseId===warehouseId)||warehouseRoles.find(w=>w.profileId===binding.profileId&&(w.warehouseId===warehouseId||w.aliasWarehouseIds?.includes(warehouseId)))||{id:warehouseRoleWorkspace(warehouseId),warehouseId,profileId:binding.profileId,title:warehouseId,active:false};
+    return {key:role.id,label:role.title,remove:()=>toggleWarehouse({...role,profileId:binding.profileId})};
    });
   });
   return [...new Map(options.map(option=>[option.key,option])).values()];
@@ -79,8 +79,8 @@ export function RoleAssignmentWorkspace({owner,onSaved}:{owner:Session;onSaved:(
       {warehouseRoles.filter(role=>(role.active||picked.some(item=>item.key===role.id))&&roleKey(role.title).includes(roleKey(roleSearch))).map(role=>{
        const checked=picked.some(item=>item.key===role.id);
        return <article className={'role-choice '+(checked?'selected':'')} key={role.id}><label className="role-check">
-        <input type="checkbox" checked={checked} disabled={!role.active&&!checked} onChange={()=>toggleWarehouse(role)}/>
-        <span><strong>{role.title}</strong><small>{!role.active?'انبار غیرفعال':role.untyped?'نوع انبار تعیین نشده':'انبار'}</small></span>
+        <input type="checkbox" checked={checked} disabled={role.pendingLineSetup||!role.active&&!checked} onChange={()=>toggleWarehouse(role)}/>
+        <span><strong>{role.title}</strong><small>{!role.active?'انبار غیرفعال':role.pendingLineSetup?'ابتدا تغییر نوع و مسئول را در ویرایش انبار خط تولید پرند تأیید کنید':role.untyped?'نوع انبار تعیین نشده':'انبار'}</small></span>
        </label></article>;
       })}
       {data?.profiles.filter(p=>!isWarehouseKeeperProfile(p.id)&&roleKey(p.title+' '+p.group).includes(roleKey(roleSearch))).map(p=>{const binding=bindings.find(b=>b.profileId===p.id);return <article className={'role-choice '+(binding?'selected':'')} key={p.id}><label className="role-check"><input type="checkbox" checked={!!binding} disabled={!p.operational} onChange={()=>toggle(p.id)}/><span><strong>{p.title}</strong><small>{p.group}{!p.operational?' · هنوز آماده تخصیص نیست':''}</small></span></label><details><summary>نمایش پروفایل</summary><ul>{p.actions.map((a:string,i:number)=><li key={i}>{a}</li>)}</ul></details>

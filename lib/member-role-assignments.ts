@@ -1,4 +1,4 @@
-import {centralKeeperRoot,keeperRoot} from './warehouse-tree';
+import {legacyParandLine,centralKeeperRoot,keeperRoot} from './warehouse-tree';
 import {personnelCodeKey} from './personnel-code';
 import {ensurePersonnelCodes,projectPersonnelCodes} from './personnel-code-storage';
 import {env} from 'cloudflare:workers';
@@ -45,7 +45,7 @@ function merge(parts:Permissions[]):Permissions{
  for(const role of p.serviceRoles||[])for(const domain of p.serviceDomains||[])if(!parts.some(v=>v.serviceRoles?.includes(role)&&v.serviceDomains?.includes(domain)))fail('ترکیب این نقش‌ها، اختیار خدمات را به حوزهٔ دیگری گسترش می‌دهد؛ نقش‌ها و حوزه‌های خدمات را جداگانه بررسی کنید.');
  return validatePermissions(p);
 }
-function normalizeBindings(input:any,warehouses:any[],agents:any[]):ProfileBinding[]{
+function normalizeBindings(input:any,warehouses:any[],agents:any[],previous:ProfileBinding[]):ProfileBinding[]{
  if(!Array.isArray(input)||input.length>roleProfiles.length)fail('فهرست پروفایل‌های نقش معتبر نیست.');const ids=new Set<string>();
  return input.map((b:any)=>{
   if(!b||Object.keys(b).some(k=>!['profileId','warehouseIds','agentId'].includes(k))||typeof b.profileId!=='string')fail('انتخاب نقش معتبر نیست.');
@@ -54,7 +54,12 @@ function normalizeBindings(input:any,warehouses:any[],agents:any[]):ProfileBindi
   if(scope==='warehouses'){
    if(!Array.isArray(b.warehouseIds)||!b.warehouseIds.length||b.warehouseIds.length>200||b.warehouseIds.some((id:any)=>typeof id!=='string'))fail('انبارهای تحت مسئولیت نقش را انتخاب کنید.');
    out.warehouseIds=[...new Set(b.warehouseIds as string[])].sort();
-   for(const id of out.warehouseIds){const w=warehouses.find(w=>w.id===id);if(!w?.data.active||w.data.deletedAt||isWarehouseKeeperProfile(b.profileId)&&!keeperRoot(w)||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&w.data.warehouseType==='production_line')fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
+   for(const id of out.warehouseIds){
+    const w=warehouses.find(w=>w.id===id);
+    // Keep an existing assignment editable while its warehouse conversion is pending.
+    if(isWarehouseKeeperProfile(b.profileId)&&legacyParandLine(w)&&!previous.some(old=>old.profileId===b.profileId&&old.warehouseIds?.includes(id)))
+     fail('ابتدا نوع و مسئول انبار خط تولید پرند را در ویرایش انبار تأیید کنید.',409);
+    if(!w?.data.active||w.data.deletedAt||isWarehouseKeeperProfile(b.profileId)&&!keeperRoot(w)||b.profileId==='line-store'&&w.data.warehouseType!=='production_line'||b.profileId==='central-store'&&w.data.warehouseType==='production_line')fail('انبار انتخاب‌شده با محدودهٔ نقش منطبق یا فعال نیست.');}
   }else if(b.profileId==='central-store-helper'){
    const central=centralKeeperRoot(warehouses);
    if(!central) return fail('انبار مرکزی فعال پیدا نشد.');
@@ -118,7 +123,7 @@ export async function previewMemberRoles(ctx:Context,b:any){
  const employee=ctx.entities.find(r=>r.type==='hr_employee'&&r.data.memberId===member.id),internal=personnelStaff(member);
  if(internal&&(!employee||!personnelBaseApproved(employee.data)))fail('اطلاعات پایه پرونده باید ابتدا توسط اداری تأیید شود.',409);
  const warehouses=ctx.entities.filter(r=>r.type==='material_warehouse'),agents=ctx.entities.filter(r=>['sales_agent','as_agent'].includes(r.type));
- const bindings=normalizeBindings(b.bindings,warehouses,agents);
+ const bindings=normalizeBindings(b.bindings,warehouses,agents,record?.data.bindings||[]);
  const before=manual(warehouseProfilePermissions({...member,permissions:JSON.stringify(validatePermissions(JSON.parse(member.permissions)))},warehouses));
  if(before.manualPrograms===undefined)before.manualPrograms=manualBusinessPrograms.filter(s=>canOpenSection({...ctx.actor,isAdmin:false,userId:'local:'+member.id,permissions:before,productionParticipant:employee?.data.productionEligible===true,profileReview:undefined},s));
  if(before.hospitalCenterId)fail('حساب مرکز درمانی از مسیر تخصیص نقش کارکنان تغییر نمی‌کند.');

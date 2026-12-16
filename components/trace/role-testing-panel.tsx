@@ -99,7 +99,7 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
   try{const r=await fetch('/api/role-profiles?profile='+encodeURIComponent(p.id),{cache:'no-store'}),d=await readProfileResponse(r) as Snapshot&{error?:string};if(!r.ok)throw Error(d.error);setChoices(d.buyerChoices||[]);}
   catch(error){setError((error as Error).message);}finally{setLoading(false);}
  }
- const searchWords=query.trim().split(/\s+/).map(roleSearchText).filter(Boolean),visibleProfiles=profiles.filter(p=>p.id!=='line-store'&&! (p.id==='central-store'&&!centralWarehouseId)),filteredProfiles=visibleProfiles.filter(p=>{const text=roleSearchText(p.title+' '+p.group+(p.id==='central-store'?' پرند':''));return searchWords.every(word=>text.includes(word));});
+ const searchWords=query.trim().split(/\s+/).map(roleSearchText).filter(Boolean),visibleProfiles=profiles.filter(p=>p.id!=='line-store'&&(p.id!=='central-store'||!!centralWarehouseId)),filteredProfiles=visibleProfiles.filter(p=>{const text=roleSearchText(p.title+' '+p.group);return searchWords.every(word=>text.includes(word));});
  const filteredWarehouseRoles=warehouseRoles.filter(w=>searchWords.every(word=>roleSearchText(w.title).includes(word)));
  const salesScope=snapshot?.profile.id==='home-sales'||snapshot?.profile.id==='sales-representative';
  const scopedBuyer=snapshot?.buyerChoices?.find(choice=>choice.id===snapshot.buyerId)?.name;

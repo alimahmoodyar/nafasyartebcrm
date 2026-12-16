@@ -123,7 +123,11 @@ export function warehouseNavigation(user:Session){
   if(finished||production)add('receive','finished-receive','تحویل و دریافت محصول نهایی','fulfillment','handoff-receive');
   if(finished||sales)add('stock','finished-stock','موجودی و رزرو محصول نهایی','fulfillment','sales');
   if(finished||sales||logistics)add('dispatch','dispatch','سفارش‌های باز','fulfillment',finished||logistics?'dispatch':'sales');
-  if(finished&&canOpenSection(u,'sales'))add('returns','sales-returns','دریافت برگشتی مشتری','sales','returns');
+  // The warehouse return panel uses the inventory permission, independently of the sales workspace.
+  const keeperWorkspace=u.profileReview
+   ?u.profileReview.id==='central-store'&&!!u.profileReview.warehouseId
+   :p.warehouseResponsibilities?.some(r=>r.role==='inventory');
+  if(finished&&(canOpenSection(u,'sales')||keeperWorkspace&&inventory&&salesWarehouse(u)))add('returns','sales-returns','دریافت برگشتی مشتری','sales','returns');
  }
  if(canOpenSection(u,'after-sales')&&(u.isAdmin||p.serviceRoles?.includes('inventory'))){
   for(const domain of serviceReadDomains(u)){

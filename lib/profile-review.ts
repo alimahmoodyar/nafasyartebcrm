@@ -1,4 +1,4 @@
-import {warehouseKeeperTitle,isWarehouseKeeperProfile,warehouseKeeperProfile} from './employee-workspaces';
+import {warehouseKeeperTitle,isWarehouseKeeperProfile,keeperProfileForRoot,keeperNameForRoot} from './employee-workspaces';
 import {isCentralWarehouseRoot,namedKeeperRoot,warehouseDescendants} from './warehouse-tree';
 import {servicePreviewAgent} from './service-role-preview';
 import {storage} from './storage';
@@ -35,10 +35,10 @@ export function profileSession(admin:Session,id:string,warehouses:any[],buyerId=
  const serviceRepresentative=id==='home-service-representative';
  if(serviceRepresentative&&!buyerId)buyerId=servicePreviewAgent;
  const roles=profileJobRoles[id];if(!roles)throw Error('مجوزهای این پروفایل تعریف نشده است.');
- const root=warehouseId?warehouses.find(w=>w.id===warehouseId&&namedKeeperRoot(w)&&warehouseKeeperProfile(w.data.warehouseType)===id):null;
+ const root=warehouseId?warehouses.find(w=>w.id===warehouseId&&namedKeeperRoot(w)&&keeperProfileForRoot(w)===id):null;
  if(warehouseId&&!root)throw Error('انبار مستقل و فعال برای این نقش لازم است.');
  const tree=root?warehouseDescendants(warehouses.filter(w=>w.data.active&&!w.data.deletedAt),root.id):null;
- const selected=tree?warehouses.filter(w=>tree.has(w.id)):warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&(id==='quality'||id==='line-store'?id==='quality'||w.data.warehouseType==='production_line':!w.data.serviceDomain&&!['production_line','quarantine'].includes(w.data.warehouseType)));
+ const selected=tree?warehouses.filter(w=>tree.has(w.id)):warehouses.filter(w=>w.data.active&&!w.data.deletedAt&&(id==='quality'||id==='line-store'?id==='quality'||keeperProfileForRoot(w)==='line-store':!w.data.serviceDomain&&keeperProfileForRoot(w)!=='line-store'&&w.data.warehouseType!=='quarantine'));
  const responsibilities=['central-store','line-store','quality'].includes(id)?selected.map(w=>({warehouseId:w.id,role:(id==='quality'?'qc':'inventory') as 'inventory'|'qc'})):[];
  const serviceDomain=isHospitalServiceProfile(id)||id==='hospital-service-intake'?'hospital':
   ['home-service-customer-support','home-service-technician','home-service-intake','central-store','home-service','home-service-manager','home-service-representative'].includes(id)?'home':null;
@@ -46,7 +46,7 @@ export function profileSession(admin:Session,id:string,warehouses:any[],buyerId=
  // Entry points follow the agreed profile; operation grants still come from the job policy.
  const {roleAssignment,...grants}=permissions;
  permissions={...grants,...(['central-store','line-store','quality'].includes(id)?{warehouseResponsibilities:responsibilities}:{}),manualPrograms:[...new Set(profile.links.filter(l=>!['phone-activation','activation-history'].includes(l.section)).map(l=>l.section==='warehouse'?'flow':l.section).concat(['central-store','line-store'].includes(id)?['routine-production','flow','inventory','fulfillment','sourcing','build-projects']:[]))]};
- return {...admin,isAdmin:false,permissions,profileReview:{id,title:root?warehouseKeeperTitle([{name:root.data.name,central:isCentralWarehouseRoot(root)}]):profile.title,...(root?{warehouseId:root.id}:{}),warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
+ return {...admin,isAdmin:false,permissions,profileReview:{id,title:root?warehouseKeeperTitle([{name:keeperNameForRoot(root),central:isCentralWarehouseRoot(root)}]):profile.title,...(root?{warehouseId:root.id}:{}),warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
 }
 
 export async function profileScopeChoices(profileId:string){
@@ -65,7 +65,7 @@ export async function validProfileScope(profileId:string,buyerId:string,allowUns
   const row=await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse' AND id=?").bind(buyerId).first<{id:string;data:string}>();
   if(!row)return false;
   const data=JSON.parse(row.data);
-  return namedKeeperRoot({...row,data})&&warehouseKeeperProfile(data.warehouseType)===profileId;
+  return namedKeeperRoot({...row,data})&&keeperProfileForRoot({data})===profileId;
  }
  if((!profile?.buyerScope&&!profile?.missionScope)||!/^[A-Za-z0-9:_-]{1,160}$/.test(buyerId))return false;
  if(profile.serviceScope)return !!await storage().prepare("SELECT 1 FROM flow_entities WHERE id=? AND type='as_agent' AND json_extract(data,'$.domain')='home' AND json_extract(data,'$.active')=1").bind(buyerId).first();

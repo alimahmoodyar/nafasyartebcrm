@@ -1,4 +1,4 @@
-import {keeperRoot,centralKeeperRoot,isCentralWarehouseRoot,centralWarehouseTitle,isCentralWarehouseName,normalizedWarehouseName,preferredCentralAlias} from './warehouse-tree';
+import {legacyParandLine,parandLineName,keeperRoot,centralKeeperRoot,isCentralWarehouseRoot,centralWarehouseTitle,isCentralWarehouseName,normalizedWarehouseName,preferredCentralAlias} from './warehouse-tree';
 import {accessPermissions,type Session} from './permissions';
 import {centralWarehouseMenus,type WarehouseMenu} from './central-warehouse-menu';
 import {roleProfiles,type RoleLink} from './role-profiles';
@@ -12,6 +12,8 @@ export const warehouseRoleWorkspace=(warehouseId:string)=>'warehouse-role:'+ware
 export const isWarehouseRoleWorkspace=(scope:string)=>scope.startsWith('warehouse-role:');
 export const isWarehouseKeeperProfile=(profileId:string)=>profileId==='central-store'||profileId==='line-store';
 export const warehouseKeeperProfile=(kind:string)=>kind==='production_line'?'line-store':'central-store';
+export const keeperProfileForRoot=(w:any)=>legacyParandLine(w)?'line-store':warehouseKeeperProfile(w.data.warehouseType);
+export const keeperNameForRoot=(w:any)=>legacyParandLine(w)?parandLineName:w.data.name;
 export function warehouseKeeperTitle(warehouses:{name:string;central?:boolean}[]){
  const names=warehouses.map(({name,central})=>{
   if(central??isCentralWarehouseName(name))return centralWarehouseTitle;
@@ -25,9 +27,10 @@ export function warehouseRoleCatalog(warehouses:{id:string;data:any}[]){
  const centralAliases=roots.filter(isCentralWarehouseRoot);
  const centralWarehouse=centralKeeperRoot(centralAliases)||centralAliases[0];
  const warehouseRoles=roots.filter(w=>w===centralWarehouse||!centralAliases.includes(w)).map(w=>({
-  id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:warehouseKeeperProfile(w.data.warehouseType),
-  title:warehouseKeeperTitle([{name:w.data.name,central:isCentralWarehouseRoot(w)}]),
-  active:!!w.data.active,central:w===centralWarehouse,untyped:!w.data.warehouseType,
+  id:warehouseRoleWorkspace(w.id),warehouseId:w.id,profileId:keeperProfileForRoot(w),
+  title:warehouseKeeperTitle([{name:keeperNameForRoot(w),central:isCentralWarehouseRoot(w)}]),
+  active:!!w.data.active,central:w===centralWarehouse,untyped:!w.data.warehouseType&&!legacyParandLine(w),
+  ...(legacyParandLine(w)?{pendingLineSetup:true}:{}),
   ...(w===centralWarehouse?{aliasWarehouseIds:centralAliases.filter(alias=>alias!==w).map(alias=>alias.id)}:{}),
  }));
  return warehouseRoles;
