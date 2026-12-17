@@ -7,8 +7,9 @@ import {parseServiceDeviceQr,serviceDeviceSerial} from './service-device-contrac
 import {isExhibitionCardPath} from './exhibition-contract';
 /** Labels identify objects, never a role, mutable action, permission or approval. */
 export const workflowLabelFamilies=['batch','device','shipping','return','receipt','asset'] as const;
-export type ScanAction={id:string;title:string;kind:'navigate'|'shipping'|'return'|'receipt'|'transfer'|'asset';section?:string;target?:string;sourceId?:string;code?:string;driver?:boolean;expert?:boolean;intake?:boolean;startOfficeIntake?:boolean;domain?:string;warehouseId?:string;detail?:string};
+export type ScanAction={id:string;title:string;kind:'navigate'|'shipping'|'return'|'receipt'|'transfer'|'asset'|'helper';section?:string;target?:string;sourceId?:string;code?:string;driver?:boolean;expert?:boolean;intake?:boolean;startOfficeIntake?:boolean;domain?:string;warehouseId?:string;detail?:string};
 export type BatchScanPassport={
+ labelPhoto?:boolean;
  batchCode:string; materialId:string; name:string; code:string; unit:string; specs:string; photoId:string;
  warehouses:{id:string;name:string;batchQuantity:number|null;materialQuantity:number|null;locations:{location:string;quantity:number|null;note?:string}[]}[];
 };
@@ -18,6 +19,7 @@ export const agencyScanWorkspace='home-service';
 export const customerScanWorkspace='home-service-customer-support';
 export const lineManagerScanWorkspace='line-manager';
 export const centralStoreScanWorkspace='central-store';
+export const helperScanWorkspace='central-store-helper';
 export const lineStoreScanWorkspace='line-store';
 export const agencyCaseForms=['authorize','report_submit','labor','followup'] as const;
 export type AgencyCaseForm=typeof agencyCaseForms[number];

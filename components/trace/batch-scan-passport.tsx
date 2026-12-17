@@ -23,7 +23,7 @@ export function BatchScanPassportView({passport,warehouseId}:{passport:BatchScan
  const [floorChoice,setFloorChoice]=useState('');
  const warehouse=chosen||passport.warehouses.find(w=>w.id===current)||passport.warehouses[0];
  if(!warehouse)return null;
- const photo='/api/material-photos?'+new URLSearchParams({materialId:passport.materialId,id:passport.photoId});
+ const photo=passport.labelPhoto?'/b/'+encodeURIComponent(passport.batchCode)+'?photo='+encodeURIComponent(passport.photoId):'/api/material-photos?'+new URLSearchParams({materialId:passport.materialId,id:passport.photoId});
  const amount=(value:number)=>number.format(value)+(passport.unit?' '+passport.unit:'');
  const floorPlaces=warehouse.locations.filter(row=>isFloorLocation(row.location));
  const floorStock:FloorStock[]=floorPlaces.flatMap(row=>row.quantity===null?[]:[{
@@ -31,7 +31,7 @@ export function BatchScanPassportView({passport,warehouseId}:{passport:BatchScan
  }]);
  return <section className="batch-scan-passport" aria-label="شناسنامهٔ کالا">
   <div className="batch-scan-identity">
-   {passport.photoId&&!photoFailed?<a href={photo} target="_blank" rel="noreferrer" className="batch-scan-photo" aria-label={'باز کردن عکس '+passport.name}>
+   {passport.photoId&&!photoFailed?<a href={passport.labelPhoto?photo+'&full=1':photo} target="_blank" rel="noreferrer" className="batch-scan-photo" aria-label={'باز کردن عکس '+passport.name}>
     <img src={photo+'&thumb=1'} alt={passport.name} onError={()=>setPhotoFailed(true)}/>
    </a>:<div className="batch-scan-photo"><ImageOff size={24} aria-hidden/><span>{photoFailed?'دریافت عکس انجام نشد':'عکس ثبت نشده است'}</span></div>}
    <div>

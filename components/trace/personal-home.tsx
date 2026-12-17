@@ -6,6 +6,7 @@ import './personal-home.css';
 
 type App={key:string;title:string;shortTitle?:string;icon:LucideIcon;control?:ReactElement<any>};
 const labels:Record<string,string>={assets:'اموال',tasks:'کارتابل',personnel:'پرسنلی',sales:'فروش',hospital:'بیمارستان',transport:'حمل‌ونقل','after-sales':'خدمات پس از فروش',sourcing:'تأمین',fulfillment:'ارسال',flow:'گردش مواد',overview:'گزارش کلی',inventory:'انبار',event:'ثبت تولید',serials:'سریال‌ها',device:'دستگاه‌ها',batch:'قطعات',product:'محصولات',action:'اقدامات کیفیت',service:'سوابق خدمات قبلی',firmware:'نرم‌افزار دستگاه',development:'درخواست توسعه','routine-production':'تولید','build-intake':'سفارش ساخت','build-projects':'پروژه‌ها','mobile-install':'نصب روی گوشی','llm-usage':'مصرف هوش مصنوعی',llm:'تنظیمات دستیار','finance-control':'کنترل مالی',finance:'مالی',guarantees:'ضمانت‌نامه‌ها',costing:'بهای تمام‌شده',users:'کاربران','system-reset':'پاک‌سازی آزمایشی',analytics:'گزارش تولید'};
+import {BoardTools} from './board-job';
 export function PersonalHome({accountId,name,apps,onNavigate,scope='',title='خانهٔ من',greeting=true,shortTitles=true,compact=false,aliases={}}:{aliases?:Record<string,string>;accountId:string;name:string;apps:App[];onNavigate:(key:string)=>void;scope?:string;title?:string;greeting?:boolean;shortTitles?:boolean;compact?:boolean}){
  const storageKey='nafasyar-home:v1:'+accountId+(scope?':program:'+scope:'');
  const [order,setOrder]=useState<string[]>([]),[editing,setEditing]=useState(false),[search,setSearch]=useState(''),[dragged,setDragged]=useState<string|null>(null),[notice,setNotice]=useState('');
@@ -29,5 +30,6 @@ export function PersonalHome({accountId,name,apps,onNavigate,scope='',title='خ�
  {notice&&<p className="subtle" role="status">{notice}</p>}
  {activeSearch?grid(filtered):<>{!compact&&<h3>کارهای اصلی</h3>}{grid(ordered.slice(0,6))}{ordered.length>6&&<><h3 className="personal-other-title">سایر برنامه‌ها</h3>{grid(ordered.slice(6))}</>}</>}
  {!filtered.length&&<p className="subtle">برنامه‌ای با این عنوان پیدا نشد.</p>}
+ {apps.some(a=>a.key==='users')&&<BoardTools role="admin" users={()=>onNavigate('users')}/>}
  </section>;
 }

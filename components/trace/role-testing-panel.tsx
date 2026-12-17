@@ -20,6 +20,7 @@ import {LineManagerHome,LineWarehouseHome,OperationalRoleHome} from './line-mana
 import {HospitalSpecialistHome} from './hospital-specialist-home';
 import {hospitalTaskTarget,isHospitalServiceProfile} from '@/lib/hospital-role-home';
 import './technical-role.css';
+import {BoardTools} from './board-job';
 import {salesBankTestTarget,treasurerTools,treasuryTestTarget,type RoleProfile,type ProfileWork} from '@/lib/role-profiles';
 import {formatDate} from '@/lib/persian-date';
 
@@ -141,6 +142,10 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
    {assigned&&<a className="btn primary" href="/events?booth=1&view=manager">باز کردن رویدادهای من</a>}
   </section>
  </OperationalRoleHome>;
+ if(id==='board-operator'&&snapshot?.profile.id===id&&!choosing)return <section className="panel" dir="rtl">
+  {!assigned&&<button type="button" className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button>}
+  <BoardTools role={id} preview={!assigned}/>
+ </section>;
  if(!assigned&&id==='central-store-helper'&&snapshot?.profile.id===id&&!choosing)return <section dir="rtl">
   <button type="button" className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button>
   <p className="notice">صف بچ آغازین انبار مرکزی واقعی و فقط برای مشاهده است. ساخت و چاپ لیبل از حساب کمک‌انباردار انجام می‌شود. سایر بخش‌ها نمایشی هستند.</p>
@@ -196,7 +201,7 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
    </section>
   </OperationalRoleHome>;
   if(id==='line-store')return <LineWarehouseHome {...home}/>;
-  return id==='line-manager'?<LineManagerHome {...home}/>:<OperationalRoleHome {...home} groupLabel="انبار">
+  return id==='line-manager'?<LineManagerHome {...home} boardTools={<BoardTools role={id} preview={!assigned}/>}/>:<OperationalRoleHome {...home} groupLabel="انبار">
    {centralWarehouseTools||<p>ابزارهای انبار برای دسترسی فعلی در دسترس نیستند.</p>}
   </OperationalRoleHome>;
  }
@@ -216,6 +221,7 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
   {!assigned&&snapshot.profile.id==='home-service-representative'&&<p className="notice">آزمون مستقل نقش؛ بدون انتساب به شخص. فرم‌ها و گردش‌ها با نقش‌های خدمات، مدیرعامل و مالی روی داده‌های آزمایشی مشترک اجرا می‌شوند.</p>}
   {!assigned&&!salesScope&&snapshot.profile.id!=='home-service-representative'&&(snapshot.profile.buyerScope==='optional'||snapshot.profile.missionScope)&&<div className="tools"><p>{scopedBuyer||(snapshot.profile.missionScope?'کارتابل راننده':'پیش‌نمایش بدون پرونده خریدار')}</p><button className="btn" onClick={()=>void open(snapshot.profile,true)}>{snapshot.profile.missionScope?'انتخاب مأموریت برای بررسی':snapshot.buyerId?'تغییر پرونده خریدار':'انتخاب پرونده خریدار'}</button></div>}
   {!technical&&cartableButton}
+  {(technical||id==='quality')&&<BoardTools role={id} preview={!assigned}/>}
   {snapshot.profile.pendingWorkflow?<p className="notice">پروفایل این نقش ایجاد شده است. پس از تعریف فرایندها، فرم‌ها، کارتابل و دسترسی‌های مربوط به همین نقش اضافه می‌شوند.</p>:!snapshot.profile.operational?<div className="inside"><h3>پروفایل شخصی</h3><p>کارکرد، فیش حقوقی، مرخصی، مساعده، شرح وظایف و اموال امانی در این پروفایل قرار می‌گیرند. نمایش اطلاعات شخصی پس از اتصال فرد انجام می‌شود؛ برای این جایگاه فعلاً کارتابل عملیاتی تعریف نشده است.</p></div>:<>
   {centralWarehouseTools||<><h3><Boxes size={20} style={{display:'inline',marginLeft:8}}/>شروع کار و گزارش‌ها</h3><div className={technical?'technical-tool-grid':undefined} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:12}}>{snapshot.profile.links.map((a,i)=><button className="btn" key={i} disabled={loading} onClick={()=>onNavigate(a.section,a.target||(snapshot.profile.missionScope&&a.section==='transport'?snapshot.buyerId:undefined))}>{a.title}<ArrowLeftRight size={16}/></button>)}</div></>}{technical&&cartableButton}
   </>}

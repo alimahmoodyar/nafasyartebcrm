@@ -4,7 +4,8 @@ import type {Session} from './permissions';
 import {AccessError} from './authorization';
 import {storage} from './storage';
 import {flowRole,warehouseAccess} from './material-flow';
-import {warehouseDirectory,warehouseMember,canReceiveWarehouse} from './material-warehouses';
+import {assistantActor,centralHelper} from './warehouse-assistance';
+import {materialWarehouses,warehouseDirectory,warehouseMember,canReceiveWarehouse} from './material-warehouses';
 import {internalWarehouseUser} from './warehouse-custody';
 import {incomingQcForLabel} from './incoming-qc';
 import {warehouseTarget} from './warehouse-workspace';
@@ -15,7 +16,7 @@ import {readOfficeService,officeServiceAccess} from './service-office';
 import {transportDriver} from './transport';
 import {GET as packages} from '@/app/api/finished-packages/route';
 import {GET as driverWorkspace} from '@/app/api/transport/driver-workspace/route';
-import {agencyScanWorkspace,customerScanWorkspace,lineManagerScanWorkspace,centralStoreScanWorkspace,lineStoreScanWorkspace,agencyCaseForms,agencyCaseFormAvailable,customerCaseForm,parseWorkflowLabel,type ScanAction,type ScanResult} from './workflow-scan-contract';
+import {agencyScanWorkspace,customerScanWorkspace,lineManagerScanWorkspace,centralStoreScanWorkspace,helperScanWorkspace,lineStoreScanWorkspace,agencyCaseForms,agencyCaseFormAvailable,customerCaseForm,parseWorkflowLabel,type ScanAction,type ScanResult} from './workflow-scan-contract';
 import {memberId} from './duties';
 import {materialProfileWork} from './role-profiles';
 import {domainWriteAccess} from './service-access';
@@ -176,6 +177,52 @@ async function resolveLineStoreScan(u:Session,code:string,warehouseIds?:string[]
  const passport=await batchScanPassport(u,batch,[{id:'line',data:{name:'انبار خط تولید'}}],!warehouseIds||activeLines.length===1?['line']:[],true);
  return {kind:'batch',message:actions.length?'کار مرتبط با لیبل در انبار خط شناسایی شد.':'شناسنامهٔ کالای این بچ',actions,passport};
 }
+async function resolveHelperScan(u:Session,label:ReturnType<typeof parseWorkflowLabel>):Promise<ScanResult>{
+ const denied=()=>new AccessError('دسترسی کمک‌انباردار انبار مرکزی فعال نیست.',403);
+ if(u.isAdmin||u.profileReview||u.rolePreview||external(u))throw denied();
+ const missing=()=>new AccessError('این لیبل در کارها یا موجودی انبار مرکزی پیدا نشد.',404);
+ if(label.kind!=='batch')throw missing();
+ const db=storage(),member=await memberId(u);
+ const stores=(await materialWarehouses()).filter(w=>w.data.active&&!w.data.deletedAt);
+ const binding=await centralHelper(db,member,stores);
+ const store=binding&&stores.find(w=>w.id===binding.warehouseId);
+ if(!store)throw denied();
+ const warehouseId=store.id;
+ const records=await db.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2")
+  .bind(label.code).all<{id:string;payload:string}>();
+ if(records.results.length!==1)throw missing();
+ const batch=records.results[0];
+ // Only incoming transfers that the helper form accepts. Never return keeper actions.
+ const transfers=(await db.prepare(`SELECT id,json_extract(data,'$.quantity') quantity,json_extract(data,'$.unit') unit
+  FROM flow_entities WHERE type='warehouse_transfer' AND json_extract(data,'$.state')='pending'
+   AND json_extract(data,'$.kind')='batch' AND json_extract(data,'$.itemId')=?
+   AND json_extract(data,'$.toWarehouseId')=? AND COALESCE(json_extract(data,'$.officeRequest'),'') IN ('',0)
+  ORDER BY created,id LIMIT 21`).bind(batch.id,warehouseId).all<{id:string;quantity:number;unit:string}>()).results;
+ const passport=await batchScanPassport(assistantActor(u,warehouseId),batch,[store],transfers.length?[warehouseId]:[]);
+ if(!passport)throw missing();
+ passport.labelPhoto=true;
+ const jobs=(await db.prepare(`SELECT id,json_extract(data,'$.kind') kind,json_extract(data,'$.state') state,
+  json_extract(data,'$.action.transferId') transferId,json_extract(data,'$.quantity') quantity,json_extract(data,'$.unit') unit
+  FROM flow_entities WHERE type='warehouse_helper_job' AND json_extract(data,'$.warehouseId')=?
+   AND json_extract(data,'$.by')=? AND json_extract(data,'$.state') IN ('pending','returned')
+   AND (json_extract(data,'$.itemId')=? OR json_extract(data,'$.action.transferId') IN (SELECT value FROM json_each(?))
+    OR (json_extract(data,'$.kind')='dossier' AND ?<>'' AND json_extract(data,'$.materialId')=?))
+  ORDER BY updated DESC,id LIMIT 21`).bind(warehouseId,u.userId,batch.id,JSON.stringify(transfers.map(t=>t.id)),passport.materialId,passport.materialId)
+  .all<{id:string;kind:string;state:string;transferId?:string;quantity?:string;unit?:string}>()).results;
+ if(transfers.length>20||jobs.length>20)throw new AccessError('کارهای این بچ زیاد است. از بخش گردش کالا یا سوابق من انتخاب کنید.',409);
+ const titles:Record<string,string>={send:'آماده‌سازی خروج',receive:'دریافت انتقال',count:'شمارش',discrepancy:'گزارش مغایرت',dossier:'اصلاح شناسنامه'};
+ const actions:ScanAction[]=jobs.map(j=>({
+  id:'job:'+j.id,kind:'helper',target:j.id,warehouseId,sourceId:batch.id,
+  title:(titles[j.kind]||'پیگیری درخواست')+' · '+(j.state==='returned'?'برگشت برای اصلاح':'در انتظار تأیید انباردار'),
+  detail:[j.quantity,j.unit].filter(Boolean).join(' ')
+ }));
+ for(const t of transfers){
+  if(jobs.some(j=>j.transferId===t.id))continue;
+  actions.push({id:'receive:'+t.id,kind:'helper',target:t.id,section:'receive',warehouseId,sourceId:batch.id,
+   title:'ثبت دریافت انتقال برای بررسی انباردار',detail:[(t.quantity/1000).toLocaleString('fa-IR'),t.unit].filter(Boolean).join(' ')});
+ }
+ return {kind:'batch',passport,actions,message:actions.length?'کارهای مرتبط با این بچ':'شناسنامهٔ کالای این بچ'};
+}
 async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWorkflowLabel>,warehouseIds?:string[]):Promise<ScanResult>{
  const assignment=warehouseIds?{warehouseIds}:await assignedWorkspace(u,centralStoreScanWorkspace);
  if(external(u)||!flowRole(u,'inventory')||!assignment)throw new AccessError('نقش مسئول انبار در این نشست فعال نیست.',403);
@@ -223,6 +270,7 @@ async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWo
 /** Read-only resolution. All subsequent writes still execute the owning domain's guards. */
 export async function resolveWorkflowScan(u:Session,raw:string,origin:string,workspace=''):Promise<ScanResult>{
  let label:ReturnType<typeof parseWorkflowLabel>;try{label=parseWorkflowLabel(raw,origin)}catch(e){throw new AccessError((e as Error).message,400)}
+ if(workspace===helperScanWorkspace)return resolveHelperScan(u,label);
  if(workspace===agencyScanWorkspace)return resolveAgencyScan(u,label);
  if(workspace===customerScanWorkspace)return resolveCustomerScan(u,label);
  if(workspace===lineManagerScanWorkspace)return resolveLineManagerScan(u,label);

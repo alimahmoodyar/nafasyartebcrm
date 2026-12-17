@@ -180,5 +180,59 @@ async function scan(code,status=200,workspace=''){const before=snapshot(),r=awai
  const received=await receive(),saved=JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id=?").get(received.receiptId).data);assert.equal(saved.externalLabel,body.externalLabel);const after=snapshot();await receive();assert.equal(snapshot(),after,'Retry never duplicates supplier receipt/stock');
 
  const otherWarehouse='warehouse:destination';entity(otherWarehouse,'material_warehouse',{name:'Destination',active:true,warehouseType:'storage',locations:[]});const receiver=actor('destination',{flowRoles:['inventory'],warehouses:['raw','finished'],warehouseResponsibilities:[{warehouseId:otherWarehouse,role:'inventory'}]});entity('transfer','warehouse_transfer',{itemId:'batch',kind:'batch',fromWarehouseId:wh.id,toWarehouseId:otherWarehouse,state:'pending',quantity:1000});user=receiver;const transfer=await scan(code);assert.equal(transfer.actions.length,1);assert.equal(transfer.actions[0].kind,'transfer');assert.equal(transfer.actions[0].target,'transfer');user=other;await scan(code,404);
+ // A real helper has no inventory grants. Keep the helper's work separate even for multi-role staff.
+ const helperScope='central-store-helper',helper=actor('scan-helper',{}),central='helper-central';
+ entity(central,'material_warehouse',{name:'انبار مرکزی',warehouseType:'storage',active:true});
+ const helperLabel='10245-14050907-021';
+ record('helper-lot','batch',{...baseBatch,code:helperLabel,warehouseId:central});
+ place.run('helper-lot',central+'|A-10',2000);
+ place.run('helper-lot',elsewhere.id+'|private-helper',5000);
+ user=helper;
+ await scan(helperLabel,403,helperScope);
+ entity('member-role-assignment:scan-helper','member_role_assignment',{memberId:'scan-helper',bindings:[{profileId:helperScope,warehouseIds:[central]}]});
+ const helperQr=load('lib/batch-qr.ts').batchQrText({id:'helper-lot',data:{code:helperLabel}},'https://test.local');
+ const noJob=await scan(helperQr,200,helperScope);
+ assert.deepEqual(noJob.actions,[]);
+ assert.equal(noJob.passport.photoId,'scan-photo');
+ assert.equal(noJob.passport.labelPhoto,true);
+ const jpeg=fs.readFileSync(path.join(root,'tests/fixtures/material-reference.jpg'));
+ const digest=require('node:crypto').createHash('sha256').update(jpeg).digest('hex');
+ objects.set('private-object',new Uint8Array(jpeg));
+ sql.prepare("UPDATE flow_entities SET data=? WHERE id='scan-photo'").run(JSON.stringify({
+  materialId:'scan-material',active:true,objectKey:'private-object',thumbObjectKey:'private-object',
+  thumbSize:jpeg.length,byteSize:jpeg.length,thumbSha256:digest,sha256:digest
+ }));
+ for(const full of [0,1]){
+  const image=await ctx.run(helper,()=>publicLabelRoute.GET(new Request('https://test.local/b/'+helperLabel+'?photo=scan-photo&full='+full),{params:Promise.resolve({code:helperLabel})}));
+  assert.equal(image.status,200,await image.clone().text());
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()),jpeg);
+ }
+ assert.deepEqual(noJob.passport.warehouses.map(w=>[w.id,w.batchQuantity]),[[central,2]]);
+ assert.ok(!JSON.stringify(noJob).includes('private-helper'));
+ assert.deepEqual((await scan('https://test.local/b/'+helperLabel,200,helperScope)).passport,noJob.passport);
+ await scan(openingCode,404,helperScope);
+ await scan('https://other.invalid/b/'+helperLabel,404,helperScope);
+ await scan(helperLabel,403,centralWorkspace);
+ const ownJob={kind:'count',state:'pending',warehouseId:central,itemId:'helper-lot',by:helper.userId};
+ for(const [id,changes] of Object.entries({another:{by:'other'},closed:{state:'approved'},wrong:{itemId:'stored-sibling'},foreign:{warehouseId:elsewhere.id}}))
+  entity('hidden:'+id,'warehouse_helper_job',{...ownJob,...changes});
+ entity('hidden-transfer','warehouse_transfer',{kind:'batch',itemId:'helper-lot',state:'pending',toWarehouseId:central,officeRequest:'office'});
+ assert.deepEqual((await scan(helperLabel,200,helperScope)).actions,[]);
+ entity('helper-transfer','warehouse_transfer',{kind:'batch',itemId:'helper-lot',state:'pending',toWarehouseId:central,quantity:2000,unit:'piece'});
+ const one=await scan(helperLabel,200,helperScope);
+ assert.deepEqual(one.actions.map(a=>[a.kind,a.section,a.target]),[['helper','receive','helper-transfer']]);
+ assert.deepEqual(one.passport,noJob.passport);
+ entity('my-return','warehouse_helper_job',{...ownJob,state:'returned'});
+ entity('my-receipt','warehouse_helper_job',{...ownJob,itemId:undefined,kind:'receive',action:{transferId:'helper-transfer'}});
+ const multiple=await scan(helperLabel,200,helperScope);
+ assert.deepEqual(multiple.actions.map(a=>a.target).sort(),['my-receipt','my-return']);
+ assert.ok(multiple.actions.every(a=>a.kind==='helper'&&a.sourceId==='helper-lot'));
+ assert.deepEqual(multiple.passport,noJob.passport);
+ user={...helper,permissions:{...helper.permissions,serviceAgentId:'external'}};
+ await scan(helperLabel,403,helperScope);
+ user=helper;
+ sql.prepare("DELETE FROM flow_entities WHERE id='member-role-assignment:scan-helper'").run();
+ await scan(helperLabel,403,helperScope);
+ console.log('PASS helper scan: scoped passport, photo, QR, link, no stock mutation, transfers, personal jobs, isolation and revocation.');
  console.log('PASS shared scan: five-family parsing, warehouse/QC/driver/intake/foreign roles, exact row, multiple choices, unknown supplier inert reference, retired/malformed/missing labels, finished handoff, office case, own receipt, no mutations on every request.');
 })().catch(e=>{console.error(e);process.exit(1)});

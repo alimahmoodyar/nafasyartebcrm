@@ -38,6 +38,8 @@ export const bankTestGapTarget='sales-bank-test-gap:';
 // Shared role-profile catalog. Previewing never grants authority.
 // Explicit admin assignment materializes a reviewed, scoped grant snapshot through member-role-assignments.
 export const roleProfiles:RoleProfile[]=[
+ {id:'board-operator',title:'مسئول پروگرام برد',group:'تولید',operational:true,links:[],workflowRoles:[],gaps:[]},
+ {id:'firmware-engineer',title:'مهندسی نرم‌افزار',group:'فنی',operational:true,links:[link('نسخه‌های نرم‌افزار','firmware')],workflowRoles:[],gaps:[]},
  {id:'legal-manager',title:'مسئول واحد حقوقی',group:'حقوقی',operational:true,workflowRoles:[],links:[],gaps:[]},
  {id:'booth-manager',title:'مسئول غرفه',group:'فروش',operational:true,workflowRoles:[],links:[],gaps:[]},
  {id:'personnel-hr',title:'مسئول اداری',group:'اداری و اموال',operational:true,workflowRoles:[],links:[link('پرسنل، مدارک و قراردادها','personnel','hr-admin:')],gaps:[]},

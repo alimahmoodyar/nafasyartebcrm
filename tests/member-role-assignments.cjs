@@ -112,6 +112,13 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  for(const profile of profiles.filter(p=>p.operational&&!['central-store-helper','sales-representative','home-service-representative'].includes(p.id))){const binding={profileId:profile.id,...(['central-store','line-store','quality'].includes(profile.id)?{warehouseIds:[profile.id==='line-store'?'line':'central']}:{})};const d=await draft([binding],'replace'),projection=await preview(d),real={...target,permissions:projection.after};const homes=homePolicy.employeeWorkspaces(real,[profile.id]);assert.equal(homes.length,1,profile.id+' must have a real role home');assert.equal(homes[0].title,profile.title);assert.ok(homes[0].links.every(l=>!l.taskOnly));}
  assert.equal(homePolicy.employeeWorkspaces({...target,permissions:empty},['personnel-hr','custodian']).length,0,'metadata alone grants no HR or custody launcher');
  b=await draft([{profileId:'personnel-hr'},{profileId:'custodian'}],'replace');p=await preview(b);assert.deepEqual(Array.from(homePolicy.employeeWorkspaces({...target,permissions:p.after},['personnel-hr','custodian']),w=>w.id),['personnel-hr','custodian']);
+ for(const profileId of ['board-operator','firmware-engineer']){
+  const boardRole=await preview(await draft([{profileId}],'replace'));
+  const roles=homePolicy.employeeWorkspaces({...target,permissions:boardRole.after},[profileId]);
+  assert.ok(roles.some(w=>w.id===profileId),profileId);
+  assert.equal(boardRole.after.write.includes('firmware'),profileId==='firmware-engineer');
+  assert.equal(boardRole.after.write.includes('device'),false);
+ }
  const legal=await preview(await draft([{profileId:'legal-manager'}],'replace'));
  const legalHomes=homePolicy.employeeWorkspaces({...target,permissions:legal.after},['legal-manager']);
  assert.equal(legalHomes[0].title,'مسئول واحد حقوقی');

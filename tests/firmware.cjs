@@ -1,19 +1,19 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');
-function load(file,imports={}){const exports={};const source=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;vm.runInNewContext(source,{exports,require:name=>{if(!(name in imports))throw new Error('Missing import '+name);return imports[name]},Response,Request,URL,Error,crypto:globalThis.crypto,Date,Intl,Set,FormData,TextEncoder,TextDecoder,Uint8Array,console:{error(){}}});return exports;}
+const cache={},cookieValues={};
+function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;
+ const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ vm.runInNewContext(source,{exports,require:n=>{if(n==='@/lib/storage')return {storage:()=>db};if(n==='cloudflare:workers')return {env};if(n==='next/headers')return {cookies:async()=>({get:key=>cookieValues[key]?{value:cookieValues[key]}:undefined})};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const next=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(next+(path.extname(next)?'':'.ts'));}return require(n);},structuredClone,Response,Request,Headers,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,FormData,Blob,File,btoa,atob,setTimeout,clearTimeout,console:{...console,error(){}}},{filename:file});return exports;
+}
 const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const file of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',file),'utf8'));sql.exec('PRAGMA optimize');
 let queue=Promise.resolve(),failNextBatch=false,throwAfterCommit=false;
 const db={prepare(query){let args=[];return{bind(...values){args=values;return this},async first(){return sql.prepare(query).get(...args)||null},async all(){return{results:sql.prepare(query).all(...args)}},async run(){return{meta:{changes:sql.prepare(query).run(...args).changes}}}}},batch(statements){const job=queue.then(async()=>{if(failNextBatch){failNextBatch=false;throw Error('D1 unavailable');}sql.exec('BEGIN');let results=[];try{for(const s of statements)results.push(await s.run());sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}if(throwAfterCommit){throwAfterCommit=false;throw Error('D1 response lost');}return results;});queue=job.catch(()=>{});return job;}};
 const objects=new Map();let failPut=false;
 const bucket={async put(key,buffer){if(failPut)throw Error('R2 unavailable');objects.set(key,buffer.slice(0));return{key}},async get(key){const buffer=objects.get(key);return buffer?{arrayBuffer:async()=>buffer.slice(0)}:null},async delete(key){objects.delete(key)}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',BUCKET:bucket};
-const permissions=load('lib/permissions.ts'),numbers=load('lib/batch-number.ts'),distribution=load('lib/distribution.ts',{'./batch-number':numbers,'./persian-date':load('lib/persian-date.ts')});
-const model=load('lib/model.ts',{'./batch-number':numbers,'./distribution':distribution});
-const auth=load('lib/authorization.ts',{'@/lib/mcp/context':{mcpActor:new (require('node:async_hooks').AsyncLocalStorage)()},'cloudflare:workers':{env},'@/app/chatgpt-auth':{getChatGPTUser:async()=>identity},'@/lib/storage':{storage:()=>db},'@/lib/permissions':permissions});
-const firmware=load('lib/firmware.ts',{'./batch-number':numbers});
-const filesStorage=load('lib/firmware-storage.ts',{'cloudflare:workers':{env},'@/lib/storage':{storage:()=>db},'@/lib/authorization':auth});
-const imports={'cloudflare:workers':{env},'@/lib/authorization':auth,'@/lib/storage':{storage:()=>db},'@/lib/permissions':permissions,'@/lib/model':model,'@/lib/batch-number':numbers,'@/lib/firmware':firmware,'@/lib/firmware-storage':filesStorage};
-const api=load('app/api/firmware/route.ts',imports),files=load('app/api/firmware/files/route.ts',imports),users=load('app/api/users/route.ts',imports),records=load('app/api/records/route.ts',imports);
+const filesStorage=load('lib/firmware-storage.ts');
+const permissions=load('lib/permissions.ts'),firmware=load('lib/firmware.ts');
+const api=load('app/api/firmware/route.ts'),files=load('app/api/firmware/files/route.ts'),records=load('app/api/records/route.ts');
 const user=(userId,email)=>({userId,email,displayName:userId});
 const json=(body,origin='https://test.local')=>new Request('https://test.local/api/firmware',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
 const url=id=>'https://test.local/api/firmware/files?version='+encodeURIComponent(id);
@@ -47,9 +47,11 @@ const metadata={name:'کنترل اکسیژن‌ساز',version:'۱.۰',deviceMo
  throwAfterCommit=true;assert.equal((await files.POST(upload(second.id))).status,201);assert.equal(objects.size,2,'Committed object is retained after response loss');
  const third=await create('3.0');const concurrent=await Promise.all([files.POST(upload(third.id)),files.POST(upload(third.id,hex,'other.hex'))]);assert.deepEqual(concurrent.map(r=>r.status).sort(),[201,409]);assert.equal(objects.size,3,'Concurrent loser cannot overwrite or delete winner');
  const firstFile=await filesStorage.firmwareFile(first.id);const original=objects.get(firstFile.object_key);objects.set(firstFile.object_key,new TextEncoder().encode('corrupt').buffer);assert.equal((await files.GET(new Request(url(first.id)))).status,503);objects.set(firstFile.object_key,original);
- response=await users.POST(json({email:'reader@example.com',name:'Reader',unit:'سفارشی',status:'active',permissions:{read:['firmware'],write:[],eventStages:[]}}));assert.equal(response.status,201);
+ // Existing accounts. New employee onboarding requires a personnel dossier and is tested separately.
+ const seed=(id,grants)=>sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,created,updated) VALUES(?,?,?,'unit','active',?,?, 'now','now')").run(id,id+'@example.com',id,id,JSON.stringify(grants));
+ seed('reader',{read:['firmware'],write:[],eventStages:[]});
+ seed('stock',permissions.presets['انبار']);
  identity=user('reader','reader@example.com');assert.equal((await api.GET()).status,200);assert.equal((await files.GET(new Request(url(first.id)))).status,200);assert.equal((await files.POST(upload(second.id))).status,403);assert.equal((await api.POST(json({...metadata,version:'4.0'}))).status,403);
- identity=user('owner','owner@example.com');response=await users.POST(json({email:'stock@example.com',name:'Stock',unit:'انبار',status:'active',permissions:permissions.presets['انبار']}));assert.equal(response.status,201);
  identity=user('stock','stock@example.com');assert.equal((await api.GET()).status,403);assert.equal((await files.GET(new Request(url(first.id)))).status,403);assert.equal((await files.POST(upload(first.id))).status,403);
  console.log('Firmware checks passed: HEX validation, bounded inputs, normalized uniqueness, private byte-identical download, immutable attachments, audit, failed upload recovery, response-loss reconciliation, concurrent attachment, integrity detection and permission isolation.');
 })().catch(e=>{console.error(e);process.exitCode=1});

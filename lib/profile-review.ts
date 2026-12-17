@@ -14,7 +14,7 @@ export const profileReviewCookie='__Host-nafasyar-profile-review';
 export const profileJobRoles:Record<string,string[]>={
  'personnel-hr':['personnel_hr'],
  'office-manager':[],
- 'legal-manager':[],'booth-manager':[],'central-store-helper':[],
+ 'board-operator':[],'firmware-engineer':['firmware'],'legal-manager':[],'booth-manager':[],'central-store-helper':[],
  custodian:['custodian'],
  'central-store':['inventory','service_inventory'],'line-store':['production_store_assistant'],'line-manager':['production'],
  'warehouse-worker':[],'production-worker':[],'packaging-worker':[],'repair-worker':[],

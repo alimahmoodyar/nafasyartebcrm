@@ -192,6 +192,10 @@
       "batches",
       "4af4e5183f8e6d0b8c8c3b341434610f84840f541659133f893b4a9bf0593289"
     ],
+    "board-station": [
+      "interactive physical device authorization, short-lived ticket and device-only firmware exchange",
+      "59d645a6412fac15b679b3bca95676410b2dae85d570c19204ad057fe7bde059"
+    ],
     "bom-effectivity": [
       "bomEffectivity",
       "91775387d73a9f9d35a5d2ed5b2e4b3ec7cb8e166b8abb9d7102428ee609d2ff"

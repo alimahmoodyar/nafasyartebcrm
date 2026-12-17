@@ -12,7 +12,7 @@ import {accountingRoles} from '@/lib/accounting-contract';
 import {pairScopeKey,pairWorkspaceAvailable,pairRoleLabel} from '@/lib/device-pair-scope';
 import {DevicePairWorkspace} from "@/components/trace/device-pair-workspace";
 import {openWorkflowScan,WorkflowScanButton} from "@/components/trace/workflow-scan-button";
-import {agencyScanWorkspace,customerScanWorkspace,lineManagerScanWorkspace,centralStoreScanWorkspace,lineStoreScanWorkspace} from "@/lib/workflow-scan-contract";
+import {agencyScanWorkspace,customerScanWorkspace,lineManagerScanWorkspace,helperScanWorkspace,centralStoreScanWorkspace,lineStoreScanWorkspace} from "@/lib/workflow-scan-contract";
 import {WorkflowScanner} from "@/components/trace/workflow-scanner";
 import {BatchScanProcessPassport,BatchScanProvider} from "@/components/trace/batch-scan-passport";
 import type {BatchScanContext} from "@/lib/workflow-scan-contract";
@@ -172,6 +172,9 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
   void initialize();
   return()=>{active=false;clearTimeout(timer);};
  },[recoveryOwner]);
+ const [employeeWorkspace,setEmployeeWorkspace]=useState<{accountId:string;id:string}|null>(null);
+ const selectedRole=identity&&selectedEmployeeWorkspace(identity,employeeWorkspace);
+ const helperWorkspace=selectedRole?.id===helperScanWorkspace;
  const incomingQcOpened=useRef('');
  const productCreateRequest=useRef<{signature:string;id:string}|null>(null);
  useEffect(()=>{if(!identity)return;const q=new URLSearchParams(window.location.search),raw=q.get('incomingQc');if(!raw)return;const key=identity.userId+':'+(identity.profileReview?.id||'')+':'+raw;if(incomingQcOpened.current===key)return;incomingQcOpened.current=key;const code=incomingQcCode(raw,window.location.origin);if(code&&navigate('warehouse',warehouseTarget('flow','qc-scan:'+encodeURIComponent(code),'receipts'))){const url=new URL(window.location.href);url.searchParams.delete('incomingQc');window.history.replaceState(null,'',url.pathname+url.search+url.hash)}},[identity?.userId,identity?.profileReview?.id]);
@@ -179,7 +182,7 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
   if(!identity||identity.mustChangePassword)return;
   const url=new URL(window.location.href),code=url.searchParams.get('batch');
   if(!code||code.length>100)return;
-  const inventory=identity.isAdmin||identity.permissions.flowRoles?.includes('inventory')||
+  const inventory=helperWorkspace||identity.isAdmin||identity.permissions.flowRoles?.includes('inventory')||
    identity.permissions.warehouseResponsibilities?.some(role=>role.role==='inventory');
   if(!inventory||!internalWarehouseUser(identity)){
    window.location.replace('/b/'+encodeURIComponent(code)+'?details=1');
@@ -193,14 +196,12 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
    openWorkflowScan(label);
   },0);
   return ()=>window.clearTimeout(timer);
- },[identity]);
+ },[identity,helperWorkspace]);
  const canRead=(kind:Kind)=>!!identity?.permissions.read.includes(kind);const canWrite=(kind:Kind)=>!!identity?.permissions.write.includes(kind);
  const changingPreview=useRef(false);
  const sessionRequest=useRef(0),principal=useRef<Session|null>(null);principal.current=identity;
  const [warehouseMenu,setWarehouseMenu]=useState('');
- const [employeeWorkspace,setEmployeeWorkspace]=useState<{accountId:string;id:string}|null>(null);
  const centralPreview=identity?.profileReview?.id==='central-store';
- const selectedRole=identity&&selectedEmployeeWorkspace(identity,employeeWorkspace);
  const cartableWorkspace=identity?.assignedWorkspaces?.length?(selectedRole?.id||'personal'):'';
  const selectedProfileId=selectedRole?.profileId||selectedRole?.id;
  const salesManagerWorkspace=(identity?.profileReview?.id||selectedProfileId)===salesManagerProfileId;
@@ -216,7 +217,7 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
  const agencyWorkspace=identity?.profileReview?.id===agencyScanWorkspace||selectedRole?.id===agencyScanWorkspace;
  const customerWorkspace=identity?.profileReview?.id===customerScanWorkspace||selectedRole?.id===customerScanWorkspace;
  const lineManagerWorkspace=identity?.profileReview?.id===lineManagerScanWorkspace||selectedRole?.id===lineManagerScanWorkspace;
- const scanWorkspace=agencyWorkspace?agencyScanWorkspace:customerWorkspace?customerScanWorkspace:lineManagerWorkspace?lineManagerScanWorkspace:warehouseWorkspace|| (centralWorkspace?centralStoreScanWorkspace:lineStoreWorkspace?lineStoreScanWorkspace:undefined);
+ const scanWorkspace=helperWorkspace?helperScanWorkspace:agencyWorkspace?agencyScanWorkspace:customerWorkspace?customerScanWorkspace:lineManagerWorkspace?lineManagerScanWorkspace:warehouseWorkspace|| (centralWorkspace?centralStoreScanWorkspace:lineStoreWorkspace?lineStoreScanWorkspace:undefined);
  const domesticWorkspace=identity?.profileReview?.id==='domestic'||selectedRole?.id==='domestic';
  const foreignWorkspace=identity?.profileReview?.id==='foreign'||selectedRole?.id==='foreign';
  const technicalWorkspace=identity?.profileReview?.id==='technical'||selectedRole?.id==='technical';

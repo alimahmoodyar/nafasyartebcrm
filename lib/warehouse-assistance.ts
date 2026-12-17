@@ -6,10 +6,14 @@ type Execution={pendingPhotoJob?:string;actor:Session;warehouseId:string;commit:
 const execution=new WeakMap<Request,Execution>();
 const scope=new WeakMap<Session,string>();
 export function assistantRequest(request:Request,user:Session,warehouseId:string,commit:D1PreparedStatement[]=[],pendingPhotoJob?:string){
- const actor:Session={...user,isAdmin:false,permissions:{read:[],write:[],eventStages:[],flowRoles:[],warehouseResponsibilities:[{warehouseId,role:'inventory'}],warehouses:['raw','finished','quarantine']}};
- scope.set(actor,warehouseId);
+ const actor=assistantActor(user,warehouseId);
  execution.set(request,{actor,warehouseId,commit,pendingPhotoJob});
  return request;
+}
+export function assistantActor(user:Session,warehouseId:string){
+ const actor:Session={...user,isAdmin:false,permissions:{read:[],write:[],eventStages:[],flowRoles:[],warehouseResponsibilities:[{warehouseId,role:'inventory'}],warehouses:['raw','finished','quarantine']}};
+ scope.set(actor,warehouseId);
+ return actor;
 }
 export const assistantExecution=(r?:Request)=>r?execution.get(r):undefined;
 export const assistantWarehouse=(u:Session)=>scope.get(u);

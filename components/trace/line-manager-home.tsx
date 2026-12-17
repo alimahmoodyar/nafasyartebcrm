@@ -19,7 +19,7 @@ type Props = {
   onNavigate:(section:string,target?:string)=>void;
 };
 
-export function LineManagerHome(props:Props){
+export function LineManagerHome(props:Props & {boardTools?:React.ReactNode}){
   const tools = [
     {section:'routine-production',target:'',icon:CalendarDays,hint:'کارتابل تولید، کارهای روزانه و سوابق'},
     {section:'routine-production',target:'worker-custody',icon:Boxes,hint:'ذخیرهٔ قطعه، شمارش و ارجاع عیب‌یابی'},
@@ -37,6 +37,7 @@ export function LineManagerHome(props:Props){
         </button>;
       })}</div>
     </section>
+    {props.boardTools}
   </OperationalRoleHome>;
 }
 
