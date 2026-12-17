@@ -12,6 +12,17 @@ const json=(x:unknown)=>Response.json(x,{headers:{'Cache-Control':'private, no-s
 const fail=(s:string,status=400):never=>{throw new AccessError(s,status)};
 function due(v:any){const s=required(v,40);if(!/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d:00\+03:30$/.test(s)||!validDay(s.slice(0,10))||Date.parse(s)<=Date.now())fail('مهلت آینده با ساعت تهران انتخاب کنید.');return new Date(s).toISOString();}
 export async function GET(request:Request){try{const u=await requireInboxAccess(request),q=new URL(request.url).searchParams,db=storage(),id=q.get('thread')||'';if(q.get('view')==='ceo-consent')return json({tokens:await ceoConsent(u)});
+ if(q.get('view')==='receipt'){
+  const op=q.get('operation')||'',mailbox=await inboxMailbox(u);
+  if(u.inboxChannel!=='direct'||q.get('mailbox')!==mailbox.id||!/^[-a-f0-9]{36}$/i.test(op))fail('استعلام پیام معتبر نیست.',400);
+  const row=await db.prepare(`SELECT json_extract(m.data,'$.thread') AS threadId
+   FROM inventory_operations o JOIN flow_entities m ON m.id=? AND m.type='inbox_message'
+   WHERE o.id=? AND o.actor=? AND o.kind='inbox' AND json_extract(m.data,'$.author')=?
+   AND json_extract(m.data,'$.mode') IN ('create','reply')`).bind('inbox-msg:'+op,op,u.userId,mailbox.id).first<{threadId:string}>();
+  if(!row)return json({saved:false});
+  await inboxAccess(row.threadId,u,mailbox);
+  return json({saved:true,threadId:row.threadId});
+ }
  if(q.get('view')==='directory'){
   const firstPage=u.inboxChannel==='direct'&&q.get('page')==='first';
   const directory=await inboxDirectory(u,firstPage);
@@ -55,7 +66,17 @@ export async function GET(request:Request){try{const u=await requireInboxAccess(
  const d=direct?{threads:direct.threads,limited:direct.limited}:await inboxList(u);
  const attention=d.threads.filter((t:any)=>t.needsAttention);return json({accountId:u.userId,me:mailbox.id,...(u.inboxChannel==='direct'?{serverNowUtc:new Date().toISOString(),liveCursor}:{}),...(u.directAccountFromPreview?{directAccountName:mailbox.name}:{}),...d,summary:{unread:d.threads.filter((t:any)=>t.unread).length,overdue:d.threads.filter((t:any)=>t.overdue&&t.needsAttention).length,review:d.threads.filter((t:any)=>t.needsReview).length,attention:attention.length,next:attention.sort((a:any,b:any)=>(Number(b.priority==='urgent')-Number(a.priority==='urgent'))||(a.due||'9999').localeCompare(b.due||'9999')).slice(0,5).map((t:any)=>({id:t.id,title:t.title,sender:t.senderName,due:t.due,state:t.state}))},modes:inboxModes,states:inboxStates,help:inboxHelp});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت صندوق ممکن نشد؛ دوباره تلاش کنید.'},{status:503})}}
-export async function POST(request:Request){try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();const changing=mode==='edit_message'||mode==='delete_message';if(mode==='ceo-consent')return json({tokens:await ceoConsent(u,id,b.enabled)});
+export async function POST(request:Request){
+ const elapsedClock=()=>globalThis.performance?.now()??Date.now();
+ const start=elapsedClock();
+ let writeStart=0,writeEnd=0;
+ function ack(data:object){
+  const res=json(data),total=elapsedClock()-start;
+  res.headers.set('Server-Timing','inbox;dur='+total.toFixed(1)+(writeEnd?', dbwrite;dur='+(writeEnd-writeStart).toFixed(1):''));
+
+  return res;
+ }
+ try{checkOrigin(request);const u=await requireInboxAccess(request),db=storage(),mailbox=await inboxMailbox(u),me=mailbox.id,b=JSON.parse(new TextDecoder().decode(await boundedBody(request,80000))),id=required(b.id,100),mode=required(b.mode,40),now=new Date().toISOString();const changing=mode==='edit_message'||mode==='delete_message';if(mode==='ceo-consent')return json({tokens:await ceoConsent(u,id,b.enabled)});
  if(!/^[a-f0-9-]{36}$/i.test(id)||!(changing?u.inboxChannel==='direct':inboxModes[mode]))fail('عملیات معتبر نیست.');checkInboxMailbox(b.expectedMailbox,me);
  if(u.inboxChannel==='history'&&mode!=='read')fail('سوابق صندوق نقش فقط برای مشاهده در دسترس است.',403);
  if(u.inboxChannel==='direct'&&!changing&&(!['create','read','reply'].includes(mode)||mode==='create'&&(b.kind!=='message'||b.recipientType!=='person'||b.link?.id)))fail('این بخش برای پیام مستقیم به اشخاص است.',400);
@@ -67,7 +88,7 @@ export async function POST(request:Request){try{checkOrigin(request);const u=awa
   db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(id).first<{payload:string;actor:string}>()
  ]);
  const t:any=thread;
- if(previous){if(previous.actor!==u.userId||previous.payload!==signature)fail('شناسه عملیات تکراری است.',409);return json({saved:true,repeated:true,threadId:t?.id||id});}
+ if(previous){if(previous.actor!==u.userId||previous.payload!==signature)fail('شناسه عملیات تکراری است.',409);return ack({saved:true,repeated:true,threadId:t?.id||id});}
  const statements:D1PreparedStatement[]=[],target=t?.id||id;let d:any=t?{...t.data}:null;let body=typeof b.body==='string'?text(b.body,12000):'';
  const guard=(sql:string,...args:any[])=>statements.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id));
  if(changing){
@@ -138,17 +159,24 @@ export async function POST(request:Request){try{checkOrigin(request);const u=awa
  const cursors=changedDirectCursors(d,me);
  statements.push(...cursors.map(cursor=>advanceDirectCursor(db,cursor,now)));
  try{
-  await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'inbox',?,?,?,1)").bind(id,signature,u.userId,now),...statements,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,target,'inbox_'+mode,JSON.stringify({mode,viaAssistant,...(mailbox.profileTitle?{profileMailbox:me}:{})}),now)]);
+  writeStart=elapsedClock();
+  try{await db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'inbox',?,?,?,1)").bind(id,signature,u.userId,now),...statements,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,target,'inbox_'+mode,JSON.stringify({mode,viaAssistant,...(mailbox.profileTitle?{profileMailbox:me}:{})}),now)]);}finally{writeEnd=elapsedClock()}
  }catch(error){
   if(u.inboxChannel!=='direct'||!['create','reply'].includes(mode))throw error;
   const saved=await db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(id).first<{payload:string;actor:string}>().catch(()=>null);
   if(saved){
    if(saved.actor!==u.userId||saved.payload!==signature)fail('شناسه عملیات تکراری است.',409);
-   return json({saved:true,repeated:true,threadId:target});
+   return ack({saved:true,repeated:true,threadId:target});
   }
   return Response.json({error:'تأیید ارسال از سرور نرسید. دوباره تلاش کنید.'},{status:503});
  }
  cursors.forEach(wakeDirectChat);
  if(cursors.length&&!mailbox.profileTitle&&(mode==='create'||mode==='reply'))await scheduleInboxRecipientNotification(d,me);
- return json({saved:true,threadId:target});
- }catch(e){return accessResponse(e)||Response.json({error:'ثبت نشد؛ احتمال تغییر هم‌زمان وجود دارد. صندوق را تازه کنید.'},{status:409})}}
+ return ack({saved:true,threadId:target});
+ }catch(e){return accessResponse(e)||Response.json({error:'ثبت نشد؛ احتمال تغییر هم‌زمان وجود دارد. صندوق را تازه کنید.'},{status:409})}
+ finally{
+  const total=elapsedClock()-start;
+  if(total>=1500)console.warn('Slow inbox request',{ms:Math.round(total),beforeWriteMs:writeStart?Math.round(writeStart-start):null,
+   writeMs:writeEnd?Math.round(writeEnd-writeStart):null,afterWriteMs:writeEnd?Math.round(elapsedClock()-writeEnd):null});
+ }
+}

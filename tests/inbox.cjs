@@ -196,6 +196,12 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const initialBob=await unread(bobWithRoles),initialAlice=await unread(a);
  const trial=await directPost(a,'personal',sharedMessage);
  const trialId=(await trial.json()).threadId;
+ assert.match(trial.headers.get('server-timing'),/inbox;dur=.*dbwrite;dur=/);
+ const receiptFor=(user,mailbox,op)=>get(user,'','&channel=direct&view=receipt&mailbox='+mailbox+'&operation='+op);
+ assert.deepEqual((await receiptFor(a,'alice',trialId)).data,{saved:true,threadId:trialId});
+ assert.deepEqual((await receiptFor(b,'bob',trialId)).data,{saved:false});
+ assert.equal((await receiptFor(b,'alice',trialId)).status,400);
+ assert.deepEqual((await receiptFor(a,'alice',crypto.randomUUID())).data,{saved:false});
  const staleReply=await directPost(a,'personal',{mode:'reply',threadId:trialId,revision:0,body:'Must not be recorded'});
  assert.equal(staleReply.status,409);
  assert.deepEqual(await staleReply.json(),{error:'گفت‌وگو تغییر کرده است؛ ارسال دوباره را امتحان کنید.',code:'inbox_revision',revision:1});

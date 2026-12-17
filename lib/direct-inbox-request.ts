@@ -15,11 +15,14 @@ export async function directInboxRequest<T>(url:string,options:RequestInit={},at
   const controller=new AbortController(),signal=controller.signal;
   const cancel=()=>controller.abort(caller?.reason);
   caller?.addEventListener('abort',cancel,{once:true});
+  const started=Date.now();
   let timedOut=false;
   const timer=setTimeout(()=>{timedOut=true;controller.abort();},timeoutMs);
   let wait=350;
   try{
-   const response=await fetch(url,{cache:'no-store',...options,headers,signal});
+   const response=await fetch(url,{cache:'no-store',priority:'low',...options,headers,signal});
+   if(options.priority==='high'&&Date.now()-started>=2000)
+    console.warn('Slow chat response',{elapsedMs:Date.now()-started,serverTiming:response.headers.get('Server-Timing'),status:response.status});
    let result:any;
    try{result=await response.json();}
    catch(error){
@@ -34,6 +37,7 @@ export async function directInboxRequest<T>(url:string,options:RequestInit={},at
    return result as T;
   }catch(error){
    if(caller?.aborted)throw caller.reason;
+   if(timedOut&&options.priority==='high')console.warn('Chat timeout',{timeoutMs});
    const failure=error instanceof DirectInboxRequestError?error:new DirectInboxRequestError(
     timedOut?'پاسخ سرور پیام‌رسان به‌موقع نرسید.':'ارتباط با سرور پیام‌رسان برقرار نشد.',undefined,true);
    if(!failure.retryable||attempt>=attempts)throw failure;

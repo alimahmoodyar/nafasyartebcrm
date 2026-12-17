@@ -67,6 +67,7 @@ window.fetch=async(input:any,options:any={})=>{const url=new URL(String(input),l
   badgeThreads=badgeThreads.filter(t=>t.id!==b.threadId||t.revision>b.revision);
   (window as any).lastSeen=b.revision;
  }data={threadId:thread.id};}
+ else if(url.searchParams.get('view')==='receipt')data={saved:savedOperations.has(url.searchParams.get('operation')!),threadId:thread.id};
  else if(url.searchParams.get('view')==='directory')data={me:'alice',people:[{id:'alice',name:'علی رضایی'},{id:'bob',name:'مریم احمدی',avatarUrl:'/api/inbox/files?id=img',positions:['مسئول فروش محصولات خانگی']},{id:'charlie',name:'حسین محمدی',positions:['اموال‌دار']}]};
  else if(newThread&&url.searchParams.get('thread')===newThread.id)data={me:'alice',thread:newThread,messages:newMessages,nextOffset:null,peerReadRevision:0,files:[]};
  else if(url.searchParams.has('thread')){if(failHistory)return new Response('<!DOCTYPE html><title>Proxy error</title>',{status:502,headers:{'Content-Type':'text/html'}});if(holdDetail){holdDetail=false;await new Promise<void>(resolve=>{releaseDetail=resolve})}data={me:'alice',thread:{...thread},messages:messages.map(m=>({messageRevision:1,...m})),nextOffset:null,peerReadRevision,files:uploadedPhotos};}
@@ -147,11 +148,18 @@ const standalone=createRoot(document.getElementById('root')!);standalone.render(
  const unreadMessage=await wait(()=>[...document.querySelectorAll('.inbox-message p')].find(p=>p.textContent==='پیام زنده مخاطب'));
  unreadMessage.scrollIntoView({block:'nearest'});
  await wait(()=>(window as any).lastSeen===thread.revision);
- lostAcknowledgements=2;
+ const beforeLost=attempts.length;lostAcknowledgements=1;
  setter.call(textarea,'تلاش مجدد');textarea.dispatchEvent(new Event('input',{bubbles:true}));await wait(()=>!(send as HTMLButtonElement).disabled);send.click();
- const retry=await wait(()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='ارسال دوباره'));retry.click();
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='تلاش مجدد'));
- check(attempts.at(-3)===attempts.at(-2)&&attempts.at(-2)===attempts.at(-1)&&messages.filter(m=>m.body==='تلاش مجدد').length===1,'lost acknowledgement reuses operation');
+ check(attempts.length===beforeLost+1&&messages.filter(m=>m.body==='تلاش مجدد').length===1,'lost acknowledgement verified without duplicate POST');
+ Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+ setter.call(textarea,'پیام در صف');textarea.dispatchEvent(new Event('input',{bubbles:true}));await wait(()=>!(send as HTMLButtonElement).disabled);send.click();
+ await wait(()=>document.body.textContent?.includes('در صف ارسال'));
+ check(Object.keys(localStorage).some(k=>k.startsWith('hn:outbox:'))&&attempts.length===beforeLost+1,'persist offline');
+ Object.defineProperty(navigator,'onLine',{configurable:true,value:true});
+ window.dispatchEvent(new Event('online'));
+ await wait(()=>messages.some(m=>m.body==='پیام در صف')&&!Object.keys(localStorage).some(k=>k.startsWith('hn:outbox:')));
+ check(messages.filter(m=>m.body==='پیام در صف').length===1,'drain after reconnect');
 
  const firstMessage=[...document.querySelectorAll('.inbox-message')].find(el=>el.textContent?.includes(messages[0].body))!;
  const replyButton=firstMessage.querySelector('[aria-label="پاسخ به این پیام"]') as HTMLButtonElement;
@@ -180,8 +188,21 @@ const standalone=createRoot(document.getElementById('root')!);standalone.render(
  const priorRequests=requestsForBob();contact().click();
  await wait(()=>[...document.querySelectorAll('[data-pair-row] p')].some(p=>p.textContent==='پیام آزمایشی رابط'));
  check(requestsForBob()===priorRequests,'returning to unchanged conversation reuses message history');
+ const restoreId=crypto.randomUUID(),queueKey='hn:outbox:1:'+JSON.stringify(['alice','alice'])+':'+restoreId;
+ const restored={payload:{mode:'reply',id:restoreId,threadId:thread.id,revision:thread.revision,body:'بازیابی صف',expectedMailbox:'alice'},created:new Date().toISOString(),recipient:'bob',status:'sending',next:Date.now()+60000};
+ localStorage.setItem(queueKey,JSON.stringify(restored));
+ const unrelatedKey=queueKey.replace('alice','unknown');
+ localStorage.setItem(unrelatedKey,JSON.stringify({...restored,payload:{...restored.payload,body:'حساب دیگر'}}));
+ standalone.render(<DirectMessages key="restored"/>);
+ await wait(()=>!document.querySelector('textarea'));await wait(contact);contact().click();
+ await wait(()=>document.body.textContent?.includes('بازیابی صف')&&document.body.textContent?.includes('در صف ارسال'));
+ check(!document.body.textContent?.includes('حساب دیگر')&&document.documentElement.scrollWidth<=innerWidth+1,'queue scope and layout');
+ if(location.search.includes('queuePreview'))return;
+ window.dispatchEvent(new Event('online'));
+ await wait(()=>!localStorage.getItem(queueKey)&&messages.filter(m=>m.id==='inbox-msg:'+restoreId).length===1);
+ check(!!localStorage.getItem(unrelatedKey),'other mailbox left alone');localStorage.removeItem(unrelatedKey);
  // Switch from the standalone fixture to the launcher. Only one messenger is mounted in the real workspace.
- standalone.render(<DirectMessages visible={false}/>);
+ standalone.render(<DirectMessages key="restored" visible={false}/>);
  await sleep(60);
  thread.unread=true;thread.unreadCount=3;thread.revision+=4;
  messages.push({id:'launcher-unread',author:'bob',created:new Date().toISOString(),body:'پیام خوانده‌نشده',mode:'reply',sentRevision:thread.revision-1});

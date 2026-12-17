@@ -15,9 +15,9 @@ type Thread={contentVersion?:string;id:string;title:string;kind:string;recipient
 type Message={messageRevision?:number;editedAt?:string;id:string;author:string;authorName?:string;created:string;body:string;mode:string;sentRevision?:number;replyTo?:InboxReplyQuote};
 type SendPayload={id:string;body:string;expectedMailbox:string;replyToMessageId?:string} & (
  {mode:'reply';threadId:string;revision:number}|{mode:'create';recipientId:string;recipientType:'person';kind:'message';priority:'normal';title:string});
-type Outgoing={payload:SendPayload;recipient:string;created:string;quote:InboxReplyQuote|null;status:'sending'|'sent'|'failed';error?:string;conflict?:boolean};
+type Outgoing={payload:SendPayload;recipient:string;created:string;quote:InboxReplyQuote|null;status:'sending'|'sent'|'failed'|'queued';attempt?:number;next?:number;error?:string};
 type Conversation={me:string;thread:Thread;messages:Message[];nextOffset:number|null;peerReadRevision:number;files:{id:string;filename:string;purpose?:string;audioMime?:string;byteSize?:number;durationMs?:number}[]};
-type Mailbox={liveCursor?:number;serverNowUtc?:string;me:string;threads:Thread[];limited:boolean;directAccountName?:string};
+type Mailbox={accountId?:string;liveCursor?:number;serverNowUtc?:string;me:string;threads:Thread[];limited:boolean;directAccountName?:string};
 const clock=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'});
 const direct=(t:Thread)=>t.kind==='message'&&t.recipientType==='person';
 const peer=(t:Thread)=>t.isSender?t.recipientId:t.sender;
@@ -79,7 +79,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
  }
  const route=(path:string)=>history?cartableUrl(directInboxUrl(path,'history'),workspace):directInboxUrl(path);
  const request=<T,>(url:string,options?:RequestInit,attempts?:number,timeout?:number)=>directInboxRequest<T>(route(url),options,attempts,timeout);
- // Both attempts carry the same operation ID, including after an ambiguous response.
+
  const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
 
@@ -183,7 +183,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
    }catch(e){if(active)failed(e as Error)}finally{directoryPending=false}
   };
   const photoChanged=()=>{void refreshContacts(true)};
-  const wake=()=>{if(!document.hidden&&navigator.onLine!==false){void refreshContacts();}};
+  const wake=()=>{if(!operation.current&&!document.hidden&&navigator.onLine!==false){void refreshContacts();}};
   wake();
   window.addEventListener('focus',wake);
   window.addEventListener('online',wake);
@@ -194,7 +194,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
  },[retryVersion,fullDirectory,history,panelVisible]);
  useEffect(()=>{
   if(!panelVisible)return;
-  const wake=()=>{if(!document.hidden&&navigator.onLine!==false)void refresh().catch(()=>{})};
+  const wake=()=>{if(!operation.current&&!document.hidden&&navigator.onLine!==false)void refresh().catch(()=>{})};
   wake();window.addEventListener('focus',wake);window.addEventListener('online',wake);document.addEventListener('visibilitychange',wake);
   const safety=setInterval(wake,30000);
   let tick=0;
@@ -246,6 +246,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
     return [...previous.filter(d=>d.thread.id!==t.id),value];
    });
    const received=new Set(next.messages.map(m=>m.id));
+   for(const row of outgoing)if(received.has('inbox-msg:'+row.payload.id))forget(row.payload.id);
    setOutgoing(previous=>previous.filter(row=>!received.has('inbox-msg:'+row.payload.id)));
   })).then(results=>{
    if(!active)return;
@@ -302,8 +303,9 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
  const localRows=outgoing.filter(row=>row.payload.expectedMailbox===box?.me&&row.recipient===contactId&&
   !timeline.some(({m})=>m.id==='inbox-msg:'+row.payload.id)&&searchKey(row.payload.body).includes(searchKey(messageQuery)));
  const lastMessage=localRows.at(-1)?.payload.id||timeline.at(-1)?.m.id;
+ const historyLoaded=timeline.length>0;
  useEffect(()=>{const input=composer.current;if(input){input.style.height='auto';input.style.height=Math.min(140,input.scrollHeight)+'px';}},[inputText,contactId]);
- useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[contactId,lastMessage]);
+ useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight},[contactId,lastMessage,historyLoaded]);
  const target=threads.find(t=>open(t)&&!t.link);
  const editingRow=edit?timeline.find(({m})=>m.id===edit.id):undefined;
  const editRead=!!editingRow&&Math.max(editingRow.d.peerReadRevision,visibleById.get(editingRow.d.thread.id)?.peerReadRevision??0)>=(editingRow.m.sentRevision??Infinity);
@@ -409,28 +411,111 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   return target?{...common,mode:'reply',threadId:target.id,revision:target.revision}:
    {...common,mode:'create',recipientId:contact!.id,recipientType:'person',kind:'message',priority:'normal',title:contact!.name};
  }
- async function send(previous?:Outgoing){
-  if(operation.current||!contact?.active||!box)return;
+ const scope=!history&&box?.me?'hn:outbox:1:'+JSON.stringify([box.accountId||box.me,box.me])+':':'';
+ const currentScope=useRef(scope);
+ useEffect(()=>{currentScope.current=scope;return ()=>{currentScope.current=''}},[scope]);
+ const [wakeQueue,wakeNow]=useState(0);
+ function persist(row:Outgoing){
+  try{localStorage.setItem(scope+row.payload.id,JSON.stringify(row));return true}
+  catch{return false}
+ }
+ function forget(id:string){
+  try{localStorage.removeItem(scope+id)}catch{}
+ }
+ useEffect(()=>{
+  if(!scope){setOutgoing([]);return}
+  const restored:Outgoing[]=[];
+  try{
+   for(const key of Object.keys(localStorage)){
+    if(!key.startsWith(scope))continue;
+    try{
+     const r=JSON.parse(localStorage.getItem(key)||'null') as Outgoing;
+     if(!r||key!==scope+r.payload.id||r.payload.expectedMailbox!==box?.me||
+       !['create','reply'].includes(r.payload.mode)||typeof r.payload.body!=='string'||
+       !Number.isFinite(Date.parse(r.created)))continue;
+     if(Date.now()-Date.parse(r.created)>86400000){
+      restored.push({...r,status:'failed',error:'بیش از یک روز گذشته است. برای ارسال دوباره تصمیم بگیرید.'});continue
+     }
+     restored.push({...r,status:r.status==='failed'?'failed':'queued',error:r.error||'در صف ارسال'});
+    }catch{}
+   }
+  }catch{}
+  setOutgoing(restored.sort((a,b)=>a.created.localeCompare(b.created)));
+  function online(){
+   setOutgoing(rows=>rows.map(r=>r.status==='queued'?{...r,next:0}:r));
+   wakeNow(n=>n+1);
+  }
+  window.addEventListener('online',online);
+  return ()=>window.removeEventListener('online',online);
+ },[scope]);
+ useEffect(()=>{
+  if(!scope||busy||!panelVisible||navigator.onLine===false)return;
+  const row=outgoing.find(r=>r.status==='queued'&&r.payload.expectedMailbox===box?.me);
+  if(!row)return;
+  const timer=setTimeout(()=>{
+   if(!operation.current)void send(row,true);
+   else wakeNow(n=>n+1);
+  },Math.max(operation.current?500:0,(row.next||0)-Date.now()));
+  return ()=>clearTimeout(timer);
+ },[scope,outgoing,busy,panelVisible,wakeQueue]);
+ async function send(previous?:Outgoing,automatic=false){
+  if(operation.current||!box||!scope||(!previous&&!contact?.active))return;
   const text=previous?.payload.body||body.trim();
   if(!text)return;
   const quote=previous?previous.quote:replyTo;
-  const payload=previous&&!previous.conflict?previous.payload:payloadFor(text,quote);
-  const row:Outgoing={payload,recipient:contact.id,created:previous?.created||new Date().toISOString(),quote,status:'sending'};
+  const payload=previous?{...previous.payload}:payloadFor(text,quote);
+  const recipient=previous?.recipient||contact!.id;
+  if(automatic){
+   try{
+    if(!localStorage.getItem(scope+payload.id)){
+     setOutgoing(rows=>rows.filter(r=>r.payload.id!==payload.id));
+     void refresh().catch(()=>{});return;
+    }
+   }catch{}
+  }
+  const row:Outgoing={payload,recipient,created:previous?.created||new Date().toISOString(),quote,status:'sending',attempt:automatic?previous?.attempt||0:0};
+  const durable=persist(row);
+  if(!durable&&navigator.onLine===false){
+   setError('ذخیرهٔ پیام در این مرورگر ممکن نشد. متن را تا اتصال مجدد نگه دارید.');return;
+  }
   operation.current=true;setBusy(true);setError('');
-  setOutgoing(rows=>[...rows.filter(item=>item.payload.id!==(previous?.payload.id||payload.id)),row]);
+  setOutgoing(rows=>previous?rows.map(r=>r.payload.id===payload.id?row:r):[...rows,row]);
   if(!previous){setBody('');setReplyTo(null);}
   try{
-   let sentPayload=payload;
-   let result;
-   try{result=await post(sentPayload);}
-   catch(e){
-    if(payload.mode!=='reply'||!(e instanceof DirectInboxRequestError)||e.revision===undefined)throw e;
-    sentPayload={...payload,revision:e.revision};
-    setOutgoing(rows=>rows.map(item=>item.payload.id===payload.id?{...item,payload:sentPayload}:item));
-    result=await post(sentPayload);
+   if(navigator.onLine===false)throw new DirectInboxRequestError('در انتظار اتصال',undefined,true);
+   const sendOnce=async()=>{
+    const result=await request<{threadId:string}>('/api/inbox',{method:'POST',priority:'high',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)},1);
+    if(!result?.threadId)throw new DirectInboxRequestError('تأیید ارسال نرسید.',undefined,true);
+    return result;
+   };
+   const check=async()=>{
+    const query=new URLSearchParams({view:'receipt',mailbox:payload.expectedMailbox,operation:payload.id});
+    const result=await request<{saved:boolean;threadId:string}>('/api/inbox?'+query,{priority:'high'},1,5000);
+    if(typeof result?.saved!=='boolean'||(result.saved&&!result.threadId))throw new DirectInboxRequestError('استعلام ناموفق بود.',undefined,true);
+    return result.saved?result:null;
+   };
+   let result:{threadId:string}|null=previous?await check():null;
+   if(!result){
+    if(currentScope.current!==scope)return;
+    try{result=await sendOnce()}
+    catch(e){
+     if(!(e instanceof DirectInboxRequestError))throw e;
+     if(payload.mode==='reply'&&e.revision!==undefined){
+      payload.revision=e.revision;
+      if(durable&&!persist(row))throw e;
+      result=await sendOnce();
+     }else if(e.retryable&&e.status!==429&&navigator.onLine){
+      result=await check();
+      if(!result)throw e;
+     }else throw e;
+    }
    }
+   forget(payload.id);
+   if(currentScope.current!==scope)return;
+   const sentPayload=payload;
    const {threadId}=result;
    setOutgoing(rows=>rows.map(item=>item.payload.id===payload.id?{...item,status:'sent'}:item));
+   if(contactRef.current!==recipient||contact?.id!==recipient){void refresh(true).catch(()=>{});return}
    // Advance the local revision after acknowledgement, so the next send can start immediately.
    setBox(current=>{
     if(current?.me!==payload.expectedMailbox)return current;
@@ -444,12 +529,15 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
    void refresh(true).catch(()=>{});
    window.dispatchEvent(new Event('hamnafas-messenger-changed'));
   }catch(e){
+   if(currentScope.current!==scope)return;
    const failure=e as DirectInboxRequestError;
-   if(failure.status===409){
-    // A rejected revision needs the current thread before the user can resubmit.
-    await refresh().catch(()=>{});
-   }
-   setOutgoing(rows=>rows.map(item=>item.payload.id===payload.id?{...item,status:'failed',error:failure.message,conflict:failure.revision!==undefined}:item));
+   const attempt=(row.attempt||0)+(navigator.onLine?1:0);
+   const retry=durable&&failure.retryable&&attempt<6;
+   const delay=Math.max(failure.status===429?15000:0,Math.min(60000,1500*2**attempt));
+   const pending:Outgoing={...row,attempt,status:retry?'queued':'failed',next:Date.now()+delay,
+    error:retry?'در صف ارسال · در انتظار تأیید':failure.message};
+   if(!persist(pending)){pending.status='failed';pending.error='تأیید نرسید و ذخیرهٔ محلی ممکن نشد. پیش از بستن صفحه دوباره بررسی کنید.'}
+   setOutgoing(rows=>rows.map(item=>item.payload.id===payload.id?pending:item));
   }finally{operation.current=false;setBusy(false)}
  }
  async function attach(file:File,durationMs?:number,batchThread?:string,clearReply=true){
@@ -638,7 +726,8 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
       })}
       {localRows.map(row=><div key={row.payload.id} className="direct-chat-row own"><article className="inbox-message own">
        {row.quote&&<ReplyExcerpt quote={row.quote}/>}<p>{row.payload.body}</p>
-       <small><time dateTime={row.created}>{clock.format(new Date(row.created))}</time>{row.status==='failed'?<span role="status"> · {row.error||'ارسال تأیید نشد.'}</span>:<MessageReceipt state={row.status}/>}</small>
+       <small><time dateTime={row.created}>{clock.format(new Date(row.created))}</time>{row.status==='failed'||row.status==='queued'?<span role="status"> · {row.error||'ارسال تأیید نشد.'}</span>:<MessageReceipt state={row.status}/>}</small>
+       {(row.status==='queued'||row.status==='failed')&&<button type="button" className="btn" disabled={busy} onClick={()=>{forget(row.payload.id);setOutgoing(rows=>rows.filter(r=>r!==row))}}>حذف از صف</button>}
        {row.status==='failed'&&<button type="button" className="btn" disabled={busy||voiceActive} onClick={()=>void send(row)}>ارسال دوباره</button>}
       </article></div>)}
      </div>
