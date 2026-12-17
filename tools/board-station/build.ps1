@@ -12,7 +12,7 @@ try {
   $item.sha256
  }
  [IO.File]::WriteAllLines("$Out\reviewed.txt",[string[]]@($hashes))
- $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Link.cs','App.cs')
+ $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','StationDriver.cs','Link.cs','App.cs')
  & $compiler /target:winexe "/out:$Out\HamNafasStation.exe" @argsBase
  if($LASTEXITCODE){throw 'compile'}
  & $compiler /target:exe /define:STATION_TEST /main:HamNafas.Tests "/out:$Out\Tests.exe" @argsBase Tests.cs
@@ -43,7 +43,7 @@ try {
   }finally{$archive.Dispose()}
   $extra=@("/resource:$zip,st.zip")
  }
- & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Windows.Forms.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll "/resource:$Out\HamNafasStation.exe,station.exe" "/out:$Out\HamNafasStationSetup.exe" @extra Setup.cs
+ & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Windows.Forms.dll,System.Management.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll "/resource:$Out\HamNafasStation.exe,station.exe" "/out:$Out\HamNafasStationSetup.exe" @extra Setup.cs StationDriver.cs
  if($LASTEXITCODE){throw 'installer compile'}
  if($WithSt){Remove-Item -LiteralPath $zip}
  Set-Location -LiteralPath $Out

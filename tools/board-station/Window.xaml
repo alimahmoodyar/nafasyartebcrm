@@ -9,7 +9,7 @@
  <Border DockPanel.Dock="Top" Background="White" Padding="24,15"><DockPanel>
  <Image Name="Logo" Width="46" Height="46" FlowDirection="LeftToRight" Margin="4,0,0,0"/>
  <StackPanel Margin="12,0"><TextBlock FontWeight="Bold" FontSize="21" Text="ایستگاه پروگرام برد"/><TextBlock Style="{StaticResource Hint}" Text="هم‌نفس    /    ایستگاه تولید"/></StackPanel>
- <Border Background="#EBF6F3" CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"><TextBlock Name="Badge" Foreground="#15503F" FontSize="14" Text="بررسی اتصال    ۰٫۴"/></Border>
+ <Border Background="#EBF6F3" CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"><TextBlock Name="Badge" Foreground="#15503F" FontSize="14" Text="بررسی اتصال    ۰٫۵"/></Border>
  </DockPanel></Border>
  <Border DockPanel.Dock="Bottom" Background="White" Padding="20,12">
   <StackPanel>

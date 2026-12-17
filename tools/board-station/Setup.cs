@@ -7,10 +7,11 @@ using Microsoft.Win32;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows.Forms;
+using HamNafas;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 
 // WScript.Shell can narrow the destination path to the system ANSI code page.
 // Persist the link via the Windows Unicode shell interfaces, including on updates.
@@ -158,13 +159,30 @@ class Setup {
   try{
    if(args.Length==1&&args[0]=="--check"){CheckPackage();return 0;}
    if(args.Length!=0)return 1;
-   if(MessageBox.Show("ایستگاه پروگرام هم‌نفس ۰٫۴ برای کاربر فعلی نصب و میان‌بر ساخته شود؟\n"+
-    (offline?"ابزار ST همراه برنامه نصب می‌شود. در صورت نیاز دکمهٔ نصب درایور را در ایستگاه بزنید.":"ابزار و درایور ST جداگانه نصب می‌شوند.")+
+   if(MessageBox.Show("ایستگاه پروگرام هم‌نفس ۰٫۵ برای کاربر فعلی نصب و میان‌بر ساخته شود؟\n"+
+    (offline?"ایستگاه قبلی را ببندید و کابل ST-LINK را جدا کنید. ابزار و درایور ST خودکار نصب می‌شوند. اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.":"ابزار و درایور ST جداگانه نصب می‌شوند.")+
     "\nبرنامه فقط اتصال را بررسی می‌کند. برای پروگرام به مجوز و فایل تأییدشدهٔ تولید نیاز دارید.","نصب ایستگاه برد",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
    string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HamNafas","StationPreview");
    string target;
    using(var keys=Registry.CurrentUser.CreateSubKey(@"Software\Classes"))
     target=Install(dir,Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),keys);
+   if(offline){
+    stage="نصب و بررسی درایور ST-LINK";
+    while(true){
+     var driver=StationDriver.Install(Path.Combine(dir,@"ST-2.24\driver\stlink_dbg_winusb.inf"));
+     if(driver.ok){
+      MessageBox.Show(driver.text+"\nپس از اتصال، تأیید را بزنید تا ایستگاه ارتباط را بررسی کند.",stage,MessageBoxButtons.OK,MessageBoxIcon.Information);
+      break;
+     }
+     if(driver.code==3010){
+      MessageBox.Show(driver.text,stage,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+      return driver.code;
+     }
+     if(MessageBox.Show("برنامه نصب شد، اما راه‌اندازی درایور کامل نیست.\n"+driver.text+
+        "\nبرای بررسی مجدد «تلاش دوباره» (Retry) را بزنید.","درایور ST-LINK",MessageBoxButtons.RetryCancel,MessageBoxIcon.Warning)!=DialogResult.Retry)
+      return driver.code;
+    }
+   }
    stage="اجرای برنامه";
    Process.Start(target);
    return 0;

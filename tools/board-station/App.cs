@@ -10,8 +10,8 @@ using System.Windows.Controls;
 using System.Windows.Media.Imaging;
 using System.Windows.Markup;
 using Microsoft.Win32;
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 namespace HamNafas {
 public class App {
  Window view;
@@ -66,12 +66,8 @@ public class App {
   Busy(true);
   try{
    Status("در انتظار تأیید ویندوز و نصب درایور…");
-   var start=new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"pnputil.exe"),"/add-driver \""+Link.Driver+"\" /install"){
-    UseShellExecute=true,Verb="runas",WorkingDirectory=Environment.SystemDirectory,WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden};
-   int result=await Task.Run(()=>{using(var p=System.Diagnostics.Process.Start(start)){p.WaitForExit();return p.ExitCode;}});
-   if(result==3010)Status("ویندوز برای تکمیل نصب درایور به راه‌اندازی دوباره نیاز دارد.");
-   else if(result==0)Status("درایور آماده شد. ST-LINK را وصل کنید و «بررسی دوبارهٔ اتصال» را بزنید.");
-   else Status("نصب درایور تأیید نشد. کد ویندوز "+result,true);
+   var result=await Task.Run(()=>StationDriver.Install(Link.Driver));
+   Status(result.text+(result.ok?" «بررسی دوبارهٔ اتصال» را بزنید.":""),!result.ok);
   }catch(Exception){Status("نصب درایور انجام نشد. تأیید مدیر ویندوز را بررسی کنید.",true);}
   finally{Busy(false);}
  }
@@ -109,7 +105,7 @@ public class App {
    Text(name,value??"—");Get<TextBlock>(name).ToolTip=value;
   }
   Text("Code","----------");
-  Text("Badge",demo?"آموزش بدون برد":Link.HasReleases?"ایستگاه پروگرام    ۰٫۴":"بررسی اتصال    ۰٫۴");
+  Text("Badge",demo?"آموزش بدون برد":Link.HasReleases?"ایستگاه پروگرام    ۰٫۵":"بررسی اتصال    ۰٫۵");
   Text("Title",demo?"شبیه‌سازی سفارش":s==null?"دریافت سفارش از هم‌نفس":"سفارش دریافت شد");
   Text("Intro",demo?"همهٔ مقادیر نمونه‌اند. ارتباطی با برد یا سرور برقرار نمی‌شود.":s==null?"سریال بدنه را در «پروگرام برد» هم‌نفس اسکن کنید و فایل مجوز را اینجا باز کنید.":"مدل و سریال را با برچسب بدنه تطبیق دهید.");
   Text("LinkState",demo?"اطلاعات نمایشی":Link.HasReleases?"پایان کار پس از دریافت رسید هم‌نفس تأیید می‌شود.":"پروگرام تولیدی تا تأیید فایل برد غیرفعال است.");
