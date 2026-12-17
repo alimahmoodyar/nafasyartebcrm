@@ -110,7 +110,7 @@ async function mount(d){slots=[];effects=[];requests=[];reply={ok:true,json:asyn
  // Render the real home launcher so concise labels cannot overwrite workflow
  // labels like production request / shipment tracking.
  const home={},source=ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/personal-home.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
- vm.runInNewContext(source,{exports:home,require:n=>{if(n.endsWith('.css'))return{};if(n==='@/components/trace/number-input')return{NumberInput:()=>null};return require(n)},console});
+ vm.runInNewContext(source,{exports:home,require:n=>{if(n==='./board-job')return{BoardTools:()=>assert.fail('Sales home must not expose board programming')};if(n.endsWith('.css'))return{};if(n==='@/components/trace/number-input')return{NumberInput:()=>null};return require(n)},console});
  const markup=require('react-dom/server').renderToStaticMarkup(React.createElement(home.PersonalHome,{accountId:'sales',name:'Sales',apps:[{key:'sourcing',title:'درخواست تولید',shortTitle:'درخواست تولید',icon:()=>null},{key:'transport',title:'پیگیری ارسال سفارش',shortTitle:'پیگیری ارسال سفارش',icon:()=>null}],onNavigate(){}}));
  assert.ok(markup.includes('درخواست تولید'));assert.ok(markup.includes('پیگیری ارسال سفارش'));assert.ok(!markup.includes('<strong>تأمین</strong>'));assert.ok(!markup.includes('<strong>حمل‌ونقل</strong>'));
  const workspace={},workspaceSource=ts.transpileModule(fs.readFileSync(path.join(root,'components/trace/program-workspace.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
