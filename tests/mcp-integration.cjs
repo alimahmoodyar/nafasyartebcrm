@@ -75,6 +75,12 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  const dispatch=savedSettings.find(w=>w.id==='warehouse:'+warehouseDraft.id);
  assert.equal(dispatch.data.postalSales,true);
  assert.deepEqual(dispatch.data.stockCategories,['finished']);
+ const grouped={...warehouseDraft,id:crypto.randomUUID(),name:'MCP parts',postalSales:false,stockCategories:['raw','part','spare']};
+ assert.match((await call('save_material_warehouse',grouped,read.token)).error,/read-only/);
+ const savedGroup=await call('save_material_warehouse',grouped);
+ assert.ok(!savedGroup.error,savedGroup.error);
+ const checkedGroup=(await call('get_warehouse_settings',{},read.token)).warehouses.find(w=>w.id==='warehouse:'+grouped.id);
+ assert.deepEqual(checkedGroup.data.stockCategories,grouped.stockCategories);
  const branch={...warehouseDraft,id:crypto.randomUUID(),name:'MCP office',directOffice:true,postalSales:false,officeSourceId:dispatch.id};
  const branchSaved=await call('save_material_warehouse',branch);
  assert.ok(!branchSaved.error,branchSaved.error);
