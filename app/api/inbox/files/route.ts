@@ -1,6 +1,6 @@
 import {advanceDirectCursor,changedDirectCursors,wakeDirectChat} from '@/lib/direct-chat-live';
 import {scheduleInboxRecipientNotification} from '@/lib/inbox-web-push';
-import {directAttachmentLimit} from '@/lib/inbox-contract';
+import {directAttachmentLimit,validDirectFilename} from '@/lib/inbox-contract';
 import {validateInboxMp3,validateInboxVoice} from '@/lib/inbox-voice';
 import {inboxVoiceLimit,inboxVoiceMaxDurationMs} from '@/lib/inbox-voice-format';
 import {respondInboxAudio} from '@/lib/inbox-audio-response';
@@ -61,8 +61,14 @@ export async function POST(request:Request){let key='',id='';try{
  if(!file||typeof file==='string'||form.getAll('file').length!==1)throw new AccessError('یک فایل انتخاب کنید.',400);
  if(file.size>fileLimit)throw new AccessError('حداکثر حجم مجاز '+(fileLimit/1024/1024).toLocaleString('fa-IR')+' مگابایت است.',413);
  const music=direct&&purpose==='document'&&/\.(mp3)$/i.test(file.name);
- if(purpose!=='voice'&&!music)try{validateFinanceFile(file.name,file.size,fileLimit)}catch(e){throw new AccessError((e as Error).message,400)}
+ if(direct&&purpose==='document'&&(!validDirectFilename(file.name)||!file.size))throw new AccessError('فایل خالی، اجرایی یا دارای نام نامعتبر مجاز نیست.',400);
+ if(purpose!=='voice'&&!(direct&&purpose==='document'))try{validateFinanceFile(file.name,file.size,fileLimit)}catch(e){throw new AccessError((e as Error).message,400)}
  const buffer=await file.arrayBuffer(),audioMime=purpose==='voice'?validateInboxVoice(file.name,new Uint8Array(buffer)):music?validateInboxMp3(file.name,new Uint8Array(buffer)):'';
+ if(direct&&purpose==='document'&&/\.wav$/i.test(file.name)){
+  const bytes=new Uint8Array(buffer);
+  const marker=(at:number)=>String.fromCharCode(...bytes.subarray(at,at+4));
+  if(bytes.length<44||!['RIFF','RF64','RIFX'].includes(marker(0))||marker(8)!=='WAVE')throw new AccessError('قالب فایل WAV معتبر نیست.',400);
+ }
  const rawDuration=form.get('durationMs'),durationMs=rawDuration===null?null:Number(rawDuration);if(durationMs!==null&&(!Number.isInteger(durationMs)||durationMs<1||durationMs>inboxVoiceMaxDurationMs))throw new AccessError('مدت پیام صوتی معتبر نیست.',400);
  const hash=await sha256(buffer),old:any=await db.prepare('SELECT * FROM flow_entities WHERE id=?').bind(id).first();
  if(old){const f=JSON.parse(old.data);if(old.type!=='inbox_file'||f.thread!==thread||f.sha256!==hash||f.filename!==file.name||f.author!==mailbox.id||(f.purpose||'document')!==purpose||(f.originRecipient||'')!==recipientId||((f.durationMs??null)!==durationMs)||f.replyToMessageId!==replyToMessageId)throw new AccessError('شناسه فایل تکراری است.',409);return Response.json({file:present(old),threadId:thread,repeated:true});}

@@ -251,6 +251,46 @@ async function updateBadge(peer:string,revision:number,count:number){
  library.querySelectorAll('.tools button')[1].click();await wait(()=>library.querySelector('[data-file-id="img"]'));check(!library.querySelector('[data-file-id="doc"]'),'mixed photos');
  library.querySelector('[data-file-id="img"]').click();await wait(()=>library.querySelector('.conversation-file-image')?.naturalWidth===1);
  library.querySelector('[aria-label="بستن پیوست‌ها"]').click();await wait(()=>!dialog.querySelector('.conversation-files'));
+ const compose=dialog.querySelector<HTMLTextAreaElement>('.inbox-conversation textarea')!;
+ const chatSpace=dialog.querySelector<HTMLElement>('.inbox-messages')!;
+ const pasteOption=dialog.querySelector<HTMLButtonElement>('.inbox-conversation [popover]')!;
+ let clipboardReads=0;
+ Object.defineProperty(navigator,'clipboard',{configurable:true,value:{read:async()=>{
+  clipboardReads++;
+  return [new ClipboardItem({'image/png':new Blob(['sample'],{type:'image/png'})})];
+ }}});
+ const rightClick=()=>new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:160,clientY:240});
+ check(compose.dispatchEvent(rightClick()),'Keep the native composer context menu');
+ if(innerWidth<700){
+  const touch=new Touch({identifier:1,target:chatSpace,clientX:160,clientY:240});
+  chatSpace.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[touch]}));
+  await sleep(650);
+  chatSpace.dispatchEvent(new TouchEvent('touchend',{bubbles:true}));
+  chatSpace.click();
+ }else chatSpace.dispatchEvent(rightClick());
+ await wait(()=>pasteOption.matches(':popover-open'));
+ check(!clipboardReads,'No clipboard read on opening menu');
+ pasteOption.click();
+ await wait(()=>dialog.querySelector('.direct-chat-drafts li'));
+ check(clipboardReads===1&&!uploadedPhotos.length,'Only explicit paste reads clipboard and no auto-send');
+ (dialog.querySelector('.direct-chat-drafts button') as HTMLButtonElement).click();
+ await wait(()=>!dialog.querySelector('.direct-chat-drafts'));
+ delete (navigator as any).clipboard;
+ const paste=(el:Element,data:DataTransfer)=>el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+ const plain=new DataTransfer();plain.setData('text/plain','پیام');
+ check(paste(compose,plain),'Plain text keeps native paste');
+ const clip=new DataTransfer();
+ clip.items.add(new File(['image fixture'],'clipboard.png',{type:'image/png'}));
+ clip.items.add(new File(['text fixture'],'sample.txt',{type:'text/plain'}));
+ setter.call(compose,'پیش‌نویس');compose.dispatchEvent(new Event('input',{bubbles:true}));await sleep(30);
+ check(!paste(compose,clip),'Paste multiple files in composer');
+ await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===2);
+ check(compose.value==='پیش‌نویس'&&uploadedPhotos.length===0,'Paste keeps draft and waits before sending');
+ for(const name of ['clipboard.png','sample.txt']){
+  (dialog.querySelector('[aria-label="برداشتن '+name+'"]') as HTMLButtonElement).click();await sleep(30);
+ }
+ setter.call(compose,'');compose.dispatchEvent(new Event('input',{bubbles:true}));
+ await wait(()=>!dialog.querySelector('.direct-chat-drafts'));
  const dropped=new DataTransfer();
  dropped.items.add(new File(['image fixture'],'dropped.png',{type:'image/png'}));
  dropped.items.add(new File(['zip fixture'],'extra.zip',{type:'application/zip'}));
@@ -271,6 +311,9 @@ async function updateBadge(peer:string,revision:number,count:number){
  await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===3);
  (dialog.querySelector('[aria-label="برداشتن removed.pdf"]') as HTMLButtonElement).click();
  await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===2);
+ const documentClip=new DataTransfer();documentClip.items.add(new File(['text'],'sample.txt',{type:'text/plain'}));
+ check(!paste(dropZone,documentClip),'Conversation handles paste outside the composer');
+ await wait(()=>dialog.querySelectorAll('.direct-chat-drafts li').length===3);
  (dialog.querySelector('.direct-chat-draft-panel > button') as HTMLButtonElement).click();
  const inlinePhoto=await wait(()=>{const img=dialog.querySelector<HTMLImageElement>('.direct-chat-photo img');return img?.naturalWidth===1&&img;});
  const photoTrigger=inlinePhoto.closest('button');
@@ -284,9 +327,9 @@ async function updateBadge(peer:string,revision:number,count:number){
  await wait(()=>!dialog.querySelector('.chat-profile-photo'));
  check(dialog.open&&document.activeElement===photoTrigger,'Closing viewer should return to message photo');
  await wait(()=>!dialog.querySelector('.direct-chat-drafts'));
- check(uploadedPhotos.map(file=>file.filename).join(',')==='dropped.png,selected.mp3','One action sends dropped and selected attachments');
+ check(uploadedPhotos.map(file=>file.filename).join(',')==='dropped.png,selected.mp3,sample.txt','One action sends dropped and selected attachments');
  const player=await wait(()=>dialog.querySelector<HTMLAudioElement>('audio[aria-label="selected.mp3"]'));
- check(player.controls&&player.src.includes('view=play')&&picker.accept.includes('.mp3'),'Selected music has an inline player');
+ check(player.controls&&player.src.includes('view=play')&&!picker.accept,'Selected music has an inline player');
  const close=dialog.querySelector(':scope > header button') as HTMLButtonElement;
  const rect=close.getBoundingClientRect();check(close.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),'return button must remain reachable inside the conversation');
  const draftInput=dialog.querySelector<HTMLTextAreaElement>('[aria-label="متن پیام"]')!;

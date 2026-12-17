@@ -4,7 +4,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Check,CheckCheck,Paperclip,Search,ArrowRight,FileText,MessageCircle,Reply,X} from 'lucide-react';
 import {VoiceMessageRecorder} from './voice-message-recorder';
 import {formatDate} from '@/lib/persian-date';
-import {directAttachmentLimit,inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
+import {directAttachmentLimit,validDirectFilename,inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
 import {ConversationAttachments} from './conversation-attachments';
 import {DirectInboxRequestError,directInboxRequest,followDirectMailbox} from '@/lib/direct-inbox-request';
 import {chatClockMismatch,orderedChatTimeline} from '@/lib/direct-chat-timeline';
@@ -312,9 +312,71 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
  const canAttach=!edit&&!!contact?.active&&!!box&&!history&&!busy&&!voiceActive&&!sendingFiles;
  function queueFiles(files:File[]){
   if(!canAttach||!files.length)return;
-  const valid=files.filter(file=>file.size>0&&file.size<=directAttachmentLimit);
-  setError(valid.length===files.length?'':'فایل‌های خالی یا بزرگ‌تر از ۳۲ مگابایت به فهرست اضافه نشدند.');
+  const valid=files.filter(file=>validDirectFilename(file.name)&&file.size>0&&file.size<=directAttachmentLimit);
+  setError(valid.length===files.length?'':'فایل‌های اجرایی، خالی، با نام نامعتبر یا بزرگ‌تر از ۳۲ مگابایت به فهرست اضافه نشدند.');
   if(valid.length)setPendingFiles(current=>[...current,...valid]);
+ }
+ const pasteButton=useRef<HTMLButtonElement>(null),hold=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const pasteEnabled=canAttach&&panelVisible&&!archiveOpen&&!photo;
+ const pasteVersion=useRef(0);
+ useEffect(()=>{
+  if(!pasteEnabled)return;
+  // A native auto popover closes on the synthesized click at the end of a long press.
+  const button=pasteButton.current;
+  const dismiss=(e:PointerEvent|KeyboardEvent)=>{
+   if(e instanceof KeyboardEvent?e.key==='Escape':e.target!==button)button?.hidePopover?.();
+  };
+  document.addEventListener('pointerdown',dismiss,true);
+  document.addEventListener('keydown',dismiss,true);
+  return ()=>{
+   document.removeEventListener('pointerdown',dismiss,true);
+   document.removeEventListener('keydown',dismiss,true);
+  };
+ },[pasteEnabled]);
+ function cancelHold(){
+  if(hold.current!==null)clearTimeout(hold.current);
+  hold.current=null;
+ }
+ useEffect(()=>()=>{
+  cancelHold();
+  pasteVersion.current++;
+  pasteButton.current?.hidePopover?.();
+ },[contactId,box?.me,pasteEnabled,workspace]);
+ function showPaste(x:number,y:number){
+  const button=pasteButton.current;
+  if(!pasteEnabled||!button?.showPopover||!button.isConnected)return;
+  button.style.left=Math.max(8,Math.min(innerWidth-144,x-68))+'px';
+  button.style.top=Math.max(8,Math.min(innerHeight-60,y-64))+'px';
+  if(!button.matches(':popover-open'))button.showPopover();
+ }
+ async function pasteFromMenu(){
+  pasteButton.current?.hidePopover?.();
+  const version=++pasteVersion.current;
+  const current=()=>version===pasteVersion.current&&contactRef.current===contactId;
+  try{
+   const items=await navigator.clipboard.read();
+   const files:File[]=[];
+   let text='';
+   for(const item of items){
+    const type=item.types.find(t=>t==='image/png'||t==='image/jpeg')||item.types.find(t=>!t.startsWith('text/'));
+    if(type){
+     const blob=await item.getType(type);
+     const ext=type==='image/jpeg'?'jpg':type.split('/')[1]?.replace(/[^a-z0-9]/gi,'').slice(0,12)||'bin';
+     files.push(blob instanceof File&&blob.name?blob:new File([blob],'clipboard-'+(files.length+1)+'.'+ext,{type}));
+    }else if(item.types.includes('text/plain'))text+=await (await item.getType('text/plain')).text();
+   }
+   if(!current())return;
+   if(files.length){queueFiles(files);return}
+   const input=composer.current;
+   if(!input||!text)throw Error();
+   const start=input.selectionStart,end=input.selectionEnd;
+   if(input.value.length+text.length-(end-start)>input.maxLength){setError('متن از حد مجاز پیام طولانی‌تر است.');return}
+   input.focus();input.setRangeText(text,start,end,'end');setBody(input.value);setError('');
+  }catch{
+   if(!current())return;
+   composer.current?.focus();
+   setError('مرورگر محتوای حافظه را تحویل نداد. در کادر پیام از «چسباندن» یا برای فایل از گیره استفاده کنید.');
+  }
  }
  function chooseReply(message:Message,thread:Thread){
   const authorName=message.authorName||(message.author===thread.sender?thread.senderName:thread.recipientName);
@@ -476,6 +538,23 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
     {box?.limited&&<small>فهرست شامل ۳۰۰ گفت‌وگوی اخیر است.</small>}
    </aside>
    <section className="inbox-conversation" aria-label="گفت‌وگوی مستقیم"
+    tabIndex={-1}
+    onPaste={event=>{
+     if(!panelVisible||!canAttach||archiveOpen||photo||event.defaultPrevented)return;
+     const target=event.target;
+     if(target instanceof HTMLElement&&target!==composer.current&&target.closest('input,textarea,[contenteditable=true]'))return;
+     pasteButton.current?.hidePopover?.();
+     const data=event.clipboardData;
+     // A file may appear in both collections. Read the second only as a fallback.
+     const files=Array.from(data.files);
+     if(!files.length)for(const item of Array.from(data.items)){
+      const file=item.kind==='file'?item.getAsFile():null;
+      if(file)files.push(file);
+     }
+     if(!files.length)return;
+     event.preventDefault();
+     queueFiles(files);
+    }}
     onDragEnter={event=>{
      if(!event.dataTransfer.types.includes('Files'))return;
      event.preventDefault();
@@ -502,7 +581,20 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
      <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact} onPhoto={showProfilePhoto}/></h3><button type="button" className="btn chat-icon" title="پیوست‌های گفت‌وگو" aria-label="پیوست‌های گفت‌وگو" disabled={voiceActive||!box?.me} onClick={()=>setArchiveOpen(true)}><FileText size={20}/></button><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{archiveOpen&&box?.me&&<ConversationAttachments key={box.me+':'+contact.id} name={contact.name} archiveUrl={route('/api/inbox/files?peer='+encodeURIComponent(contact.id)+'&mailbox='+encodeURIComponent(box.me))} fileBase={route('/api/inbox/files')} onClose={()=>setArchiveOpen(false)}/>}
      {clockWarning}
      {showSearch&&<label className="direct-message-search">جست‌وجو در پیام‌های بارگذاری‌شده<input type="search" value={messageQuery} placeholder="متن پیام یا نام فایل…" onChange={e=>setMessageQuery(e.target.value)}/></label>}
-     <div className="inbox-messages" ref={list}>
+     {pasteEnabled&&<button type="button" ref={pasteButton} popover="manual" onClick={()=>void pasteFromMenu()}
+      style={{position:'fixed',inset:'auto',margin:0,width:136,height:48,borderRadius:12,border:'1px solid #d5dfe9',background:'white',color:'#105f4c',fontWeight:700,fontFamily:'inherit',boxShadow:'0 4px 18px #17314b30',cursor:'pointer'}}>چسباندن</button>}
+     <div className="inbox-messages" ref={list}
+      onContextMenu={e=>{
+       if(e.target!==e.currentTarget||!pasteEnabled||!pasteButton.current?.showPopover)return;
+       e.preventDefault();cancelHold();showPaste(e.clientX,e.clientY);
+      }}
+      onTouchStart={e=>{
+       cancelHold();
+       if(e.target!==e.currentTarget||!pasteEnabled||e.touches.length!==1)return;
+       const {clientX,clientY}=e.touches[0];
+       hold.current=setTimeout(()=>showPaste(clientX,clientY),550);
+      }}
+      onTouchMove={cancelHold} onTouchEnd={cancelHold} onTouchCancel={cancelHold} onScroll={()=>{cancelHold();pasteButton.current?.hidePopover?.()}}>
       {(threads.length>limit||details.some(d=>d.nextOffset!==null))&&<button type="button" className="btn" disabled={busy||loading} onClick={()=>void older()}>پیام‌های قدیمی‌تر</button>}
       {loading&&!timeline.length&&!localRows.length&&<p role="status">در حال دریافت پیام‌ها…</p>}
       {!loading&&!!box&&!threadError&&!listError&&(!threads.length||details.length>0)&&!timeline.length&&!localRows.length&&<p className="empty">هنوز پیامی در این گفت‌وگو نیست.</p>}
@@ -566,8 +658,8 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
        <button type="button" className="direct-reply-button" aria-label="لغو ویرایش" disabled={busy} onClick={()=>{setEdit(null);composer.current?.focus();}}><X size={16}/></button></div>}
       <form className="inbox-compose direct-chat-compose" onSubmit={event=>{event.preventDefault();submitComposer()}}>
        <button type="submit" title="ارسال پیام" aria-label="ارسال پیام" className="btn direct-chat-send" disabled={!canSubmit}><img src="/brand/nafasyar-icon.svg" alt=""/></button>
-       <div className="direct-chat-input"><textarea ref={composer} aria-label="متن پیام" rows={1} placeholder="پیام بنویسید…" value={inputText} maxLength={12000} disabled={voiceActive} readOnly={!!edit&&busy} onChange={event=>edit?setEdit({...edit,text:event.target.value}):setBody(event.target.value)} onKeyDown={event=>{if(event.key!=='Enter'||event.shiftKey||event.nativeEvent.isComposing||event.keyCode===229)return;event.preventDefault();if(canSubmit)event.currentTarget.form?.requestSubmit();}}/>
-        <label className="btn chat-icon" title="انتخاب فایل‌ها، هرکدام تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" multiple aria-label="پیوست" disabled={!canAttach} accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg,.docx,.zip,.mp3" onChange={event=>{queueFiles(Array.from(event.currentTarget.files||[]));event.currentTarget.value=''}}/></label>
+       <div className="direct-chat-input"><textarea ref={composer} aria-label="متن پیام" rows={1} placeholder="پیام بنویسید یا فایل پیست کنید…" value={inputText} maxLength={12000} disabled={voiceActive} readOnly={!!edit&&busy} onChange={event=>edit?setEdit({...edit,text:event.target.value}):setBody(event.target.value)} onKeyDown={event=>{if(event.key!=='Enter'||event.shiftKey||event.nativeEvent.isComposing||event.keyCode===229)return;event.preventDefault();if(canSubmit)event.currentTarget.form?.requestSubmit();}}/>
+        <label className="btn chat-icon" title="انتخاب فایل‌ها، هرکدام تا ۳۲ مگابایت"><Paperclip size={22} aria-hidden="true"/><span className="sr-only">پیوست</span><input className="sr-only" type="file" multiple aria-label="پیوست" disabled={!canAttach} onChange={event=>{queueFiles(Array.from(event.currentTarget.files||[]));event.currentTarget.value=''}}/></label>
        </div>
       </form>
       <VoiceMessageRecorder visible={panelVisible} key={box?.me+':'+contact.id} disabled={!!edit||busy||sendingFiles} onSend={async(file,duration)=>{await attach(file,duration)}} onActiveChange={voiceChange}/>

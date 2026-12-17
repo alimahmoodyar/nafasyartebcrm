@@ -1,3 +1,7 @@
+// Direct documents are opaque downloads. Keep controls, paths and spoofed extensions out of display names.
+export function validDirectFilename(name:string){
+ return !/\.(exe|com|bat|cmd|scr|pif|msi|msp|hta|lnk|url|ps1|vbs|vbe|js|jse|wsf|wsh|reg|cpl|jar|apk|sh)$/i.test(name)&&!!name.trim()&&name.length<=240&&!/[\\/:<>"|?*\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name)&&!/[. ]$/.test(name);
+}
 export const directAttachmentLimit = 32 * 1024 * 1024;
 export type InboxReplyQuote={messageId:string;authorName:string;excerpt:string};
 

@@ -27,7 +27,7 @@ const cartableWork=(u,id)=>run(u,async()=> (await lib.inboxActionableWork(await 
 async function get(u,id='',extra=''){const r=await run(u,()=>api.GET(request('/api/inbox?thread='+id+extra)));return {status:r.status,data:await r.json()}}
 async function post(u,body){const r=await run(u,()=>api.POST(request('/api/inbox','POST',{id:crypto.randomUUID(),...body})));return {status:r.status,data:await r.json()}}
 async function act(u,id,mode,extra={}){return post(u,{threadId:id,revision:entity(id).revision,mode,body:'TEST '+mode,...extra})}
-async function upload(u,thread,id=crypto.randomUUID(),content='col,value\nA,12'){const f=new FormData();f.set('file',new Blob([content]), 'evidence.csv');const r=await run(u,()=>files.POST(new Request(base+'/api/inbox/files?thread='+thread+'&requestId='+id,{method:'POST',headers:{origin:base},body:f})));return {status:r.status,data:await r.json()}}
+async function upload(u,thread,id=crypto.randomUUID(),content='col,value\nA,12',filename='evidence.csv'){const f=new FormData();f.set('file',new Blob([content]), filename);const r=await run(u,()=>files.POST(new Request(base+'/api/inbox/files?thread='+thread+'&requestId='+id,{method:'POST',headers:{origin:base},body:f})));return {status:r.status,data:await r.json()}}
 let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=chain.then(()=>batch(s));chain=p.catch(()=>{});return p};
 (async()=>{
  assert.equal((await api.GET(request('/api/inbox'))).status,401);
@@ -89,6 +89,15 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  assert.equal((await get(a,message)).data.peerReadRevision,0);assert.equal((await get(a,message)).data.messages[0].sentRevision,1);assert.equal((await post(b,{mode:'read',threadId:message,revision:1})).status,200);assert.equal((await get(a,message)).data.peerReadRevision,1);assert.equal((await get(b,message)).data.thread.needsAttention,false);
  assert.equal(await receipt,aliceBefore+1);
  assert.equal(await watch(b,'alice',bobBefore),bobBefore+1);
+ const generic=await upload(a,message,crypto.randomUUID(),'sample text','یادداشت.txt');
+ assert.equal(generic.status,201,JSON.stringify(generic.data));
+ const genericUrl='/api/inbox/files?thread='+message+'&id='+generic.data.file.id;
+ const genericDownload=await run(b,()=>files.GET(request(genericUrl)));
+ assert.match(genericDownload.headers.get('Content-Disposition'),/^attachment/);
+ assert.equal(await genericDownload.text(),'sample text');
+ assert.equal((await run(b,()=>files.GET(request(genericUrl+'&view=image')))).status,415);
+ assert.equal((await upload(a,message,crypto.randomUUID(),'','empty.txt')).status,400);
+ assert.equal((await upload(a,message,crypto.randomUUID(),'test','unsafe.exe')).status,400);
  const maxAttachment=32*1024*1024;
  const tooLarge=await upload(a,message,crypto.randomUUID(),new Uint8Array(maxAttachment+1));
  assert.equal(tooLarge.status,413,JSON.stringify(tooLarge.data));
