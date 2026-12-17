@@ -32,13 +32,14 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  {(operator||expanded)&&<div className="hn-board-card">
  {role==='admin'&&<div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/></div>}
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
- {page==='settings'?<><Installer/><p>روی رایانهٔ ویندوز ۶۴ بیتی، STM32CubeProgrammer و درایور ST-LINK را نصب کنید. بعد از اتصال یک پروگرامر، در برنامه «بررسی اتصال» را بزنید.</p>
- <p>برای به‌روزرسانی، برنامه را ببندید و نصب‌کننده را دوباره اجرا کنید. نسخهٔ آزمایشی روی برد واقعی نمی‌نویسد.</p></>:
+ {page==='settings'?<><Installer/><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. نصب‌کننده را اجرا کنید. ابزار ارتباطی ST همراه برنامه نصب می‌شود.</p>
+ <p>اگر درایور نصب نیست، «نصب درایور ST-LINK» را بزنید و درخواست ویندوز را تأیید کنید. سپس پروگرامر و برد را وصل کنید و «بررسی دوبارهٔ اتصال» را بزنید.</p>
+ <p>این نسخه اتصال را بررسی می‌کند. تا تأیید فایل تولیدی، پروگرام برد غیرفعال است.</p></>:
  page==='history'?<HistoryView role={role} preview={preview}/>:<OrderForm technical={page==='approve'} role={role} preview={preview}/>}
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn" href="/board-station/HamNafasStationSetup.exe" download><Download size={18}/>نصب یا به‌روزرسانی ایستگاه ویندوز</a>}
+function Installer(){return <a className="btn" href="/board-station/HamNafasStationSetup.exe?v=0.4-25cc6328" download="HamNafas-Station-0.4-Full-x64.exe"><Download size={18}/>نصب کامل ایستگاه ۰٫۴ برای ویندوز ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview}:{role:string;technical:boolean;preview:boolean}){
  const [models,setModels]=useState<Product[]>([]),[product,pick]=useState(''),[body,enter]=useState(''),[versions,list]=useState<Version[]>([]),[version,choose]=useState('');
  const [order,show]=useState<Preview|null>(null),[busy,lock]=useState(false),[error,fail]=useState(''),[note,notify]=useState(''),[generation,reload]=useState(0);

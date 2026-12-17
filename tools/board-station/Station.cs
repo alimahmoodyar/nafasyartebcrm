@@ -115,7 +115,7 @@ public sealed class Server:IHost {
 }
 public class Session {
  readonly IHost host;readonly IBoard board;
- public readonly Order order;public string uid,code;public bool awaiting,done;
+ public readonly Order order;public string uid,code,expectedUid;public bool awaiting,done;
  public Session(IHost h,IBoard b):this(h.Inspect(),h,b){}
  public Session(Order o,IHost h,IBoard b){host=h;board=b;order=o;}
  public void ReportFailure(){
@@ -126,17 +126,18 @@ public class Session {
   Check.That(!done,"این نوبت به پایان رسیده است.");
   if(!awaiting){
    progress(0,"شناسایی تراشه");var current=board.Identify();
-   Check.That(uid==null||uid==current,"برد دیگری متصل است.");uid=current;
+   Check.That((expectedUid==null||expectedUid==current)&&(uid==null||uid==current),"برد تغییر کرده است. اتصال را دوباره بررسی کنید.");uid=current;
    progress(1,"دریافت و بررسی فایل HEX");byte[] data=host.Fetch(uid),image=Check.Image(data,order.sha256);
    progress(2,"پروگرام و تطبیق حافظه");board.ProgramOrVerify(data,image,uid);
-   progress(3,"ثبت سریال و بازخوانی پس از راه‌اندازی");
+   progress(3,"بررسی و ثبت سریال پنج‌رقمی روی برد");
    string first=board.Exchange(order.serial,uid,false);Check.Match(order,uid,first);
+   progress(4,"کد ده‌رقمی دریافت شد. در حال بازخوانی پس از راه‌اندازی…");
    string second=board.Exchange(order.serial,uid,true);
    Check.That(first==second&&board.Identify()==uid,"نتیجه پس از راه‌اندازی تغییر کرد.");code=second;awaiting=true;
   }
-  progress(4,"ثبت کد ده‌رقمی در هم‌نفس");
+  progress(5,"ارسال کد ده‌رقمی به هم‌نفس و انتظار برای رسید");
   var r=host.Record(uid,code);Check.That(r!=null&&r.recorded&&r.body==order.body&&r.code==code,"رسید هم‌نفس با برد مطابقت ندارد.");
-  done=true;awaiting=false;progress(5,"ثبت نهایی");
+  done=true;awaiting=false;progress(6,"ثبت نهایی");
  }
 }
 }

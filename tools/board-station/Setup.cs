@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Linq;
 using Microsoft.Win32;
@@ -8,6 +9,8 @@ using System.Reflection;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
 
 // WScript.Shell can narrow the destination path to the system ANSI code page.
 // Persist the link via the Windows Unicode shell interfaces, including on updates.
@@ -33,6 +36,34 @@ interface IShellLinkW {
  void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
 }
 class Setup {
+ static readonly bool offline=Assembly.GetExecutingAssembly().GetManifestResourceNames().Contains("st.zip");
+ static void InstallTools(string dir){
+  if(!offline)return;
+  stage="آماده‌سازی ابزار ارتباطی ST";
+  var root=Path.Combine(dir,"ST-2.24");
+  Directory.CreateDirectory(root);
+  using(var source=Assembly.GetExecutingAssembly().GetManifestResourceStream("st.zip"))
+  using(var zip=new ZipArchive(source,ZipArchiveMode.Read))
+  using(var sha=System.Security.Cryptography.SHA256.Create()){
+   foreach(var entry in zip.Entries){
+    var file=Path.GetFullPath(Path.Combine(root,entry.FullName));
+    if(!file.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+    Directory.CreateDirectory(Path.GetDirectoryName(file));
+    if(File.Exists(file)){
+     using(var old=File.OpenRead(file))
+     using(var fresh=entry.Open())
+      if(old.Length==entry.Length&&sha.ComputeHash(old).SequenceEqual(sha.ComputeHash(fresh)))continue;
+    }
+    var tmp=file+"."+Guid.NewGuid().ToString("N");
+    try{
+     entry.ExtractToFile(tmp);
+     if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
+    }finally{if(File.Exists(tmp))File.Delete(tmp);}
+   }
+  }
+  foreach(var name in new[]{@"bin\STM32_Programmer_CLI.exe",@"driver\stlink_dbg_winusb.inf",@"driver\STLinkDbgWinUSB_x64.cat","LICENSE","LICENSE.THIRDPARTY"})
+   if(!File.Exists(Path.Combine(root,name)))throw new InvalidDataException("بستهٔ ارتباطی ناقص است.");
+ }
  const string AppFile="HamNafasStation.exe", Shortcut="ایستگاه برد هم‌نفس.lnk";
  const string ProgId="HamNafas.StationJob", CommandKey=ProgId+@"\shell\open\command";
  static string stage="آماده‌سازی";
@@ -87,6 +118,7 @@ class Setup {
  static string Install(string dir,string desktop,RegistryKey classes){
   stage="کپی برنامه";
   var target=Extract(dir);
+  InstallTools(dir);
   stage="ساخت میان‌بر روی دسکتاپ";
   CreateLink(desktop,target);
   stage="ثبت پسوند .hnjob";
@@ -102,6 +134,13 @@ class Setup {
    using(var keys=Registry.CurrentUser.CreateSubKey(sandbox)){
     string target=Install(dir,desktop,keys);
     Install(dir,desktop,keys);
+    if(offline){
+     var start=new ProcessStartInfo(Path.Combine(dir,@"ST-2.24\bin\STM32_Programmer_CLI.exe"),"--version"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};
+     using(var p=Process.Start(start)){
+      var version=p.StandardOutput.ReadToEnd();
+      if(!p.WaitForExit(12000)||p.ExitCode!=0||!version.Contains("2.24.0"))throw new InvalidDataException("ST version");
+     }
+    }
     VerifyLink(Path.Combine(desktop,Shortcut),target);
     if(!File.ReadAllBytes(target).SequenceEqual(File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,AppFile))))throw new InvalidDataException();
     using(var key=keys.OpenSubKey(CommandKey))
@@ -110,14 +149,18 @@ class Setup {
   }finally{
    Registry.CurrentUser.DeleteSubKeyTree(sandbox,false);
    File.Delete(Path.Combine(desktop,Shortcut));File.Delete(Path.Combine(dir,AppFile));
-   Directory.Delete(desktop);if(Directory.Exists(dir))Directory.Delete(dir);Directory.Delete(root);
+   Directory.Delete(desktop);
+   if(Directory.Exists(dir)&&Path.GetFullPath(dir)==Path.Combine(Path.GetFullPath(Path.GetTempPath()),id,"برنامه"))Directory.Delete(dir,true);
+   Directory.Delete(root);
   }
  }
  [STAThread] static int Main(string[] args){
   try{
    if(args.Length==1&&args[0]=="--check"){CheckPackage();return 0;}
    if(args.Length!=0)return 1;
-   if(MessageBox.Show("ایستگاه آزمایشی هم‌نفس برای کاربر فعلی نصب و میان‌بر و ارتباط پسوند .hnjob ایجاد شود؟\nاین نسخه برد واقعی را پروگرام نمی‌کند.","نصب ایستگاه برد",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
+   if(MessageBox.Show("ایستگاه پروگرام هم‌نفس ۰٫۴ برای کاربر فعلی نصب و میان‌بر ساخته شود؟\n"+
+    (offline?"ابزار ST همراه برنامه نصب می‌شود. در صورت نیاز دکمهٔ نصب درایور را در ایستگاه بزنید.":"ابزار و درایور ST جداگانه نصب می‌شوند.")+
+    "\nبرنامه فقط اتصال را بررسی می‌کند. برای پروگرام به مجوز و فایل تأییدشدهٔ تولید نیاز دارید.","نصب ایستگاه برد",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
    string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HamNafas","StationPreview");
    string target;
    using(var keys=Registry.CurrentUser.CreateSubKey(@"Software\Classes"))

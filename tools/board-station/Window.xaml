@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="هم‌نفس  |  ایستگاه پروگرام برد" Background="#F3F6F9" Width="880" Height="685" MinWidth="720" MinHeight="565" WindowStartupLocation="CenterScreen" FlowDirection="RightToLeft" FontFamily="Segoe UI" Foreground="#17304C" FontSize="15" UseLayoutRounding="True">
+ Title="هم‌نفس  |  ایستگاه پروگرام برد" Background="#F3F6F9" Width="920" Height="785" MinWidth="740" MinHeight="560" WindowStartupLocation="CenterScreen" FlowDirection="RightToLeft" FontFamily="Segoe UI" Foreground="#17304C" FontSize="15" UseLayoutRounding="True">
  <Window.Resources>
  <Style TargetType="Button"><Setter Property="Padding" Value="17,11"/><Setter Property="Background" Value="#EEF3F8"/><Setter Property="Foreground" Value="#203954"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border Name="Box" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" CornerRadius="8"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".83"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value=".48"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
  <Style TargetType="TextBlock" x:Key="Hint"><Setter Property="Foreground" Value="#526880"/><Setter Property="FontSize" Value="14"/></Style>
@@ -9,15 +9,40 @@
  <Border DockPanel.Dock="Top" Background="White" Padding="24,15"><DockPanel>
  <Image Name="Logo" Width="46" Height="46" FlowDirection="LeftToRight" Margin="4,0,0,0"/>
  <StackPanel Margin="12,0"><TextBlock FontWeight="Bold" FontSize="21" Text="ایستگاه پروگرام برد"/><TextBlock Style="{StaticResource Hint}" Text="هم‌نفس    /    ایستگاه تولید"/></StackPanel>
- <Border Background="#FFF2DA" CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"><TextBlock Foreground="#88520B" FontSize="14" Text="نسخهٔ آزمایشی    ۰٫۳"/></Border>
+ <Border Background="#EBF6F3" CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"><TextBlock Name="Badge" Foreground="#15503F" FontSize="14" Text="بررسی اتصال    ۰٫۴"/></Border>
  </DockPanel></Border>
+ <Border DockPanel.Dock="Bottom" Background="White" Padding="20,12">
+  <StackPanel>
+   <TextBlock Name="Status" TextWrapping="Wrap" FontWeight="SemiBold" Margin="2,0,2,9"/>
+   <DockPanel>
+    <Button Name="Action" Background="#107452" Foreground="White" Content="پروگرام برد" IsEnabled="False"/>
+    <Button Name="Probe" Content="بررسی دوبارهٔ اتصال" Margin="0,0,10,0"/>
+    <Button Name="Demo" HorizontalAlignment="Right" Background="Transparent" Foreground="#25589B" Content="آموزش بدون برد"/>
+   </DockPanel>
+  </StackPanel>
+ </Border>
  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
- <StackPanel Margin="24,20">
+ <StackPanel Margin="20,14">
+ <UniformGrid Columns="3" Margin="0,0,0,12">
+  <Border Background="White" Padding="14,11" CornerRadius="11" Margin="0,0,0,0"><StackPanel>
+   <TextBlock Text="۱  ·  STM32CubeProgrammer" Style="{StaticResource Hint}"/><TextBlock Name="ToolState" FontWeight="Bold" Margin="0,5,0,0" TextWrapping="Wrap"/>
+  </StackPanel></Border>
+  <Border Background="White" Padding="14,11" CornerRadius="11" Margin="10,0"><StackPanel>
+   <TextBlock Text="۲  ·  پروگرامر ST-LINK" Style="{StaticResource Hint}"/><TextBlock Name="ProbeState" FontWeight="Bold" Margin="0,5,0,0" TextWrapping="Wrap"/>
+  </StackPanel></Border>
+  <Border Background="White" Padding="14,11" CornerRadius="11"><StackPanel>
+   <TextBlock Text="۳  ·  برد متصل" Style="{StaticResource Hint}"/><TextBlock Name="BoardState" FontWeight="Bold" Margin="0,5,0,0" TextWrapping="Wrap"/>
+  </StackPanel></Border>
+ </UniformGrid>
+ <WrapPanel Name="Help" Visibility="Collapsed" Margin="0,0,0,10">
+  <Button Name="Cube" Content="دریافت STM32CubeProgrammer از ST" Padding="12,7"/>
+  <Button Name="Driver" Content="دریافت درایور ST-LINK از ST" Padding="12,7" Margin="10,0"/>
+ </WrapPanel>
  <Border CornerRadius="12" Padding="20,16"><Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#134D46" Offset="0"/><GradientStop Color="#20385A" Offset="1"/></LinearGradientBrush></Border.Background><DockPanel>
  <Button DockPanel.Dock="Right" Margin="14,0,0,0" Background="White" Foreground="#084E40" Name="Open" Content="باز کردن مجوز هم‌نفس" VerticalAlignment="Center"/>
  <StackPanel><TextBlock Name="Title" FontSize="20" FontWeight="SemiBold" Foreground="White" Text="انتخاب سفارش تولید"/><TextBlock Name="Intro" Foreground="#CDE9E7" Margin="0,5,0,0" TextWrapping="Wrap" Text="فایل مجوز را از بخش نسخه‌های نرم‌افزار دریافت کنید."/></StackPanel>
  </DockPanel></Border>
- <Grid Margin="0,16"><Grid.ColumnDefinitions><ColumnDefinition Width="1.08*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+ <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="1.08*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
  <Border Background="White" Padding="20,16" CornerRadius="12">
  <StackPanel>
  <TextBlock Text="مشخصات سفارش" FontSize="18" FontWeight="Bold" Margin="0,0,0,16"/>
@@ -30,11 +55,8 @@
  </StackPanel></Border>
  <Border Grid.Column="2" Background="White" Padding="20,16" CornerRadius="12"><StackPanel>
  <TextBlock Text="مراحل کار" FontSize="18" FontWeight="Bold" Margin="0,0,0,12"/>
- <StackPanel Name="Steps"/><Separator Margin="0,10,0,10" Background="#E5ECF1"/>
+ <StackPanel Name="Steps"/><ProgressBar Name="Completed" Minimum="0" Maximum="6" Height="6" Foreground="#107452" Background="#EDF2F6" BorderThickness="0" Margin="0,10,0,10"/>
  <TextBlock Name="LinkState" TextWrapping="Wrap" Style="{StaticResource Hint}"/>
  </StackPanel></Border></Grid>
- <TextBlock Name="Status" Foreground="#354B61" TextWrapping="Wrap" MinHeight="38" Margin="1,0,0,8"/>
- <DockPanel><Button Name="Action" Background="#107452" Foreground="White" Content="برنامه‌ریزی و ثبت برد" IsEnabled="False"/>
- <Button Name="Probe" Content="بررسی اتصال برد" Margin="0,0,10,0"/><Button Name="Demo" HorizontalAlignment="Right" Background="Transparent" Foreground="#25589B" Content="اجرای آزمایشی بدون برد"/></DockPanel>
  </StackPanel></ScrollViewer></DockPanel>
 </Window>

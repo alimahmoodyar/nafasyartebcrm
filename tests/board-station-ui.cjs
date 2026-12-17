@@ -89,7 +89,13 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.getByText(/00001.*رزرو شد/).waitFor();await shot('issued');
     assert.equal(download.suggestedFilename(),'HamNafas.hnjob');
     assert.deepEqual(calls.at(-1),{action:'issue',product:'p',body:'DEMO-123',revision:'1'});
-    await by('تنظیمات ایستگاه').click();assert.equal(await page.locator('[download]').getAttribute('href'),'/board-station/HamNafasStationSetup.exe');
+    await by('تنظیمات ایستگاه').click();
+    const installer=page.locator('[download]');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=0.4-25cc6328');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-0.4-Full-x64.exe');
+    const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'25cc6328e2b45be6fc2d2b6d89117a05f43e7e3d81dfec3cce3d70fbe4aedb8d');
+    await page.getByText(/نصب درایور ST-LINK/).waitFor();
     await shot('settings');await by('سوابق پروگرام').click();
    }else if(role==='technical'){
     await page.getByLabel('مدل دستگاه').selectOption('p');

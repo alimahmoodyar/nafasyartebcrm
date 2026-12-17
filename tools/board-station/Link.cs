@@ -6,12 +6,20 @@ using System.Text;
 using System.Threading;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Management;
 namespace HamNafas {
+public sealed class Connection {
+ public string tool="در حال بررسی",probe="در انتظار بررسی",board="در انتظار پروگرامر",uid,advice;
+ public bool toolReady,probeReady;
+}
 #if BENCH_READBACK && !STATION_TEST
 #error BENCH_READBACK requires an isolated test client
 #endif
 public sealed class Link:IBoard {
- public static readonly string Cli=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"STMicroelectronics","STM32Cube","STM32CubeProgrammer","bin","STM32_Programmer_CLI.exe");
+ static readonly string bundle=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ST-2.24");
+ static readonly string local=Path.Combine(bundle,"bin","STM32_Programmer_CLI.exe");
+ public static readonly string Driver=Path.Combine(bundle,"driver","stlink_dbg_winusb.inf");
+ public static readonly string Cli=File.Exists(local)?local:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"STMicroelectronics","STM32Cube","STM32CubeProgrammer","bin","STM32_Programmer_CLI.exe");
  // Only tested HN-SWD-1 releases may be enabled in a production build.
  static readonly string[] approvedHashes=ReadApprovals();
  static string[] ReadApprovals(){
@@ -19,6 +27,45 @@ public sealed class Link:IBoard {
    return r.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
  }
  public static bool Approved(string hash){return approvedHashes.Contains(hash);}
+ public static bool HasReleases{get{return approvedHashes.Length>0;}}
+ bool checking;
+ // A USB match can explain a missing driver, but only the ST CLI may confirm a probe.
+ static string UsbHint(){
+  try{
+   using(var q=new ManagementObjectSearcher("SELECT DeviceID,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE DeviceID LIKE 'USB%VID_0483&PID_3748%'")){
+    q.Options.Timeout=TimeSpan.FromSeconds(3);
+    using(var devices=q.Get())foreach(ManagementObject d in devices){
+     using(d)return Convert.ToInt32(d["ConfigManagerErrorCode"])==0?"در USB دیده شد":"درایور USB را بررسی کنید";
+    }
+   }
+  }catch(Exception){}
+  return "اتصال تأیید نشد";
+ }
+ public static Connection Inspect(Action<Connection> update){
+  return Inspect(File.Exists(Cli),UsbHint,update);
+ }
+ internal static Connection Inspect(bool installed,Func<string> usb,Action<Connection> update){
+  var status=new Connection{toolReady=installed,tool=installed?"نصب است":"پیدا نشد"};
+  var link=new Link{checking=true};
+  if(!installed){
+   status.probe=usb();status.advice="ابتدا STM32CubeProgrammer و درایور ST-LINK را نصب کنید. سپس بررسی دوباره را بزنید.";
+   return status;
+  }
+  try{
+   status.probe="جست‌وجو در USB…";update(status);
+   link.Discover();
+   status.probeReady=true;status.probe="شناسایی شد";status.board="خواندن تراشه…";update(status);
+   status.uid=link.ReadChip();
+   status.board="تراشه شناسایی شد · "+status.uid.Substring(18);
+  }catch(InvalidDataException e){status.advice=e.Message;}
+   catch(Exception){
+    status.advice=status.probeReady?"پروگرامر شناسایی شد ولی برد پاسخ نداد. تغذیه، اتصال SWD و باز نبودن برنامهٔ دیگر را بررسی کنید.":
+     "ارتباط با ST-LINK برقرار نشد. کابل USB، درایور و باز نبودن برنامهٔ دیگر را بررسی کنید.";
+   }
+  if(!status.probeReady)status.probe=usb();
+  if(status.probeReady&&status.uid==null)status.board="شناسایی نشد";
+  return status;
+ }
  readonly Order order;
  string probe,chip;
  bool existing,verified;
@@ -41,7 +88,7 @@ public sealed class Link:IBoard {
  internal static string PinnedFixture;
 #endif
 #endif
- static string Run(string args){
+ string Run(string args){
   string output;int status;
 #if STATION_TEST
   if(Emulator!=null){
@@ -56,7 +103,7 @@ public sealed class Link:IBoard {
    var start=new ProcessStartInfo(Cli,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=Path.GetDirectoryName(Cli)};
    using(var p=Process.Start(start)){
     var a=p.StandardOutput.ReadToEndAsync();var b=p.StandardError.ReadToEndAsync();
-    if(!p.WaitForExit(45000)){p.Kill();throw new InvalidDataException("زمان پاسخ تمام شد. وضعیت برد را بررسی کنید.");}
+    if(!p.WaitForExit(checking?8000:45000)){p.Kill();throw new InvalidDataException("زمان پاسخ تمام شد. وضعیت اتصال را بررسی کنید.");}
     output=a.Result+"\n"+b.Result;status=p.ExitCode;
    }
   }
@@ -95,6 +142,7 @@ public sealed class Link:IBoard {
     var s=Run("-c port=SWD sn="+probe+" mode="+(flash?"NORMAL ":"HOTPLUG ")+cmd);
     Check.That(CorrectModel(s),"شناسهٔ تراشه پشتیبانی نمی‌شود.");return s;
    }catch(Missing){
+    if(checking)throw;
     if(flash||n>=11||(n>=3&&watch.ElapsedMilliseconds>45000))
      throw new InvalidDataException("اتصال پروگرامر برقرار نشد. کابل را بررسی و همین سفارش را دوباره باز کنید.");
     Thread.Sleep(Math.Min(2400,(n+1)*500));
@@ -108,7 +156,7 @@ public sealed class Link:IBoard {
     Command(String.Format("-u 0x{0:X8} 0x{1:X} \"{2}\"",addr,size,path));
     var data=File.ReadAllBytes(path);
     if(data.Length==size)return data;
-   }catch(IOException){}
+   }catch(IOException){if(checking)throw;}
    finally{if(File.Exists(path))File.Delete(path);}
    if(n==4)throw new InvalidDataException("بازخوانی برد ناقص بود. اتصال را بررسی کنید.");
    Thread.Sleep((n+1)*350);
@@ -125,6 +173,9 @@ public sealed class Link:IBoard {
  void Same(){Check.That(chip!=null&&Identity()==chip,"برد تغییر کرده است.");}
  public string Identify(){
   Command("");
+  return ReadChip();
+ }
+ string ReadChip(){
   Check.That(BitConverter.ToUInt16(Read(0x1ffff7cc,2),0)==64,"ظرفیت تراشه با مدل برد یکسان نیست.");
   return chip=Identity();
  }
@@ -235,7 +286,7 @@ public class Simulation:IBoard,IHost {
  public const string Id="0102030405060708090a0b0c", Code="0000105088";
  public static readonly byte[] Sample=Encoding.ASCII.GetBytes(":020000040800F2\n:0A000000C01F0020090000080000E6\n:00000001FF\n");
  public string fault="";public int writes,records;public string Identify(){return Id;}
- public Order Inspect(){return new Order{body="DEMO-14050925-0001",serial="00001",model="PERSIA",board="STM32F030C8",version="DEMO",protocol=Check.Protocol,sha256=Check.Hash(Sample)};}
+ public Order Inspect(){return new Order{body="DEMO-14050925-0001",serial="00001",model="SOSHYA",board="STM32F030C8",version="DEMO",protocol=Check.Protocol,sha256=Check.Hash(Sample)};}
  public byte[] Fetch(string id){return fault=="bad image"?new byte[2]:Sample;}
  public void ProgramOrVerify(byte[] file,byte[] image,string uid){writes++;Check.That(image.Length==0xf000&&uid==Id,"bad image");}
  public string Exchange(string serial,string uid,bool readOnly){return fault=="mismatch"&&readOnly?"9999999999":Code;}

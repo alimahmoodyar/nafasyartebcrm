@@ -38,7 +38,34 @@ class Tests {
    Reject(()=>Check.Image(b,Check.Hash(b)));
   }
   Console.WriteLine("PASS HEX, serial, UID, readback, duplicate, retry without reflashing, preview guard");
-  var app=new Application();new App().Shot("start.png",false);new App().Shot("completed.png",true);
+  var moved=new Simulation();var pinned=new Session(moved,moved){expectedUid="aaaaaaaaaaaaaaaaaaaaaaaa"};
+  Reject(()=>pinned.Run(progress));Check.That(moved.writes==0,"swapped chip");
+  var app=new Application();
+  var noTool=Link.Inspect(false,()=>"در USB دیده شد",c=>{throw new Exception();});
+  Check.That(!noTool.toolReady&&noTool.uid==null&&noTool.advice!=null,"missing tools");
+  int reads=0;
+  string probe="ST-LINK SN : 0123456789ABCDEF";
+  Link.Emulator=cmd=>"No ST-Link detected!";
+  var noUsb=Link.Inspect(true,()=>"درایور USB را بررسی کنید",c=>{});
+  Check.That(!noUsb.probeReady&&noUsb.uid==null&&noUsb.advice!=null,"USB");
+  new App().Shot("driver.png",false,noUsb);
+  Link.Emulator=cmd=>probe+"\n"+probe;
+  Check.That(!Link.Inspect(true,()=>"USB",c=>{}).probeReady,"two probes");
+  Link.Emulator=cmd=>cmd=="-l st-link"?probe:"RC1 Error: DEV_CONNECT_ERR";
+  var noBoard=Link.Inspect(true,()=>"USB",c=>{});
+  Check.That(noBoard.probeReady&&noBoard.uid==null&&noBoard.advice!=null,"missing board");
+  new App().Shot("no-board.png",false,noBoard);
+  Link.Emulator=cmd=>{
+   if(cmd=="-l st-link")return probe;
+   Check.That(cmd.Contains("mode=HOTPLUG -u "),"preflight may only read");
+   reads++;
+   File.WriteAllBytes(cmd.Split('"')[1],cmd.Contains("0x1FFFF7CC")?new byte[]{64,0}:new byte[]{1,2,3,4,5,6,7,8,9,10,11,12});
+   return "Device ID : 0x440";
+  };
+  var ok=Link.Inspect(true,()=>"USB",c=>{});
+  Check.That(ok.probeReady&&ok.uid==Simulation.Id&&reads==2,"read-only preflight");
+  new App().Shot("start.png",false,ok);new App().Shot("completed.png",true);
+  Console.WriteLine("PASS missing tools, USB, duplicate probes, missing target, read-only preflight and swapped chip");
   Console.WriteLine("PASS WPF render");
  }
 }

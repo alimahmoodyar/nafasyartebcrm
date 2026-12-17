@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Out)
+param([Parameter(Mandatory=$true)][string]$Out,[switch]$WithSt)
 $ErrorActionPreference='Stop'
 $Out=[IO.Path]::GetFullPath($Out)
 [IO.Directory]::CreateDirectory($Out)|Out-Null
@@ -12,13 +12,40 @@ try {
   $item.sha256
  }
  [IO.File]::WriteAllLines("$Out\reviewed.txt",[string[]]@($hashes))
- $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Link.cs','App.cs')
+ $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Link.cs','App.cs')
  & $compiler /target:winexe "/out:$Out\HamNafasStation.exe" @argsBase
  if($LASTEXITCODE){throw 'compile'}
  & $compiler /target:exe /define:STATION_TEST /main:HamNafas.Tests "/out:$Out\Tests.exe" @argsBase Tests.cs
  if($LASTEXITCODE){throw 'tests compile'}
- & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Windows.Forms.dll "/resource:$Out\HamNafasStation.exe,station.exe" "/out:$Out\HamNafasStationSetup.exe" Setup.cs
+ $extra=@()
+ if($WithSt){
+  # Full offline station: include ST tools, driver and notices, never board firmware.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $root=Join-Path $env:ProgramFiles 'STMicroelectronics\STM32Cube\STM32CubeProgrammer'
+  $driver=(Get-ChildItem "$env:WINDIR\System32\DriverStore\FileRepository" -Directory -Filter 'stlink_dbg_winusb.inf_amd64*'|Sort-Object LastWriteTime -Descending|Select-Object -First 1).FullName
+  if(!$driver -or (Get-Content "$root\bin\version" -Raw).Trim() -ne '2.24.0'){throw 'Expected STM32CubeProgrammer 2.24.0 and ST-LINK debug driver'}
+  foreach($source in @("$root\bin\STM32_Programmer_CLI.exe","$driver\STLinkDbgWinUSB_x64.cat")){
+   $sig=Get-AuthenticodeSignature -LiteralPath $source
+   if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=STMicroelectronics '){throw 'ST signature check failed'}
+  }
+  $zip="$Out\st-"+[Guid]::NewGuid().ToString('N')+'.zip'
+  $archive=[IO.Compression.ZipFile]::Open($zip,'Create')
+  try{
+   foreach($file in Get-ChildItem -LiteralPath $root -File -Recurse){
+    $name=$file.FullName.Substring($root.Length+1).Replace('\','/')
+    if($name -match '^(bin/FlashLoader/|Data_Base/|LICENSE$|LICENSE.THIRDPARTY$|CubeBundle.json$|bin/[^/]+$)' -and $name -notmatch 'JLink'){
+     [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$file.FullName,$name)|Out-Null
+    }
+   }
+   foreach($name in @('stlink_dbg_winusb.inf','STLinkDbgWinUSB_x64.cat','amd64/WdfCoInstaller01009.dll','amd64/WinUSBCoInstaller2.dll')){
+    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $driver $name),"driver/$name")|Out-Null
+   }
+  }finally{$archive.Dispose()}
+  $extra=@("/resource:$zip,st.zip")
+ }
+ & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Windows.Forms.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll "/resource:$Out\HamNafasStation.exe,station.exe" "/out:$Out\HamNafasStationSetup.exe" @extra Setup.cs
  if($LASTEXITCODE){throw 'installer compile'}
+ if($WithSt){Remove-Item -LiteralPath $zip}
  Set-Location -LiteralPath $Out
  & .\Tests.exe
  if($LASTEXITCODE){throw 'tests'}
