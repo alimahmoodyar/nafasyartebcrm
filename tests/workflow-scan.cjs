@@ -227,6 +227,18 @@ async function scan(code,status=200,workspace=''){const before=snapshot(),r=awai
  const multiple=await scan(helperLabel,200,helperScope);
  assert.deepEqual(multiple.actions.map(a=>a.target).sort(),['my-receipt','my-return']);
  assert.ok(multiple.actions.every(a=>a.kind==='helper'&&a.sourceId==='helper-lot'));
+ const resolveHelper=load('lib/workflow-scan.ts').resolveWorkflowScan;
+ const preview={...helper,profileReview:{id:helperScope,warehouseIds:[]}};
+ const beforeReview=snapshot();
+ const readPreview=(actor,view)=>ctx.run(actor,()=>resolveHelper(view,helperLabel,'https://test.local',helperScope));
+ const reviewed=await readPreview(admin,preview);
+ assert.equal(reviewed.actions.length,0);
+ assert.equal(reviewed.passport.batchCode,helperLabel);
+ assert.equal(reviewed.passport.labelPhoto,true);
+ assert.equal(JSON.stringify(reviewed).includes('private-helper'),false);
+ await assert.rejects(readPreview(helper,preview),e=>e.status===403);
+ await assert.rejects(readPreview(admin,{...preview,profileReview:{id:'central-store'}}),e=>e.status===403);
+ assert.equal(snapshot(),beforeReview);
  assert.deepEqual(multiple.passport,noJob.passport);
  user={...helper,permissions:{...helper.permissions,serviceAgentId:'external'}};
  await scan(helperLabel,403,helperScope);

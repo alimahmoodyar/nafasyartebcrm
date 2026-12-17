@@ -174,7 +174,7 @@ export default function CompanyWorkspace({initialAccount}:{initialAccount:Sessio
  },[recoveryOwner]);
  const [employeeWorkspace,setEmployeeWorkspace]=useState<{accountId:string;id:string}|null>(null);
  const selectedRole=identity&&selectedEmployeeWorkspace(identity,employeeWorkspace);
- const helperWorkspace=selectedRole?.id===helperScanWorkspace;
+ const helperWorkspace=(identity?.profileReview?.id||selectedRole?.id)===helperScanWorkspace;
  const incomingQcOpened=useRef('');
  const productCreateRequest=useRef<{signature:string;id:string}|null>(null);
  useEffect(()=>{if(!identity)return;const q=new URLSearchParams(window.location.search),raw=q.get('incomingQc');if(!raw)return;const key=identity.userId+':'+(identity.profileReview?.id||'')+':'+raw;if(incomingQcOpened.current===key)return;incomingQcOpened.current=key;const code=incomingQcCode(raw,window.location.origin);if(code&&navigate('warehouse',warehouseTarget('flow','qc-scan:'+encodeURIComponent(code),'receipts'))){const url=new URL(window.location.href);url.searchParams.delete('incomingQc');window.history.replaceState(null,'',url.pathname+url.search+url.hash)}},[identity?.userId,identity?.profileReview?.id]);
@@ -470,7 +470,7 @@ if(form==="product"&&!editing)productCreateRequest.current=null;setLive(prev=>[r
  const representativePartsPage=!!identity.permissions.serviceAgentId&&tab==='after-sales'&&workTarget.startsWith('service-parts:');
  const breadcrumbPath=breadcrumbSegments.length>1?breadcrumbSegments.slice(1):breadcrumbSegments;
  const activeBatchScan=!demo&&batchScanPage?.account===scanAccount&&batchScanPage.section===tab&&batchScanPage.target===workTarget?batchScanPage.context:null;
- const scanInHeader=!demo&&(!!scanWorkspace||!identity.isAdmin&&internalWarehouseUser(identity)&&
+ const scanInHeader=!demo&&!(helperWorkspace&&(tab==='home'||tab==='role-testing'))&&(!!scanWorkspace||!identity.isAdmin&&internalWarehouseUser(identity)&&
   (identity.permissions.flowRoles?.includes('inventory')||identity.permissions.warehouseResponsibilities?.some(r=>r.role==='inventory')));
  const lineFocus=lineStoreWorkspace&&workTarget?.startsWith('worker-custody:')?workTarget.slice('worker-custody:'.length):'';
  const lineStoreHome=lineStoreWorkspace&&(tab==='home'||tab==='role-testing'&&workTarget===lineStoreScanWorkspace);

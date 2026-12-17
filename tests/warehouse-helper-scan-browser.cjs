@@ -6,11 +6,15 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const qr=(await import('@bwip-js/generic')).toSVG({bcid:'qrcode',text:code,scale:6,padding:12,backgroundcolor:'FFFFFF'});
  const src=`
  import React from 'react';import {createRoot} from 'react-dom/client';
- import {WorkflowScanner} from './components/trace/workflow-scanner';
- import {WorkflowScanButton} from './components/trace/workflow-scan-button';
- import {WarehouseHelpers} from './components/trace/warehouse-helpers';
+ import CompanyWorkspace from './app/company-workspace';
+
+
+ import {roleProfiles} from './lib/role-profiles';
  import {helperScanWorkspace} from './lib/workflow-scan-contract';
- const user={userId:'local:helper',isAdmin:false,permissions:{read:[],write:[],eventStages:[]}};
+ const profile=roleProfiles.find(p=>p.id===helperScanWorkspace);
+ const review=location.search==='?preview';
+ const user={userId:'local:helper',name:'کاربر آزمایشی',isAdmin:false,permissions:{read:[],write:[],eventStages:[],manualPrograms:[]},
+   ...review?{profileReview:{id:profile.id,title:profile.title,warehouseIds:[]}}:{assignedWorkspaces:[{...profile,programs:[]}]}};
  navigator.mediaDevices.getUserMedia=async()=>{
   const canvas=document.createElement('canvas'),img=new Image();
   canvas.width=canvas.height=600;img.src='/qr.svg';await img.decode();
@@ -18,14 +22,14 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   draw();const stream=canvas.captureStream(10);
   const t=setInterval(()=>stream.active?draw():clearInterval(t),90);window.camera=stream;return stream;
  };
- createRoot(document.querySelector('main')).render(<><WorkflowScanButton/><WarehouseHelpers central/>
- <WorkflowScanner user={user} accountKey={user.userId} workspace={helperScanWorkspace} onNavigate={()=>{throw Error('keeper navigation')}}/></>);`;
+ createRoot(document.querySelector("main")).render(<CompanyWorkspace initialAccount={user}/>);`;
  const id=root+'/helper-scan-fixture.tsx';
- const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('helperScanFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'helperScanFixture',formats:['iife'],name:'Fixture'}}});
+ // The role homes and scanner are mounted by CompanyWorkspace. Skip unrelated lazy-loaded panels.
+ const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v==='next/dynamic')return 'dynamic-mock';if(v.endsWith('helperScanFixture'))return id},load(v){if(v==='dynamic-mock')return 'export default function dynamic(){return function Placeholder(){return null}}';if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'helperScanFixture',formats:['iife'],name:'Fixture'}}});
  const out=[result].flat()[0].output,js=out.find(x=>x.type==='chunk').code;
  const css='dist/client/_next/static/css/';
  const styles=fs.readdirSync(css).filter(n=>/^(index\.|company-workspace\.)/.test(n)).map(n=>fs.readFileSync(css+n,'utf8')).join('\n')+out.filter(x=>x.fileName.endsWith('.css')).map(x=>x.source).join('\n');
- const html='<html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style><body><main class="trace workspace-body warehouse-compact-pilot" style="padding:12px"></main><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>';
+ const html='<html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style><body><main ></main><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>';
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
  try{for(const width of [1280,390]){
   const page=await browser.newPage({viewport:{width,height:width===390?844:850}});page.setDefaultTimeout(9000);
@@ -38,6 +42,14 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.route('**/*',route=>{
    const req=route.request(),url=new URL(req.url()),p=url.pathname;
    if(url.host!=='local.test')return route.abort();
+   if(p==='/api/records')return route.fulfill({json:{records:[]}});
+   if(p==='/api/tasks')return route.fulfill({json:{tasks:[],positionWork:[]}});
+   if(p==='/api/inbox')return route.fulfill({json:{summary:{unread:0}}});
+   if(p==='/api/role-profiles'){
+    const profile={id:'central-store-helper',group:'انبار',title:'کمک‌انباردار انبار مرکزی',operational:true,links:[]};
+    return route.fulfill({json:url.searchParams.has('profile')?{activeProfile:profile.id,profile,work:[]}:{profiles:[profile]}});
+   }
+   if(req.method()!=='GET'&&p!=='/api/warehouse/helpers')return route.abort();
    if(req.method()!=='GET'){writes.push(req.postDataJSON());return route.fulfill({json:{saved:true}})}
    if(p==='/api/workflow-scan'){
     scans.push([url.searchParams.get('workspace'),url.searchParams.get('code')]);
@@ -55,15 +67,33 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    assert.ok(await modal.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().width<=innerWidth+1));
    if(process.env.SCAN_SHOTS)await page.screenshot({path:path.join(process.env.SCAN_SHOTS,tag+width+'.png')});
   };
-  await page.goto('https://local.test/');
-  await button('اسکن').click();
+  for(const preview of [true,false]){
+   await page.goto('https://local.test/'+(preview?'?preview':''));
+   await page.locator('.helper-groups').waitFor().catch(async e=>{console.log((await page.locator('body').innerText()).slice(0,600));throw e});
+   await page.evaluate(()=>document.fonts.ready);
+   const scan=button('اسکن لیبل بچ');
+   assert.equal(await scan.count(),1);
+   assert.equal(await button('اسکن').count(),0);
+   assert.ok(await scan.isVisible()&&await scan.isEnabled());
+   assert.ok(await scan.evaluate(e=>{const r=e.getBoundingClientRect();return !!e.querySelector('svg')&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth}));
+   if(process.env.SCAN_SHOTS)await page.screenshot({path:path.join(process.env.SCAN_SHOTS,(preview?'preview-home':'home')+width+'.png'),fullPage:true});
+   await scan.click();
+   if(preview){
+    await page.waitForFunction(()=>document.querySelector('[role=dialog] img')?.naturalWidth>0&&!window.camera.active);
+    await snap('preview-passport');
+    assert.deepEqual(scans.splice(0),[['central-store-helper',code]]);
+    assert.deepEqual(writes,[]);
+   }
+  }
   await modal.locator('img').first().waitFor();
   await page.waitForFunction(()=>document.querySelector('[role=dialog] img')?.naturalWidth>0&&!window.camera.active);
   assert.ok((await modal.innerText()).includes(code));
   await snap('passport');
   await modal.getByRole('button',{name:'بستن',exact:true}).first().click();
   await page.getByText('کنترل موجودی',{exact:false}).first().click();
-  actions=[receive,correction];await button('اسکن لیبل').click();
+  await button('اسکن لیبل').waitFor();
+  await button('بازگشت به خانهٔ نقش').click();
+  actions=[receive,correction];await button('اسکن لیبل بچ').click();
   await button(correction.title).waitFor();await snap('choices');
   await button(correction.title).click();
   await modal.getByText(/دوباره بشمارید/).waitFor();

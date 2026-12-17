@@ -1,7 +1,8 @@
 import {isWarehouseRoleWorkspace} from './employee-workspaces';
 import {inventoryWorkspaceScope} from './member-cartable';
 import type {Session} from './permissions';
-import {AccessError} from './authorization';
+import {AccessError,requireProfileAdmin} from './authorization';
+import {centralKeeperRoot} from './warehouse-tree';
 import {storage} from './storage';
 import {flowRole,warehouseAccess} from './material-flow';
 import {assistantActor,centralHelper} from './warehouse-assistance';
@@ -179,13 +180,15 @@ async function resolveLineStoreScan(u:Session,code:string,warehouseIds?:string[]
 }
 async function resolveHelperScan(u:Session,label:ReturnType<typeof parseWorkflowLabel>):Promise<ScanResult>{
  const denied=()=>new AccessError('دسترسی کمک‌انباردار انبار مرکزی فعال نیست.',403);
- if(u.isAdmin||u.profileReview||u.rolePreview||external(u))throw denied();
+ const preview=u.profileReview?.id===helperScanWorkspace;
+ if(u.isAdmin||(u.profileReview&&!preview)||u.rolePreview||external(u))throw denied();
+ if(preview)await requireProfileAdmin();
  const missing=()=>new AccessError('این لیبل در کارها یا موجودی انبار مرکزی پیدا نشد.',404);
  if(label.kind!=='batch')throw missing();
- const db=storage(),member=await memberId(u);
+ const db=storage();
  const stores=(await materialWarehouses()).filter(w=>w.data.active&&!w.data.deletedAt);
- const binding=await centralHelper(db,member,stores);
- const store=binding&&stores.find(w=>w.id===binding.warehouseId);
+ const binding=preview?null:await centralHelper(db,await memberId(u),stores);
+ const store=preview?centralKeeperRoot(stores):binding&&stores.find(w=>w.id===binding.warehouseId);
  if(!store)throw denied();
  const warehouseId=store.id;
  const records=await db.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=? LIMIT 2")
@@ -201,6 +204,7 @@ async function resolveHelperScan(u:Session,label:ReturnType<typeof parseWorkflow
  const passport=await batchScanPassport(assistantActor(u,warehouseId),batch,[store],transfers.length?[warehouseId]:[]);
  if(!passport)throw missing();
  passport.labelPhoto=true;
+ if(preview)return {kind:'batch',passport,actions:[],message:'پیش‌نمایش شناسنامهٔ بچ انبار مرکزی'};
  const jobs=(await db.prepare(`SELECT id,json_extract(data,'$.kind') kind,json_extract(data,'$.state') state,
   json_extract(data,'$.action.transferId') transferId,json_extract(data,'$.quantity') quantity,json_extract(data,'$.unit') unit
   FROM flow_entities WHERE type='warehouse_helper_job' AND json_extract(data,'$.warehouseId')=?

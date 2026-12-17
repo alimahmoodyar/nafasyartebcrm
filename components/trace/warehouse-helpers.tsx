@@ -82,6 +82,10 @@ export function WarehouseHelpers({central=false,preview=false,focus}:{central?:b
  <fieldset disabled={busy}>
  <label hidden={central&&home.warehouses.length===1}>انبار<select value={wid} onChange={e=>{clear();setData(null);setWid(e.target.value)}}>
  {home.warehouses.map((w:any)=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+ {central&&!focus&&group==='خانه'&&<div className="helper-home-scan">
+ <WorkflowScanButton title="اسکن لیبل بچ"/>
+ <small>{preview?'مشاهدهٔ شناسنامه و عکس کالا':'مشاهدهٔ کارهای باز من، شناسنامه و عکس کالا'}</small>
+ </div>}
  {!preview&&!focus&&<button type="button" className="btn" onClick={()=>load(wid)}>تازه‌سازی</button>}
  {error&&<p role="alert" className="notice error">{error}</p>}{notice&&<p role="status">{notice}</p>}
  {data&&role&&<>

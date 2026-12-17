@@ -148,7 +148,7 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
  </section>;
  if(!assigned&&id==='central-store-helper'&&snapshot?.profile.id===id&&!choosing)return <section dir="rtl">
   <button type="button" className="btn" onClick={()=>void select(null)}>همه نقش‌ها</button>
-  <p className="notice">صف بچ آغازین انبار مرکزی واقعی و فقط برای مشاهده است. ساخت و چاپ لیبل از حساب کمک‌انباردار انجام می‌شود. سایر بخش‌ها نمایشی هستند.</p>
+  <p className="notice">اسکن و صف بچ آغازین انبار مرکزی فقط برای مشاهده‌اند. کارهای شخصی و ثبت عملیات در حساب کمک‌انباردار در دسترس‌اند.</p>
   <WarehouseHelpers central preview/>
  </section>;
  const hospitalProfile=isHospitalServiceProfile(id);

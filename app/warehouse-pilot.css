@@ -155,6 +155,9 @@
 
 .wh-help.wh-help-central{max-width:none;box-sizing:border-box;margin-inline:0}
 .wh-help-central fieldset{margin:0;min-inline-size:0}
+.wh-help-central .helper-home-scan{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.wh-help-central .helper-home-scan .btn{min-height:48px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+@media(max-width:550px){.wh-help-central .helper-home-scan{gap:6px;justify-content:center}.wh-help-central .helper-home-scan .btn{width:100%}}
 .wh-help-central .helper-opening-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;align-items:center;gap:12px}
 .wh-help-central form.helper-opening-form{grid-template-columns:minmax(0,1fr);align-items:stretch}
 @media(max-width:760px){.wh-help-central .helper-opening-row{grid-template-columns:minmax(0,1fr);gap:6px}}
