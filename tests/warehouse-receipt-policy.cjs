@@ -63,7 +63,12 @@ async function op(u,mode,args,status=200){const body={id:crypto.randomUUID(),con
  await configureReceiving(['part','finished']);
  await op(inv,'receipt',receipt(parent.id),400);
  assert.equal(entities('receipt').length,0);
- await configureReceiving(['raw','part','finished']);
+ const receiptRules=load('lib/warehouse-receipt-policy.ts');
+ const allParts=receiptRules.toggleStockGroup(['part','finished'],'materials',true);
+ await configureReceiving(allParts);
+ assert.deepEqual(byId(parent.id).data.stockCategories,['finished','raw','part','spare']);
+ // A historical service part must still reach quarantine and pass placement under the grouped policy.
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.stockCategory','spare') WHERE id=?").run(m.id);
  const created=await op(inv,'receipt',{...receipt(parent.id),to:'line',quarantineWarehouseId:line.id});let batch=entities('receipt').find(r=>r.data.actor===inv.userId);assert.ok(batch);assert.equal(batch.data.quarantineWarehouseId,child.id);assert.equal(batch.data.warehouseId,parent.id);assert.equal(batch.data.qcOwner,'inspector');assert.equal(batch.data.state,'pending_qc');assert.equal(balance(batch.id,'quarantine'),10000);assert.equal(balance(batch.id,'line'),0);assert.equal(balance(batch.id,'raw'),0);
  let tasks=sql.prepare("SELECT * FROM duty_runs WHERE template_id LIKE 'material:%'").all();assert.ok(tasks.some(t=>t.assignee==='inspector'&&t.state==='open'&&JSON.parse(t.data).quarantineWarehouseId===child.id&&load('lib/duties.ts').dutyVisible(qc,JSON.parse(t.data))),'QC is assigned to the actual quarantine staff automatically');
  const qcTask=tasks.find(t=>t.assignee==='inspector'&&t.state==='open');assert.ok(await context.run(qc,()=>load('lib/duties.ts').taskAccess(qcTask.id,qc)),'Scoped quarantine inspector can open the assigned QC task');

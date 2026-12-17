@@ -16,6 +16,33 @@ export function materialCategory(data:any):StockCategory {
  if(data?.kind==='semi_finished')return 'semi_finished';
  return materialCategories.includes(data?.stockCategory)?data.stockCategory:'raw';
 }
+// The three historic codes still determine admission in stores with a partial policy.
+// Only an explicit group selection may extend that policy. No data migration.
+export const stockGroups = {
+ materials:'مواد اولیه و قطعات', semi_finished:'اقلام نیمه‌ساخته',
+ finished:'محصولات نهایی', consumable:'ملزومات مصرفی'
+} as const;
+export type StockGroup=keyof typeof stockGroups;
+export const groupKeys=Object.keys(stockGroups) as StockGroup[];
+export const materialCodes:readonly StockCategory[]=['raw','part','spare'];
+export function stockGroup(key:StockCategory):StockGroup{
+ return key==='raw'||key==='part'||key==='spare'?'materials':key;
+}
+export function selectedMaterialCodes(keys:readonly StockCategory[]){
+ return materialCodes.filter(code=>keys.includes(code));
+}
+export function stockSummary(keys?:readonly StockCategory[]){
+ if(!keys?.length)return 'اقلام تنظیم نشده';
+ const selected=selectedMaterialCodes(keys);
+ return groupKeys.filter(group=>keys.some(key=>stockGroup(key)===group))
+  .map(group=>group==='materials'&&selected.length<materialCodes.length
+   ?stockGroups[group]+' (محدود به '+selected.map(key=>stockCategories[key]).join('، ')+')'
+   :stockGroups[group]).join('، ');
+}
+export function toggleStockGroup(keys:readonly StockCategory[],group:StockGroup,checked:boolean):StockCategory[]{
+ const rest=keys.filter(key=>stockGroup(key)!==group);
+ return checked?[...rest,...(group==='materials'?materialCodes:[group])]:rest;
+}
 // Missing policy is the legacy state. Explicit policies must contain at least one choice.
 export function acceptsStock(data:{stockCategories?:readonly string[]},category:StockCategory){
  return data.stockCategories===undefined||data.stockCategories.includes(category);

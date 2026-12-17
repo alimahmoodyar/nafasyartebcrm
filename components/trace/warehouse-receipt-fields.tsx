@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {warehousePath} from '@/lib/warehouse-tree';
-import {acceptsStock,warehouseTypes,stockCategories,type StockCategory} from '@/lib/warehouse-receipt-policy';
+import {acceptsStock,warehouseTypes,stockCategories,groupKeys,stockGroups,selectedMaterialCodes,materialCodes,toggleStockGroup,type StockCategory} from '@/lib/warehouse-receipt-policy';
 export function WarehouseKeeperField({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
  const [query,search]=useState(''),[people,list]=useState<any[]>([]),[error,warn]=useState(''),[busy,wait]=useState(false);
  const office=!!(draft.directOffice||draft.officeSourceId);
@@ -76,18 +76,26 @@ export function OfficeWarehouseFields({draft,warehouses,onChange}:{draft:any;war
 export function WarehouseReceiptPolicyFields({draft,warehouses,onChange}:{draft:any;warehouses:any[];onChange:(patch:any)=>void}){
  const type=draft.warehouseType||'other',enabled=type==='storage'&&draft.directReceiptEnabled===true;
  const selected:StockCategory[]=draft.stockCategories||[];
+ const codes=selectedMaterialCodes(selected);
+ const partial=codes.length>0&&codes.length<materialCodes.length;
  return <><label className="field">نوع انبار<select required value={type} onChange={e=>onChange({warehouseType:e.target.value,...(e.target.value!=='storage'?{directReceiptEnabled:false}:{})})}>{Object.entries(warehouseTypes).map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>
  <label className="flow-check"><input type="checkbox" checked={draft.periodOpening===true} onChange={e=>onChange({periodOpening:e.target.checked})}/>ثبت موجودی ابتدای دوره در همین انبار</label>
  <label className="flow-check"><input type="checkbox" disabled={type!=='storage'} checked={enabled} onChange={e=>onChange({directReceiptEnabled:e.target.checked})}/>اجازه دریافت مستقیم مواد اولیه از خرید دارد</label>
- <fieldset className="wide" style={{border:'1px solid #ccd7e4',borderRadius:12,padding:16}}>
+ <fieldset className="wide" style={{gridColumn:'1 / -1',minWidth:0,border:'1px solid #ccd7e4',borderRadius:12,padding:16}}>
   <legend>اقلام قابل نگهداری</legend>
-  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:12}}>
-   {(Object.keys(stockCategories) as StockCategory[]).map(key=><label className="flow-check" key={key}>
-    <input type="checkbox" checked={selected.includes(key)} onChange={e=>onChange({stockCategories:e.target.checked?[...selected,key]:selected.filter(v=>v!==key)})}/>
-    {stockCategories[key]}
-   </label>)}
+  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 250px),1fr))',gap:12}}>
+   {groupKeys.map(key=>{
+    const mixed=key==='materials'&&partial;
+    return <label className="flow-check" key={key}>
+     <input type="checkbox" ref={el=>{if(el)el.indeterminate=mixed;}}
+      checked={key==='materials'?codes.length===materialCodes.length:selected.includes(key)}
+      onChange={e=>onChange({stockCategories:toggleStockGroup(selected,key,e.target.checked)})}/>
+     {stockGroups[key]}
+    </label>;
+   })}
   </div>
-  <p className="subtle">{draft.stockCategories===undefined&&draft.warehouseId?'هنوز تنظیم نشده است. تا زمان انتخاب، دریافت اقلام طبق روال قبلی ادامه دارد.':'یک یا چند دسته را انتخاب کنید. این انتخاب فقط روی ورودهای بعدی اثر دارد.'}</p>
+  {partial&&<p role="status" className="subtle">در این گروه فقط «{codes.map(key=>stockCategories[key]).join('، ')}» مجاز است. برای پذیرش کل گروه، «مواد اولیه و قطعات» را انتخاب کنید.</p>}
+  {!partial&&<p className="subtle">{draft.stockCategories===undefined&&draft.warehouseId?'هنوز تنظیم نشده است. تا زمان انتخاب، دریافت اقلام طبق روال قبلی ادامه دارد.':'می‌توانید چند دسته را انتخاب کنید. تغییر دسته‌ها موجودی و سوابق قبلی را تغییر نمی‌دهد.'}</p>}
  </fieldset>
  {enabled&&<><label className="field">قرنطینه ورودی<select value={draft.quarantineWarehouseId||''} onChange={e=>onChange({quarantineWarehouseId:e.target.value})}><option value="">ساخت خودکار قرنطینه زیر این انبار</option>{warehouses.filter(w=>w.data.active&&w.data.parentId===draft.warehouseId&&w.data.warehouseType==='quarantine').map(w=><option key={w.id} value={w.id}>{w.data.name}</option>)}</select></label><p className="notice wide">هر محموله ابتدا به این قرنطینه و کارتابل کنترل کیفیت می‌رود. موجودی فقط پس از کنترل کیفیت و تأیید جانمایی قابل استفاده می‌شود.</p></>}
  {type==='production_line'&&<p className="notice wide">ورود مستقیم خرید به خط تولید مجاز نیست. ثبت ابتدای دوره با مجوز مستقل مدیر سامانه انجام می‌شود.</p>}</>;

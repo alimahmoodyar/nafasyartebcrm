@@ -13,11 +13,30 @@ for(const key of policy.materialCategories)assert.equal(policy.materialCategory(
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[],text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
 const select=(tree,label)=>nodes(tree).find(n=>n.type==='label'&&text(n).startsWith(label))?.props.children;
 let patch;
+const all=Object.keys(policy.stockCategories);
+assert.deepEqual(Object.values(policy.stockGroups),['مواد اولیه و قطعات','اقلام نیمه‌ساخته','محصولات نهایی','ملزومات مصرفی']);
+for(let mask=1;mask<64;mask++){
+ const prior=all.filter((_,i)=>mask&(1<<i));
+ const snapshot=JSON.stringify(prior);
+ const summary=policy.stockSummary(prior);
+ assert.equal(summary.split('مواد اولیه و قطعات').length,1+Number(prior.some(k=>['raw','part','spare'].includes(k))));
+ for(const item of all)assert.equal(policy.acceptsStock({stockCategories:prior},item),prior.includes(item));
+ for(const group of policy.groupKeys)for(const on of [false,true]){
+  const updated=policy.toggleStockGroup(prior,group,on);
+  assert.equal(policy.validStockCategories(updated),updated.length>0);
+  for(const item of all){
+   const affected=group==='materials'?['raw','part','spare'].includes(item):group===item;
+   assert.equal(policy.acceptsStock({stockCategories:updated},item),affected?on:prior.includes(item));
+  }
+ }
+ assert.equal(JSON.stringify(prior),snapshot);
+}
 const mixed=WarehouseReceiptPolicyFields({draft:{warehouseType:'storage',stockCategories:['part']},warehouses:[],onChange:v=>patch=v});
 const choices=nodes(nodes(mixed).find(n=>n.type==='fieldset')).filter(n=>n.type==='input');
-assert.equal(choices.length,6);
-assert.equal(choices[1].props.checked,true);
-choices[3].props.onChange({target:{checked:true}});
+assert.equal(choices.length,4);
+assert.ok(text(mixed).includes('فقط «قطعات و کالا»'));
+assert.equal(choices[0].props.checked,false);
+choices[2].props.onChange({target:{checked:true}});
 assert.deepEqual([...patch.stockCategories],['part','finished']);
 assert.match(text(WarehouseReceiptPolicyFields({draft:{warehouseId:'old'},warehouses:[],onChange(){}})),/هنوز تنظیم نشده/);
 let t=WarehouseReceiptPolicyFields({draft:{warehouseType:'production_line',directReceiptEnabled:true},warehouses:[],onChange:v=>patch=v});

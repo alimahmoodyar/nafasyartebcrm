@@ -42,10 +42,14 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  changePolicy(['finished']);
  await send(a,transfer,400);
  assert.equal(stock('batch','raw'),5000);
- changePolicy(['raw','part']);
+ const groups=load('lib/warehouse-receipt-policy.ts');
+ const merged=groups.toggleStockGroup([],'materials',true);
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.stockCategory','part') WHERE id='material:11'").run();
+ changePolicy(['raw']);await send(a,transfer,400);assert.equal(stock('batch','raw'),5000);
+ changePolicy(merged);
  await send(c,transfer,403);await send(a,{...transfer,confirmed:false},400);await send(a,transfer);await send(a,transfer);assert.equal(stock('batch','raw'),3000);assert.equal(stock('batch','warehouse_transit:'+transfer.id),2000);
  await send(a,{...transfer,quantity:'1'},409);assert.equal((await read(b)).transfers[0].canReceive,true);assert.equal((await read(c)).transfers.length,0);
- const received=body('receive',{transferId:transfer.id,location:'A-1-1-1'});await send(a,received,403);changePolicy(['finished']);await send(b,received,400);changePolicy(['raw','finished']);await send(b,received);await send(b,received);assert.equal(stock('batch','raw'),5000);assert.equal(stock('batch','warehouse_transit:'+transfer.id),0);assert.equal((await read(b)).stock[0].quantity,2000);assert.equal((await read(a)).stock[0].quantity,3000);
+ const received=body('receive',{transferId:transfer.id,location:'A-1-1-1'});await send(a,received,403);changePolicy(['finished']);await send(b,received,400);changePolicy([...merged,'finished']);await send(b,received);await send(b,received);assert.equal(stock('batch','raw'),5000);assert.equal(stock('batch','warehouse_transit:'+transfer.id),0);assert.equal((await read(b)).stock[0].quantity,2000);assert.equal((await read(a)).stock[0].quantity,3000);
  const view=await (await context.run(b,()=>flow.GET())).json();assert.ok(view.rows.some(r=>r.id==='batch'));assert.equal(view.balances.find(r=>r.item_id==='batch'&&r.warehouse==='raw').quantity,2000);assert.ok(view.slots.every(s=>s.location.startsWith('b|')));
  // Destination can consume its actual custody, without borrowing original receipt permissions.
  await op(admin,'request',{materialId:'material:11',quantity:'1',warehouseId:'b',notes:''});const req=entities('request')[0];await op(b,'issue',{requestId:req.id,allocations:[{batchId:'batch',location:'b|A-1-1-1',quantity:'1',scannedCode:JSON.parse(sql.prepare('SELECT payload FROM records WHERE id=?').get('batch').payload).code}],reason:''});assert.equal(stock('batch','raw'),4000);assert.equal(stock('batch','line'),0);assert.equal(stock('batch','transit'),1000);await op(admin,'confirm_line_receipt',{requestId:req.id,notes:'Actual line receipt'});assert.equal(stock('batch','line'),1000);
