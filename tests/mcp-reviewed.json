@@ -6,7 +6,7 @@
     ],
     "activation-code": [
       "activationCodeApi",
-      "3d726858cfb6f00aa0d7a28efa868bf9574f025e4d7e98c09881b63d9c8df25f"
+      "cf8089baca9690c08f82acb8da0781d5a21353e496667b2e6d3c33ca2dbaca81"
     ],
     "admin/daily-work": [
       "dailyWork",
@@ -58,7 +58,7 @@
     ],
     "after-sales/office": [
       "officeServiceApi",
-      "67eab7b865a708c7e2145ae1a249ecb91a3ce072a17122bfab5b8de2fc4dbdd5"
+      "b46a91724803441dac2cbe89210ab895d25e02dfc18a52e60cda2a8f4838fdce"
     ],
     "after-sales/part-repairs": [
       "partRepairsApi",
@@ -74,7 +74,7 @@
     ],
     "after-sales/print": [
       "servicePrint",
-      "d0d2722ed30ef76672f0976f21d539a9549bb1b3109712553b07e75d025d0515"
+      "56ae23a9aea1921562a825d8c12fd84467f67de2845b77d9bf32091c0e2c4de6"
     ],
     "after-sales/return-parcels/label": [
       "returnParcelsLabelApi",
@@ -194,7 +194,7 @@
     ],
     "board-station": [
       "interactive physical device authorization, short-lived ticket and device-only firmware exchange",
-      "59d645a6412fac15b679b3bca95676410b2dae85d570c19204ad057fe7bde059"
+      "9af5420686aeca3f4e2ebc959bc8bb433e182d36af5c3c74923cbd904c4bb2d6"
     ],
     "bom-effectivity": [
       "bomEffectivity",
@@ -310,7 +310,7 @@
     ],
     "flow": [
       "flow",
-      "5bae98d111024794f95c1d500c239d32cc547c7121fec5df7080ded69db553e7"
+      "2a2ceece2e4cab04b7cd8c402e4ce39faeea0f0abeebb0c7af07f25adcf98e0a"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -558,7 +558,7 @@
     ],
     "project-execution": [
       "projectExecutionApi",
-      "5c36c501d60f918857b8a3d989592c8030d3a36095361e5acfac449bb6fe747e"
+      "975e240750eb66f49f66c29b645b39e57ab283587458d14443e26abda1227369"
     ],
     "project-work": [
       "projectWorkApi",
@@ -762,11 +762,11 @@
     ],
     "serials/print": [
       "printing",
-      "762a3f53bc8f183595cce120bbedbbd9aec2879b5bf50b14bb8fbe768c5cd52c"
+      "41ad1f58bf9bc6e92e8f6c3e852cdc350884c729534eddc1dd0eaf58126746d5"
     ],
     "serials": [
       "serials",
-      "ae98461856b341f8e46bb9d139c90940441ad3b34631a7d01c9ced4169615a13"
+      "ced78d3b5f39ad798f8ff7d0f43071b54e24b94215838be5180269b5d53f7b23"
     ],
     "session": [
       "get_session uses the authenticated principal",

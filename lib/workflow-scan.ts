@@ -1,3 +1,5 @@
+import {resolveBoardLink} from './registered-board';
+import {boardLinkKey,serviceDeviceQr} from './service-device-contract';
 import {isWarehouseRoleWorkspace} from './employee-workspaces';
 import {inventoryWorkspaceScope} from './member-cartable';
 import type {Session} from './permissions';
@@ -273,6 +275,14 @@ async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWo
 }
 /** Read-only resolution. All subsequent writes still execute the owning domain's guards. */
 export async function resolveWorkflowScan(u:Session,raw:string,origin:string,workspace=''):Promise<ScanResult>{
+ if(raw.includes('/warranty/activate?')){
+  const missing=()=>new AccessError('لینک دستگاه معتبر نیست.',404);
+  const token=boardLinkKey(raw,origin);
+  if(!token)throw missing();
+  const pair=await resolveBoardLink(storage(),token);
+  if(!pair)throw missing();
+  raw=serviceDeviceQr(pair.serial);
+ }
  let label:ReturnType<typeof parseWorkflowLabel>;try{label=parseWorkflowLabel(raw,origin)}catch(e){throw new AccessError((e as Error).message,400)}
  if(workspace===helperScanWorkspace)return resolveHelperScan(u,label);
  if(workspace===agencyScanWorkspace)return resolveAgencyScan(u,label);

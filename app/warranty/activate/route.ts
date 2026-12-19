@@ -1,3 +1,5 @@
+import {storage} from '@/lib/storage';
+import {resolveBoardLink} from '@/lib/registered-board';
 import {releaseNumber} from '@/lib/release-number';
 
 const deviceFields=[
@@ -32,6 +34,19 @@ const html=`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"
 <div class="public-warranty-error" id="error" hidden><p id="error-text" role="alert" style="white-space:pre-line;overflow-wrap:anywhere"></p>
 <div class="public-warranty-actions"><button type="button" id="copy-error">کپی گزارش خطا</button><small id="error-copy-status" role="status"></small></div></div><noscript>برای ارسال درخواست، جاوااسکریپت مرورگر را فعال کنید.</noscript>
 </div></section></main></body></html>`;
-export function GET(){
+export async function GET(request:Request){
+ const query=new URL(request.url).searchParams;
+ if(query.has('q')){
+  const headers={'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow'};
+  const token=query.getAll('q').length===1?query.get('q')!:'';
+  const data=await resolveBoardLink(storage(),token);
+  if(!data)return new Response('<html lang="fa" dir="rtl"><meta charset="utf-8"><h2>این لینک فعال‌سازی معتبر نیست.</h2><p>لیبل دستگاه را دوباره اسکن کنید یا با پشتیبانی تماس بگیرید.</p></html>',{status:404,headers});
+  // Only digits and a validated hexadecimal token reach these attributes.
+  const page=html.replace('name="serial"',`name="serial" readonly value="${data.serial}"`)
+   .replace('name="deviceCode"',`name="deviceCode" readonly value="${data.deviceCode}"`)
+   .replace('<fieldset>',`<input type="hidden" name="link" value="${token}"><fieldset>`)
+   .replace('روی برچسب بدنهٔ دستگاه','خوانده‌شده از لیبل دستگاه').replace('کدی که نمایشگر دستگاه نشان می‌دهد','تأییدشده هنگام پروگرام');
+  return new Response(page,{headers});
+ }
  return new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=0, s-maxage=300','X-Content-Type-Options':'nosniff'}});
 }

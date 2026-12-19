@@ -43,6 +43,18 @@ async function scan(code,status=200,workspace=''){const before=snapshot(),r=awai
  entity('member-role-assignment:line-manager','member_role_assignment',{bindings:[{profileId:lineWorkspace}]});
  const lineQr=load('lib/service-device-contract.ts').serviceDeviceQr('NF-LINE');
  const lineTarget=(serial,view)=>load('lib/warehouse-workspace.ts').warehouseTarget(view==='builds'?'flow':'fulfillment',serial,view);
+ record('product:six','product',{code:'P6'});
+ record('device:123987','device',{code:'123987',product:'product:six'});
+ entity('device:123987','build',{workflowVersion:3,state:'planned'});
+ record('fw:six','firmware',{});
+ sql.exec(`INSERT INTO serial_runs VALUES('six','product:six','op','today','{"serialGeneration":"HN-SWD-2"}','now');
+ INSERT INTO serial_reservations VALUES('123987','six','product:six');
+ INSERT INTO firmware_files VALUES('fw:six','k6','f.hex',10,'h6','now','t');
+ INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,ticket_hash,uid,code,recorded_at,protocol,activation_key)
+ VALUES('123987','fw:six','h6','op',1,2,'six','0102030405060708090a0b0c','1239875087',1,'HN-SWD-2','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')`);
+ const printed=(await load('lib/registered-board.ts').deviceLabels(db,'https://test.local',['123987'])).get('123987');
+ assert.equal((await scan(printed,200,lineWorkspace)).actions[0].target,lineTarget('device:123987','builds'));
+ await scan(printed+'0',404,lineWorkspace);
  assert.equal((await scan(lineQr,200,lineWorkspace)).actions[0].target,lineTarget('device:NF-LINE','builds'));
  await scan('NF-NOT-REGISTERED',404,lineWorkspace);
  sql.prepare("UPDATE flow_entities SET data=json_patch(data,?) WHERE id='device:NF-LINE'").run(JSON.stringify({state:'assembled',lineReceived:true,materialsConsumed:true,latestQc:{verdict:'pass'}}));

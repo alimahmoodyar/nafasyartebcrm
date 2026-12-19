@@ -881,6 +881,33 @@ async function get(u){const r=await context.run(u,()=>api.GET(request('/api/acti
  const beforeUnconfirmedReplay=sentSms.length;
  assert.deepEqual((await writePhone(actors[1],uncertainSms)).data.unconfirmedIds,noAck.data.unconfirmedIds);
  assert.equal(sentSms.length,beforeUnconfirmedReplay);
+ // New generation: a six-digit serial containing a formerly disallowed fourth digit.
+ const serial6='123987',key6='b'.repeat(32),device6='1239875087';
+ newDevice(serial6);
+ sql.exec("INSERT INTO serial_runs VALUES('six','phone-oxygen','op','today','{\"serialGeneration\":\"HN-SWD-2\"}','now'); INSERT INTO serial_reservations VALUES('123987','six','phone-oxygen');");
+ const reg6=load('lib/registered-board.ts'),form6=load('app/warranty/activate/route.ts');
+ await assert.rejects(reg6.activationForDevice(db,serial6,device6));
+ await assert.rejects(reg6.activationForDevice(db,'00980001',device6));
+ sql.exec("INSERT INTO records(id,kind,payload,created) VALUES('f6','firmware','{}','now'); INSERT INTO firmware_files VALUES('f6','k6','f.hex',10,'h6','now','t')");
+ sql.prepare("INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,ticket_hash,uid,code,recorded_at,protocol,activation_key) VALUES(?,'f6','h6','op',1,2,'t6','0102030405060708090a0b0c',?,1,'HN-SWD-2',?)").run(serial6,device6,key6);
+ const url6=(await reg6.deviceLabels(db,base,[serial6])).get(serial6);
+ assert.equal(url6,base+'/warranty/activate?q='+key6);
+ const formResponse=await form6.GET(new Request(url6)),html6=await formResponse.text();
+ assert.equal(formResponse.status,200);assert.match(formResponse.headers.get('cache-control'),/no-store/);
+ assert.ok(html6.includes('readonly value="'+serial6+'"')&&html6.includes('readonly value="'+device6+'"'));
+ assert.equal((await form6.GET(new Request(url6+'0'))).status,404);
+ if(process.env.QA_IMAGES){fs.writeFileSync(path.join(process.env.QA_IMAGES,'activation.html'),html6);fs.writeFileSync(path.join(process.env.QA_IMAGES,'old.html'),await (await form6.GET(request('/warranty/activate'))).text())}
+ assert.equal(sql.prepare("SELECT count(*) n FROM service_activations WHERE serial=?").get(serial6).n,0);
+ const buyer6=testBuyer(901);env.PUBLIC_WARRANTY_TEST_MOBILE=buyer6.mobile;
+ sql.prepare("DELETE FROM login_attempts WHERE key LIKE 'public-warranty:%'").run();
+ const activate6=changes=>publicRequest({mode:'request',details:{...details,...buyer6,serial:serial6,deviceCode:device6,link:key6,...changes}});
+ for(const tamper of [{deviceCode:'1230123456'},{serial:'000007'},{serial:'00980001'},{link:'a'.repeat(32)}])assert.ok((await activate6(tamper)).status>=400);
+ const smsStart=sentSms.length;
+ const activated=await activate6({});assert.equal(activated.status,200,await activated.clone().text());
+ assert.ok(sentSms.length>smsStart);
+ assert.equal((await activate6({})).status,200);
+ assert.equal(sql.prepare("SELECT count(*) n FROM service_activations WHERE serial=?").get(serial6).n,1);
+ console.log('PASS HN-SWD-2: QR prefill, no scan mutation, forged fields rejected, no legacy fallback, site activation with fourth digit 9 and replay');
  console.log('PASS grouped SMS: bounded parts, verified recipient, rejection recovery, and no duplicates after failure or replay.');
  console.log('PASS buyer identity: independent phone/national ID restrictions, an atomic race, organization codes for multiple devices, and safe retries.');
  console.log('PASS activation: 10,000 VB-compatible vectors; normalization, leading zeros, roles, account/origin, fresh permissions, rollback, reset freeze/backup contract, retry audit, isolated history and MCP scopes.');

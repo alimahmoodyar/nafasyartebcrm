@@ -6,7 +6,7 @@ import {NumberInput} from './number-input';
 import {SolarDate} from './solar-date';
 import {ServiceWarrantyDetails} from './service-warranty-preview';
 import {serviceWarrantyStates} from '@/lib/service-warranty-labels';
-import {parseServiceDeviceQr,serviceDeviceSerial} from '@/lib/service-device-contract';
+import {boardLinkKey,parseServiceDeviceQr,serviceDeviceSerial} from '@/lib/service-device-contract';
 import {formatDate,isIsoDay} from '@/lib/persian-date';
 
 type Customer={name:string;mobile:string;nationalId:string;postalCode:string;referrer:string};
@@ -42,7 +42,19 @@ export function OfficeIntakeDevice({serial,day,accountId,disabled,customer,phone
   },350);
   return ()=>{clearTimeout(timer);controller.abort();};
  },[key,retry]);
- function scan(code:string){
+ const scanSequence=useRef(0);
+ async function scan(code:string){
+  const turn=++scanSequence.current;
+  if(boardLinkKey(code,location.origin)){
+   try{
+    const response=await fetch('/api/after-sales/office?'+new URLSearchParams({code,resolveOnly:'1'}),{cache:'no-store'});
+    const result=await response.json() as {serial?:string};
+    if(turn!==scanSequence.current||key!==selectedKey.current)return;
+    if(!response.ok||!result.serial||!/^\d{6}$/.test(result.serial))throw Error();
+    setScanError('');setScanOpen(false);onSerial(result.serial);
+   }catch{if(turn===scanSequence.current&&key===selectedKey.current)setScanError('سریال برچسب دریافت نشد. دوباره اسکن کنید.')}
+   return;
+  }
   const found=parseServiceDeviceQr(code)||serviceDeviceSerial(code);
   if(!/^[A-Z0-9][A-Z0-9._/-]{0,159}$/.test(found)){setScanError('لیبل سریال معتبر دستگاه را اسکن کنید.');return;}
   setScanError('');setScanOpen(false);onSerial(found);

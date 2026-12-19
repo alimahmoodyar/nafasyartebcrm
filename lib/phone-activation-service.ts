@@ -1,7 +1,7 @@
 import {activationResend,protectActivationCode} from './activation-resend';
 import {activationDiagnosticResponse,type ActivationDiagnostics} from './activation-diagnostics';
 import {AccessError,accessResponse,checkOrigin,realSession,requireAccess} from '@/lib/authorization';
-import {generateActivationCode,normalizeActivationInput} from '@/lib/activation-code';
+import {activationForDevice,normalizeDeviceDigits} from './registered-board';
 import {sendGroupWarrantySms,smsChallengeProof} from './group-warranty-sms';
 import {normalizeSerial} from '@/lib/distribution';
 import {dayAt} from '@/lib/duties';
@@ -242,7 +242,7 @@ export async function POST(request:Request){
   if(!isPhoneActivationPurpose(purpose)||confirmed!==true||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))return failure('انتخاب نوع عملیات و تأیید لازم است.');
   const serial=deviceSerial(body!.serial);
   let code:string,normalizedDeviceCode:string;
-  try{normalizedDeviceCode=normalizeActivationInput(deviceCode);code=generateActivationCode(normalizedDeviceCode);}catch(error){return failure((error as Error).message);}
+  try{normalizedDeviceCode=normalizeDeviceDigits(deviceCode);code=await activationForDevice(db,serial,normalizedDeviceCode);}catch(error){return failure((error as Error).message);}
   const legacyCorrection=purpose==='legacy-correction';
   const suppliedDay=warrantyStartDay!==undefined;
   if(!legacyCorrection&&suppliedDay)failure('تاریخ انتخابی فقط برای اصلاح سامانه قدیم ثبت می‌شود.');

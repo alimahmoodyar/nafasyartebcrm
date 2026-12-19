@@ -1,5 +1,16 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
-const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
+const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort()){
+ const migration=fs.readFileSync(path.join(root,'drizzle',f),'utf8');
+ if(f.startsWith('0045_')){
+  sql.exec("SAVEPOINT old_station; INSERT INTO records(id,kind,payload,created) VALUES('f','firmware','{}','now'),('p','product','{}','now'); INSERT INTO firmware_files VALUES('f','k','f.hex',10,'h','now','t'); INSERT INTO serial_runs VALUES('old','p','op','today','{}','now'); INSERT INTO serial_reservations VALUES('00123456','old','p'); INSERT INTO board_station_jobs VALUES(99999,'00123456','f','h','op',1,2,'ticket','0102030405060708090a0b0c','0999912321',2,NULL)");
+  const old=sql.prepare('SELECT * FROM board_station_jobs').get();
+  sql.exec(migration);
+  assert.deepEqual({...sql.prepare('SELECT * FROM board_station_jobs').get()},{...old,protocol:'HN-SWD-1',activation_key:null});
+  assert.equal(sql.prepare('PRAGMA foreign_key_check').get(),undefined);
+  sql.exec('ROLLBACK TO old_station; RELEASE old_station');
+ }
+ sql.exec(migration);
+}
 let beforeBatch=null;
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook();}sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
@@ -31,10 +42,13 @@ const detail=async id=>(await (await serialApi.GET(new Request('https://test.loc
  for(const count of [0,101,1.5,'2'])assert.equal((await reserve(p.id,count)).status,400);
  assert.equal((await serialApi.POST(request('POST',{productId:p.id,count:1,requestId:crypto.randomUUID()},'https://evil.local'))).status,403);
  const prefix=serialUtils.serialPrefix(p.data.code,serialUtils.tehranDay());
- // Pre-existing manual serials participate in the sequence.
+ // The legacy product/date range does not reset or determine the new global sequence.
  sql.prepare('INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,?)').run('device:'+prefix+'0007','device',JSON.stringify({code:prefix+'0007',product:p.id}),'2026-09-01');
+ assert.equal((await serialUtils.planSerials(db,p.id,p.data.code,serialUtils.tehranDay(),1)).serials[0],prefix+'0008');
+ sql.exec("INSERT INTO records(id,kind,payload,created) VALUES('firmware:six','firmware','{}','now'); INSERT INTO firmware_files VALUES('firmware:six','k','f.hex',10,'h','now','t')");
+ for(const id of [p.id,other.id])sql.prepare("INSERT INTO board_station_policy VALUES(?,'firmware:six','h',1,'tech',1,'HN-SWD-2')").run(id);
  const key=crypto.randomUUID();response=await reserve(p.id,3,key);assert.equal(response.status,201);const run=(await response.json()).run;
- let d=await detail(run.id);assert.equal(d.serials.length,3);assert.equal(d.serials[0].serial,prefix+'0008');assert.equal(d.serials[2].serial,prefix+'0010');assert.ok(d.serials.every(s=>s.deviceId===null));
+ let d=await detail(run.id);assert.equal(d.serials.length,3);assert.equal(d.serials[0].serial,'000001');assert.equal(d.serials[2].serial,'000003');assert.ok(d.serials.every(s=>s.deviceId===null));
  response=await reserve(p.id,3,key);assert.equal(response.status,200);assert.equal((await response.json()).replayed,true);
  assert.equal((await reserve(p.id,2,key)).status,409);
  const concurrent=await Promise.all([reserve(p.id,2),reserve(p.id,2)]);assert.ok(concurrent.every(r=>r.status===201));
@@ -46,7 +60,18 @@ const detail=async id=>(await (await serialApi.GET(new Request('https://test.loc
  response=await records.POST(request('POST',{kind:'device',data:{...device,product:p.id}}));assert.equal(response.status,201);
  d=await detail(run.id);assert.equal(d.serials[0].deviceId,'device:'+device.code);
  const before=sql.prepare('SELECT count(*) n FROM serial_reservations').get().n;
- response=await printApi.GET(new Request('https://test.local/api/serials/print?id='+run.id));assert.equal(response.status,200);let html=await response.text();assert.ok(html.includes('&lt;img'));assert.ok(!html.includes('<img src=x'));assert.ok(html.includes(device.code));assert.ok(html.includes('@page{size:A4'));assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ assert.equal((await printApi.GET(new Request('https://test.local/api/serials/print?id='+run.id))).status,409,'No customer QR before readback');
+ const register=sql.prepare("INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,ticket_hash,uid,code,recorded_at,protocol,activation_key) VALUES(?,'firmware:six','h','t',1,2,?,?,?,1,'HN-SWD-2',?)");
+ for(let i=1;i<=3;i++)register.run('00000'+i,'t'+i,String(i).padStart(24,'0'),['','0000010016','0000020022','0000030038'][i],String(i).padStart(32,'0'));
+ const registry=load('lib/registered-board.ts');
+ const legacyCode='0000010016';
+ await assert.rejects(registry.activationForDevice(db,'00887766',legacyCode));
+ sql.exec("INSERT INTO records(id,kind,payload,created) VALUES('device:00887766','device','{}','now')");
+ assert.equal(await registry.activationForDevice(db,'00887766',legacyCode),load('lib/activation-code.ts').generateActivationCode(legacyCode));
+ await assert.rejects(registry.activationForDevice(db,'00887766',legacyCode,'1'.padStart(32,'0')));
+ await assert.rejects(registry.activationForDevice(db,'00887766','0009010016'));
+ response=await printApi.GET(new Request('https://test.local/api/serials/print?id='+run.id));assert.equal(response.status,200);let html=await response.text();if(process.env.QA_IMAGES)fs.writeFileSync(path.join(process.env.QA_IMAGES,'device.svg'),html.match(/<article class="label">.*?(<svg[\s\S]*?<\/svg>)/s)[1]);
+ assert.ok(html.includes('&lt;img'));assert.ok(!html.includes('<img src=x'));assert.ok(html.includes(device.code));assert.ok(html.includes('@page{size:A4'));assert.equal(response.headers.get('Cache-Control'),'private, no-store');
  response=await printApi.GET(new Request('https://test.local/api/serials/print?id='+run.id+'&layout=thermal'));assert.ok((await response.text()).includes('size:60mm 30mm'));assert.equal(sql.prepare('SELECT count(*) n FROM serial_reservations').get().n,before,'Printing never allocates');
  const dayList=await (await serialApi.GET(new Request('https://test.local/api/serials?day='+run.day))).json();assert.equal(dayList.runs.length,3);
  // A catalog stop between read and transaction rolls the entire reservation back.
@@ -60,6 +85,14 @@ const detail=async id=>(await (await serialApi.GET(new Request('https://test.loc
  const actor=load('lib/mcp/context.ts').mcpActor;
  const asRole=(role,check)=>actor.run({userId:role,isAdmin:false,name:role,permissions:permissions.resolveRoleAssignment({roles:[role],...(role==='inventory'?{warehouses:['raw']}:{})})},check);
  await asRole('inventory',async()=>{assert.equal((await reserve(other.id)).status,403);assert.equal((await serialApi.GET(new Request('https://test.local/api/serials'))).status,403);assert.equal((await printApi.GET(new Request('https://test.local/api/serials/print?id='+run.id))).status,403)});
- await asRole('production',async()=>{assert.equal((await reserve(other.id)).status,201);assert.equal((await printApi.GET(new Request('https://test.local/api/serials/print?id='+run.id))).status,200)});
+ await asRole('production',async()=>{assert.equal((await reserve(other.id,1)).status,201);assert.equal((await printApi.GET(new Request('https://test.local/api/serials/print?id='+run.id))).status,200)});
+ sql.exec("SAVEPOINT limits");
+ assert.equal((await serialUtils.productionSerials(db,1))[0],'000009');
+ sql.exec("INSERT INTO records(id,kind,payload,created) VALUES('device:000009','device','{}','now')");
+ assert.equal((await serialUtils.productionSerials(db,1))[0],'000010');
+ sql.prepare("INSERT INTO serial_reservations VALUES('999998',?,?)").run(run.id,p.id);
+ assert.equal((await serialUtils.productionSerials(db,1))[0],'999999');
+ await assert.rejects(serialUtils.productionSerials(db,2),/ظرفیت/);
+ sql.exec("ROLLBACK TO limits; RELEASE limits");
  console.log('Serial checks passed: Tehran midnight, Jalali year, limits, idempotency, concurrent allocation, legacy serial collisions, reserved product matching, pending passports, catalog race rollback, audit, no warranty activation, scoped access and escaped reprint output.');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -35,8 +35,8 @@ export function ActivationResend({serial,accountId}:{serial:string;accountId:str
    {info.needsCode&&<label className="field">کد قبلی در دسترس نیست. کد ۱۰رقمی نمایشگر را وارد کنید.
     <input dir="ltr" inputMode="numeric" autoComplete="off" value={input} onKeyDown={e=>{if(e.key==='Enter')e.preventDefault();}}
      onChange={e=>setInput(boardDigits(e.target.value))}/>
-    {input&&<small>{boardCodeError(input)}</small>}</label>}
-   <button type="button" className="btn primary" disabled={busy||info.needsCode&&!!boardCodeError(input)}
+    {input&&<small>{boardCodeError(input,serial)}</small>}</label>}
+   <button type="button" className="btn primary" disabled={busy||info.needsCode&&!!boardCodeError(input,serial)}
     onClick={()=>void request(true)}>تأیید و ارسال پیامک</button>
   </>)}
   {!!info?.attempts.length&&<div><strong>آخرین ارسال‌های مجدد</strong>{info.attempts.map(row=>

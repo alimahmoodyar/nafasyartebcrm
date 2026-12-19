@@ -82,7 +82,7 @@ function IndividualActivationPanel({accountId,onGroup,initialPurpose='activate'}
  const pending=useRef<{key:string;id:string}|null>(null),lock=useRef(false);
  const activeLookup=useRef<AbortController|null>(null);
  const resultPanel=useRef<HTMLDivElement|null>(null);
- const codeError=boardCodeError(code);
+ const codeError=boardCodeError(code,serial);
  const normalized=serialKey(serial),isSerialValid=validSerial(normalized);
  const lookup=found?.accountId===accountId&&found.purpose===purpose&&found.device.serial===normalized?found:null;
  const device=lookup?.device;

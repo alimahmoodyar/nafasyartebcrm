@@ -1,6 +1,6 @@
 import {documentPrintButton} from '@/lib/direct-document';
 import {directLabelPanel} from '@/lib/direct-label';
-import {serviceDeviceQr} from '@/lib/service-device-contract';
+import {deviceLabels} from '@/lib/registered-board';
 import {formatDate} from '@/lib/persian-date';
 import {requireAccess,accessResponse,AccessError} from '@/lib/authorization';
 import {trainingContext} from '@/lib/training-context';
@@ -29,10 +29,11 @@ export async function GET(request:Request){
   const product45=!small && geometry.width===45 && geometry.height===30;
   const design=compact?{width:35,height:15}:size;
   const {qrcode,drawingSVG}=await import('@bwip-js/generic');
+  const targets=await deviceLabels(db,url.origin,serials);
   const qrCache=new Map<string,string>();
   const labels=Array.from({length:test&&roll?Math.min(total,roll.columns):total},(_,i)=>{
    const serial=serials[Math.floor(i/copies)];
-   if(!qrCache.has(serial))qrCache.set(serial,qrcode({bcid:'qrcode',text:serviceDeviceQr(serial),scale:2,padding:2,backgroundcolor:'FFFFFF'},drawingSVG()));const qr=qrCache.get(serial)!;
+   if(!qrCache.has(serial))qrCache.set(serial,qrcode({bcid:'qrcode',text:targets.get(serial)!,scale:2,padding:2,backgroundcolor:'FFFFFF'},drawingSVG()));const qr=qrCache.get(serial)!;
    if(product45)return `<article class="label product45">${qr}<div class="product-info"><div class="product-brand"><img src="/brand/nafasyar-logo.png" alt="نفس‌یار"></div><strong>${esc(product.name)}</strong>${product.model?`<span>مدل <bdi>${esc(product.model)}</bdi></span>`:''}</div><div class="device-serial">سریال <bdi>${esc(serial)}</bdi></div></article>`;
    return `<article class="label"><div class="device-identity">${qr}<div class="label-content"><div class="brand"><img src="/brand/nafasyar-logo.png" alt="نفس‌یار"><span>با من نفس بکش</span></div><div class="product">${esc(product.name)} · ${esc(product.model)}</div><div class="serial" dir="ltr">${esc(serial)}</div><small>تاریخ تخصیص سریال: ${esc(formatDate(run.day))}</small></div></div></article>`;
   });

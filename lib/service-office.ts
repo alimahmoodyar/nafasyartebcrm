@@ -5,7 +5,8 @@ import {officeServiceAccess} from './service-office-access';
 export {officeServiceAccess} from './service-office-access';
 import {AccessError} from './authorization';
 import {memberId} from './duties';
-import {parseServiceDeviceQr,serviceDeviceSerial,serviceDeviceQr} from './service-device-contract';
+import {resolveBoardLink} from './registered-board';
+import {boardLinkKey,parseServiceDeviceQr,serviceDeviceSerial,serviceDeviceQr} from './service-device-contract';
 import {officeTechnicalOnly} from './office-diagnosis';
 import {officeRepairProgress} from './office-repair-billing';
 export async function serviceWorkPerformer(u:Session,b:any){
@@ -20,12 +21,19 @@ export async function serviceWorkPerformer(u:Session,b:any){
  }
  return {performerId:id===u.userId?own:id,performerName:name,recordedBy:u.userId,recordedByName:u.name,reason:member?b.performerReason.trim():'',member};
 }
-export async function readOfficeService(u:Session,q:URLSearchParams){
+export async function readOfficeSerial(u:Session,q:URLSearchParams,origin:string){
+ if(!officeServiceAccess(u))throw new AccessError('دسترسی خدمات دفتر شرکت لازم است.',403);
+ const db=storage();
+ const raw=q.get('code')||'',key=boardLinkKey(raw,origin);
+ const serial=(key?(await resolveBoardLink(db,key))?.serial:raw?parseServiceDeviceQr(raw):serviceDeviceSerial(q.get('serial')||''))||'';
+ if(raw&&!serial||serial.length>160)throw new AccessError('کد لیبل دستگاه معتبر نیست.',400);
+ return serial;
+}
+export async function readOfficeService(u:Session,q:URLSearchParams,origin=''){
  if(!officeServiceAccess(u))throw new AccessError('دسترسی خدمات دفتر شرکت لازم است.',403);
  const db=storage(),view=q.get('view')||'open',page=Number(q.get('page')||1),search=(q.get('q')||'').trim();
  if(!['open','history'].includes(view)||!Number.isSafeInteger(page)||page<1||page>1000000||search.length>100)throw new AccessError('بخش یا جست‌وجو معتبر نیست.',400);
- const raw=q.get('code')||'',serial=(raw?parseServiceDeviceQr(raw):serviceDeviceSerial(q.get('serial')||''))||'';
- if(raw&&!serial||serial.length>160)throw new AccessError('کد لیبل دستگاه معتبر نیست.',400);
+ const serial=await readOfficeSerial(u,q,origin);
  const base="type='as_case' AND json_extract(data,'$.domain')='home' AND COALESCE(json_extract(data,'$.agentId'),'')=''",closed="json_extract(data,'$.state') IN ('closed','resolved','returned')";
  const filter=base+' AND '+(serial?"json_extract(data,'$.serial')=?":view==='history'?closed:'NOT ('+closed+')')+(search?" AND (instr(json_extract(data,'$.serial'),?)>0 OR instr(json_extract(data,'$.customer'),?)>0 OR instr(json_extract(data,'$.phone'),?)>0 OR instr(COALESCE(json_extract(data,'$.model'),''),?)>0)":""),args=[...(serial?[serial]:[]),...(search?[search,search,search,search]:[])];
  const total:any=await db.prepare('SELECT COUNT(*) n FROM flow_entities WHERE '+filter).bind(...args).first();

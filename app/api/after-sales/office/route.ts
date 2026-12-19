@@ -1,9 +1,12 @@
 import {requireAccess,checkOrigin,accessResponse} from '@/lib/authorization';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
-import {readOfficeService} from '@/lib/service-office';
+import {readOfficeService,readOfficeSerial} from '@/lib/service-office';
 import {registerOfficeDeviceHistory} from '@/lib/service-office-history';
 import {boundedBody} from '@/lib/firmware-storage';
-async function get(r:Request){try{return Response.json(await readOfficeService(await requireAccess(),new URL(r.url).searchParams),{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}})}catch(e){return accessResponse(e)||Response.json({error:'اطلاعات خدمات دفتر دریافت نشد.'},{status:503})}}
+async function get(r:Request){try{
+ const user=await requireAccess(),{searchParams:q,origin}=new URL(r.url);
+ const result=q.get('resolveOnly')==='1'?{serial:await readOfficeSerial(user,q,origin)}:await readOfficeService(user,q,origin);
+ return Response.json(result,{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}})}catch(e){return accessResponse(e)||Response.json({error:'اطلاعات خدمات دفتر دریافت نشد.'},{status:503})}}
 export const GET=withServiceRolePreview(get);
 async function post(r:Request){try{
  checkOrigin(r);

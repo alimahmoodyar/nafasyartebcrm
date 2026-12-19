@@ -2,7 +2,8 @@ import {documentPrintButton} from '@/lib/direct-document';
 import {deviceLabelHtml} from '@/lib/device-label-print';
 import {officeTechnicalOnly} from '@/lib/office-diagnosis';
 import {serviceCaseTiming,serviceMoment} from '@/lib/service-timing';
-import {serviceDeviceQr} from '@/lib/service-device-contract';
+import {deviceLabels} from '@/lib/registered-board';
+import {storage} from '@/lib/storage';
 import {officeServiceAccess} from '@/lib/service-office';
 import {officeRepairCase,repairEstimate,repairPaymentMethods} from '@/lib/office-repair-billing';
 import {domainWriteAccess,role} from '@/lib/service-access';
@@ -37,7 +38,7 @@ function repairDocument(kind:string,c:any,paymentId:string|null){
 async function get(request:Request){try{const u=await requireAccess(),q=new URL(request.url).searchParams,c=await caseAccess(q.get('case')||'',u),d=c.data,kind=q.get('kind')||'receipt';
  if(kind==='device_label'){
   if(d.domain!=='home'||d.agentId||!officeServiceAccess(u)||!d.intake)fail('پذیرش دفتر و دسترسی خدمات لازم است.',403);
-  const qrText=serviceDeviceQr(d.serial);
+  const qrText=(await deviceLabels(storage(),new URL(request.url).origin,[d.serial])).get(d.serial)!;
   if(q.get('format')==='json')return Response.json({serial:d.serial,qrText,printed:false},{headers:{'Cache-Control':'private, no-store'}});
   return new Response(await deviceLabelHtml(d.model,d.serial,qrText,q.get('print')==='1'),{
    headers:{...documentHeaders,'Content-Security-Policy':documentHeaders['Content-Security-Policy']+"; worker-src 'self'"},

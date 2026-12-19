@@ -9,10 +9,18 @@
  <Border DockPanel.Dock="Top" Background="White" Padding="24,15"><DockPanel>
  <Image Name="Logo" Width="46" Height="46" FlowDirection="LeftToRight" Margin="4,0,0,0"/>
  <StackPanel Margin="12,0"><TextBlock FontWeight="Bold" FontSize="21" Text="ایستگاه پروگرام برد"/><TextBlock Style="{StaticResource Hint}" Text="هم‌نفس    /    ایستگاه تولید"/></StackPanel>
- <Border Background="#EBF6F3" CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"><TextBlock Name="Badge" Foreground="#15503F" FontSize="14" Text="بررسی اتصال    ۰٫۵"/></Border>
+ <Border Background="#EBF6F3" CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="14,6"><TextBlock Name="Badge" Foreground="#15503F" FontSize="14" Text="بررسی اتصال    ۰٫۸"/></Border>
  </DockPanel></Border>
  <Border DockPanel.Dock="Bottom" Background="White" Padding="20,12">
   <StackPanel>
+   <StackPanel Name="MemoryOptions" Margin="0,0,0,9">
+    <WrapPanel>
+     <TextBlock Text="حافظهٔ برد" FontWeight="SemiBold" Margin="0,0,0,3"/>
+     <RadioButton Name="KeepData" IsChecked="True" GroupName="Memory" Content="حفظ اطلاعات برد" Margin="22,0,0,3" VerticalContentAlignment="Center"/>
+     <RadioButton Name="EraseData" GroupName="Memory" Content="پاک‌کردن کامل و پروگرام" Margin="22,0,0,3" Foreground="#A12B1E" VerticalContentAlignment="Center"/>
+    </WrapPanel>
+    <TextBlock Name="EraseWarning" Visibility="Collapsed" Foreground="#A12B1E" TextWrapping="Wrap" Text="سریال، فعال‌سازی، ساعت کارکرد، سرویس و کالیبراسیون روی برد پاک می‌شوند."/>
+   </StackPanel>
    <TextBlock Name="Status" TextWrapping="Wrap" FontWeight="SemiBold" Margin="2,0,2,9"/>
    <DockPanel>
     <Button Name="Action" Background="#107452" Foreground="White" Content="پروگرام برد" IsEnabled="False"/>
@@ -50,7 +58,7 @@
  <UniformGrid Columns="2"><StackPanel><TextBlock Text="مدل دستگاه" Style="{StaticResource Hint}"/><TextBlock Name="Model" Text="—" Style="{StaticResource Value}"/></StackPanel>
  <StackPanel><TextBlock Text="نسخهٔ نرم‌افزار" Style="{StaticResource Hint}"/><TextBlock Name="Version" Text="—" Style="{StaticResource Value}"/></StackPanel>
  <StackPanel><TextBlock Text="برد" Style="{StaticResource Hint}"/><TextBlock Name="Board" Text="—" Style="{StaticResource Value}"/></StackPanel>
- <StackPanel><TextBlock Text="سریال برد" Style="{StaticResource Hint}"/><TextBlock Name="Serial" Text="—" Style="{StaticResource Value}"/></StackPanel></UniformGrid>
+ <StackPanel><TextBlock Text="سریال پروگرام" Style="{StaticResource Hint}"/><TextBlock Name="Serial" Text="—" Style="{StaticResource Value}"/></StackPanel></UniformGrid>
  <Border Background="#EBF6F3" Padding="14,10" CornerRadius="8"><DockPanel><TextBlock VerticalAlignment="Center" Text="کد برگشتی برد" Foreground="#195F51"/><TextBlock Name="Code" FlowDirection="LeftToRight" HorizontalAlignment="Right" FontFamily="Consolas" FontSize="23" Foreground="#106149" FontWeight="Bold" Text="----------"/></DockPanel></Border>
  </StackPanel></Border>
  <Border Grid.Column="2" Background="White" Padding="20,16" CornerRadius="12"><StackPanel>

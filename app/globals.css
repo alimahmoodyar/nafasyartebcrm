@@ -877,3 +877,15 @@ button.hospital-network-option { cursor: pointer; }
 .sales-cutover .sc-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));align-items:end;gap:12px;padding:12px 0;border-top:1px solid #879ead45}
 .sales-cutover .sc-row .btn{justify-self:end}
 .sales-cutover .sc-actions{margin-top:16px}
+
+@media (max-width: 640px) {
+ .serial-workspace .serial-run-list tr{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:center}
+ .serial-workspace .serial-run-list thead{display:none}
+ .serial-workspace .serial-run-list :is(td,th){border:0;padding:6px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+ .serial-workspace .serial-run-list td:first-child{grid-row:span 2}
+ .serial-workspace .serial-run-list td:nth-child(2)::after{content:" سریال"}
+ .serial-workspace .serial-run-list td:nth-child(3){grid-column:2;grid-row:2}
+ .serial-workspace .serial-run-list td:nth-child(4){grid-column:3;grid-row:1;white-space:nowrap}
+ .serial-workspace .serial-run-list td:last-child{grid-column:3;grid-row:2}
+ .serial-workspace .serial-run-list .link{min-width:0;white-space:normal;line-height:1.55}
+}

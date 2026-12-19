@@ -4,9 +4,10 @@ export function boardDigits(value:string){
   .replace(/[\s\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]/g,'').replace(/([0-9])-(?=[0-9])/g,'$1');
 }
 
-export function boardCodeError(code:string){
+export function boardCodeError(code:string,serial=""){
  if(!/^[0-9]{10}$/.test(code))return 'کد نمایش‌داده‌شده روی دستگاه را دقیقاً با ۱۰ رقم وارد کنید.';
- if(!/[0-3]/.test(code[3]))return 'رقم چهارم کد دستگاه باید صفر، یک، دو یا سه باشد.';
+ // The server decides from the stored reservation, never from a UI flag.
+ if(!/^[0-9]{6}$/.test(boardDigits(serial))&&!/[0-3]/.test(code[3]))return 'رقم چهارم کد دستگاه باید صفر، یک، دو یا سه باشد.';
  return '';
 }
 

@@ -27,6 +27,7 @@ public sealed class Link:IBoard {
    return r.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
  }
  public static bool Approved(string hash){return approvedHashes.Contains(hash);}
+ public static bool Allowed(Order o){return o!=null&&Regex.IsMatch(o.sha256??"",@"\A[a-f0-9]{64}\z")&&Approved((o.lab?"lab:":"")+o.sha256);}
  public static bool HasReleases{get{return approvedHashes.Length>0;}}
  bool checking;
  // A USB match can explain a missing driver, but only the ST CLI may confirm a probe.
@@ -69,12 +70,14 @@ public sealed class Link:IBoard {
  readonly Order order;
  string probe,chip;
  bool existing,verified;
- const uint Box=0x20001fc0,Record=0x0800ffe0;
- const string Trigger="-w32 0x20001FC0 0x31514E48";
+ const uint Box=0x20001fc0;
+ bool Six {get{return order.protocol==Check.Six;}}
+ uint Record {get{return Six?0x0800efe0u:0x0800ffe0u;}}
+ uint Ready {get{return Six?0x32444e48u:0x31444e48u;}}
+ string Trigger {get{return Six?"-w32 0x20001FC0 0x32514E48":"-w32 0x20001FC0 0x31514E48";}}
  public Link(){} // connection test only
  public Link(Order job){
-  Check.That(job!=null && job.protocol==Check.Protocol && Regex.IsMatch(job.serial??"", @"\A[0-9]{5}\z")
-    && job.serial!="00000" && !String.IsNullOrWhiteSpace(job.model) && !String.IsNullOrWhiteSpace(job.board),
+  Check.That(Check.Valid(job) && !String.IsNullOrWhiteSpace(job.model) && !String.IsNullOrWhiteSpace(job.board),
     "مشخصات سفارش یا سریال برد معتبر نیست.");
   order=job;
  }
@@ -88,6 +91,15 @@ public sealed class Link:IBoard {
  internal static string PinnedFixture;
 #endif
 #endif
+ static string WorkArea(){
+#if STATION_TEST
+  return Path.GetTempPath();
+#else
+  // Only SCM can launch the programming path. Never fall back to user TEMP.
+  Check.That(AgentService.PrivateWork!=null,"سرویس ایستگاه در دسترس نیست.");
+  return AgentService.PrivateWork;
+#endif
+ }
  string Run(string args){
   string output;int status;
 #if STATION_TEST
@@ -101,6 +113,7 @@ public sealed class Link:IBoard {
    Check.That(File.Exists(Cli),"ابزار STM32CubeProgrammer روی این رایانه پیدا نشد.");
    Thread.Sleep(120);
    var start=new ProcessStartInfo(Cli,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true,RedirectStandardOutput=true,WorkingDirectory=Path.GetDirectoryName(Cli)};
+   start.EnvironmentVariables["TEMP"]=start.EnvironmentVariables["TMP"]=WorkArea();
    using(var p=Process.Start(start)){
     var a=p.StandardOutput.ReadToEndAsync();var b=p.StandardError.ReadToEndAsync();
     if(!p.WaitForExit(checking?8000:45000)){p.Kill();throw new InvalidDataException("زمان پاسخ تمام شد. وضعیت اتصال را بررسی کنید.");}
@@ -129,7 +142,7 @@ public sealed class Link:IBoard {
   Check.That(probe==null||probe==sn,"پروگرامر تغییر کرده است.");probe=sn;
  }
  string Command(string cmd){
-  bool flash=cmd.StartsWith("-w "),read=cmd.StartsWith("-u ");
+  bool flash=cmd.StartsWith("-w ")||cmd.StartsWith("-e "),read=cmd.StartsWith("-u ");
   var watch=Stopwatch.StartNew();
   for(int n=0;;n++){
    try{
@@ -151,7 +164,7 @@ public sealed class Link:IBoard {
  }
  byte[] Read(uint addr,int size){
   for(int n=0;;n++){
-   string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".bin");
+   string path=Path.Combine(WorkArea(),Guid.NewGuid().ToString("N")+".bin");
    try{
     Command(String.Format("-u 0x{0:X8} 0x{1:X} \"{2}\"",addr,size,path));
     var data=File.ReadAllBytes(path);
@@ -185,11 +198,14 @@ public sealed class Link:IBoard {
   for(int i=0;i<3;i++){
    Same();
    bool ack=true;
-   try{Command("-rst");}catch(Uncertain){ack=false;}
+   try{
+    if(Six)Command("-w32 0x20001FFC 0x324E4846");
+    Command("-rst");
+   }catch(Uncertain){ack=false;}
    Thread.Sleep(600);
    Same();
    var box=Read(Box,64);
-   bool cleared=Word(box,16)==0x31444e48&&box.Take(16).Concat(box.Skip(20)).All(x=>x==0);
+   bool cleared=Word(box,16)==Ready&&box.Take(16).Concat(box.Skip(20)).All(x=>x==0);
    if(cleared&&(ack||lastReply!=null))return;
    if(ack||(lastReply!=null&&!lastReply.SequenceEqual(box)))break;
    Thread.Sleep(750);
@@ -197,44 +213,74 @@ public sealed class Link:IBoard {
   throw new InvalidDataException("راه‌اندازی مجدد و آمادگی برد تأیید نشد.");
  }
  string ValidateRecord(byte[] b){
-  Check.That(b[0]=='H'&&b[1]=='N'&&b[2]==1&&b[3]==0&&b[14]=='O'&&b[15]=='K',"سابقهٔ سریال روی برد ناقص است.");
+  Check.That(b[0]=='H'&&b[1]=='N'&&b[2]==(Six?2:1)&&b[3]==0&&b[14]=='O'&&b[15]=='K',"سابقهٔ سریال روی برد ناقص است.");
   string code=Encoding.ASCII.GetString(b,4,10);
   Check.Match(order,chip,code);return code;
  }
+ byte[] retained;
  public void ProgramOrVerify(byte[] file,byte[] image,string uid){
-  verified=false;lastReply=null;
-  Check.That(order!=null&&chip==uid,"سفارش و برد را بررسی کنید.");
+  ProgramOrVerify(file,image,uid,null);
+ }
+ internal void ProgramOrVerify(byte[] file,byte[] image,string uid,string eraseOnce){
+  verified=false;lastReply=null;retained=null;
+  Check.That(order!=null&&chip!=null&&chip==uid&&(eraseOnce==null||eraseOnce==uid),"سفارش و برد را بررسی کنید.");
 #if BENCH_READBACK
-  Check.That(PinnedFixture!=null&&TestImage==order.sha256,"Wrong bench order");
+  Check.That(eraseOnce==null&&PinnedFixture!=null&&TestImage==order.sha256,"Wrong bench order");
 #elif STATION_TEST
   Check.That(TestImage==order.sha256&&Emulator!=null,"Not a test image");
 #else
-  ConfirmRelease(order.sha256);
+  Check.That(Allowed(order),"فایل برای این نوع پروگرام مجاز نیست.");
 #endif
-  Check.That(Check.Hash(file)==order.sha256&&image.Length==0xf000,"فایل سفارش تغییر کرده است.");
+  int offset=(int)(Record-0x08000000),limit=Six?0xe000:0xf000;
+  Check.That(Check.Image(file,order.sha256,limit).SequenceEqual(image),"فایل سفارش تغییر کرده است.");
   Same();var before=Read(0x08000000,65536);
-  byte[] record=before.Skip(65504).Take(16).ToArray();
+  byte[] record=before.Skip(offset).Take(16).ToArray();
   existing=record.Any(x=>x!=255);
-#if STATION_TEST && BENCH_READBACK
-  Check.That(existing,"Hardware test requires an existing record");
-#endif
+  // A full erase is never permission to reassign an already serialized chip.
   if(existing)ValidateRecord(record);
-#if !BENCH_READBACK
-  if(before.All(x=>x==255)){
-   string fn=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".hex");
+  if(Six)Check.That(!LooksSerialized(before,0xffe0,1),"برد از نسل قبلی است. سریال حفظ شد.");
+  else Check.That(!LooksSerialized(before,0xefe0,2),"نسل سریال با سفارش سازگار نیست.");
+  bool erase=eraseOnce!=null;
+  var target=image.Take(limit).ToArray();
+  if(!erase){
+   if(!existing)Check.That(before.Skip(limit).All(x=>x==255),"اطلاعات قبلی بدون سریال معتبر پیدا شد. حافظه تغییر نکرد.");
+   if(!Six)Check.That(before.Skip(limit).Take(offset-limit).Concat(before.Skip(offset+16)).All(x=>x==255),"تنظیمات این نسل قابل تأیید نیست.");
+   if(existing&&Six&&before.Skip(0xf000).Any(x=>x!=255))retained=before.Skip(limit).ToArray();
+  }
+#if BENCH_READBACK
+  Check.That(existing,"Hardware test requires an existing record");
+#else
+  if(erase||!before.Take(limit).SequenceEqual(target)){
+   // Stage and lock the complete application span before any destructive operation.
+   // Fresh boards retain the original checked HEX path. On an update use an
+   // aligned, FF-padded binary so no stale application tail can survive.
+   bool update=!erase&&before.Take(limit).Any(x=>x!=255);
+   byte[] payload=update?target:file;
+   string fn=Path.Combine(WorkArea(),Guid.NewGuid().ToString("N")+(update?".bin":".hex"));
    try{
-    using(var handle=new FileStream(fn,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.Read)){
-     handle.Write(file,0,file.Length);handle.Flush(true);Same();
-     Command("-w \""+fn+"\" -v");
+    using(var writer=new FileStream(fn,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+     File.SetAttributes(fn,FileAttributes.Temporary|FileAttributes.NotContentIndexed);writer.Write(payload,0,payload.Length);writer.Flush();
+    }
+    using(var handle=new FileStream(fn,FileMode.Open,FileAccess.Read,FileShare.Read)){
+     Check.That(File.ReadAllBytes(fn).SequenceEqual(payload),"فایل محلی با سفارش مطابقت ندارد.");
+     if(erase){
+      Same();Command("-e all");Same();
+      before=Read(0x08000000,65536);
+      Check.That(before.All(x=>x==255),"پاک‌شدن کامل فلش تأیید نشد. پروگرام متوقف شد.");
+      existing=false;
+     }
+     Same();Command("-w \""+fn+"\" "+(update?"0x08000000 ":"")+"-v");
     }
    }finally{if(File.Exists(fn))File.Delete(fn);}
-   Same();before=Read(0x08000000,65536);
   }
 #endif
-  Check.That(before.Take(image.Length).SequenceEqual(image)&&before.Skip(image.Length).Take(4064).All(x=>x==255)
-   &&before.Skip(65504).Take(16).SequenceEqual(record)&&before.Skip(65520).All(x=>x==255),
-   "محتوای برد با سفارش تطبیق ندارد. حافظه پاک نشد.");
+  Same();var after=Read(0x08000000,65536);
+  Check.That(after.Take(limit).SequenceEqual(target),"برنامه با فایل سفارش مطابقت ندارد.");
+  Check.That(after.Skip(limit).SequenceEqual(before.Skip(limit)),"اطلاعات ذخیره‌شده با وضعیت مورد انتظار مطابقت ندارد. برد را بررسی کنید.");
   Restart();verified=true;
+ }
+ static bool LooksSerialized(byte[] bytes,int p,byte generation){
+  return bytes[p]=='H'&&bytes[p+1]=='N'&&bytes[p+2]==generation&&bytes[p+3]==0;
  }
  bool VolatileCommand(string cmd,bool isRead){
   try{Command(cmd);return true;}
@@ -246,6 +292,14 @@ public sealed class Link:IBoard {
  public string Exchange(string serial,string uid,bool readOnly){
   Check.That(verified&&uid==chip&&serial==order.serial,"سریال، برد یا فایل تأیید نشده است.");
   Same();if(readOnly)Restart();
+  // In-service SOSHYA boards have nonblank service pages. The factory
+  // mailbox only provisions empty settings. Verify the committed record
+  // directly twice, including after the factory-mode restart, without writing.
+  if(retained!=null){
+   Same();var data=Read(0x0800e000,0x2000);
+   Check.That(data.SequenceEqual(retained),"اطلاعات برد پس از راه‌اندازی تغییر کرد.");
+   return ValidateRecord(data.Skip(0xfe0).Take(16).ToArray());
+  }
   bool read=existing||readOnly;
 #if BENCH_READBACK
   Check.That(read,"Readback only");
@@ -254,7 +308,7 @@ public sealed class Link:IBoard {
    if(attempt>0){
     Thread.Sleep(500*attempt);Same();
     var idle=Read(Box,64);
-    Check.That(Word(idle,0)==0&&Word(idle,16)==0x31444e48&&idle.Skip(32).All(b=>b==0),"نتیجهٔ درخواست قبلی نامشخص است.");
+    Check.That(Word(idle,0)==0&&Word(idle,16)==Ready&&idle.Skip(32).All(b=>b==0),"نتیجهٔ درخواست قبلی نامشخص است.");
    }
    byte[] token=new byte[4];
    using(var random=RandomNumberGenerator.Create())do{random.GetBytes(token);}while(Word(token,0)==0);
@@ -264,14 +318,14 @@ public sealed class Link:IBoard {
    var request=Read(Box,20);
    if(!sent&&Word(request,4)!=nonce)continue;
    Check.That(Word(request,0)==0&&Word(request,4)==nonce&&Word(request,8)==UInt32.Parse(serial)&&
-    Word(request,12)==operation&&Word(request,16)==0x31444e48,"درخواست در حافظهٔ موقت تأیید نشد.");
+    Word(request,12)==operation&&Word(request,16)==Ready,"درخواست در حافظهٔ موقت تأیید نشد.");
    Same();
    bool ack=VolatileCommand(Trigger,read);
    for(int poll=0;poll<4;poll++){
     Thread.Sleep(200);
     var box=Read(Box,64);
     if(!ack&&read&&Word(box,0)==0&&box.Skip(32).All(b=>b==0))break;
-    if(Word(box,32)!=0x31524e48||Word(box,36)!=nonce)continue;
+    if(Word(box,32)!=(Six?0x32524e48u:0x31524e48u)||Word(box,36)!=nonce)continue;
     Check.That(box.Take(20).SequenceEqual(request)&&box[40]==1&&Check.Hex(box.Skip(52).ToArray())==uid,"برد این درخواست را تأیید نکرد.");
     string code=Encoding.ASCII.GetString(box,42,10);
     Check.Match(order,uid,code);
@@ -285,11 +339,13 @@ public sealed class Link:IBoard {
 public class Simulation:IBoard,IHost {
  public const string Id="0102030405060708090a0b0c", Code="0000105088";
  public static readonly byte[] Sample=Encoding.ASCII.GetBytes(":020000040800F2\n:0A000000C01F0020090000080000E6\n:00000001FF\n");
+ public bool six;
  public string fault="";public int writes,records;public string Identify(){return Id;}
- public Order Inspect(){return new Order{body="DEMO-14050925-0001",serial="00001",model="SOSHYA",board="STM32F030C8",version="DEMO",protocol=Check.Protocol,sha256=Check.Hash(Sample)};}
+ public Order Inspect(){if(six)return new Order{body="123987",serial="123987",model="SOSHYA",board="STM32F030C8",version="DEMO",protocol=Check.Six,sha256=Check.Hash(Sample)};
+  return new Order{body="DEMO-14050925-0001",serial="00001",model="SOSHYA",board="STM32F030C8",version="DEMO",protocol=Check.Protocol,sha256=Check.Hash(Sample)};}
  public byte[] Fetch(string id){return fault=="bad image"?new byte[2]:Sample;}
  public void ProgramOrVerify(byte[] file,byte[] image,string uid){writes++;Check.That(image.Length==0xf000&&uid==Id,"bad image");}
- public string Exchange(string serial,string uid,bool readOnly){return fault=="mismatch"&&readOnly?"9999999999":Code;}
+ public string Exchange(string serial,string uid,bool readOnly){return fault=="mismatch"&&readOnly?"9999999999":(six?"1239875087":Code);}
  public Receipt Record(string id,string code){records++;Check.That(fault!="offline","قطع ارتباط آزمایشی");return new Receipt{body=Inspect().body,recorded=true,code=code};}
 }
 }

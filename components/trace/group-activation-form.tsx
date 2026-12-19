@@ -40,7 +40,7 @@ export function GroupActivationForm({lookup,issue,sendSms,onBack}:Props){
  const buyerReady=!!draft.name.trim()&&/^0[1-9]\d{9}$/.test(mobile)&&
   (isActivationPersonalId(nationalId)||/^[1-9]\d{10}$/.test(nationalId));
  const candidate=buyerReady&&busyId===null&&!smsBusy?devices.find((device,index)=>
-  !device.result&&!device.error&&serialPattern.test(device.serial.trim())&&!boardCodeError(device.deviceCode)&&!priorSerial(devices,index)):undefined;
+  !device.result&&!device.error&&serialPattern.test(device.serial.trim())&&!boardCodeError(device.deviceCode,device.serial)&&!priorSerial(devices,index)):undefined;
 
  useEffect(()=>{
   if(!candidate)return;
@@ -128,7 +128,7 @@ export function GroupActivationForm({lookup,issue,sendSms,onBack}:Props){
    {devices.map((device,index)=>{
     const number=(index+1).toLocaleString('fa-IR');
     const locked=busyId===device.id||!!device.result,duplicate=priorSerial(devices,index);
-    const error=device.error||(duplicate?'این سریال در ردیف دیگری وارد شده است.':device.deviceCode.length>=10?boardCodeError(device.deviceCode):'');
+    const error=device.error||(duplicate?'این سریال در ردیف دیگری وارد شده است.':device.deviceCode.length>=10?boardCodeError(device.deviceCode,device.serial):'');
     return <div key={device.id} className="group-activation-device" role="group" aria-label={'دستگاه '+number}>
      <label className="field">سریال دستگاه
       <input aria-label={'سریال دستگاه '+number} dir="ltr" autoComplete="off" required maxLength={160} readOnly={locked} value={device.serial}

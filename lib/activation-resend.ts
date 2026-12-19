@@ -1,5 +1,5 @@
 import {AccessError} from './authorization';
-import {generateActivationCode} from './activation-code';
+import {activationForDevice} from './registered-board';
 import {encryptToken,decryptToken} from './llm-secrets';
 import {latinDigits} from './persian-date';
 import {panelConfig} from './sms-panel';
@@ -37,7 +37,7 @@ export async function activationResend(db:ReturnType<typeof storage>,found:Await
  if(unavailable)throw new AccessError(unavailable,409);
  if(body.token!==token)throw new AccessError('سابقه تغییر کرده است. بخش ارسال مجدد را دوباره باز کنید.',409);
  if(needsCode){
-  try{code=generateActivationCode(body.deviceCode);}catch(error){throw new AccessError((error as Error).message,400);}
+  try{code=await activationForDevice(db,serial,body.deviceCode);}catch(error){throw new AccessError((error as Error).message,400);}
  }else if(body.deviceCode!==undefined)throw new AccessError('کد دستگاه از سابقه خوانده می‌شود.',400);
  const now=new Date(),at=now.toISOString(),id=prefix+body.id;
  const attempt:Attempt={at,actor:user.name,last4,status:'pending'};

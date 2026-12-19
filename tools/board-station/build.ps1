@@ -11,9 +11,15 @@ try {
   if($item.sha256 -cnotmatch '^[a-f0-9]{64}$' -or !$item.board -or !$item.productId -or !$item.versionId -or !$item.deviceModel){throw 'Invalid reviewed release'}
   $item.sha256
  }
- [IO.File]::WriteAllLines("$Out\reviewed.txt",[string[]]@($hashes))
- $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','StationDriver.cs','Link.cs','App.cs')
- & $compiler /target:winexe "/out:$Out\HamNafasStation.exe" @argsBase
+ $lab=Get-Content -Raw -Encoding utf8 -LiteralPath '..\..\lib\board-station-lab.json' | ConvertFrom-Json
+ $trialHashes=foreach($item in $lab){
+  if($item.protocol -cne 'HN-SWD-2' -or $item.sha256 -cnotmatch '^[a-f0-9]{64}$' -or !$item.board -or !$item.productId -or !$item.versionId -or !$item.deviceModel){throw 'Invalid trial image'}
+  'lab:'+$item.sha256
+ }
+ [IO.File]::WriteAllLines("$Out\reviewed.txt",[string[]](@($hashes)+@($trialHashes)))
+ $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:System.Security.dll,System.ServiceProcess.dll,PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Agent.cs','StationDriver.cs','Link.cs','App.cs')
+ $serviceArgs=@($argsBase | Where-Object {$_ -ne 'App.cs' -and $_ -notmatch ',(Window\.xaml|logo\.png)$'})
+ & $compiler /target:winexe /main:HamNafas.AgentService "/out:$Out\HamNafasStation.exe" @serviceArgs
  if($LASTEXITCODE){throw 'compile'}
  & $compiler /target:exe /define:STATION_TEST /main:HamNafas.Tests "/out:$Out\Tests.exe" @argsBase Tests.cs
  if($LASTEXITCODE){throw 'tests compile'}
@@ -43,7 +49,7 @@ try {
   }finally{$archive.Dispose()}
   $extra=@("/resource:$zip,st.zip")
  }
- & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.Windows.Forms.dll,System.Management.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll "/resource:$Out\HamNafasStation.exe,station.exe" "/out:$Out\HamNafasStationSetup.exe" @extra Setup.cs StationDriver.cs
+ & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.ServiceProcess.dll,System.Windows.Forms.dll,System.Management.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll "/resource:$Out\HamNafasStation.exe,station.exe" "/out:$Out\HamNafasStationSetup.exe" @extra Setup.cs StationDriver.cs
  if($LASTEXITCODE){throw 'installer compile'}
  if($WithSt){Remove-Item -LiteralPath $zip}
  Set-Location -LiteralPath $Out
@@ -51,6 +57,6 @@ try {
  if($LASTEXITCODE){throw 'tests'}
  $test=Start-Process -FilePath "$Out\HamNafasStationSetup.exe" -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru
  if($test.ExitCode){throw 'installer check'}
- Write-Output 'PASS install and reinstall, Persian paths, shortcut readback, file association (sandbox)'
+ Write-Output 'PASS install and reinstall, Persian paths, service package (sandbox)'
  Get-FileHash -LiteralPath "$Out\HamNafasStationSetup.exe" -Algorithm SHA256|Select-Object Hash
 } finally {Pop-Location}

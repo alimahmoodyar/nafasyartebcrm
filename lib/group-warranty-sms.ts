@@ -1,5 +1,5 @@
 import {AccessError} from './authorization';
-import {generateActivationCode,normalizeActivationInput} from './activation-code';
+import {activationForDevice,normalizeDeviceDigits} from './registered-board';
 import {sendNafasyarSms,smsOptOutSuffix} from './asset-sms';
 import type {GroupActivationSmsResult,PhoneActivationCustomer} from './phone-activation-contract';
 import {panelConfig,validLine} from './sms-panel';
@@ -29,7 +29,7 @@ function input(raw:unknown){
   if(typeof receiptId!=='string'||!uuid.test(receiptId)||seen.has(receiptId))return fail('شناسهٔ صدور کد معتبر نیست.');
   seen.add(receiptId);
   let deviceCode:string;
-  try{deviceCode=normalizeActivationInput(item.deviceCode);}catch(error){return fail((error as Error).message);}
+  try{deviceCode=normalizeDeviceDigits(item.deviceCode);}catch(error){return fail((error as Error).message);}
   return {receiptId,deviceCode};
  });
 }
@@ -96,7 +96,7 @@ export async function sendGroupWarrantySms(db:D1Database,actorId:string,raw:unkn
   if(identity&&(identity.mobile!==customer.mobile||identity.nationalId!==customer.nationalId))return fail('همهٔ کدها باید متعلق به یک خریدار باشند.');
   identity={mobile:customer.mobile,nationalId:customer.nationalId};
   seenSerials.add(serial);
-  devices.push({receiptId,serial,code:generateActivationCode(deviceCode)});
+  devices.push({receiptId,serial,code:await activationForDevice(db,serial,deviceCode)});
  }
  const state=await smsStatuses(db,ids);
  if(!state.remaining)return state;

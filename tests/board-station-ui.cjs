@@ -22,20 +22,38 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const page=await browser.newPage({viewport:{width,height:844},acceptDownloads:true});
   page.setDefaultTimeout(5000);
   page.on('pageerror',e=>console.error(e.message.slice(0,180)));
-  const calls=[];
+  const calls=[],actions=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
+  const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
+  let phase='idle',lastRun='',paired=true,usb=true,prints=[];
+  page.on('download',()=>{throw Error('unexpected ticket download')});
+  await page.addInitScript(()=>{window.print=()=>{parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg')}}});
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
+   if(url.port==='18746'){
+    const c=route.request().postDataJSON();actions.push(c);
+    if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase='pending'}
+    return route.fulfill({json:{agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:'idle',step:phase==='pending'?5:6}});
+   }
+   if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500'],version:'1.1.0'}});
+   if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
    if(url.pathname==='/api/board-station'){
     const q=url.searchParams;
+    if(q.get('view')==='agent')return route.fulfill({json:{approved:paired}});
     if(route.request().method()==='POST'){
      const payload=route.request().postDataJSON();calls.push(payload);
-     return route.fulfill({json:payload.action==='approve'?{revision:2}:{body:'DEMO-123',protocol:'HN-SWD-1',serial:'00001',secret:'synthetic'}});
+     if(payload.action==='enroll'||payload.action==='revoke'){paired=payload.action==='enroll';return route.fulfill({json:{approved:paired}})}
+     if(q.has('lab'))return route.fulfill({json:{lab:true,protocol:'HN-SWD-2',body:'990002',serial:'990002',sealed:'sealed',fingerprint}});
+     if(payload.action==='reserve')return route.fulfill({json:{body:'123988',model:'SA5',product:'p',revision:1,version:'۲.۴',board:'B1'}});
+     return route.fulfill({json:payload.action==='approve'?{revision:2}:{body:'123987',protocol:'HN-SWD-2',serial:'123987',sealed:'sealed',fingerprint}});
     }
-    if(q.get('view')==='models')return route.fulfill({json:{models:[{productId:'p',model:'SA5',name:'اکسیژن‌ساز سوشیا',revision:1},{productId:'q',model:'SA10',name:'اکسیژن‌ساز سوشیا',revision:2}]}});
+    if(q.get('view')==='history'&&q.has('lab'))return route.fulfill({json:{jobs:[{id:2,serial:'990002',body:'990002',state:'done',issued_at:1785066666000,code:'9900022747',activation:'00431',model:'SA5',version:'۲.۴'}]}});
+    if(q.get('view')==='warranty')return route.fulfill({json:{body:q.get('body'),warranty:{day:'2026-12-17',months:24},total:1,dates:['2026-12-18T07:15:00Z']}});
+    if(q.get('view')==='resolve'&&(q.get('body')==='112233'||(q.get('body')==='123987'&&phase==='done'&&actions.filter(x=>x.action==='start').length===2)))return route.fulfill({json:{product:'p',body:q.get('body'),model:'SA5',version:'۲.۴',board:'B1',printedOnly:true,qr:'http://127.0.0.1/warranty/activate?q='+'a'.repeat(32)}});
+    if(q.get('view')==='models')return route.fulfill({json:{models:[{productId:'p',model:'SA5',trial:'test',name:'اکسیژن‌ساز سوشیا',revision:1},{productId:'q',model:'SA10',name:'اکسیژن‌ساز سوشیا',revision:2}]}});
     if(q.get('view')==='versions')return route.fulfill({json:{versions:[{id:'v',model:'SA5',version:'۲.۴',board:'B1'}]}});
     if(q.get('view')==='resolve')return q.get('product')==='q'?route.fulfill({status:409,json:{error:'مدل انتخابی با سریال بدنه مطابقت ندارد.'}}):route.fulfill({json:{product:'p',model:'SA5',body:q.get('body'),board:'B1',version:'۲.۴',revision:1}});
-    return route.fulfill({json:{jobs:[{id:1,serial:"00001",body:'DEMO-123',state:'done',issued_at:1785066666000,code:'0000105088',model:'SA5',version:'۲.۴'}]}});
+    return route.fulfill({json:{jobs:[{id:1,serial:"00001",body:'123987',state:'done',issued_at:1785066666000,code:'0000105088',model:'SA5',version:'۲.۴'}]}});
    }
    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><style>'+css+'</style><body><div id="root"></div></body></html>'});
    return route.abort();
@@ -57,17 +75,49 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(await page.locator('.hn-board').count(),0);await shot(role);continue;
    }
    if(role!=='board-operator')await page.locator('.hn-board-open').click();
+   if(role!=='board-operator')assert.equal(await by('آزمایشی').count(),0);
    if(role==='board-operator'){
-    const select=page.getByLabel('مدل دستگاه'),serial=page.getByLabel('سریال بدنه'),btn=by('دریافت مجوز پروگرام');
-    await select.selectOption('q');await serial.fill('DEMO-123');await serial.press('Enter');
+    assert.equal(await page.locator('a[download]').count(),0);
+    await by('آزمایشی').click();assert.equal(await page.locator('a[download]').count(),0);
+    const model=page.getByLabel('مدل دستگاه'),labButton=by('دریافت سریال و پروگرام آزمایشی');
+    await model.selectOption('q');assert.ok(await labButton.isDisabled());
+    await model.selectOption('p');await shot('trial');
+    await page.getByText(/ایستگاه تأییدشده/).waitFor();
+    await by('پاک‌کردن کامل').click();await labButton.click();await by('انصراف').click();
+    assert.equal(await by('حفظ اطلاعات').getAttribute('aria-pressed'),'true');
+    await labButton.click();await page.getByText(/رسید در صف/).waitFor();await shot('pending');
+    assert.equal(await by('00431').count(),0);
+    phase='done';
+    await by('00431').waitFor();await shot('trial-done');
+    await page.getByText('چاپ لیبل آزمایشی').click();
+    await page.waitForFunction(()=>window.lastLabel?.svg===true);
+    const printed=await page.evaluate(()=>window.lastLabel.text);
+    assert.ok(printed.includes('990002')&&!printed.includes('00431'));
+    await by('سوابق پروگرام').click();await by('سوابق آزمایشی').click();await by('00431').waitFor();
+    await page.getByLabel('تاریخ شمسی').fill('۱۴۰۵/۰۹/۲۸');
+    const [filter]=await Promise.all([page.waitForRequest(r=>r.url().includes('day=1405')),by('جست‌وجو و تازه‌سازی').click()]);
+    assert.equal(new URL(filter.url()).searchParams.get('day'),'1405/09/28');
+    await by('00431').waitFor();await shot('trial-history');
+    await by('پروگرام برد').click();await by('تولید سریال جدید').click();await model.selectOption('p');
+    await by('ثبت یک سریال جدید در تولید').click();await by('123988').waitFor();await shot('new-serial');
+    await page.getByLabel('سریال بدنه').fill('112233');await by('بررسی سریال').click();
+    await by('گارانتی و تعویض برد').click();await page.getByText(/شروع گارانتی/).waitFor();
+    assert.equal(await by('شروع پروگرام').count(),0);
+    await shot('reprint');
+    await page.getByRole('button',{name:/چاپ مجدد لیبل/}).click();
+    await page.waitForFunction(()=>window.lastLabel?.text.includes('112233'));
+    await page.getByLabel('سریال بدنه').fill('');
+
+    const select=page.getByLabel('مدل دستگاه'),serial=page.getByLabel('سریال بدنه'),btn=by('شروع پروگرام');
+    await select.selectOption('q');await serial.fill('123987');await serial.press('Enter');
     await page.getByRole('alert').waitFor();assert.ok(await btn.isDisabled());
     await select.selectOption('p');await by('بررسی سریال').click();await page.locator('.hn-board-receipt').waitFor();
-    await serial.fill('demo-۱۲۳');assert.ok(await btn.isDisabled());
+    await serial.fill('۱۲۳۹۸۷');assert.ok(await btn.isDisabled());
     await select.selectOption('');await serial.press('Enter');await page.locator('.hn-board-receipt').waitFor();
-    assert.equal(await select.inputValue(),'p');assert.equal(await serial.inputValue(),'DEMO-123');
+    assert.equal(await select.inputValue(),'p');assert.equal(await serial.inputValue(),'123987');
     await serial.fill('');
     const zx=require(require.resolve('@zxing/library',{paths:[require.resolve('@zxing/browser')]}));
-    const qr=new zx.QRCodeWriter().encode('DEMO-123',zx.BarcodeFormat.QR_CODE,0,0,new Map());
+    const qr=new zx.QRCodeWriter().encode('123987',zx.BarcodeFormat.QR_CODE,0,0,new Map());
     const pixels=Array.from({length:qr.getHeight()},(_,y)=>Array.from({length:qr.getWidth()},(_,x)=>qr.get(x,y)));
     await page.evaluate(rows=>{
       const canvas=document.createElement('canvas');
@@ -82,19 +132,28 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     },pixels);
     await by('اسکن با دوربین').click();
     await page.locator('.hn-board-receipt').waitFor();
-    assert.equal(await serial.inputValue(),'DEMO-123');assert.equal(await select.inputValue(),'p');
+    assert.equal(await serial.inputValue(),'123987');assert.equal(await select.inputValue(),'p');
     await page.waitForFunction(()=>window.testCamera&&!window.testCamera.active);
     await shot(role);
-    const [download]=await Promise.all([page.waitForEvent('download'),btn.click()]);
-    await page.getByText(/00001.*رزرو شد/).waitFor();await shot('issued');
-    assert.equal(download.suggestedFilename(),'HamNafas.hnjob');
-    assert.deepEqual(calls.at(-1),{action:'issue',product:'p',body:'DEMO-123',revision:'1'});
+    await by('پاک‌کردن کامل').click();await btn.click();await by('تأیید پاک‌کردن و پروگرام').click();
+    await page.getByText(/رسید در صف/).waitFor();await shot('issued');
+    assert.deepEqual(calls.at(-1),{action:'issue',product:'p',body:'123987',revision:'1',agent,chip,memory:'erase'});
+    phase='done';await page.getByRole('button',{name:/چاپ مجدد لیبل/}).waitFor();
+    await by('شناسایی چاپگر').click();await page.getByLabel('چاپگر لیبل').selectOption({label:'GoDEX G500'});
+    await page.getByRole('button',{name:/چاپ مجدد لیبل/}).click();await page.getByText(/یک لیبل به صف/).waitFor();
+    assert.equal(prints.length,1);assert.equal(prints[0].pages.length,1);assert.equal(prints[0].pages[0].length,21600);
+    assert.equal(prints[0].width,360);assert.equal(prints[0].height,240);
+    const bits=Buffer.from(prints[0].pages[0],'hex');
+    const light=Uint8ClampedArray.from({length:360*240},(_,i)=>bits[i>>3]&(128>>(i%8))?0:255);
+    const bitmap=new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(light,360,240)));
+    assert.equal(new zx.QRCodeReader().decode(bitmap).getText(),'http://127.0.0.1/warranty/activate?q='+'a'.repeat(32));
+    assert.equal(actions.filter(a=>a.action==='start').length,2);
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('[download]');
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=0.5-5d77f0a1');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-0.5-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0-520574ef');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'5d77f0a1e3e7948b36a73434c50940201bea54a1c5af440aef2fd6d53eee9d37');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'520574efe9e320d27235e71a4b0b015800c8c33f37d57c7ca6cc22d5181eeac0');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await shot('settings');await by('سوابق پروگرام').click();
    }else if(role==='technical'){
@@ -103,11 +162,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تأیید نسخه برای تولید').click();await page.getByText(/نسخهٔ مصوب برای سفارش/).waitFor();
     assert.equal(calls.at(-1).action,'approve');await shot(role);continue;
    }else if(role==='quality'){
-    assert.ok(await by('جست‌وجو و تازه‌سازی').isDisabled());await page.getByLabel('جست‌وجوی برد').fill('DEMO-123');await by('جست‌وجو و تازه‌سازی').click();
+    assert.ok(await by('جست‌وجو و تازه‌سازی').isDisabled());await page.getByLabel('جست‌وجوی برد').fill('123987');await by('جست‌وجو و تازه‌سازی').click();
    }else if(role==='admin'){
+    await by('لغو مجوز این رایانه').click();await by('تأیید این رایانه').click();await by('لغو مجوز این رایانه').waitFor();
     await page.getByText(/تخصیص مسئول پروگرام/).click();assert.ok(await page.evaluate(()=>window.opened));
    }
-   await by('0000105088').waitFor();await by('00001').waitFor();assert.equal(await by('دریافت مجوز پروگرام').count(),0);await shot('history-'+role);
+   await by('0000105088').waitFor();await by('00001').waitFor();assert.equal(await by('شروع پروگرام').count(),0);await shot('history-'+role);
   }
   console.log('PASS model, keyboard and QR video, mismatch, approval, role controls, download, lookup, layout',width);
   await page.close();

@@ -8,7 +8,12 @@ export function normalizeActivationInput(value:unknown):string {
  return code;
 }
 export function generateActivationCode(value:unknown):string {
- const code=normalizeActivationInput(value),a=Number(code.slice(0,5)),b=Math.floor(Number(code.slice(5))/10);
+ return activationFromValidatedDigits(normalizeActivationInput(value));
+}
+// Only called after a legacy format check or a verified HN-SWD-2 readback.
+export function activationFromValidatedDigits(code:string){
+ if(!/^[0-9]{10}$/.test(code))throw Error('کد دستگاه نامعتبر است.');
+ const a=Number(code.slice(0,5)),b=Math.floor(Number(code.slice(5))/10);
  const coefficients=[[427,123],[742,485],[72,363],[10,742],[537,181],[763,211],[219,431],[745,521],[436,858],[910,435]];
  const [x,y]=coefficients[(a*a+b*b)%10];
  // Integer intermediates are below 2^53 for all ten-digit inputs.

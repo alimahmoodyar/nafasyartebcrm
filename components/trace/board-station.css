@@ -14,4 +14,24 @@
 .hn-board .btn{white-space:normal;min-height:44px}
 .hn-board-grid>select,.hn-board-grid>input{border:1px solid #c9d6e5;background:white;padding:10px 12px;min-height:44px;border-radius:10px;font:inherit;color:inherit}
 .hn-board a.btn{text-decoration:none}
+.hn-board-otp{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;background:#fff;color:#155749;padding:14px;border:1px solid #b4d9cd;border-radius:12px}
+.hn-board-otp bdi{font:bold 1.65rem monospace;letter-spacing:.15em}
+.hn-board-coverage ol{padding-inline-start:20px}
+.hn-board-coverage{min-width:0}
+@media(max-width:600px){.hn-board-tabs .btn{flex:1 1 43%}}
 @media(max-width:600px){.hn-board-tabs{gap:6px}.hn-board-tabs .btn{flex-direction:column;gap:6px;padding:8px 4px;font-size:.8rem}.hn-board-card{padding:14px}.hn-board .tools>*{flex:1}.hn-board .tools>a.btn{flex-basis:100%}.hn-board-receipt{gap:8px}}
+.hn-board .hn-link,.hn-board .hn-order,.hn-board .hn-steps,.hn-board .hn-erase{display:grid;align-content:start;gap:14px;min-width:0}
+.hn-board .hn-devices,.hn-board .hn-board-split{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.hn-board .hn-board-split{grid-template-columns:1.15fr 1fr;gap:20px}
+.hn-board .hn-devices>div,.hn-board .hn-steps,.hn-board .hn-erase{padding:14px;border:1px solid #dce5ef;border-radius:14px;background:#f6fafc}
+.hn-board .hn-devices span{display:block;color:#9e4b10;font-size:.88rem}
+.hn-board .hn-devices span[data-ok=true]{color:#05674f}
+.hn-board .hn-steps div{display:flex;align-items:center;gap:10px;color:#51667c}
+.hn-board .hn-steps b{display:grid;place-items:center;min-width:26px;height:26px;border-radius:50%;background:#e2edf1}
+.hn-board .hn-steps div[data-current=true]{font-weight:700;color:#046b54}
+.hn-board .hn-steps progress{width:100%;height:8px;accent-color:#097759}
+.hn-board .hn-order [aria-pressed=true]{border-color:#0a765f;background:#e4f6ef;color:#075445}
+.hn-board .hn-erase{background:#fff5ee;color:#84381d}
+.hn-board .hn-erase .btn:last-child{background:#992c21;color:white}
+@media(max-width:850px){.hn-board .hn-board-split{grid-template-columns:minmax(0,1fr)}.hn-board .hn-devices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.hn-board .hn-devices>div{padding:9px}.hn-board .hn-devices{gap:7px;font-size:.84rem}}

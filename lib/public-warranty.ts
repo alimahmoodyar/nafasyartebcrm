@@ -2,7 +2,7 @@ import type {ActivationDiagnostics} from './activation-diagnostics';
 import {rate} from './sms-rate';
 import {activationIdentityGuard,assertActivationIdentity} from './activation-customer-identity';
 import {env} from 'cloudflare:workers';
-import {generateActivationCode,normalizeActivationInput} from './activation-code';
+import {activationForDevice,normalizeDeviceDigits} from './registered-board';
 import {panelConfig,validLine,warrantyAccess,type PanelConfig} from './sms-panel';
 import {sendWarrantyCodeSms,sendWarrantyWelcomeSms} from './warranty-sms';
 import {readSmsDelivery} from './sms-delivery';
@@ -39,11 +39,11 @@ export {sendPublicWarrantyTestSms} from './panel-test-sms';
 function input(raw:unknown,pilot:string){
  if(!raw||Array.isArray(raw)||typeof raw!=='object')return fail('اطلاعات فرم معتبر نیست.');
  const b=raw as Record<string,unknown>;
- if(Object.keys(b).some(key=>!['serial','deviceCode','name','mobile','nationalId','postalCode','referrer','address'].includes(key)))return fail('اطلاعات فرم معتبر نیست.');
+ if(Object.keys(b).some(key=>!['serial','deviceCode','name','mobile','nationalId','postalCode','referrer','address','link'].includes(key)))return fail('اطلاعات فرم معتبر نیست.');
  const serial=typeof b.serial==='string'&&b.serial.length<=160?normalizeSerial(b.serial):'';
  if(!/^[A-Z0-9][A-Z0-9._/-]{0,159}$/.test(serial))fail('سریال درج‌شده روی بدنهٔ دستگاه را وارد کنید.');
  let deviceCode:string;
- try{deviceCode=normalizeActivationInput(b.deviceCode);}catch(error){return fail((error as Error).message);}
+ try{deviceCode=normalizeDeviceDigits(b.deviceCode);}catch(error){return fail((error as Error).message);}
  const address=b.address??'';
  if(typeof address!=='string'||address.length>400)return fail('آدرس باید حداکثر ۴۰۰ نویسه باشد.');
  const customer={...customerInput({name:b.name,mobile:b.mobile,nationalId:b.nationalId,postalCode:b.postalCode,referrer:b.referrer},{}),address:address.trim()};
@@ -150,6 +150,9 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
  if(statusOnly)await rate('delivery',client+':'+serial,30,120000);
  else await rate('client',client,10,600000);
  const db=storage();
+ let verifiedCode:string;
+ try{verifiedCode=await activationForDevice(db,serial,deviceCode,(raw as {link?:unknown}).link);}
+ catch(error){return fail((error as Error).message);}
  const id=issuanceType+':'+await hash(serial);
  const fingerprint=await hash(JSON.stringify(details));
  const findIssuance=()=>db.prepare('SELECT data,revision,created FROM flow_entities WHERE id=? AND type=?').bind(id,issuanceType)
@@ -167,7 +170,7 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   if(saved.fingerprint!==fingerprint)return contactSupport();
   diagnostic.saved=true;
   diagnostic.stage='delivery';
-  const code=()=>saved.shownOnSite?generateActivationCode(deviceCode):undefined;
+  const code=()=>saved.shownOnSite?verifiedCode:undefined;
   if(saved.shownOnSite||saved.deliveryStatus==='delivered')return result(saved,mobile,code());
   const save=(value:Issuance,revision:number)=>db.prepare("UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision")
    .bind(JSON.stringify(value),new Date().toISOString(),id,issuanceType,revision).first<{revision:number}>();
@@ -197,13 +200,13 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   if(!latest)return contactSupport();
   const snapshot=JSON.parse(latest.data) as Issuance;
   if(snapshot.fingerprint!==fingerprint)return contactSupport();
-  return result(snapshot,mobile,snapshot.shownOnSite?generateActivationCode(deviceCode):undefined);
+  return result(snapshot,mobile,snapshot.shownOnSite?verifiedCode:undefined);
  }
  if(existing){
   const saved=JSON.parse(existing.data) as Issuance;
   if(saved.fingerprint!==fingerprint)return contactSupport();
   diagnostic.saved=true;
-  if(saved.shownOnSite)return result(saved,mobile,generateActivationCode(deviceCode));
+  if(saved.shownOnSite)return result(saved,mobile,verifiedCode);
   if(saved.deliveryStatus!=='delivered'&&Date.now()-Date.parse(existing.created)>=deliveryTimeoutMs)
    return result({...saved,deliveryStatus:'pending'},mobile);
   if(saved.codeStatus==='sent'&&saved.welcomeStatus==='sent')return result({...saved,deliveryStatus:saved.deliveryStatus||'pending'},mobile);
@@ -215,7 +218,7 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
   const claimed=await db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=? RETURNING revision')
    .bind(JSON.stringify(saved),saved.sendingAt,id,issuanceType,existing.revision).first();
   if(!claimed)return result({...saved,codeStatus:saved.codeStatus==='sent'?'sent':'pending'},mobile);
-  return sendIssuance(id,saved,mobile,generateActivationCode(deviceCode),config);
+  return sendIssuance(id,saved,mobile,verifiedCode,config);
  }
 
  diagnostic.stage='lookup';
@@ -227,7 +230,7 @@ export async function requestPublicWarranty(raw:unknown,client:string,statusOnly
  diagnostic.stage='limit';
  await sendLimits();
  const now=new Date().toISOString(),day=dayAt(new Date(now)),op=crypto.randomUUID();
- const code=generateActivationCode(deviceCode);
+ const code=verifiedCode;
  const issuance:Issuance={fingerprint,activatedDay:day,...(!selected?{legacyCodeOnly:true as const}:{}),codeStatus:'pending',welcomeStatus:'pending',sendingAt:now};
  const guard=(sql:string,...args:unknown[])=>db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,op);
  const profile={serial,customer,product:selected,actorId:channel,actorName:label,at:now};

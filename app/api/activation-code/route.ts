@@ -28,6 +28,8 @@ export async function POST(request:Request){try{
  if(b.confirmed!==true)fail('تأیید تولید کد لازم است.');
  if(typeof b.id!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.id))fail('شناسه عملیات معتبر نیست.');
  let deviceCode:string;try{deviceCode=normalizeActivationInput(b.deviceCode)}catch(e){fail((e as Error).message)}
+ if(await db.prepare("SELECT 1 FROM board_station_jobs WHERE code=? AND protocol='HN-SWD-2'").bind(deviceCode!).first())
+  fail('برای دستگاه تولید هم‌نفس، فعال‌سازی را از پروندهٔ همان سریال انجام دهید.');
  if(typeof b.reason!=='string'||!b.reason.trim()||b.reason.length>500)fail('علت تولید کد را تا ۵۰۰ نویسه وارد کنید.');
  const reason=b.reason.trim(),payload=JSON.stringify({deviceCode:deviceCode!,reason});
  const previous:any=await db.prepare('SELECT kind,actor,payload FROM inventory_operations WHERE id=?').bind(b.id).first();

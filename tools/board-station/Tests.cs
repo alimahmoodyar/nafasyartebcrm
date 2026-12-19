@@ -1,17 +1,75 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Linq;
 using System.Windows;
 namespace HamNafas{
 class Tests {
+ static void MemoryCases(){
+  var job=new Simulation{six=true}.Inspect();
+  var file=Simulation.Sample;Link.TestImage=job.sha256;
+  var app=Check.Image(file,job.sha256,0xe000);
+  byte[] flash=null;
+  int wipes=0,writes=0;
+  bool partial=false,noise=false,swapped=false;
+  Func<byte[]> populated=()=>{
+   var mem=Enumerable.Repeat((byte)255,65536).ToArray();
+   mem[0]=0;mem[0xdfff]=33;mem[0xe000]=11;mem[0xe400]=12;mem[0xe800]=13;mem[0xf000]=14;mem[0xffff]=15;
+   Encoding.ASCII.GetBytes("HN\u0002\0"+"1239875087OK").CopyTo(mem,0xefe0);
+   return mem;
+  };
+  Link.Emulator=cmd=>{
+   if(cmd=="-l st-link")return "ST-LINK SN : 0123456789ABCDEF";
+   if(cmd.Contains(" -u ")){
+    byte[] data;
+    if(cmd.Contains("0x1FFFF7CC"))data=new byte[]{64,0};
+    else if(cmd.Contains("0x1FFFF7AC"))data=new byte[]{1,2,3,4,5,6,7,8,9,10,11,(byte)(swapped?13:12)};
+    else if(cmd.Contains("0x20001FC0")){data=new byte[64];BitConverter.GetBytes(0x32444e48).CopyTo(data,16);}
+    else if(cmd.Contains("0x0800E000"))data=flash.Skip(0xe000).ToArray();
+    else if(cmd.Contains("0x08000000"))data=flash;
+    else throw new Exception(cmd);
+    File.WriteAllBytes(cmd.Split('"')[1],data);
+   }else if(cmd.EndsWith(" -e all")){
+    wipes++;flash=Enumerable.Repeat((byte)255,65536).ToArray();if(partial)flash[0xffff]=0;
+   }else if(cmd.Contains(" -w ")){
+    writes++;var path=cmd.Split('"')[1];var data=File.ReadAllBytes(path);
+    if(path.EndsWith(".bin")){
+     Check.That(data.Length==0xe000&&cmd.EndsWith("0x08000000 -v"),"application boundary");
+     data.CopyTo(flash,0);
+    }else Check.Image(data,job.sha256,0xe000).CopyTo(flash,0);
+    if(noise)flash[0xf000]=0;
+   }else if(!cmd.EndsWith(" -rst")&&!cmd.Contains(" -w32 0x20001FFC "))throw new Exception(cmd);
+   return "Device ID : 0x440";
+  };
+  var link=new Link(job);string uid=link.Identify();
+  flash=populated();var before=flash.Skip(0xe000).ToArray();
+  link.ProgramOrVerify(file,app,uid);
+  Check.That(wipes==0&&writes==1&&before.SequenceEqual(flash.Skip(0xe000)),"preserve");
+  Check.That(link.Exchange(job.serial,uid,false)=="1239875087"&&link.Exchange(job.serial,uid,true)=="1239875087","read retained");
+  link.ProgramOrVerify(file,app,uid);Check.That(writes==1,"unneeded program");
+  Reject(()=>link.ProgramOrVerify(file,app,uid,"other"));
+  swapped=true;Reject(()=>link.ProgramOrVerify(file,app,uid,uid));swapped=false;
+  flash[0xefe4]=(byte)'9';Reject(()=>link.ProgramOrVerify(file,app,uid,uid));
+  flash=populated();Reject(()=>link.ProgramOrVerify(new byte[0],app,uid,uid));
+  Check.That(wipes==0&&writes==1,"unsafe erase");
+  noise=true;Reject(()=>link.ProgramOrVerify(file,app,uid));noise=false;
+  flash=populated();partial=true;Reject(()=>link.ProgramOrVerify(file,app,uid,uid));partial=false;
+  Check.That(wipes==1&&writes==2,"partial erase continued");
+  flash=populated();link.ProgramOrVerify(file,app,uid,uid);
+  Check.That(wipes==2&&writes==3&&flash.Skip(0xe000).All(x=>x==255),"erase mode");
+  flash=populated();flash[0xefe0]=255;Reject(()=>link.ProgramOrVerify(file,app,uid));
+  Check.That(wipes==2&&writes==3,"unexpected re-erase");
+  Link.Emulator=null;Link.TestImage=null;
+  Console.WriteLine("PASS preserve 8 KiB, update, double read, erase once, UID, serial, bad image, incomplete erase and retention failure");
+ }
  static void Reject(Action f){try{f();}catch(InvalidDataException){return;}throw new Exception("expected rejection");}
  [STAThread] public static void Main(string[] args){
-  if(args.Length==2&&args[0]=="--integration"){
-   var t=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Ticket>(Console.In.ReadToEnd());
-   var device=new Simulation();
-   var job=new Session(new Server(t,Int32.Parse(args[1])),device);
-   App.Submit(job,(i,label)=>{}); Check.That(job.done&&job.code==Simulation.Code&&device.writes==1,"receipt or duplicate write");return;
+  if(args.Length==2&&args[0]=="--check-hex-only"){
+   var bytes=File.ReadAllBytes(args[1]);
+   Check.Image(bytes,Check.Hash(bytes),0xe000);
+   Console.WriteLine("PASS HEX structural bounds only, no SWD connection");return;
   }
+  if(args.Length==2&&args[0]=="--integration"){AgentService.Integration(Int32.Parse(args[1]));return;}
   if(args.Length==2&&args[0]=="--emulated-swd"){
    var t=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Ticket>(Console.ReadLine());
    var server=new Server(t,Int32.Parse(args[1]));
@@ -19,10 +77,37 @@ class Tests {
    Link.Emulator=cmd=>{Console.WriteLine(cmd);Console.Out.Flush();return Console.ReadLine();};
    var run=new Session(job,server,new Link(job));
    App.Submit(run,(i,label)=>{});
-   Check.That(run.done&&run.code==Simulation.Code,"no receipt");
+   Check.That(run.done&&run.code==(job.protocol==Check.Six?"1239875087":Simulation.Code),"no receipt");
    Console.WriteLine("RESULT "+run.code);return;
   }
+  string tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(tmp);
+  try{
+   var store=new Store(tmp);
+   var testOrder=new Simulation().Inspect();
+   var t=new Ticket{body=testOrder.body,secret=new string('a',64),protocol=testOrder.protocol,origin="https://newcrm.nafasyar.com"};
+   var data=new Pending{ticket=t,order=testOrder,uid=Simulation.Id,run="demo"};
+   store.Save(data);
+   var fresh=new Store(tmp);
+   Check.That(store.agent==fresh.agent&&fresh.Load().code==null,"interrupted write");
+   data.code=Simulation.Code;fresh.Save(data);
+   var pending=new Store(tmp).Load();
+   Check.That(!Encoding.ASCII.GetString(File.ReadAllBytes(Path.Combine(tmp,"receipt.dat"))).Contains(t.secret),"plaintext");
+   var host=new Simulation(){fault="offline"};
+   var replay=new Session(pending.order,host,null){uid=pending.uid,code=pending.code,awaiting=true};
+   Reject(()=>replay.Run((i,msg)=>{}));host.fault="";replay.Run((i,msg)=>{});
+   Check.That(replay.done&&host.writes==0&&host.records==2,"replay");
+   fresh.Clear();Check.That(fresh.Load()==null,"queue not cleared");
+   Console.WriteLine("PASS DPAPI restart, interrupted job, offline receipt only, no board access");
+  }finally{foreach(var f in Directory.GetFiles(tmp))File.Delete(f);Directory.Delete(tmp);}
   var sim=new Simulation();var s=new Session(sim,sim);
+  var six=sim.Inspect();six.protocol=Check.Six;six.body=six.serial="123987";
+  Check.Match(six,Simulation.Id,"1239875087");
+  Reject(()=>Check.Match(six,Simulation.Id,"1239875088"));
+  six.body="123988";Reject(()=>new Link(six));
+  six.body=six.serial="000001";Check.Match(six,Simulation.Id,"0000015080");
+  six.body=six.serial="999999";Check.Match(six,Simulation.Id,"9999995083");
+  six.body=six.serial="000000";Reject(()=>new Link(six));
   var invalid=sim.Inspect();invalid.serial="00000";Reject(()=>new Link(invalid));
   Action<int,string> progress=(i,t)=>{};
   sim.fault="bad image";Reject(()=>s.Run(progress));Check.That(sim.writes==0,"write attempted");
@@ -59,6 +144,7 @@ class Tests {
   calls=0;
   Check.That(StationDriver.Ensure(()=>calls>0,absent,()=>{calls++;return 259;},wait).ok,"staged with cable disconnected");
   Console.WriteLine("PASS automatic USB driver, staging, repair, cancellation, failure, restart, verification");
+  MemoryCases();
   var app=new Application();
   var noTool=Link.Inspect(false,()=>"در USB دیده شد",c=>{throw new Exception();});
   Check.That(!noTool.toolReady&&noTool.uid==null&&noTool.advice!=null,"missing tools");
@@ -84,6 +170,7 @@ class Tests {
   var ok=Link.Inspect(true,()=>"USB",c=>{});
   Check.That(ok.probeReady&&ok.uid==Simulation.Id&&reads==2,"read-only preflight");
   new App().Shot("start.png",false,ok);new App().Shot("completed.png",true);
+  new App().MemoryShot("erase.png",ok,true);new App().MemoryShot("keep.png",ok,false);
   Console.WriteLine("PASS missing tools, USB, duplicate probes, missing target, read-only preflight and swapped chip");
   Console.WriteLine("PASS WPF render");
  }

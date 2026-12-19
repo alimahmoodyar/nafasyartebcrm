@@ -1,0 +1,243 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Threading;
+using System.Linq;
+using System.ServiceProcess;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+
+namespace HamNafas {
+internal sealed class Pending {
+ public Ticket ticket;
+ public Order order;
+ public string uid,code,run;
+}
+internal sealed class Store {
+ readonly string path;
+ internal readonly string agent;
+ readonly RSACng rsa=new RSACng(2048);
+ static readonly byte[] salt=Encoding.ASCII.GetBytes("HamNafas station v1");
+ static byte[] Read(string file){
+  return ProtectedData.Unprotect(File.ReadAllBytes(file),salt,DataProtectionScope.CurrentUser);
+ }
+ static void Put(string file,byte[] bytes){
+  var tmp=file+".tmp";
+  var ciphertext=ProtectedData.Protect(bytes,salt,DataProtectionScope.CurrentUser);
+  using(var f=new FileStream(tmp,FileMode.Create,FileAccess.Write,FileShare.None)){
+   f.Write(ciphertext,0,ciphertext.Length);f.Flush(true);
+  }
+  if(File.Exists(file))File.Replace(tmp,file,null);
+  else File.Move(tmp,file);
+ }
+ internal Store(string dir){
+  path=Path.Combine(dir,"receipt.dat");
+  var key=Path.Combine(dir,"key.dat");
+  if(!File.Exists(key))Put(key,rsa.Key.Export(CngKeyBlobFormat.GenericPrivateBlob));
+  else rsa=new RSACng(CngKey.Import(Read(key),CngKeyBlobFormat.GenericPrivateBlob));
+  agent=Check.Hex(rsa.ExportParameters(false).Modulus);
+ }
+ internal string[] Open(string envelope){
+  var values=Encoding.ASCII.GetString(rsa.Decrypt(Convert.FromBase64String(envelope),RSAEncryptionPadding.OaepSHA256)).Split('|');
+  Check.That(values.Length==3&&Regex.IsMatch(values[0],@"\A[a-f0-9]{64}\z")&&Regex.IsMatch(values[1],@"\A[a-f0-9]{24}\z")
+    &&(values[2]=="keep"||values[2]=="erase"),"مجوز ایستگاه معتبر نیست.");
+  return values;
+ }
+ internal void Save(Pending p){Put(path,Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(p)));}
+ internal Pending Load(){
+  if(!File.Exists(path)&&!File.Exists(path+".tmp"))return null;
+  var p=new JavaScriptSerializer().Deserialize<Pending>(Encoding.UTF8.GetString(Read(File.Exists(path)?path:path+".tmp")));
+  Check.That(p!=null&&p.ticket!=null&&Check.Valid(p.order)&&p.ticket.body==p.order.body&&p.ticket.lab==p.order.lab&&
+   AgentService.Trusted(p.ticket.origin),"صف ایستگاه معتبر نیست.");
+  if(p.code!=null)Check.Match(p.order,p.uid,p.code);
+  return p;
+ }
+ internal void Clear(){File.Delete(path+".tmp");File.Delete(path);}
+}
+internal class Command {
+ public string action {get;set;}
+ public string body {get;set;}
+ public string protocol {get;set;}
+ public string envelope {get;set;}
+ public string run {get;set;}
+ public bool lab {get;set;}
+}
+internal sealed class AgentService:ServiceBase {
+ const string url="http://127.0.0.1:18746/hn/";
+ internal static string PrivateWork;
+ readonly HttpListener listener=new HttpListener();
+ readonly object gate=new object();
+ Store store;
+ string phase="idle",message="",run="",chip;
+ int step;
+ bool busy,probe;
+ Timer retry;
+ Connection status=new Connection();
+ Pending pending;
+ internal static bool Trusted(string origin){
+  return origin=="https://newcrm.nafasyar.com"||origin=="https://nafasyar-trace.dr-aliebrahimi1368.chatgpt.site";
+ }
+ internal static void Main(){
+  ServiceBase.Run(new AgentService{ServiceName="HamNafasBoard",CanStop=true,AutoLog=false});
+ }
+ protected override void OnStart(string[] args){
+  var dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"private");
+  PrivateWork=Path.Combine(dir,"work");
+  Directory.CreateDirectory(PrivateWork);
+  foreach(var file in Directory.GetFiles(PrivateWork))File.Delete(file);
+  store=new Store(dir);
+  File.WriteAllText(Path.Combine(dir,"fingerprint.txt"),Check.Hash(Encoding.ASCII.GetBytes(store.agent)).Substring(0,16));
+  Resume();
+  ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+  listener.Prefixes.Add(url);
+  listener.Start();listener.BeginGetContext(Accept,null);
+  retry=new Timer(Replay,null,1000,15000);
+ }
+ void Resume(){
+  pending=store.Load();
+  if(pending!=null){
+   run=pending.run;
+   phase=pending.code==null?"uncertain":"pending";
+   step=pending.code==null?2:5;
+  }
+ }
+ protected override void OnStop(){
+  listener.Close();if(retry!=null)retry.Dispose();
+  for(int i=0;i<60;i++){
+   lock(gate)if(!busy)return;
+   RequestAdditionalTime(2000);Thread.Sleep(1000);
+  }
+ }
+ void Accept(IAsyncResult a){
+  HttpListenerContext ctx;
+  try{ctx=listener.EndGetContext(a);listener.BeginGetContext(Accept,null);}catch{return;}
+  using(var res=ctx.Response){
+   try{
+    var req=ctx.Request;var origin=req.Headers["Origin"];
+    if(!Trusted(origin)||req.Headers["Host"]!="127.0.0.1:18746"||req.RawUrl!="/hn/"||!IPAddress.IsLoopback(req.RemoteEndPoint.Address)){
+     res.StatusCode=403;return;
+    }
+    res.Headers["Access-Control-Allow-Origin"]=origin;
+    res.Headers["Cache-Control"]="no-store";
+    if(req.HttpMethod=="OPTIONS"){
+     res.Headers["Access-Control-Allow-Methods"]="POST";
+     res.Headers["Access-Control-Allow-Headers"]="content-type,x-hamnafas";
+     res.Headers["Access-Control-Allow-Private-Network"]="true";
+     res.StatusCode=204;return;
+    }
+    if(req.HttpMethod!="POST"||req.Headers["X-HamNafas"]!="1"||req.ContentLength64<1||req.ContentLength64>4096||
+       req.ContentType!="application/json"){res.StatusCode=400;return;}
+    var json=new JavaScriptSerializer();
+    var cmd=json.Deserialize<Command>(new StreamReader(req.InputStream,Encoding.UTF8).ReadToEnd());
+    var bytes=Encoding.UTF8.GetBytes(json.Serialize(Handle(cmd,origin)));
+    res.ContentType="application/json";res.ContentLength64=bytes.Length;
+    res.OutputStream.Write(bytes,0,bytes.Length);
+   }catch{try{res.StatusCode=409;}catch{}}
+  }
+ }
+ object Handle(Command c,string origin){
+  lock(gate){
+   if(c.action=="probe"&&!busy&&!probe){
+    probe=true;chip=null;
+    ThreadPool.QueueUserWorkItem(_=>{
+     Connection found;
+     try{found=Link.Inspect(x=>{});}catch{found=new Connection{advice="اتصال را دوباره بررسی کنید."};}
+     lock(gate){status=found;chip=found.uid;probe=false;}
+    });
+   }else if(c.action=="start"){
+    Check.That(!busy&&!probe&&pending==null&&chip!=null&&c.body!=null&&c.body.Length<=100&&
+      (c.protocol==Check.Protocol||c.protocol==Check.Six)&&Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"درخواست قابل اجرا نیست.");
+    var parts=store.Open(c.envelope);
+    Check.That(parts[1]==chip,"تراشه عوض شده است.");
+    var ticket=new Ticket{body=c.body,origin=origin,lab=c.lab,protocol=c.protocol,secret=parts[0]};
+    busy=true;run=c.run;step=0;message="";phase="running";
+    ThreadPool.QueueUserWorkItem(_=>Program(ticket,parts[1],parts[2]=="erase"));
+   }else if(c.action!="status"&&c.action!="probe")throw new InvalidDataException();
+   bool mine=!String.IsNullOrEmpty(run)&&run==c.run;
+   return new {agent=store.agent,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
+     phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};
+  }
+ }
+ void Program(Ticket t,string expected,bool erase){
+  Session session=null;
+  try{
+   var server=new Server(t,null);
+   var order=server.Inspect();
+#if STATION_TEST
+   session=new Session(order,server,testBoard){expectedUid=expected};
+#else
+   Check.That(Link.Allowed(order),"این نسخه در فهرست مجاز ایستگاه نصب‌شده نیست.");
+   session=new Session(order,server,new Link(order)){expectedUid=expected};
+#endif
+   session.SelectMemoryMode(erase,expected);
+   var record=new Pending{ticket=t,order=order,uid=expected,run=run};
+   session.Run((i,text)=>{
+    if(i==2){lock(gate){store.Save(record);pending=record;}}
+    lock(gate){step=i;message=text;}
+   },()=>{
+    lock(gate){
+     record.code=session.code;pending=record;
+     store.Save(record);phase="syncing";
+    }
+   });
+   Finish();
+  }catch(Exception e){
+   lock(gate){
+    if(pending!=null){
+     phase=pending.code!=null?"pending":"uncertain";
+     message=pending.code==null?"تطبیق برد کامل نشد. بررسی دستی لازم است.":"رسید منتظر تأیید هم‌نفس است.";
+    }else{
+     phase="failed";message=e is InvalidDataException?e.Message:"پروگرام شروع نشد. اتصال را بررسی کنید.";
+    }
+   }
+   if(session!=null&&pending==null)try{session.ReportFailure();}catch{}
+  }finally{lock(gate){busy=false;chip=null;}}
+ }
+ void Finish(){
+  lock(gate){
+   store.Clear();pending=null;phase="done";step=6;message="نتیجه در هم‌نفس ثبت شد.";
+  }
+ }
+#if STATION_TEST
+ static Simulation testBoard;
+ internal static void Integration(int port){
+  testBoard=new Simulation();
+  var tmp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"))).FullName;
+  try{
+   var a=new AgentService{store=new Store(tmp),chip=Simulation.Id};
+   Console.WriteLine(a.store.agent);
+   var cmd=new JavaScriptSerializer().Deserialize<Command>(Console.ReadLine());
+   Server.TestPort=port;
+   a.Handle(cmd,"https://newcrm.nafasyar.com");
+   for(int i=0;i<200;i++){lock(a.gate)if(!a.busy)break;Thread.Sleep(100);}
+   Check.That(testBoard.writes==1&&(a.phase=="done"||a.phase=="pending"),"service did not verify");
+   if(a.phase=="pending"){
+    var resumed=new AgentService{store=new Store(tmp)};resumed.Resume();
+    resumed.Replay(null);Check.That(resumed.phase=="done"&&testBoard.writes==1,"receipt replay");
+   }
+   Check.That(a.store.Load()==null,"receipt retained");
+   Console.WriteLine("PASS envelope, station handler, chip verification and acknowledgment");
+  }finally{foreach(var f in Directory.GetFiles(tmp))File.Delete(f);Directory.Delete(tmp);}
+ }
+#endif
+ void Replay(object _){
+  Pending p;
+  lock(gate){
+   if(busy||pending==null||pending.code==null)return;
+   p=pending;busy=true;phase="syncing";
+  }
+  try{
+   store.Save(p);
+   var server=new Server(p.ticket,p.order);
+   // No IBoard available on the replay path. Even a lost acknowledgment
+   // cannot cause a second erase, download, serial write or reset.
+   var job=new Session(p.order,server,null){uid=p.uid,code=p.code,awaiting=true};
+   job.Run((i,text)=>{});
+   Finish();
+  }catch{lock(gate){phase="pending";}}
+  finally{lock(gate){busy=false;}}
+ }
+}
+}
