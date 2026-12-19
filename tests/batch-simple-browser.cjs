@@ -26,11 +26,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const page=await browser.newPage({viewport:{width,height:900}});
   const jobs=[];let connected=true;
   const errors=[];page.on('pageerror',err=>errors.push(err.message));page.setDefaultTimeout(5000);
-  let mixed=false;
+  let mixed=false,conflict=false;
   await page.route('**/*',async r=>{
     const url=new URL(r.request().url()), pathname=url.pathname;
     if(pathname==='/printers'&&!connected)return r.abort();
-    if(pathname==='/printers')return r.fulfill({json:mixed?{version:'1.2.2',printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{name:'GoDEX G500',model:'g500'},{name:'Zebra GX430t (USB007)',model:'gx430t'},{name:'2120T(Label)',model:'2120t'}]}:{printers:['GoDEX G500'],version:'1.1.0'},headers:{'Access-Control-Allow-Origin':'*'}});
+    if(pathname==='/printers')return r.fulfill({json:mixed?{version:'1.2.3',printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{name:'GoDEX G500',model:'g500'},{name:'Zebra GX430t (USB007)',model:'gx430t'},{name:'2120T(Label)',model:'2120t'}]}:{printers:['GoDEX G500'],version:'1.1.0'},headers:{'Access-Control-Allow-Origin':'*'}});
+    if(pathname==='/jobs'&&conflict)return r.fulfill({status:412,json:{code:'delta_usb'}});
     if(pathname==='/jobs'){jobs.push(r.request().postDataJSON());return r.fulfill({json:{queued:true},headers:{'Access-Control-Allow-Origin':'*'}})}
     if(pathname==='/')return r.fulfill({contentType:'text/html;charset=utf-8',body:html});
     if(['/fonts/Vazirmatn.woff2','/brand/nafasyar-logo.png','/label-printer/direct.js'].includes(pathname))return r.fulfill({path:path.join(root,'public',pathname)});
@@ -68,7 +69,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.reload();await page.waitForFunction(()=>!document.querySelector('[data-send]').disabled);
   assert.equal(await page.locator('[data-x]').inputValue(),'0.125');
   assert.equal(await page.locator('[data-printer]').inputValue(),'GoDEX G500');
-  assert.match(await page.locator('[data-install] a').getAttribute('href'),/HamnafasPrintSetup-1\.2\.2\.exe$/);
+  assert.match(await page.locator('[data-install] a').getAttribute('href'),/HamnafasPrintSetup-1\.2\.3\.exe$/);
   connected=false;await page.reload();
   await page.locator('[data-install] a').waitFor({state:'visible'});
   assert.ok(await page.locator('[data-send]').isDisabled());
@@ -92,6 +93,11 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.locator('[data-printer]').selectOption('2120T(Label)');
   await page.locator('[data-test]').click();await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('صف 2120T'));
   assert.deepEqual([jobs.length,jobs[3].width,jobs[3].height,jobs[3].model,jobs[3].pages.length],[4,360,240,'2120t',1]);
+  conflict=true;
+  await page.locator('[data-test]').click();await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('وضعیت چاپگر دلتا'));
+  assert.equal(jobs.length,4);
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/delta-'+width+'.png',fullPage:true});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   console.log('PASS three-printer selection and 45x30 test',width);
   await page.close()
  }}finally{await browser.close()}

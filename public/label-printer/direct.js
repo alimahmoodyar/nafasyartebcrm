@@ -49,6 +49,7 @@
       method:'POST', headers:{'Content-Type':'application/json'}, credentials:'omit',
       body:JSON.stringify(body), signal:AbortSignal.timeout(60000)
     });
+    if(result.status===412)throw Error('وضعیت چاپگر دلتا را بررسی کنید. چاپ انجام نشد. اتصال USB، صف چاپ و دسترسی تغییر پورت را بررسی کنید.');
     if(result.status===409)throw Error('وضعیت چاپگر را بررسی کنید. درِ چاپگر، رول و صف چاپ را کنترل کنید.');
     if (!result.ok) throw Error('رابط چاپ درخواست را نپذیرفت.');
     return result.json();
@@ -65,13 +66,13 @@
       let directory;
       try{directory=await call('printers',{});}catch{port=18742;directory=await call('printers',{});}
       const {version}=directory;
-      if(!['1.0.0','1.1.0','1.2.2'].includes(version)){
+      if(!['1.0.0','1.1.0','1.2.2','1.2.3'].includes(version)){
         get('controls').hidden = true; get('install').open = true;
         printer.replaceChildren(new Option('رابط چاپ نیاز به به‌روزرسانی دارد',''));
         status.textContent='برای این صفحه، نسخهٔ ۱٫۲٫۲ رابط چاپ را نصب کنید.';
         return;
       }
-      devices=version==='1.2.2'?directory.labels.filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)):directory.printers.map(name=>({name,model:'g500'}));
+      devices=['1.2.2','1.2.3'].includes(version)?directory.labels.filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)):directory.printers.map(name=>({name,model:'g500'}));
       const printers=devices.map(p=>p.name);
       printer.replaceChildren(...devices.map(p=>new Option(p.model==='2120t'?'Delta 2120T · '+p.name:p.name,p.name)));
       if (printers.includes(localStorage.getItem(key))) printer.value = localStorage.getItem(key);

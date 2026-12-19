@@ -35,7 +35,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase='pending'}
     return route.fulfill({json:{agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:'idle',step:phase==='pending'?5:6}});
    }
-   if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.2'}});
+   if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.3'}});
    if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
    if(url.pathname==='/api/board-station'){
@@ -164,7 +164,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(actions.filter(a=>a.action==='start').length,2);
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
-    await page.locator('a[download][href*="HamnafasPrintSetup-1.2.2.exe"]').waitFor();
+    await page.locator('a[download][href*="HamnafasPrintSetup-1.2.3.exe"]').waitFor();
     assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0-cf5ed857');
     assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');

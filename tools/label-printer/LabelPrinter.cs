@@ -17,8 +17,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyFileVersion("1.2.3.0")]
 
 internal class LabelPrinter {
     const string Origin = "https://newcrm.nafasyar.com";
@@ -121,9 +121,31 @@ internal class LabelPrinter {
         } finally {image.UnlockBits(bits);}
         return image;
     }
+    // DrawImageUnscaled converts the bitmap's screen DPI to printer DPI.
+    // Pin both rectangles to device pixels so that each dot maps to exactly one dot.
+    static void DrawDelta(Graphics g, Bitmap bitmap, int left, int top) {
+        g.PageUnit=GraphicsUnit.Pixel;
+        g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+        g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+        g.DrawImage(bitmap,new Rectangle(left,top,bitmap.Width,bitmap.Height),
+            0,0,bitmap.Width,bitmap.Height,GraphicsUnit.Pixel);
+    }
+    static bool CheckDeltaScale() {
+        using(var target=new Bitmap(800,550))
+        using(var bitmap=Decode(new string('F',21600),360,240)) {
+            target.SetResolution(203,203);
+            using(var g=Graphics.FromImage(target)) {
+                g.Clear(Color.White);
+                DrawDelta(g,bitmap,0,0);
+            }
+            return target.GetPixel(0,0).R==0 && target.GetPixel(359,239).R==0
+                && target.GetPixel(360,239).R==255 && target.GetPixel(359,240).R==255;
+        }
+    }
     // Send only raster pixels to the Windows driver, never ZPL to a Delta.
     static void PrintDelta(Job job) {
         Validate(job);
+        DeltaUsb.BeforePrint(job.printer);
         int width=(int)Math.Round(job.width*100/203.2),height=(int)Math.Round(job.height*100/203.2);
         using(var doc=new PrintDocument()) {
             doc.PrintController=new StandardPrintController();
@@ -141,9 +163,8 @@ internal class LabelPrinter {
                 var g=e.Graphics;
                 if(Math.Abs(e.PageBounds.Width-width)>1||Math.Abs(e.PageBounds.Height-height)>1||
                    Math.Abs(g.DpiX-203)>2||Math.Abs(g.DpiY-203)>2)throw new NotSupportedException();
-                g.PageUnit=GraphicsUnit.Pixel;
                 using(var bitmap=Decode(job.pages[i],job.width,job.height)) {
-                    g.DrawImageUnscaled(bitmap,-(int)Math.Round(e.PageSettings.HardMarginX*g.DpiX/100),
+                    DrawDelta(g,bitmap,-(int)Math.Round(e.PageSettings.HardMarginX*g.DpiX/100),
                         -(int)Math.Round(e.PageSettings.HardMarginY*g.DpiY/100));
                 }
                 e.HasMorePages=++i<job.pages.Length;
@@ -244,7 +265,7 @@ internal class LabelPrinter {
         }
         Reply(r,200,new { queued=true });
     }
-    const string Version = "1.2.2";
+    const string Version = "1.2.3";
     static bool Install() {
         string folder=Path.GetDirectoryName(Claims);
         Directory.CreateDirectory(folder);
@@ -275,18 +296,20 @@ internal class LabelPrinter {
                 using(var reader=new StreamReader(response.GetResponseStream())){
                     var status=Json.Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
                     if(status.ContainsKey("version") && String.Equals(status["version"],Version))return true;
-                    if(status.ContainsKey("version") && (String.Equals(status["version"],"1.1.0")||String.Equals(status["version"],"1.2.0")||String.Equals(status["version"],"1.2.1")))return false;
+                    if(status.ContainsKey("version") && (String.Equals(status["version"],"1.1.0")||String.Equals(status["version"],"1.2.0")||String.Equals(status["version"],"1.2.1")||String.Equals(status["version"],"1.2.2")))return false;
                 }
             } catch(WebException) {}
             System.Threading.Thread.Sleep(250);
         }
         throw new IOException("رابط چاپ روی این کامپیوتر پاسخ نداد.");
     }
+    [STAThread]
     static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--install-current-user"){
             try{return Install()?0:3;}catch(Exception){return 1;}
         }
         if(args.Contains("--self-test")) {
+            if(!DeltaUsb.Test() || !CheckDeltaScale())return 1;
             string hs="\u0002030,0,0,0366,000,0,0,0,000,0,0,0\u0003\u0002000,0,0,0,0,3,2,0,00000000,1,000\u0003\u0002000,0\u0003";
             if(!ZebraUsb.Ready(hs)||ZebraUsb.Ready(hs.Replace("0366,000","0366,001"))||
                 ZebraUsb.Ready(hs.Replace("030,0,0","030,0,1"))||ZebraUsb.Ready(hs.Replace("00000000","00000001"))||
@@ -323,9 +346,11 @@ internal class LabelPrinter {
         using(var server=new HttpListener()) {
             server.Prefixes.Add("http://127.0.0.1:18743/");
             try { server.Start(); } catch(HttpListenerException){ return 2; }
+            DeltaUsb.Startup();
             while(true) {
                 var c=server.GetContext();
                 try { Handle(c); }
+                catch(DeltaUsb.Unavailable) { Reply(c.Response,412,new { code="delta_usb" }); }
                 catch(InvalidOperationException) { Reply(c.Response,409,new { code="not_ready" }); }
                 catch(NotSupportedException) { Reply(c.Response,422,new { code="paper_size" }); }
                 catch(ArgumentException) { Reply(c.Response,400,false); }
