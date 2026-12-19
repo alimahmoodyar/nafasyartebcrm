@@ -138,8 +138,8 @@ class Setup {
    using(var service=new ServiceController(Service)){
     service.Start();service.WaitForStatus(ServiceControllerStatus.Running,TimeSpan.FromSeconds(25));
    }
-   var key=File.ReadAllText(Path.Combine(dir,"private","fingerprint.txt"));
-   MessageBox.Show("شناسهٔ ایستگاه "+key+"\n"+"ایستگاه نصب شد و در پس‌زمینه اجرا می‌شود.\n"+(reboot?"راه‌اندازی دوبارهٔ ویندوز لازم است.\n":"")+"در هم‌نفس، مدیر سامانه از تنظیمات تولید همین رایانه را تأیید کند.","ایستگاه برد");
+   if(String.IsNullOrWhiteSpace(File.ReadAllText(Path.Combine(dir,"private","fingerprint.txt")))) throw new IOException("شناسهٔ سرویس ساخته نشد.");
+   MessageBox.Show("ایستگاه نصب شد و در پس‌زمینه اجرا می‌شود.\n"+(reboot?"راه‌اندازی دوبارهٔ ویندوز لازم است.\n":"")+"با حساب خودتان در هم‌نفس و نقش «مسئول پروگرام برد» وارد ایستگاه پروگرام شوید.","ایستگاه برد");
    return reboot?3010:0;
   }catch(Exception e){
    if(args.Length==0)MessageBox.Show("مرحلهٔ «"+stage+"» انجام نشد.\n"+e.Message,"ایستگاه برد هم‌نفس",MessageBoxButtons.OK,MessageBoxIcon.Error);

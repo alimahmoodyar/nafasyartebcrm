@@ -24,8 +24,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>console.error(e.message.slice(0,180)));
   const calls=[],actions=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
-  let requested=false,remote=false;
-  let phase='idle',lastRun='',paired=false,usb=true,prints=[];
+  let phase='idle',lastRun='',usb=true,prints=[];
   page.on('download',()=>{throw Error('unexpected ticket download')});
   await page.addInitScript(()=>{window.print=()=>{parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg')}}});
   await page.route('**/*',route=>{
@@ -40,13 +39,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
    if(url.pathname==='/api/board-station'){
     const q=url.searchParams;
-    if(q.get('view')==='agent')return route.fulfill({json:{approved:paired,pending:requested&&!paired}});
-    if(q.get('view')==='stations')return route.fulfill({json:{active:remote?[{fingerprint,approved_at:Date.now()}]:[],pending:remote?[]:[{fingerprint,nonce:'unique',name:'مسئول پروگرام نمونه',expires:Date.now()+600000}]}});
+    assert.ok(!['agent','stations'].includes(q.get('view')));
     if(route.request().method()==='POST'){
-     const payload=route.request().postDataJSON();calls.push(payload);
-     if(payload.action==='requestStation'){assert.equal(payload.agent,agent);requested=true;return route.fulfill({json:{approved:false,pending:true}})}
-     if(payload.action==='approveStation'){assert.equal(payload.nonce,'unique');assert.equal(payload.fingerprint,fingerprint);remote=true;return route.fulfill({json:{approved:true}})}
-     if(payload.action==='enroll'||payload.action==='revoke'){paired=payload.action==='enroll';return route.fulfill({json:{approved:paired}})}
+     const payload=route.request().postDataJSON();calls.push(payload);assert.ok(['issue','reserve','approve'].includes(payload.action));
      if(q.has('lab'))return route.fulfill({json:{lab:true,protocol:'HN-SWD-2',body:'990002',serial:'990002',sealed:'sealed',fingerprint}});
      if(payload.action==='reserve')return route.fulfill({json:{body:'123988',model:'SA5',product:'p',revision:1,version:'۲.۴',board:'B1'}});
      return route.fulfill({json:payload.action==='approve'?{revision:2}:{body:'123987',protocol:'HN-SWD-2',serial:'123987',sealed:'sealed',fingerprint}});
@@ -57,7 +52,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     if(q.get('view')==='models')return route.fulfill({json:{models:[{productId:'p',model:'SA5',trial:'test',name:'اکسیژن‌ساز سوشیا',revision:1},{productId:'q',model:'SA10',name:'اکسیژن‌ساز سوشیا',revision:2}]}});
     if(q.get('view')==='versions')return route.fulfill({json:{versions:[{id:'v',model:'SA5',version:'۲.۴',board:'B1'}]}});
     if(q.get('view')==='resolve')return q.get('product')==='q'?route.fulfill({status:409,json:{error:'مدل انتخابی با سریال بدنه مطابقت ندارد.'}}):route.fulfill({json:{product:'p',model:'SA5',body:q.get('body'),board:'B1',version:'۲.۴',revision:1}});
-    return route.fulfill({json:{jobs:[{id:1,serial:"00001",body:'123987',state:'done',issued_at:1785066666000,code:'0000105088',model:'SA5',version:'۲.۴'}]}});
+    return route.fulfill({json:{jobs:[{id:1,...(q.get('role')==='admin'?{issuerName:'صادرکننده نمونه',operatorName:'مسئول نمونه'}:{}),serial:"00001",body:'123987',state:'done',issued_at:1785066666000,code:'0000105088',model:'SA5',version:'۲.۴'}]}});
    }
    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html dir="rtl" lang="fa"><meta charset="utf-8"><style>'+css+'</style><body><div id="root"></div></body></html>'});
    return route.abort();
@@ -81,16 +76,15 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(role!=='board-operator')await page.locator('.hn-board-open').click();
    if(role!=='board-operator')assert.equal(await by('آزمایشی').count(),0);
    if(role==='board-operator'){
-    await by('درخواست تأیید از مدیر').click();
-    await page.getByText(/در انتظار تأیید مدیر/).waitFor();await shot('operator-request');
+    await page.locator('.hn-devices span[data-ok=true]').nth(3).waitFor();
+    assert.equal(await by('درخواست تأیید از مدیر').count(),0);await shot('operator-ready');
     assert.equal(actions.some(c=>c.action==='start'),false);
-    paired=true;await page.getByText(/ایستگاه تأییدشده/).waitFor({timeout:18000});
     assert.equal(await page.locator('a[download]').count(),0);
     await by('آزمایشی').click();assert.equal(await page.locator('a[download]').count(),0);
     const model=page.getByLabel('مدل دستگاه'),labButton=by('دریافت سریال و پروگرام آزمایشی');
     await model.selectOption('q');assert.ok(await labButton.isDisabled());
     await model.selectOption('p');await shot('trial');
-    await page.getByText(/ایستگاه تأییدشده/).waitFor();
+    await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('دریافت سریال و پروگرام آزمایشی')&&!b.disabled));
     await by('پاک‌کردن کامل').click();await labButton.click();await by('انصراف').click();
     assert.equal(await by('حفظ اطلاعات').getAttribute('aria-pressed'),'true');
     await labButton.click();await page.getByText(/رسید در صف/).waitFor();await shot('pending');
@@ -165,10 +159,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.3.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0-cf5ed857');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.1-71440c4f');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.1-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'cf5ed857672277eaba0d7267ffec4e779662c0e16ad445833c26c1df636e5f32');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'71440c4fada92b5ff763662c6815f2405aa6c854b083226ef9933fc3c213afbf');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');await by('سوابق پروگرام').click();
@@ -181,11 +175,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.ok(await by('جست‌وجو و تازه‌سازی').isDisabled());await page.getByLabel('جست‌وجوی برد').fill('123987');await by('جست‌وجو و تازه‌سازی').click();
    }else if(role==='admin'){
     const before=actions.length;
-    await by('بررسی و تأیید').click();await shot('remote-confirm');
-    await by('شناسه مطابقت دارد، تأیید کن').click();await by('رایانه تأیید شد.').waitFor();
-    assert.equal(actions.length,before);assert(remote);
-    await by('مدیریت مجوز همین رایانه').click();
-    await by('لغو مجوز این رایانه').click();await by('تأیید این رایانه').click();await by('لغو مجوز این رایانه').waitFor();
+    await by('صادرکننده نمونه').waitFor();await by('مسئول نمونه').waitFor();
+    assert.equal(await by('درخواست‌های تأیید ایستگاه').count(),0);
+    assert.equal(actions.length,before);
     await page.getByText(/تخصیص مسئول پروگرام/).click();assert.ok(await page.evaluate(()=>window.opened));
    }
    await by('0000105088').waitFor();await by('00001').waitFor();assert.equal(await by('شروع پروگرام').count(),0);await shot('history-'+role);

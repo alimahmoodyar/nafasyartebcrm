@@ -42,7 +42,11 @@ export async function productionSerials(db:ReturnType<typeof import('./storage')
 }
 // A lab release cannot change numbering or block printing for ordinary products.
 export async function planSerials(db:ReturnType<typeof import('./storage').storage>,productId:string,code:string,day:string,count:number,station=false){
- const active=await db.prepare("SELECT 1 FROM board_station_policy WHERE product_id=? AND protocol='HN-SWD-2'").bind(productId).first();
+ // The station already checked the exact release and protocol before reserving.
+ // On 0046 there is no policy.protocol. A later upgrade also defaults it to v1.
+ const policy=station?null:await db.prepare("SELECT * FROM board_station_policy WHERE product_id=?").bind(productId).first<{firmware_id:string;file_hash:string;protocol?:string}>();
+ const active=policy&&(policy.protocol===serialGeneration||(await import('./board-station')).testedReleases.some(v=>
+  v.productId===productId&&v.versionId===policy.firmware_id&&v.sha256===policy.file_hash&&v.protocol===serialGeneration));
  if(active||station)return {serials:await productionSerials(db,count),serialGeneration};
  const prefix=serialPrefix(code,day);
  const existing=await db.prepare("SELECT serial FROM serial_reservations WHERE serial>=? AND serial<? UNION ALL SELECT substr(id,8) AS serial FROM records WHERE id>=? AND id<? AND kind='device'")

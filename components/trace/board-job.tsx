@@ -11,7 +11,7 @@ type Product={productId:string;name:string;model:string;active:string|null;revis
 type Version={id:string;model:string;board:string;version:string};
 type Preview={product:string;body:string;revision:number;model:string;version:string;board:string;printedOnly?:boolean;qr?:string};
 const states={done:'موفق',failed:'ناموفق',expired:'مهلت تمام شده',pending:'در انتظار نتیجه'};
-type Job={id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
+type Job={operatorName?:string;issuerName?:string;id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
 type Report={jobs:Job[];before:number|null};
 const date=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
 const titles:Record<string,string>={technical:'شناسنامه محصولات · نرم‌افزار برد',quality:'کنترل سریالی محصول · نتیجهٔ پروگرام','line-manager':'گزارش‌های تولید · پروگرام برد',admin:'تنظیمات تولید · ایستگاه‌های پروگرام'};
@@ -38,11 +38,10 @@ async function local(action:'status'|'probe'|'start',run='',ticket?:Sealed):Prom
 async function keyFor(agent:string){
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(agent))),v=>v.toString(16).padStart(2,'0')).join('');
 }
-function useStation(enabled:boolean,admin=false){
- const [state,set]=useState<LocalState>(),[key,identify]=useState(''),[approved,allow]=useState(false);
+function useStation(enabled:boolean){
+ const [state,set]=useState<LocalState>(),[key,identify]=useState('');
  const [message,tell]=useState(''),[refresh,request]=useState(0),[waiting,wait]=useState(false);
  const [online,connect]=useState(true);
- const [pending,queue]=useState(false),[known,verified]=useState(false);
  useEffect(()=>{
   if(!enabled)return;
   const changed=()=>connect(navigator.onLine);
@@ -52,118 +51,36 @@ function useStation(enabled:boolean,admin=false){
  useEffect(()=>{
   if(!enabled)return;
   let live=true,timer:ReturnType<typeof setTimeout>;
-  wait(true);tell('');allow(false);queue(false);verified(false);identify('');set(undefined);
+  wait(true);tell('');identify('');set(undefined);
   async function poll(first:boolean){
-   let reached=false;
    try{
-    const found=await local(first&&!admin?'probe':'status');
+    const found=await local(first?'probe':'status');
     if(!live)return;set(found);
     if(found.probe){timer=setTimeout(()=>void poll(false),900);return}
     const fingerprint=await keyFor(found.agent);
-    if(!live)return;identify(fingerprint);reached=true;
-    const result=await api<{approved:boolean;pending?:boolean}>({role:admin?'admin':'board-operator',view:'agent',key:fingerprint});
-    if(live){allow(result.approved);queue(!!result.pending);verified(true);wait(false)}
-    }catch(e){if(live){wait(false);tell(reached?(e as Error).message:'برنامهٔ ویندوز روی این رایانه پاسخ نداد. نصب و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.')}}
+    if(!live)return;identify(fingerprint);wait(false);
+    }catch{if(live){wait(false);tell('برنامهٔ ویندوز روی این رایانه پاسخ نداد. نصب و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.')}}
   }
   void poll(true);
   return ()=>{live=false;clearTimeout(timer)};
- },[enabled,refresh,admin]);
- useEffect(()=>{
-  if(!enabled||admin||!key||!pending||!online||waiting)return;
-  let live=true;
-  const timer=setInterval(async()=>{
-   if(!live||document.hidden)return;
-   try{
-    const r=await api<{approved:boolean;pending:boolean}>({role:'board-operator',view:'agent',key});
-    if(!live)return;
-    if(r.approved){queue(false);request(v=>v+1)}
-    else if(!r.pending){queue(false);tell('درخواست رد، جایگزین یا منقضی شد. وضعیت را با مدیر بررسی کنید.')}
-   }catch(e){if(live){queue(false);verified(false);tell((e as Error).message)}}
-  },10000);
-  return ()=>{live=false;clearInterval(timer)};
- },[enabled,admin,key,pending,online,waiting]);
- async function sendRequest(){
-  if(!state||admin||waiting||pending||approved||!known)return;
-  wait(true);tell('');
-  try{
-   const r=await api<{approved:boolean;pending:boolean}>({role:'board-operator'},{action:'requestStation',agent:state.agent});
-   if(r.approved)request(v=>v+1);else queue(r.pending);
-  }catch(e){tell((e as Error).message)}finally{wait(false)}
- }
- async function pair(){
-  if(!admin||!key||waiting)return;
-  wait(true);tell('');
-  try{const result=await api<{approved:boolean}>({role:'admin'},{action:approved?'revoke':'enroll',fingerprint:key});allow(result.approved)}
-  catch(e){tell((e as Error).message)}finally{wait(false)}
- }
- return {state,approved,key,online,waiting,message,pair,known,pending,sendRequest,check:()=>request(r=>r+1)};
+ },[enabled,refresh]);
+ return {state,key,online,waiting,message,check:()=>request(r=>r+1)};
 }
-function StationStatus({link,admin=false}:{link:ReturnType<typeof useStation>;admin?:boolean}){
- const {state:s,key,approved,message,waiting,online}=link;
+function StationStatus({link}:{link:ReturnType<typeof useStation>}){
+ const {state:s,message,waiting,online}=link;
  return <div className="hn-link" aria-live="polite">
- {!admin&&<div className="hn-devices">{[
+ <div className="hn-devices">{[
  ['برنامهٔ ویندوز',s?'در پس‌زمینه':'در دسترس نیست',!!s],
  ['ST-LINK / V2',s?.usb?'شناسایی شد':'در انتظار اتصال',s?.usb],
  ['برد',s?.chip?'…'+s.chip.slice(-6):'در انتظار اتصال',!!s?.chip],
  ['هم‌نفس',online?'آنلاین':'آفلاین',online]
- ].map(([label,txt,ok])=><div key={String(label)}><strong>{label}</strong><span data-ok={!!ok}>{waiting&&!s?'در حال بررسی…':<>{ok?'✓ ':'! '}<bdi>{txt}</bdi></>}</span></div>)}</div>}
+ ].map(([label,txt,ok])=><div key={String(label)}><strong>{label}</strong><span data-ok={!!ok}>{waiting&&!s?'در حال بررسی…':<>{ok?'✓ ':'! '}<bdi>{txt}</bdi></>}</span></div>)}</div>
  {message&&<p className="notice">{message}</p>}
- {!admin&&s?.advice&&<p>{s.advice}</p>}
+ {s?.advice&&<p>{s.advice}</p>}
  {s?.phase==='busy'&&<p className="notice">ایستگاه سفارش دیگری در دست اجرا یا در انتظار ثبت دارد. سوابق را بررسی کنید.</p>}
  <div className="tools">
- {key&&!waiting&&link.known&&<span>{link.pending?'در انتظار تأیید مدیر':approved?'ایستگاه تأییدشده':'نیازمند تأیید مدیر سامانه'} · <bdi dir="ltr">{key.slice(0,16)}</bdi></span>}
- {!admin&&key&&link.known&&!approved&&!link.pending&&<button type="button" className="btn primary" disabled={waiting||!online} onClick={()=>void link.sendRequest()}>درخواست تأیید از مدیر</button>}
- {admin&&key&&link.known&&<button type="button" className="btn" disabled={waiting} onClick={()=>void link.pair()}>{approved?'لغو مجوز این رایانه':'تأیید این رایانه'}</button>}
  <button type="button" className="btn" disabled={waiting} onClick={link.check}>بررسی دوبارهٔ اتصال</button>
  </div>
- {link.pending&&<p>شناسه را به مدیر اعلام کنید. اعتبار درخواست ۱۰ دقیقه است و نتیجه در همین صفحه خودکار بررسی می‌شود.</p>}
- </div>;
-}
-function Enrollment(){
- const link=useStation(true,true);
- return <><h3>مجوز ایستگاه این رایانه</h3><p>پیش از تأیید، شناسه را با شناسهٔ برنامهٔ نصب‌شده تطبیق دهید.</p><StationStatus link={link} admin/></>;
-}
-type PendingStation={fingerprint:string;nonce:string;name:string;expires:number};
-type StationDirectory={pending:PendingStation[];active:{fingerprint:string;approved_at:number}[]};
-function StationRequests(){
- const [localOpen,openLocal]=useState(false),[busy,lock]=useState(false);
- const [list,setList]=useState<StationDirectory>(),[error,fail]=useState(''),[note,notify]=useState('');
- const [selection,select]=useState<{action:string;fingerprint:string;nonce?:string}>();
- async function refresh(){
-  lock(true);fail('');select(undefined);
-  try{setList(await api<StationDirectory>({role:'admin',view:'stations'}))}
-  catch(e){setList(undefined);fail((e as Error).message)}finally{lock(false)}
- }
- useEffect(()=>{void refresh()},[]);
- async function confirmAction(){
-  if(!selection||busy)return;
-  lock(true);fail('');notify('');
-  try{
-   await api({role:'admin'},selection);
-   notify(selection.action==='revoke'?'مجوز رایانه لغو شد.':selection.action==='approveStation'?'رایانه تأیید شد.':'درخواست رد شد.');
-   await refresh();
-  }catch(e){fail((e as Error).message);select(undefined)}finally{lock(false)}
- }
- return <div className="hn-station-requests">
- <div className="tools"><h3>درخواست‌های تأیید ایستگاه</h3>
- <button type="button" className="btn" disabled={busy} onClick={()=>{notify('');void refresh()}}>تازه‌سازی درخواست‌ها</button></div>
- <p>شناسه را با مسئول پروگرام تطبیق دهید. ورود مدیر به رایانهٔ ایستگاه لازم نیست.</p>
- {error&&<p role="alert" className="notice error">{error}</p>}
- {note&&<p role="status" className="notice">{note}</p>}
- {list&&!list.pending.length&&<p>درخواست فعالی وجود ندارد.</p>}
- {list?.pending.map(({name,fingerprint,nonce,expires})=><div key={nonce} className="hn-board-receipt">
- <strong>{name}</strong><bdi dir="ltr">{fingerprint.slice(0,16)}</bdi><span>تا {date.format(expires)}</span>
- <div className="tools">{['approveStation','rejectStation'].map(action=><button type="button" key={action} className={action==='approveStation'?'btn primary':'btn'} disabled={busy} onClick={()=>{notify('');select({action,fingerprint,nonce})}}>{action==='approveStation'?'بررسی و تأیید':'رد درخواست'}</button>)}</div>
- </div>)}
- {!!list?.active.length&&<details><summary>رایانه‌های مجاز ({list.active.length.toLocaleString('fa-IR')})</summary>
- {list.active.map(({fingerprint,approved_at})=><div key={fingerprint} className="tools"><bdi dir="ltr">{fingerprint.slice(0,16)}</bdi><span>{date.format(approved_at)}</span>
- <button type="button" className="btn" disabled={busy} onClick={()=>{notify('');select({action:'revoke',fingerprint})}}>لغو مجوز</button></div>)}</details>}
- {selection&&<div className="hn-erase" role="group">
- <strong>{selection.action==='approveStation'?'این رایانه برای پروگرام برد مجاز شود؟':selection.action==='revoke'?'مجوز این رایانه لغو شود؟':'این درخواست رد شود؟'}</strong>
- <bdi dir="ltr">{selection.fingerprint.slice(0,16)}</bdi>
- <div className="tools"><button type="button" className="btn primary" disabled={busy} onClick={()=>void confirmAction()}>{selection.action==='approveStation'?'شناسه مطابقت دارد، تأیید کن':'تأیید نهایی'}</button>
- <button type="button" className="btn" disabled={busy} onClick={()=>select(undefined)}>انصراف</button></div></div>}
- <details onToggle={e=>openLocal(e.currentTarget.open)}><summary>مدیریت مجوز همین رایانه</summary>{localOpen&&<Enrollment/>}</details>
  </div>;
 }
 const tasks=['تطبیق تراشه','دریافت و بررسی فایل برد','پروگرام و تطبیق حافظه','ثبت سریال دستگاه','خواندن و تأیید کد ده‌رقمی','ثبت رسید در هم‌نفس'];
@@ -182,16 +99,16 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
   <button type="button" className="btn hn-board-open" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><Cpu size={20}/>{titles[role]}<ChevronLeft size={18}/></button>}
  {(operator||expanded)&&<div className="hn-board-card">
  {role==='admin'&&<div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/></div>}
- {role==='admin'&&!preview&&<StationRequests/>}
+ {role==='admin'&&<p>با تخصیص نقش «مسئول پروگرام برد»، کاربر می‌تواند از هر رایانه‌ای که برنامهٔ ایستگاه روی آن نصب است اقدام کند. برای قطع دسترسی، نقش را بردارید.</p>}
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
  {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
- <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. در صفحهٔ پروگرام، درخواست تأیید را برای مدیر بفرستید. مدیر از رایانهٔ خودش در تنظیمات تولید شناسه را تأیید می‌کند. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.3.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۳</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
+ <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.3.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۳</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
  page==='history'?<HistoryView role={role} preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0-cf5ed857" download="HamNafas-Station-1.0-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.1-71440c4f" download="HamNafas-Station-1.0.1-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۱ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
  const requestId=useRef('');
@@ -216,7 +133,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  },[role,preview,generation,lab]);
  const link=useStation(!technical&&!preview&&!waiting);
  const [erase,wipe]=useState(false),[confirm,ask]=useState(''),[progress,advance]=useState<LocalState>();
- const run=useRef(''),ready=!!link.state?.chip&&link.state.usb&&link.state.tool&&link.state.phase==='idle'&&link.approved&&link.online&&!link.waiting;
+ const run=useRef(''),ready=!!link.state?.chip&&link.state.usb&&link.state.tool&&link.state.phase==='idle'&&!!link.key&&link.online&&!link.waiting;
  const cacheKey='hn-station-'+(lab?'lab':'production');
  useEffect(()=>{
   if(technical||preview)return;
@@ -482,6 +399,8 @@ function BoardResult({row,lab,operator=true}:{row:Job;lab:boolean;operator?:bool
  const at=row.recorded_at||row.issued_at;
  return <div className="hn-board-receipt">
  <strong>{row.model} · {row.version}</strong><span>سریال <bdi>{row.body}</bdi></span>{row.serial!==row.body&&<span>سریال برد <bdi>{row.serial}</bdi></span>}
+ {row.issuerName&&<span>صادرکنندهٔ سریال · <bdi>{row.issuerName}</bdi></span>}
+ {row.operatorName&&<span>مسئول پروگرام · <bdi>{row.operatorName}</bdi></span>}
  <span>{states[row.state]}</span><span>کد برد <bdi>{row.code||'—'}</bdi></span><time dateTime={new Date(at).toISOString()}>{date.format(at)}</time>
  {operator&&row.state==='done'&&(lab?row.activation&&/^\d{5}$/.test(row.activation)?<>
  <div className="hn-board-otp" role="status">کد پنج‌رقمی برای ورود روی برد آزمایشی <bdi dir="ltr">{row.activation}</bdi></div>
