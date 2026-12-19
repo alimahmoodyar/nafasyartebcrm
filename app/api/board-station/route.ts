@@ -52,6 +52,41 @@ async function actorFor(role:string){
  requireThat(role==='admin'?actor.isAdmin:await hasRole(actor.userId,role),'دسترسی این ایستگاه به شما واگذار نشده است.',403);
  return actor;
 }
+// One expiring request per real operator. Only board_station_agents grants access.
+const requestType='board_enrollment_request';
+const requestIdFor=async(user:string)=>'board-enroll:'+await digest(user);
+const ttl=600_000;
+async function requestStation(agent:string,now:number){
+ const actor=await actorFor('board-operator');
+ requireThat(/^[a-f0-9]{512}$/.test(agent),'شناسهٔ برنامهٔ ویندوز معتبر نیست.',400);
+ const fingerprint=await digest(agent),db=storage();
+ if(await enrolled(fingerprint))return reply({approved:true});
+ const id=await requestIdFor(actor.userId),stamp=new Date(now).toISOString();
+ const entry={fingerprint,operator:actor.userId,name:actor.name,nonce:crypto.randomUUID(),expires:now+ttl};
+ await db.prepare(`INSERT INTO flow_entities(id,type,data,created,updated) VALUES(?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=revision+1,updated=excluded.updated
+  WHERE flow_entities.type=excluded.type`).bind(id,requestType,JSON.stringify(entry),stamp,stamp).run();
+ return reply({approved:false,pending:true});
+}
+async function reviewStation(data:Record<string,string>,now:number){
+ const actor=await actorFor('admin'),db=storage();
+ const {fingerprint,nonce}=data;
+ requireThat(/^[a-f0-9]{64}$/.test(fingerprint)&&/^[a-f0-9-]{36}$/.test(nonce),'شناسهٔ درخواست معتبر نیست.',400);
+ const row=await db.prepare(`SELECT id,data FROM flow_entities WHERE type=? AND json_extract(data,'$.nonce')=?`)
+  .bind(requestType,nonce).first<{id:string;data:string}>();
+ requireThat(row,'این درخواست قبلاً بررسی شده یا جایگزین شده است.');
+ const r=JSON.parse(row.data);
+ requireThat(r.fingerprint===fingerprint&&row.id===await requestIdFor(r.operator)&&r.expires>now,'شناسه تغییر کرده یا درخواست منقضی شده است.');
+ const remove=db.prepare('DELETE FROM flow_entities WHERE id=? AND type=? AND data=?').bind(row.id,requestType,row.data);
+ if(data.action==='rejectStation'){await remove.run();return reply({rejected:true})}
+ requireThat(await hasRole(r.operator,'board-operator'),'مسئول درخواست‌کننده دیگر دسترسی ندارد.',403);
+ // Recheck the exact request in the same transaction that consumes it.
+ await db.batch([db.prepare(`INSERT OR IGNORE INTO board_station_agents(fingerprint,approved_by,approved_at)
+  SELECT ?,?,? FROM flow_entities WHERE id=? AND type=? AND data=? AND json_extract(data,'$.expires')>?`)
+  .bind(fingerprint,actor.userId,now,row.id,requestType,row.data,Date.now()),remove]);
+ requireThat(await enrolled(fingerprint),'درخواست تغییر کرده است. فهرست را تازه کنید.');
+ return reply({approved:true});
+}
 async function reservation(body:string){
  requireThat(body&&body.length<=100,'سریال بدنه را وارد کنید.',400);
  const record=await storage().prepare("SELECT s.product_id,json_extract(r.payload,'$.serialGeneration') AS generation FROM serial_reservations s JOIN serial_runs r ON r.id=s.run_id WHERE s.serial=?").bind(body).first<{product_id:string;generation:string|null}>();
@@ -85,9 +120,16 @@ async function release(version:string,body:string){
 const catalogSQL=`SELECT r.id AS productId,json_extract(r.payload,'$.name') AS name,json_extract(r.payload,'$.model') AS model,
  p.firmware_id AS active,coalesce(p.revision,0) AS revision FROM records r LEFT JOIN board_station_policy p ON p.product_id=r.id
  WHERE r.kind='product'`;
-function fail(e:unknown){
+function fail(e:unknown,operation=""){
  const denied=accessResponse(e);if(denied)return denied;
- return Response.json({error:'ثبت ایستگاه تأیید نشد. وضعیت سفارش را بررسی کنید.'},{status:503,headers});
+ const missing=/no such (table|column).*?(board_station_|delivered_at|station_key|j\.protocol)/i.test(String(e));
+ const messages:Record<string,string>={
+ history:'خواندن سوابق پروگرام از سرور ممکن نشد.',models:'دریافت فهرست مدل‌ها از سرور ممکن نشد.',
+ agent:'وضعیت مجوز رایانه از سرور دریافت نشد.',stations:'فهرست درخواست‌ها از سرور دریافت نشد.',
+ requestStation:'درخواست مجوز ثبت نشد.',approveStation:'تأیید رایانه ثبت نشد.',rejectStation:'رد درخواست ثبت نشد.',
+ };
+ return Response.json({error:missing?'ساختار پایگاه دادهٔ ایستگاه کامل نیست. مدیر سرور به‌روزرسانی‌های ۰۰۴۴ تا ۰۰۴۷ را بررسی کند.':
+ messages[operation]||'نتیجهٔ درخواست ایستگاه مشخص نیست. پیش از تکرار، سوابق را بررسی کنید.'},{status:503,headers});
 }
 export async function GET(request:Request){
  try{
@@ -95,11 +137,25 @@ export async function GET(request:Request){
  const role=q.get('role')||'board-operator';
  requireThat(['technical','board-operator','quality','line-manager','admin'].includes(role),'نقش معتبر نیست.',403);
  const actor=await actorFor(role);
+ if(view==='stations'){
+  requireThat(role==='admin','دسترسی ندارید.',403);
+  const pending=await db.prepare(`SELECT json_extract(data,'$.nonce') nonce,json_extract(data,'$.fingerprint') fingerprint,
+   json_extract(data,'$.name') name,json_extract(data,'$.expires') expires FROM flow_entities
+   WHERE type=? AND json_extract(data,'$.expires')>? AND NOT EXISTS
+    (SELECT 1 FROM board_station_agents WHERE fingerprint=json_extract(data,'$.fingerprint'))
+   ORDER BY updated DESC LIMIT 50`).bind(requestType,Date.now()).all();
+  const active=await db.prepare('SELECT fingerprint,approved_at FROM board_station_agents ORDER BY approved_at DESC LIMIT ?').bind(100).all();
+  return reply({pending:pending.results,active:active.results});
+ }
  if(view==='agent'){
   requireThat(role==='board-operator'||role==='admin','دسترسی ندارید.',403);
   const fingerprint=q.get('key')||'';
   requireThat(/^[a-f0-9]{64}$/.test(fingerprint),'کلید نامعتبر است.',400);
-  return reply({approved:await enrolled(fingerprint)});
+  const approved=await enrolled(fingerprint);
+  const pending=!approved&&role==='board-operator'&&!!await db.prepare(`SELECT 1 FROM flow_entities
+    WHERE id=? AND type=? AND json_extract(data,'$.fingerprint')=? AND json_extract(data,'$.expires')>?`)
+    .bind(await requestIdFor(actor.userId),requestType,fingerprint,Date.now()).first();
+  return reply({approved,pending});
  }
  let body=q.get('body')?.trim()||'';
  if(view==='models'){
@@ -192,10 +248,11 @@ export async function GET(request:Request){
  CASE WHEN j.code IS NOT NULL THEN 'done' WHEN j.failure IS NOT NULL THEN 'failed' WHEN j.delivered_at IS NULL AND j.expires<=? THEN 'expired' ELSE 'pending' END AS state
  FROM board_station_jobs j JOIN records f ON f.id=j.firmware_id WHERE ${conditions.join(' AND ')} ORDER BY j.id DESC LIMIT 31`).bind(Date.now(),...params).all<{id:number;body:string;protocol:string}>();
  return reply({jobs:rows.results.slice(0,30).map(row=>({...row,serial:boardSerial(row.id,row.body,row.protocol)})),before:rows.results.length>30?rows.results[29].id:null});
- }catch(e){return fail(e)}
+ }catch(e){return fail(e,new URL(request.url).searchParams.get('view')||'history')}
 }
 
 export async function POST(request:Request){
+ let operation='';
  try{
  const auth=request.headers.get('authorization');
  if(!auth)checkOrigin(request);
@@ -206,11 +263,17 @@ export async function POST(request:Request){
  const db=storage(),now=Date.now();
  if(new URL(request.url).searchParams.get('lab')==='1')return await labRequest(data,auth,now);
  if(!auth){
+  operation=data.action;
+  if(data.action==='requestStation')return await requestStation(data.agent,now);
+  if(data.action==='approveStation'||data.action==='rejectStation')return await reviewStation(data,now);
   if(data.action==='enroll'||data.action==='revoke'){
    const actor=await actorFor('admin');
    requireThat(/^[a-f0-9]{64}$/.test(data.fingerprint),'شناسهٔ ایستگاه معتبر نیست.',400);
    if(data.action==='enroll')await db.prepare('INSERT OR IGNORE INTO board_station_agents VALUES (?,?,?)').bind(data.fingerprint,actor.userId,now).run();
-   else await db.prepare('DELETE FROM board_station_agents WHERE fingerprint=?').bind(data.fingerprint).run();
+   else await db.batch([
+    db.prepare('DELETE FROM board_station_agents WHERE fingerprint=?').bind(data.fingerprint),
+    db.prepare("DELETE FROM flow_entities WHERE type=? AND json_extract(data,'$.fingerprint')=?").bind(requestType,data.fingerprint)
+   ]);
    return reply({approved:await enrolled(data.fingerprint)});
   }
   if(data.action==='approve'){
@@ -301,7 +364,7 @@ export async function POST(request:Request){
  const saved=await db.prepare('UPDATE OR IGNORE board_station_jobs SET failure=NULL,code=?,recorded_at=?,activation_key=? WHERE id=? AND uid=? AND code IS NULL AND ticket_hash=? AND delivered_at IS NOT NULL RETURNING id').bind(data.code,now,job.protocol===stationProtocol?crypto.randomUUID().replace(/-/g,""):null,job.id,uid,key).first();
  requireThat(saved,'نتیجه ثبت نشد. وضعیت همین سفارش را استعلام کنید.');
  return reply({code:data.code,body:job.body,recorded:true});
- }catch(e){return fail(e)}
+ }catch(e){return fail(e,operation)}
 }
 
 async function imageBytes(file:NonNullable<Awaited<ReturnType<typeof firmwareFile>>>){

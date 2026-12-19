@@ -23,6 +23,7 @@ function load(file) {
   const {batchLabelHtml,batchLabelOptions}=load(path.join(root,'lib/batch-labels.ts'));
   let code='991002-14050812-001';
   const query=new URLSearchParams('layout=thermal&symbol=both&width=45&height=30&copies=2');
+  const zebra=process.argv.includes('--zebra'),delta=process.argv.includes('--delta');
   const multi=process.argv.includes('--multi');
   if(multi){query.set('layout','roll');query.set('columns','2');query.set('rollWidth','92');query.set('copies','3');}
   const opening=process.argv.includes('--opening');
@@ -121,7 +122,7 @@ function load(file) {
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://127.0.0.1').pathname;
     if(url==='/'){res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'"});res.end(html.replace('</body>',probe+'</body>'));return;}
-    if(url==='/mock/printers'){res.end(JSON.stringify({printers:['Test G500'],version:'1.0.0'}));return;}
+    if(url==='/mock/printers'){res.end(JSON.stringify(zebra||delta?{printers:['Test'],labels:[{name:'Test',model:zebra?'gx430t':'2120t'}],version:'1.2.2'}:{printers:['Test G500'],version:'1.0.0'}));return;}
     if(url==='/mock/jobs'||url==='/status'){
       let body='';for await(const part of req)body+=part;
       if(url.endsWith('jobs')){submissions++;job=JSON.parse(body);res.end('{"queued":true}');}
@@ -138,7 +139,8 @@ function load(file) {
     const status=await done;
     assert.ok(job,status);
     assert.equal(submissions,1);
-    assert.deepEqual([job.width,job.height,job.pages.length],device?[360,240,1]:multi?[736,240,2]:receipt?[480,320,1]:largeOpening?[480,600,2]:opening&&!changedCopies?[360,240,1]:[360,240,2]);
+    if(zebra||delta)assert.equal(job.model,zebra?'gx430t':'2120t');
+    assert.deepEqual([job.width,job.height,job.pages.length],zebra?[540,360,opening&&!changedCopies?1:2]:device?[360,240,1]:multi?[736,240,2]:receipt?[480,320,1]:largeOpening?[480,600,2]:opening&&!changedCopies?[360,240,1]:[360,240,2]);
     if(changedCopies&&!multi)assert.equal(job.pages[0],job.pages[1]);
     if(multi){
       const stride=Math.ceil(job.width/8);
@@ -147,7 +149,7 @@ function load(file) {
       for(let y=0;y<job.height;y++)assert.ok(last.subarray(y*stride+47,(y+1)*stride).every(byte=>byte===0));
     }
     const bytes=Buffer.from(job.pages[0],'hex'),gray=new Uint8ClampedArray(job.width*job.height);
-    for(let i=0;i<gray.length;i++)gray[i]=(bytes[i>>3]&(128>>(i%8)))?0:255;
+    for(let i=0;i<gray.length;i++)gray[i]=(bytes[Math.floor(i/job.width)*Math.ceil(job.width/8)+((i%job.width)>>3)]&(128>>((i%job.width)%8)))?0:255;
     const bitmap=new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(gray,job.width,job.height)));
     for(const format of (device||receipt||asset||opening?[zx.BarcodeFormat.QR_CODE]:[zx.BarcodeFormat.QR_CODE,zx.BarcodeFormat.CODE_128])){
       const hints=new Map([[zx.DecodeHintType.POSSIBLE_FORMATS,[format]],[zx.DecodeHintType.TRY_HARDER,true]]);
@@ -160,6 +162,6 @@ function load(file) {
         }
       }else assert.equal(new zx.MultiFormatReader().decode(bitmap,hints).getText(),code);
     }
-    console.log(device?'PASS 45x30 mm device label through shared PDF viewer and label print queue with decodable device QR':multi?'PASS two-column 92 mm roll, both codes readable in each column, partial final row':asset?'PASS approved asset layout at 45x30 mm with decodable asset QR':receipt?'PASS single receipt label QR at 60x40 mm':largeOpening?'PASS two opening batch labels at 60x75 mm, with a readable QR':opening?'PASS compact opening batch at 45x30 mm, with a readable QR':'PASS direct print actual batch page: selected printer, two 45x30 mm labels, QR and Code128 decoded.');
+    console.log(job.model,job.width,job.height,device?'PASS 45x30 mm device label through shared PDF viewer and label print queue with decodable device QR':multi?'PASS two-column 92 mm roll, both codes readable in each column, partial final row':asset?'PASS approved asset layout at 45x30 mm with decodable asset QR':receipt?'PASS single receipt label QR at 60x40 mm':largeOpening?'PASS two opening batch labels at 60x75 mm, with a readable QR':opening?'PASS compact opening batch at 45x30 mm, with a readable QR':'PASS direct print actual batch page: selected printer, two 45x30 mm labels, QR and Code128 decoded.');
   }finally{clearTimeout(timer);child.kill();server.close();server.closeAllConnections();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

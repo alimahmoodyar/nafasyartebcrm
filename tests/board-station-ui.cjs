@@ -24,7 +24,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>console.error(e.message.slice(0,180)));
   const calls=[],actions=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
-  let phase='idle',lastRun='',paired=true,usb=true,prints=[];
+  let requested=false,remote=false;
+  let phase='idle',lastRun='',paired=false,usb=true,prints=[];
   page.on('download',()=>{throw Error('unexpected ticket download')});
   await page.addInitScript(()=>{window.print=()=>{parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg')}}});
   await page.route('**/*',route=>{
@@ -34,14 +35,17 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase='pending'}
     return route.fulfill({json:{agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:'idle',step:phase==='pending'?5:6}});
    }
-   if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500'],version:'1.1.0'}});
+   if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.2'}});
    if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
    if(url.pathname==='/api/board-station'){
     const q=url.searchParams;
-    if(q.get('view')==='agent')return route.fulfill({json:{approved:paired}});
+    if(q.get('view')==='agent')return route.fulfill({json:{approved:paired,pending:requested&&!paired}});
+    if(q.get('view')==='stations')return route.fulfill({json:{active:remote?[{fingerprint,approved_at:Date.now()}]:[],pending:remote?[]:[{fingerprint,nonce:'unique',name:'مسئول پروگرام نمونه',expires:Date.now()+600000}]}});
     if(route.request().method()==='POST'){
      const payload=route.request().postDataJSON();calls.push(payload);
+     if(payload.action==='requestStation'){assert.equal(payload.agent,agent);requested=true;return route.fulfill({json:{approved:false,pending:true}})}
+     if(payload.action==='approveStation'){assert.equal(payload.nonce,'unique');assert.equal(payload.fingerprint,fingerprint);remote=true;return route.fulfill({json:{approved:true}})}
      if(payload.action==='enroll'||payload.action==='revoke'){paired=payload.action==='enroll';return route.fulfill({json:{approved:paired}})}
      if(q.has('lab'))return route.fulfill({json:{lab:true,protocol:'HN-SWD-2',body:'990002',serial:'990002',sealed:'sealed',fingerprint}});
      if(payload.action==='reserve')return route.fulfill({json:{body:'123988',model:'SA5',product:'p',revision:1,version:'۲.۴',board:'B1'}});
@@ -77,6 +81,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(role!=='board-operator')await page.locator('.hn-board-open').click();
    if(role!=='board-operator')assert.equal(await by('آزمایشی').count(),0);
    if(role==='board-operator'){
+    await by('درخواست تأیید از مدیر').click();
+    await page.getByText(/در انتظار تأیید مدیر/).waitFor();await shot('operator-request');
+    assert.equal(actions.some(c=>c.action==='start'),false);
+    paired=true;await page.getByText(/ایستگاه تأییدشده/).waitFor({timeout:18000});
     assert.equal(await page.locator('a[download]').count(),0);
     await by('آزمایشی').click();assert.equal(await page.locator('a[download]').count(),0);
     const model=page.getByLabel('مدل دستگاه'),labButton=by('دریافت سریال و پروگرام آزمایشی');
@@ -147,14 +155,22 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     const light=Uint8ClampedArray.from({length:360*240},(_,i)=>bits[i>>3]&(128>>(i%8))?0:255);
     const bitmap=new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(light,360,240)));
     assert.equal(new zx.QRCodeReader().decode(bitmap).getText(),'http://127.0.0.1/warranty/activate?q='+'a'.repeat(32));
+    await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
+    await page.getByRole('button',{name:/چاپ مجدد لیبل/}).click();await page.getByText(/به صف Zebra/).waitFor();
+    const z=prints[1];assert.deepEqual([z.width,z.height,z.model,z.pages.length,z.pages[0].length],[540,360,'gx430t',1,48960]);
+    const raw=Buffer.from(z.pages[0],'hex');
+    const lum=Uint8ClampedArray.from({length:540*360},(_,i)=>raw[Math.floor(i/540)*68+((i%540)>>3)]&(128>>((i%540)%8))?0:255);
+    assert.equal(new zx.QRCodeReader().decode(new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(lum,540,360)))).getText(),'http://127.0.0.1/warranty/activate?q='+'a'.repeat(32));
     assert.equal(actions.filter(a=>a.action==='start').length,2);
     await by('تنظیمات ایستگاه').click();
-    const installer=page.locator('[download]');
+    const installer=page.locator('a[download][href*="board-station"]');
+    await page.locator('a[download][href*="HamnafasPrintSetup-1.2.2.exe"]').waitFor();
     assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0-cf5ed857');
     assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
     assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'cf5ed857672277eaba0d7267ffec4e779662c0e16ad445833c26c1df636e5f32');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
+    await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');await by('سوابق پروگرام').click();
    }else if(role==='technical'){
     await page.getByLabel('مدل دستگاه').selectOption('p');
@@ -164,6 +180,11 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    }else if(role==='quality'){
     assert.ok(await by('جست‌وجو و تازه‌سازی').isDisabled());await page.getByLabel('جست‌وجوی برد').fill('123987');await by('جست‌وجو و تازه‌سازی').click();
    }else if(role==='admin'){
+    const before=actions.length;
+    await by('بررسی و تأیید').click();await shot('remote-confirm');
+    await by('شناسه مطابقت دارد، تأیید کن').click();await by('رایانه تأیید شد.').waitFor();
+    assert.equal(actions.length,before);assert(remote);
+    await by('مدیریت مجوز همین رایانه').click();
     await by('لغو مجوز این رایانه').click();await by('تأیید این رایانه').click();await by('لغو مجوز این رایانه').waitFor();
     await page.getByText(/تخصیص مسئول پروگرام/).click();assert.ok(await page.evaluate(()=>window.opened));
    }

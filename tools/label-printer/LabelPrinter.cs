@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Printing;
+using System.Drawing.Imaging;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Reflection;
@@ -13,8 +17,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyFileVersion("1.2.2.0")]
 
 internal class LabelPrinter {
     const string Origin = "https://newcrm.nafasyar.com";
@@ -23,7 +27,7 @@ internal class LabelPrinter {
     static readonly string Claims = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HamnafasLabel", "jobs");
 
     public class Job {
-        public string id, printer;
+        public string id, printer, model;
         public int width, height;
         public string[] pages;
     }
@@ -41,32 +45,129 @@ internal class LabelPrinter {
     [DllImport("winspool.drv")] static extern bool AbortPrinter(IntPtr handle);
     [DllImport("winspool.drv")] static extern bool ClosePrinter(IntPtr handle);
 
-    static string[] Printers() {
-        using (var query = new ManagementObjectSearcher("SELECT Name, DriverName FROM Win32_Printer"))
-        using (var result = query.Get()) {
-            return result.Cast<ManagementObject>().Where(p => String.Equals(Convert.ToString(p["DriverName"]), "Godex G500", StringComparison.OrdinalIgnoreCase)).Select(p => Convert.ToString(p["Name"])).ToArray();
-        }
+    const string Godex="g500", Zebra="gx430t", Delta="2120t";
+    static string Model(string name,string driver) {
+        string d=driver.ToLowerInvariant();
+        if (d=="godex g500") return Godex;
+        if (Regex.IsMatch(d,@"\bgx[\s-]*430t\b") && !d.Contains("epl") && !d.Contains("203")) return Zebra;
+        // Some Delta drivers expose only the OEM model or a generic label driver.
+        // A queue explicitly named Delta 2120T may use that driver through Windows.
+        if (Regex.IsMatch(d,@"\b(?:(?:delta|gp|gprinter)[\s-]*)?2120t\b|\bdelta[\s-]*2120\b")
+            || Regex.IsMatch(name.ToLowerInvariant(),@"\bdelta[\s-]*2120t\b")) return Delta;
+        return null;
     }
-    internal static byte[] Encode(Job j) {
+    static bool Virtual(string identity) {
+        return new[]{"pdf","xps","fax","onenote","portprompt:","file:","nul:","anydesk","dorsandesk"}.Any(identity.ToLowerInvariant().Contains);
+    }
+    static Dictionary<string,string> Printers(out Dictionary<string,string> usb) {
+        var labels=new Dictionary<string,string>();
+        var occupied=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var query = new ManagementObjectSearcher("SELECT Name, DriverName, PortName FROM Win32_Printer"))
+        using (var result = query.Get()) {
+            foreach(ManagementObject p in result) {
+                string name=Convert.ToString(p["Name"]),driver=Convert.ToString(p["DriverName"]);
+                foreach(string port in Convert.ToString(p["PortName"]).Split(','))occupied.Add(port.Trim());
+                string model=Model(name,driver);
+                if(model!=null && !Virtual(name+" "+driver+" "+p["PortName"]))labels[name]=model;
+            }
+        }
+        usb=new Dictionary<string,string>();
+        try {
+            foreach(var pair in ZebraUsb.Discover(occupied)) {
+                if(labels.ContainsKey(pair.Key))continue;
+                labels.Add(pair.Key,Zebra);
+                usb.Add(pair.Key,pair.Value);
+            }
+        } catch(ManagementException) {} catch(UnauthorizedAccessException) {}
+        return labels;
+    }
+    static int Validate(Job j) {
         Guid id;
-        if (j == null || !Guid.TryParseExact(j.id, "D", out id) || j.width < 1 || j.width > 864 || j.height < 32 || j.height > 4000 || j.pages == null || j.pages.Length < 1 || j.pages.Length > 500) throw new ArgumentException();
+        if(j==null || (j.model!=Godex && j.model!=Zebra && j.model!=Delta))throw new ArgumentException();
+        int maxWidth=j.model==Zebra?1248:j.model==Delta?448:864;
+        if (j == null || !Guid.TryParseExact(j.id, "D", out id) || j.width < 1 || j.width > maxWidth || j.height < 32 || j.height > 4000 || j.pages == null || j.pages.Length < 1 || j.pages.Length > 500) throw new ArgumentException();
         int stride = (j.width + 7) / 8;
         int size = stride * j.height;
-        var commands = new StringBuilder();
         foreach (string page in j.pages) {
             if (page == null || page.Length != 2 * size || page.Any(c => !(c >= '0' && c <= '9' || c >= 'A' && c <= 'F'))) throw new ArgumentException();
-            commands.AppendFormat(CultureInfo.InvariantCulture,"^XA^MNY^PON^LH0,0^LT0^LS0^PW{0}^LL{1}^FO0,0^GFA,{2},{2},{3},{4}^FS^PQ1^XZ\r\n", j.width,j.height,size,stride,page);
+        }
+        return stride;
+    }
+    internal static byte[] Encode(Job j) {
+        int stride=Validate(j),size=stride*j.height;
+        if(j.model==Delta)throw new ArgumentException();
+        var commands = new StringBuilder();
+        foreach (string page in j.pages) {
+            commands.Append(j.model==Zebra?"^XA^MTD":"^XA^MNY");
+            commands.AppendFormat(CultureInfo.InvariantCulture,"^PON^LH0,0^LT0^LS0^PW{0}^LL{1}^FO0,0^GFA,{2},{2},{3},{4}^FS^PQ1^XZ\r\n", j.width,j.height,size,stride,page);
         }
         return Encoding.ASCII.GetBytes(commands.ToString());
     }
-    static void Submit(Job job, byte[] data) {
-        if (!Printers().Contains(job.printer)) throw new ArgumentException();
+    static void Claim(string id) {
+        using (new FileStream(Path.Combine(Claims,Guid.Parse(id).ToString("D")),FileMode.CreateNew,FileAccess.Write,FileShare.None)) {}
+    }
+    static Bitmap Decode(string page,int width,int height) {
+        var image=new Bitmap(width,height,PixelFormat.Format1bppIndexed);
+        var palette=image.Palette;
+        palette.Entries[0]=Color.White;palette.Entries[1]=Color.Black;image.Palette=palette;
+        var bits=image.LockBits(new Rectangle(0,0,width,height),ImageLockMode.WriteOnly,image.PixelFormat);
+        try {
+            int stride=(width+7)/8;
+            var bytes=new byte[stride];
+            for(int y=0;y<height;y++) {
+                for(int i=0;i<stride;i++)bytes[i]=Convert.ToByte(page.Substring((stride*y+i)*2,2),16);
+                Marshal.Copy(bytes,0,IntPtr.Add(bits.Scan0,y*bits.Stride),stride);
+            }
+        } finally {image.UnlockBits(bits);}
+        return image;
+    }
+    // Send only raster pixels to the Windows driver, never ZPL to a Delta.
+    static void PrintDelta(Job job) {
+        Validate(job);
+        int width=(int)Math.Round(job.width*100/203.2),height=(int)Math.Round(job.height*100/203.2);
+        using(var doc=new PrintDocument()) {
+            doc.PrintController=new StandardPrintController();
+            doc.PrinterSettings.PrinterName=job.printer;
+            if(!doc.PrinterSettings.IsValid)throw new ArgumentException();
+            doc.DocumentName="Hamnafas label";
+            doc.PrinterSettings.Copies=1;
+            var settings=doc.DefaultPageSettings;
+            settings.Landscape=false;
+            settings.Margins=new Margins(0,0,0,0);
+            settings.PaperSize=doc.PrinterSettings.PaperSizes.Cast<PaperSize>().FirstOrDefault(p=>p.Width==width&&p.Height==height)
+                ??new PaperSize("Hamnafas",width,height);
+            int i=0;
+            doc.PrintPage+=(sender,e)=>{
+                var g=e.Graphics;
+                if(Math.Abs(e.PageBounds.Width-width)>1||Math.Abs(e.PageBounds.Height-height)>1||
+                   Math.Abs(g.DpiX-203)>2||Math.Abs(g.DpiY-203)>2)throw new NotSupportedException();
+                g.PageUnit=GraphicsUnit.Pixel;
+                using(var bitmap=Decode(job.pages[i],job.width,job.height)) {
+                    g.DrawImageUnscaled(bitmap,-(int)Math.Round(e.PageSettings.HardMarginX*g.DpiX/100),
+                        -(int)Math.Round(e.PageSettings.HardMarginY*g.DpiY/100));
+                }
+                e.HasMorePages=++i<job.pages.Length;
+            };
+            Claim(job.id);
+            doc.Print();
+        }
+    }
+    static void Submit(Job job) {
+        string model;
+        Dictionary<string,string> usb;
+        if(job==null||!Printers(out usb).TryGetValue(job.printer,out model)||model!=job.model)throw new ArgumentException();
+        if(model==Delta){PrintDelta(job);return;}
+        var data=Encode(job);
+        string path;
+        if(usb.TryGetValue(job.printer,out path)) {
+            ZebraUsb.Send(path,data,()=>Claim(job.id));
+            return;
+        }
         IntPtr h;
         if (!OpenPrinter(job.printer,out h,IntPtr.Zero)) throw new IOException();
         try {
-            string key = Path.Combine(Claims, Guid.Parse(job.id).ToString("D"));
             // Claim before spooling. A lost response must never enqueue a second copy.
-            using (new FileStream(key,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {}
+            Claim(job.id);
             if (StartDocPrinter(h,1,new DocInfo()) == 0) throw new IOException();
             int written;
             if (!WritePrinter(h,data,data.Length,out written) || written != data.Length) { AbortPrinter(h); throw new IOException(); }
@@ -82,7 +183,8 @@ internal class LabelPrinter {
         using(var result=query.Get()){
             return result.Cast<ManagementObject>().Where(p=>{
                 string identity=(p["Name"]+" "+p["DriverName"]+" "+p["PortName"]).ToLowerInvariant();
-                return !new[]{"godex g500","pdf","xps","fax","onenote","portprompt:","file:","nul:","anydesk","dorsandesk"}.Any(identity.Contains);
+                return !Virtual(identity) && Model(Convert.ToString(p["Name"]),Convert.ToString(p["DriverName"]))==null
+                    && !identity.Contains("gx430t") && !identity.Contains("godex g500");
             }).Select(p=>Convert.ToString(p["Name"])).ToArray();
         }
     }
@@ -127,20 +229,23 @@ internal class LabelPrinter {
             r.StatusCode=204;return;
         }
         if(q.HttpMethod!="POST" || q.ContentType!="application/json") { Reply(r,415,false);return; }
-        if(q.Url.AbsolutePath=="/printers") { Reply(r,200,new { printers=Printers(), version=Version, office=OfficePrinters() });return; }
+        if(q.Url.AbsolutePath=="/printers") {
+            Dictionary<string,string> usb;
+            var labels=Printers(out usb);
+            Reply(r,200,new { printers=labels.Keys.ToArray(), labels=labels.Select(pair=>new {name=pair.Key,model=pair.Value}).ToArray(), version=Version, office=OfficePrinters() });return;
+        }
         if(q.Url.AbsolutePath!="/jobs" && q.Url.AbsolutePath!="/documents") { Reply(r,404,false);return; }
         if(q.ContentLength64<1 || q.ContentLength64>Limit) { Reply(r,413,false);return; }
         using(var reader=new StreamReader(q.InputStream, Encoding.UTF8)) {
             string input=reader.ReadToEnd();
             if(q.Url.AbsolutePath=="/documents"){Reply(r,200,PrintDocument(input));return;}
             var job=Json.Deserialize<Job>(input);
-            var data=Encode(job);
-            Submit(job,data);
+            Submit(job);
         }
         Reply(r,200,new { queued=true });
     }
-    const string Version = "1.1.0";
-    static void Install() {
+    const string Version = "1.2.2";
+    static bool Install() {
         string folder=Path.GetDirectoryName(Claims);
         Directory.CreateDirectory(folder);
         folder=Path.Combine(folder,Version);
@@ -150,9 +255,13 @@ internal class LabelPrinter {
         bool running=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(target))
             .Any(p=>String.Equals(p.MainModule.FileName,target,StringComparison.OrdinalIgnoreCase));
         if(!running) {
-            foreach(string file in new[]{"DocumentWorker.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE.txt","NOTICE.txt"})
-                File.Copy(Path.Combine(Path.GetDirectoryName(source),file),Path.Combine(folder,file),true);
-            File.Copy(source,target,true);
+            foreach(string file in new[]{"DocumentWorker.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE.txt","NOTICE.txt"}) {
+                using(var resource=Assembly.GetExecutingAssembly().GetManifestResourceStream(file)){
+                    if(resource==null)throw new IOException("فایل نصب ناقص است.");
+                    using(var output=File.Create(Path.Combine(folder,file)))resource.CopyTo(output);
+                }
+            }
+            if(!String.Equals(source,target,StringComparison.OrdinalIgnoreCase))File.Copy(source,target,true);
         }
         using(var run=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
             run.SetValue("HamnafasLabel","\""+target+"\" --serve");
@@ -165,7 +274,8 @@ internal class LabelPrinter {
                 using(var response=request.GetResponse())
                 using(var reader=new StreamReader(response.GetResponseStream())){
                     var status=Json.Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
-                    if(status.ContainsKey("version") && String.Equals(status["version"],Version))return;
+                    if(status.ContainsKey("version") && String.Equals(status["version"],Version))return true;
+                    if(status.ContainsKey("version") && (String.Equals(status["version"],"1.1.0")||String.Equals(status["version"],"1.2.0")||String.Equals(status["version"],"1.2.1")))return false;
                 }
             } catch(WebException) {}
             System.Threading.Thread.Sleep(250);
@@ -173,17 +283,35 @@ internal class LabelPrinter {
         throw new IOException("رابط چاپ روی این کامپیوتر پاسخ نداد.");
     }
     static int Main(string[] args) {
+        if(args.Length==1 && args[0]=="--install-current-user"){
+            try{return Install()?0:3;}catch(Exception){return 1;}
+        }
         if(args.Contains("--self-test")) {
-            var job=new Job {id=Guid.NewGuid().ToString(),width=8,height=32,pages=new[]{new string('0',64)}};
+            string hs="\u0002030,0,0,0366,000,0,0,0,000,0,0,0\u0003\u0002000,0,0,0,0,3,2,0,00000000,1,000\u0003\u0002000,0\u0003";
+            if(!ZebraUsb.Ready(hs)||ZebraUsb.Ready(hs.Replace("0366,000","0366,001"))||
+                ZebraUsb.Ready(hs.Replace("030,0,0","030,0,1"))||ZebraUsb.Ready(hs.Replace("00000000","00000001"))||
+                ZebraUsb.Ready(hs.Replace("000,0,0,0,0,3","000,0,1,0,0,3"))||ZebraUsb.Ready(""))return 1;
+            if(Model("office","ZDesigner GX430t")!=Zebra || Model("office","ZDesigner GX430t (EPL)")!=null ||
+                Model("office","Godex G500")!=Godex || Model("A","GP-2120T")!=Delta ||
+                Model("Delta 2120T","Label Printer")!=Delta || Model("A","Office")!=null)return 1;
+            using(var bmp=Decode("80004000",9,2))if(bmp.GetPixel(0,0).R!=0||bmp.GetPixel(1,0).R!=255||bmp.GetPixel(1,1).R!=0)return 1;
+            var job=new Job {model=Godex,id=Guid.NewGuid().ToString(),width=8,height=32,pages=new[]{new string('0',64)}};
             if(!Encoding.ASCII.GetString(Encode(job)).Contains("^GFA,32,32,1,"))return 1;
-            job.pages[0]=new string('^',64);
+            job.model=Zebra;job.width=1248;job.pages[0]=new string('0',156*32*2);
+            if(!Encoding.ASCII.GetString(Encode(job)).Contains("^PW1248^LL32"))return 1;
+            job.width=540;job.height=360;job.pages[0]=new string('F',68*360*2);
+            string zpl=Encoding.ASCII.GetString(Encode(job));
+            if(!zpl.StartsWith("^XA^MTD")||!zpl.Contains("^PW540^LL360")||!zpl.Contains("^PQ1^XZ"))return 1;
+            job.model=Delta;try{Validate(job);return 1;}catch(ArgumentException){}
+            job.model=Zebra;
+            job.pages[0]=new string('^',156*32*2);
             try { Encode(job);return 1; } catch(ArgumentException) { return 0; }
         }
         if(!args.Contains("--serve")) {
             if(MessageBox.Show("رابط چاپ هم‌نفس برای کاربر فعلی نصب شود و هنگام ورود به ویندوز اجرا شود؟","نصب رابط چاپ هم‌نفس",MessageBoxButtons.YesNo) != DialogResult.Yes)return 0;
             try {
-                Install();
-                MessageBox.Show("رابط چاپ برای این کاربر نصب شد. به صفحهٔ چاپ لیبل در هم‌نفس برگردید.","هم‌نفس");
+                bool ready=Install();
+                MessageBox.Show(ready?"رابط چاپ هم‌نفس نصب شد. در صفحهٔ چاپ لیبل، مدل و چاپگر را انتخاب کنید.":"نسخهٔ جدید نصب شد. نسخهٔ قبلی هنوز در حال اجراست. کارها را ذخیره کنید و یک بار از حساب ویندوز خارج و دوباره وارد شوید.","هم‌نفس");
                 return 0;
             } catch(Exception e) {
                 MessageBox.Show("نصب انجام نشد. "+e.Message,"هم‌نفس");
@@ -198,6 +326,7 @@ internal class LabelPrinter {
             while(true) {
                 var c=server.GetContext();
                 try { Handle(c); }
+                catch(InvalidOperationException) { Reply(c.Response,409,new { code="not_ready" }); }
                 catch(NotSupportedException) { Reply(c.Response,422,new { code="paper_size" }); }
                 catch(ArgumentException) { Reply(c.Response,400,false); }
                 catch(Exception) { try { Reply(c.Response,503,false); } catch(IOException) {} catch(HttpListenerException) {} }

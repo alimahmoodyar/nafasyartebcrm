@@ -11,7 +11,7 @@ function load(file,imports={}){
 db.batch=async ops=>{db0.exec('BEGIN');try{for(const op of ops)await op.run();db0.exec('COMMIT')}catch(e){db0.exec('ROLLBACK');throw e}};
 let role=true,training=false,damaged=false;
 class AccessError extends Error{constructor(m,status){super(m);this.status=status}}
-const auth={AccessError,can:()=>role,requireAccess:async()=>({userId:'local:'+current,isAdmin:current==='admin'}),checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>{if(!(e instanceof AccessError))throw e;return Response.json({error:e.message},{status:e.status})}};
+const auth={AccessError,can:()=>role,requireAccess:async()=>({userId:'local:'+current,name:current,isAdmin:current==='admin'}),checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>{if(!(e instanceof AccessError))return null;return Response.json({error:e.message},{status:e.status})}};
 const sixBridge=process.env.SIX_EMULATOR, image=sixBridge?Uint8Array.from(fs.readFileSync(process.argv[2])):new TextEncoder().encode(':020000040800F2\n:0A000000C01F0020090000080000E6\n:00000001FF\n');
 const sha=require('node:crypto').createHash('sha256').update(image).digest('hex');
 const fw=load('lib/firmware.ts',{'./batch-number':load('lib/batch-number.ts')});
@@ -87,8 +87,55 @@ async function testSoshyaLab(filename){
  assert.equal(db0.prepare('SELECT count(*) n FROM board_station_policy').get().n,0);
  console.log('PASS SA10 lab only: verified exact HEX, single delivery, blocked other model, production approval and reuse');
 }
+async function remoteEnrollment(){
+ const request={action:'requestStation',agent};
+ assert.equal((await get('stations')).status,403);
+ assert.equal((await post({...request,agent:'bad'})).status,400);
+ training=true;assert.equal((await post(request)).status,403);training=false;
+ current='technical';assert.equal((await post(request)).status,403);
+ current='board-operator';
+ assert.equal((await post(request)).status,200);
+ assert.deepEqual(await (await get('agent',{key:fingerprint})).json(),{approved:false,pending:true});
+ async function latest(){
+  current='admin';
+  const {pending}=await (await get('stations')).json();
+  assert.equal(pending.length,1);assert.equal(pending[0].name,'board-operator');
+  return {action:'approveStation',nonce:pending[0].nonce,fingerprint};
+ }
+ const first=await latest();
+ current='board-operator';assert.equal((await post(first)).status,403);
+ assert.equal((await post(request)).status,200);
+ const second=await latest();
+ assert.equal((await post(first)).status,409);
+ assert.equal((await post({...second,fingerprint:'0'.repeat(64)})).status,409);
+ db0.exec("UPDATE app_members SET status='inactive' WHERE id='board-operator'");
+ assert.equal((await post(second)).status,403);
+ db0.exec("UPDATE app_members SET status='active' WHERE id='board-operator'");
+ assert.equal((await post({...second,action:'rejectStation'})).status,200);
+ assert.equal((await post(second)).status,409);
+ current='board-operator';await post(request);
+ const expired=await latest();
+ db0.exec("UPDATE flow_entities SET data=json_set(data,'$.expires',0) WHERE type='board_enrollment_request'");
+ assert.equal((await post(expired)).status,409);
+ current='board-operator';await post(request);
+ const valid=await latest();
+ assert.equal((await post(valid)).status,200);
+ assert.equal((await post(valid)).status,409);
+ assert.equal((await (await get('stations')).json()).active.length,1);
+ current='board-operator';
+ assert.deepEqual(await (await get('agent',{key:fingerprint})).json(),{approved:true,pending:false});
+ current='admin';assert.equal((await post({action:'revoke',fingerprint})).status,200);
+ assert.deepEqual(await (await get('stations')).json(),{pending:[],active:[]});
+ db0.exec('ALTER TABLE board_station_jobs RENAME TO missing_jobs');
+ const missing=await get('history');assert.equal(missing.status,503);assert.match((await missing.json()).error,/۰۰۴۷/);
+ assert.equal((await get('stations')).status,200);
+ db0.exec('ALTER TABLE missing_jobs RENAME TO board_station_jobs');
+ current='board-operator';
+ console.log('PASS remote request, role, nonce, invalidation, reject, expiry, approval, revoke, independent history error');
+}
 async function run(){
  if(process.env.HN_SA10_HEX)return testSoshyaLab(process.env.HN_SA10_HEX);
+ await remoteEnrollment();
  assert.equal((await post(approve)).status,403);
  current='technical';
  assert.equal((await post(approve)).status,403);

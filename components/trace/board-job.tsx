@@ -42,6 +42,7 @@ function useStation(enabled:boolean,admin=false){
  const [state,set]=useState<LocalState>(),[key,identify]=useState(''),[approved,allow]=useState(false);
  const [message,tell]=useState(''),[refresh,request]=useState(0),[waiting,wait]=useState(false);
  const [online,connect]=useState(true);
+ const [pending,queue]=useState(false),[known,verified]=useState(false);
  useEffect(()=>{
   if(!enabled)return;
   const changed=()=>connect(navigator.onLine);
@@ -51,28 +52,51 @@ function useStation(enabled:boolean,admin=false){
  useEffect(()=>{
   if(!enabled)return;
   let live=true,timer:ReturnType<typeof setTimeout>;
-  wait(true);tell('');allow(false);identify('');set(undefined);
+  wait(true);tell('');allow(false);queue(false);verified(false);identify('');set(undefined);
   async function poll(first:boolean){
+   let reached=false;
    try{
     const found=await local(first&&!admin?'probe':'status');
     if(!live)return;set(found);
     if(found.probe){timer=setTimeout(()=>void poll(false),900);return}
     const fingerprint=await keyFor(found.agent);
-    if(!live)return;identify(fingerprint);
-    const result=await api<{approved:boolean}>({role:admin?'admin':'board-operator',view:'agent',key:fingerprint});
-    if(live){allow(result.approved);wait(false)}
-   }catch{if(live){wait(false);tell('اتصال به سرویس ویندوز یا هم‌نفس برقرار نشد. نصب و اجازهٔ دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.')}}
+    if(!live)return;identify(fingerprint);reached=true;
+    const result=await api<{approved:boolean;pending?:boolean}>({role:admin?'admin':'board-operator',view:'agent',key:fingerprint});
+    if(live){allow(result.approved);queue(!!result.pending);verified(true);wait(false)}
+    }catch(e){if(live){wait(false);tell(reached?(e as Error).message:'برنامهٔ ویندوز روی این رایانه پاسخ نداد. نصب و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.')}}
   }
   void poll(true);
   return ()=>{live=false;clearTimeout(timer)};
  },[enabled,refresh,admin]);
+ useEffect(()=>{
+  if(!enabled||admin||!key||!pending||!online||waiting)return;
+  let live=true;
+  const timer=setInterval(async()=>{
+   if(!live||document.hidden)return;
+   try{
+    const r=await api<{approved:boolean;pending:boolean}>({role:'board-operator',view:'agent',key});
+    if(!live)return;
+    if(r.approved){queue(false);request(v=>v+1)}
+    else if(!r.pending){queue(false);tell('درخواست رد، جایگزین یا منقضی شد. وضعیت را با مدیر بررسی کنید.')}
+   }catch(e){if(live){queue(false);verified(false);tell((e as Error).message)}}
+  },10000);
+  return ()=>{live=false;clearInterval(timer)};
+ },[enabled,admin,key,pending,online,waiting]);
+ async function sendRequest(){
+  if(!state||admin||waiting||pending||approved||!known)return;
+  wait(true);tell('');
+  try{
+   const r=await api<{approved:boolean;pending:boolean}>({role:'board-operator'},{action:'requestStation',agent:state.agent});
+   if(r.approved)request(v=>v+1);else queue(r.pending);
+  }catch(e){tell((e as Error).message)}finally{wait(false)}
+ }
  async function pair(){
   if(!admin||!key||waiting)return;
   wait(true);tell('');
   try{const result=await api<{approved:boolean}>({role:'admin'},{action:approved?'revoke':'enroll',fingerprint:key});allow(result.approved)}
   catch(e){tell((e as Error).message)}finally{wait(false)}
  }
- return {state,approved,key,online,waiting,message,pair,check:()=>request(r=>r+1)};
+ return {state,approved,key,online,waiting,message,pair,known,pending,sendRequest,check:()=>request(r=>r+1)};
 }
 function StationStatus({link,admin=false}:{link:ReturnType<typeof useStation>;admin?:boolean}){
  const {state:s,key,approved,message,waiting,online}=link;
@@ -87,14 +111,60 @@ function StationStatus({link,admin=false}:{link:ReturnType<typeof useStation>;ad
  {!admin&&s?.advice&&<p>{s.advice}</p>}
  {s?.phase==='busy'&&<p className="notice">ایستگاه سفارش دیگری در دست اجرا یا در انتظار ثبت دارد. سوابق را بررسی کنید.</p>}
  <div className="tools">
- {key&&!waiting&&<span>{approved?'ایستگاه تأییدشده':'نیازمند تأیید مدیر سامانه'} · <bdi dir="ltr">{key.slice(0,16)}</bdi></span>}
- {admin&&key&&<button type="button" className="btn" disabled={waiting} onClick={()=>void link.pair()}>{approved?'لغو مجوز این رایانه':'تأیید این رایانه'}</button>}
+ {key&&!waiting&&link.known&&<span>{link.pending?'در انتظار تأیید مدیر':approved?'ایستگاه تأییدشده':'نیازمند تأیید مدیر سامانه'} · <bdi dir="ltr">{key.slice(0,16)}</bdi></span>}
+ {!admin&&key&&link.known&&!approved&&!link.pending&&<button type="button" className="btn primary" disabled={waiting||!online} onClick={()=>void link.sendRequest()}>درخواست تأیید از مدیر</button>}
+ {admin&&key&&link.known&&<button type="button" className="btn" disabled={waiting} onClick={()=>void link.pair()}>{approved?'لغو مجوز این رایانه':'تأیید این رایانه'}</button>}
  <button type="button" className="btn" disabled={waiting} onClick={link.check}>بررسی دوبارهٔ اتصال</button>
- </div></div>;
+ </div>
+ {link.pending&&<p>شناسه را به مدیر اعلام کنید. اعتبار درخواست ۱۰ دقیقه است و نتیجه در همین صفحه خودکار بررسی می‌شود.</p>}
+ </div>;
 }
 function Enrollment(){
  const link=useStation(true,true);
  return <><h3>مجوز ایستگاه این رایانه</h3><p>پیش از تأیید، شناسه را با شناسهٔ برنامهٔ نصب‌شده تطبیق دهید.</p><StationStatus link={link} admin/></>;
+}
+type PendingStation={fingerprint:string;nonce:string;name:string;expires:number};
+type StationDirectory={pending:PendingStation[];active:{fingerprint:string;approved_at:number}[]};
+function StationRequests(){
+ const [localOpen,openLocal]=useState(false),[busy,lock]=useState(false);
+ const [list,setList]=useState<StationDirectory>(),[error,fail]=useState(''),[note,notify]=useState('');
+ const [selection,select]=useState<{action:string;fingerprint:string;nonce?:string}>();
+ async function refresh(){
+  lock(true);fail('');select(undefined);
+  try{setList(await api<StationDirectory>({role:'admin',view:'stations'}))}
+  catch(e){setList(undefined);fail((e as Error).message)}finally{lock(false)}
+ }
+ useEffect(()=>{void refresh()},[]);
+ async function confirmAction(){
+  if(!selection||busy)return;
+  lock(true);fail('');notify('');
+  try{
+   await api({role:'admin'},selection);
+   notify(selection.action==='revoke'?'مجوز رایانه لغو شد.':selection.action==='approveStation'?'رایانه تأیید شد.':'درخواست رد شد.');
+   await refresh();
+  }catch(e){fail((e as Error).message);select(undefined)}finally{lock(false)}
+ }
+ return <div className="hn-station-requests">
+ <div className="tools"><h3>درخواست‌های تأیید ایستگاه</h3>
+ <button type="button" className="btn" disabled={busy} onClick={()=>{notify('');void refresh()}}>تازه‌سازی درخواست‌ها</button></div>
+ <p>شناسه را با مسئول پروگرام تطبیق دهید. ورود مدیر به رایانهٔ ایستگاه لازم نیست.</p>
+ {error&&<p role="alert" className="notice error">{error}</p>}
+ {note&&<p role="status" className="notice">{note}</p>}
+ {list&&!list.pending.length&&<p>درخواست فعالی وجود ندارد.</p>}
+ {list?.pending.map(({name,fingerprint,nonce,expires})=><div key={nonce} className="hn-board-receipt">
+ <strong>{name}</strong><bdi dir="ltr">{fingerprint.slice(0,16)}</bdi><span>تا {date.format(expires)}</span>
+ <div className="tools">{['approveStation','rejectStation'].map(action=><button type="button" key={action} className={action==='approveStation'?'btn primary':'btn'} disabled={busy} onClick={()=>{notify('');select({action,fingerprint,nonce})}}>{action==='approveStation'?'بررسی و تأیید':'رد درخواست'}</button>)}</div>
+ </div>)}
+ {!!list?.active.length&&<details><summary>رایانه‌های مجاز ({list.active.length.toLocaleString('fa-IR')})</summary>
+ {list.active.map(({fingerprint,approved_at})=><div key={fingerprint} className="tools"><bdi dir="ltr">{fingerprint.slice(0,16)}</bdi><span>{date.format(approved_at)}</span>
+ <button type="button" className="btn" disabled={busy} onClick={()=>{notify('');select({action:'revoke',fingerprint})}}>لغو مجوز</button></div>)}</details>}
+ {selection&&<div className="hn-erase" role="group">
+ <strong>{selection.action==='approveStation'?'این رایانه برای پروگرام برد مجاز شود؟':selection.action==='revoke'?'مجوز این رایانه لغو شود؟':'این درخواست رد شود؟'}</strong>
+ <bdi dir="ltr">{selection.fingerprint.slice(0,16)}</bdi>
+ <div className="tools"><button type="button" className="btn primary" disabled={busy} onClick={()=>void confirmAction()}>{selection.action==='approveStation'?'شناسه مطابقت دارد، تأیید کن':'تأیید نهایی'}</button>
+ <button type="button" className="btn" disabled={busy} onClick={()=>select(undefined)}>انصراف</button></div></div>}
+ <details onToggle={e=>openLocal(e.currentTarget.open)}><summary>مدیریت مجوز همین رایانه</summary>{localOpen&&<Enrollment/>}</details>
+ </div>;
 }
 const tasks=['تطبیق تراشه','دریافت و بررسی فایل برد','پروگرام و تطبیق حافظه','ثبت سریال دستگاه','خواندن و تأیید کد ده‌رقمی','ثبت رسید در هم‌نفس'];
 function Progress({state}:{state?:LocalState}){
@@ -111,11 +181,12 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
   <div className="hn-board-tabs">{modes.map(({key,name,Icon})=><button type="button" className={'btn '+(page===key?'primary':'')} key={key} aria-pressed={page===key} onClick={()=>setPage(key)}><Icon size={18}/>{name}</button>)}</div></>:
   <button type="button" className="btn hn-board-open" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><Cpu size={20}/>{titles[role]}<ChevronLeft size={18}/></button>}
  {(operator||expanded)&&<div className="hn-board-card">
- {role==='admin'&&<div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/>{!preview&&<Enrollment/>}</div>}
+ {role==='admin'&&<div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/></div>}
+ {role==='admin'&&!preview&&<StationRequests/>}
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
  {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
- <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. مدیر سامانه یک بار از تنظیمات تولید، این رایانه را تأیید می‌کند. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<PrinterChoice/>}</>:
+ <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. در صفحهٔ پروگرام، درخواست تأیید را برای مدیر بفرستید. مدیر از رایانهٔ خودش در تنظیمات تولید شناسه را تأیید می‌کند. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.2.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۲</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
  page==='history'?<HistoryView role={role} preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </div>}
  </section>;
@@ -314,7 +385,7 @@ function Warranty({body}:{body:string}){
  {(!data||data.dates.length<data.total)&&<button type="button" className="btn" disabled={busy} onClick={()=>void lookup()}>{busy?'در حال بررسی…':data?'سوابق بیشتر':'گارانتی و تعویض برد'}</button>}</div>;
 }
 const preferred='hamnafas.board.printer';
-type Printer={name:string;port:number};
+type Printer={name:string;port:number;model:string};
 function PrinterChoice({onPick}:{onPick?:(v:Printer|null)=>void}){
  const [choices,set]=useState<Printer[]>([]),[busy,lock]=useState(false),[selected,pick]=useState('');
  const [status,tell]=useState('');
@@ -324,9 +395,9 @@ function PrinterChoice({onPick}:{onPick?:(v:Printer|null)=>void}){
    for(const port of [18743,18742]){
     try{
      const res=await fetch('http://127.0.0.1:'+port+'/printers',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(2500)});
-     const directory=await res.json() as {version:string;printers:unknown};
-     if(!res.ok||!['1.0.0','1.1.0'].includes(directory.version)||!Array.isArray(directory.printers))continue;
-     const list:Printer[]=directory.printers.filter((v:unknown)=>typeof v==='string'&&v).map((name:string)=>({name,port}));
+     const directory=await res.json() as {version:string;printers:unknown;labels?:Printer[]};
+     if(!res.ok||!['1.0.0','1.1.0','1.2.2'].includes(directory.version)||!Array.isArray(directory.printers))continue;
+     const list:Printer[]=directory.version==='1.2.2'?(directory.labels||[]).filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)).map(p=>({...p,port})):directory.printers.filter((v:unknown)=>typeof v==='string'&&v).map((name:string)=>({name,port,model:'g500'}));
      const current=list.find(v=>v.name===localStorage.getItem(preferred));
      if(!list.length)continue;
      set(list);pick(current?.name||'');onPick?.(current||null);return;
@@ -336,10 +407,10 @@ function PrinterChoice({onPick}:{onPick?:(v:Printer|null)=>void}){
   }finally{lock(false)}
  }
  useEffect(()=>{if(!onPick||localStorage.getItem(preferred))void find()},[]);
- return <div className="tools">
+ return <div className="tools hn-print-choice">
  {choices.length>0&&<label className="field"><span>چاپگر لیبل</span>
  <select value={selected} onChange={e=>{pick(e.target.value);localStorage.setItem(preferred,e.target.value);onPick?.(choices.find(v=>v.name===e.target.value)||null)}}>
- <option value="">پنجرهٔ چاپ مرورگر</option>{choices.map(p=><option key={p.name}>{p.name}</option>)}</select></label>}
+ <option value="">پنجرهٔ چاپ مرورگر</option>{choices.map(p=><option key={p.name} value={p.name}>{p.model==='2120t'?'Delta 2120T · '+p.name:p.name}</option>)}</select></label>}
  <button type="button" className="btn" disabled={busy} onClick={()=>void find()}>{busy?'در حال بررسی…':'شناسایی چاپگر'}</button>
  {status&&<span>{status}</span>}</div>;
 }
@@ -347,24 +418,27 @@ async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab
  const img=new Image();
  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
  await img.decode();await document.fonts.ready;
- const canvas=document.createElement('canvas'),width=canvas.width=360,height=canvas.height=240;
+ const scale=printer.model==='gx430t'?1.5:1;
+ const canvas=document.createElement('canvas'),width=canvas.width=360*scale,height=canvas.height=240*scale;
  const ctx=canvas.getContext('2d')!;
  ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);ctx.imageSmoothingEnabled=false;
  const size=Math.min(192,Number(svg.match(/viewBox="0 0 (\d+) /)?.[1])||0);
  if(size<50)throw Error('تصویر QR آماده نیست.');
- ctx.drawImage(img,8+(192-size)/2,(height-size)/2,size,size);
+ ctx.scale(scale,scale);
+ ctx.drawImage(img,8+(192-size)/2,(240-size)/2,size,size);
  ctx.textAlign='center';ctx.fillStyle='#000';ctx.font='bold 22px Tahoma';
  ctx.fillText(lab?'آزمایشی':'هم‌نفس',276,70,146);
  ctx.font='18px Tahoma';ctx.fillText(model.slice(0,30),276,121,150);
  ctx.font='bold 26px monospace';ctx.fillText(body,276,175,148);
- const pixels=ctx.getImageData(0,0,width,height).data,packed=new Uint8Array(width*height/8);
- for(let i=0;i<width*height;i++)if(pixels[i*4]<155)packed[i>>3]|=128>>(i%8);
+ const pixels=ctx.getImageData(0,0,width,height).data,stride=Math.ceil(width/8),packed=new Uint8Array(stride*height);
+ for(let i=0;i<width*height;i++)if(pixels[i*4]<155)packed[Math.floor(i/width)*stride+((i%width)>>3)]|=128>>((i%width)%8);
  const page=Array.from(packed,v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
  try{
   const res=await fetch('http://127.0.0.1:'+printer.port+'/jobs',{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({id:crypto.randomUUID(),printer:printer.name,width,height,pages:[page]}),signal:AbortSignal.timeout(60000)});
+   body:JSON.stringify({id:crypto.randomUUID(),printer:printer.name,model:printer.model,width,height,pages:[page]}),signal:AbortSignal.timeout(60000)});
+  if(res.status===409)throw Error('وضعیت زبرا، درِ چاپگر، رول و صف را بررسی کنید.');
   if(!res.ok||(await res.json() as {queued?:unknown}).queued!==true)throw Error();
- }catch{throw Error('ارسال تأیید نشد. قبل از چاپ مجدد، صف چاپگر را بررسی کنید.')}
+ }catch(e){if(e instanceof Error&&e.message.startsWith('وضعیت زبرا'))throw e;throw Error('ارسال تأیید نشد. قبل از چاپ مجدد، صف چاپگر را بررسی کنید.')}
 }
 function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;lab?:boolean}){
  const [error,fail]=useState(''),[busy,lock]=useState(false);

@@ -3,8 +3,8 @@
   if (!panel) return;
   const get = name => panel.querySelector('[data-' + name + ']');
   const status = get('status'), printer = get('printer');
-  const width = Math.round(Number(panel.dataset.width) * 8);
-  const height = Math.round(Number(panel.dataset.height) * 8);
+  let width,height,dots,devices=[];
+  const profile=()=>devices.find(p=>p.name===printer.value);
   const form = document.querySelector('#label-options');
   const copies = typeof syncBatchLabelCopies === 'function' ? form?.elements.namedItem('copies') : null;
   const fields = () => {
@@ -24,14 +24,21 @@
   const settings = get('printer-settings');
   function reflectPrinter(){
     if(!settings)return;
-    if(panel.querySelector('.settings'))get('install').hidden=!get('install').open;
+
     const ready=!get('controls').hidden && !!printer.value;
     get('current-printer').textContent=ready?printer.value:'چاپگر متصل نیست';
     get('send').disabled=!ready;
     if(!ready)settings.open=true;
     if(ready && printer.options.length>1 && printer.value!==localStorage.getItem(key))settings.open=true;
   }
+  function sizeForPrinter(){
+    dots=profile()?.model==='gx430t'?12:8;
+    width=Math.round(Number(panel.dataset.width)*dots);
+    height=Math.round(Number(panel.dataset.height)*dots);
+  }
   printer.onchange = () => {
+    sizeForPrinter();
+    get('controls').hidden=!profile();
     reflectPrinter();
     if(printer.value)localStorage.setItem(key,printer.value);
     loadOffsets();
@@ -42,6 +49,7 @@
       method:'POST', headers:{'Content-Type':'application/json'}, credentials:'omit',
       body:JSON.stringify(body), signal:AbortSignal.timeout(60000)
     });
+    if(result.status===409)throw Error('وضعیت چاپگر را بررسی کنید. درِ چاپگر، رول و صف چاپ را کنترل کنید.');
     if (!result.ok) throw Error('رابط چاپ درخواست را نپذیرفت.');
     return result.json();
   }
@@ -56,20 +64,24 @@
       port=18743;
       let directory;
       try{directory=await call('printers',{});}catch{port=18742;directory=await call('printers',{});}
-      const {printers,version}=directory;
-      if(!['1.0.0','1.1.0'].includes(version)){
+      const {version}=directory;
+      if(!['1.0.0','1.1.0','1.2.2'].includes(version)){
         get('controls').hidden = true; get('install').open = true;
         printer.replaceChildren(new Option('رابط چاپ نیاز به به‌روزرسانی دارد',''));
-        status.textContent='برای این صفحه، نسخهٔ ۱٫۱٫۰ رابط چاپ را نصب کنید.';
+        status.textContent='برای این صفحه، نسخهٔ ۱٫۲٫۲ رابط چاپ را نصب کنید.';
         return;
       }
-      printer.replaceChildren(...printers.map(name => new Option(name,name)));
+      devices=version==='1.2.2'?directory.labels.filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)):directory.printers.map(name=>({name,model:'g500'}));
+      const printers=devices.map(p=>p.name);
+      printer.replaceChildren(...devices.map(p=>new Option(p.model==='2120t'?'Delta 2120T · '+p.name:p.name,p.name)));
       if (printers.includes(localStorage.getItem(key))) printer.value = localStorage.getItem(key);
-      get('controls').hidden = !printers.length;
-      get('install').open = false;
+      else if(printers.length>1)printer.insertBefore(new Option('انتخاب چاپگر','',true,true),printer.firstChild);
+      sizeForPrinter();
+      get('controls').hidden = !profile();
+      get('install').open = !printers.length;
       printer.disabled=!printers.length;
       if(!printers.length)printer.replaceChildren(new Option('چاپگر سازگار پیدا نشد',''));
-      status.textContent = printers.length ? ('رابط چاپ متصل است'+(version?' · نسخهٔ '+version:'')) : 'چاپگر GoDEX G500 در ویندوز پیدا نشد.';
+      status.textContent = printers.length ? ('رابط چاپ متصل است'+(version?' · نسخهٔ '+version:'')) : 'لیبل‌پرینتر پیدا نشد. اتصال چاپگر و نسخهٔ رابط را بررسی کنید.';
       loadOffsets();
     } catch {
       get('controls').hidden = true; get('install').open = true;
@@ -85,7 +97,7 @@
   get('connect').onclick=connect;
   panel.requestPrint=async test=>{
     panel.scrollIntoView({block:'nearest'});
-    if(get('controls').hidden)await connect();
+    if(get('controls').hidden&&printer.disabled)await connect();
     if(get('controls').hidden||!printer.value)return;
     if(printer.options.length>1 && printer.value!==localStorage.getItem(key)){
       if(settings)settings.open=true;
@@ -107,10 +119,10 @@
     return renderer;
   }
   async function bitmap(label, dx, dy) {
-    const scale = 25.4 * 8 / 96;
+    const scale = 25.4 * dots / 96;
     const approved = label.matches('.approved-asset');
     if (approved) await prepareApprovedAssets();
-    const image = approved ? label.querySelector('canvas') : typeof buildBatchLabelPdf === 'function' ? await buildBatchLabelPdf(label) : await window.html2canvas(label, {
+    const image = approved ? (dots===8?label.querySelector('canvas'):await drawApprovedAsset(label,dots)) : typeof buildBatchLabelPdf === 'function' ? await buildBatchLabelPdf(label,dots) : await window.html2canvas(label, {
       scale, backgroundColor:'#fff', logging:false, onclone(doc,copy) {
         copy.style.borderColor = 'transparent';
         const style = doc.createElement('style');
@@ -148,7 +160,7 @@
   }
   let busy = false;
   async function send(test) {
-    if (busy) return;
+    if (busy||!profile()) return;
     if (fields() !== initial) { if(settings)settings.open=true;
       status.textContent=panel.querySelector('.settings')?'تنظیمات تغییر کرده است. ابتدا «اعمال اندازه و چیدمان» را بزنید.':'تنظیمات تغییر کرده است. ابتدا پیش‌نمایش را بزنید.'; return; }
     const x=get('x'), y=get('y');
@@ -163,7 +175,7 @@
     }
     const allRows=[...groups.values()];
     const rows=test?allRows.slice(0,1):allRows;
-    if (!rows.length || width<1 || width>864 || height<32 || height>4000 || rows.length>500 || rows.length*Math.ceil(width/8)*height*2>11500000) {
+    if (!rows.length || width<1 || width>({g500:864,gx430t:1248,'2120t':448}[profile().model]) || height<32 || height>4000 || rows.length>500 || rows.length*Math.ceil(width/8)*height*2>11500000) {
       status.textContent='اندازه یا تعداد از ظرفیت چاپ مستقیم بیشتر است. اندازه یا تعداد را کم کنید.'; return;
     }
     busy=true;
@@ -183,7 +195,7 @@
         status.textContent='آماده‌سازی لیبل '+(pages.length+1)+' از '+rows.length;
         const merged=new Uint8Array(Math.ceil(width/8)*height);
         for(const label of row){
-          const image=await bitmap(label,Number(x.value)*8,Number(y.value)*8);
+          const image=await bitmap(label,Number(x.value)*dots,Number(y.value)*dots);
           for(let i=0;i<merged.length;i++)merged[i]|=image[i];
         }
         const page=Array.from(merged,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
@@ -191,11 +203,11 @@
         if(copies)repeatedRows.set(row.length,page);
       }
       submitted=true;
-      const reply=await call('jobs',{id:crypto.randomUUID(),printer:printer.value,width,height,pages});
+      const reply=await call('jobs',{id:crypto.randomUUID(),printer:printer.value,model:profile().model,width,height,pages});
       if (!reply.queued) throw Error();
       status.textContent=rows.reduce((sum,row)=>sum+row.length,0)+' لیبل به صف '+printer.value+' ارسال شد.';
     } catch(error) {
-      status.textContent=submitted?'نتیجهٔ ارسال قطعی نیست. پیش از ارسال مجدد، صف چاپگر را بررسی کنید.':(error.message || 'آماده‌سازی چاپ انجام نشد.');
+      status.textContent=submitted&&!error.message?.startsWith('وضعیت چاپگر')?'نتیجهٔ ارسال قطعی نیست. پیش از ارسال مجدد، صف چاپگر را بررسی کنید.':(error.message || 'آماده‌سازی چاپ انجام نشد.');
     } finally {
       busy=false; panel.querySelectorAll('button,select,input').forEach(e=>e.disabled=false);
     }

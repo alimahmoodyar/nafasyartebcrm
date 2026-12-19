@@ -170,7 +170,7 @@ function drawBatchText(ctx,node,x,y,width,height){
  for(const [i,content] of lines.entries())ctx.fillText(content,x+width/2,y+(i+.5)*spacing,width);
 }
 
-async function buildBatchLabelPdf(directLabel){
+async function buildBatchLabelPdf(directLabel,dotsPerMm=8){
  await batchNamesReady;
  const labels=directLabel?[directLabel]:Array.from(document.querySelectorAll('.sheet .label'));
  if(!labels.length)throw Error('لیبلی برای چاپ وجود ندارد.');
@@ -223,7 +223,7 @@ async function buildBatchLabelPdf(directLabel){
    ctx.restore();
   }
  };
- if(directLabel)return renderLabelCanvas([{label:directLabel,x:0,y:0}],batchPdf.width,batchPdf.height,drawPage,8*25.4);
+ if(directLabel)return renderLabelCanvas([{label:directLabel,x:0,y:0}],batchPdf.width,batchPdf.height,drawPage,dotsPerMm*25.4);
  return createLabelPdf(pages,width,height,drawPage,(current,total)=>batchPdfStatus('آماده‌سازی PDF، صفحهٔ '+current.toLocaleString('fa-IR')+' از '+total.toLocaleString('fa-IR')),
  batchPdf.layout==='a4'?600:thermalDpi);
 }

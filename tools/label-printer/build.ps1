@@ -8,7 +8,10 @@ $forms = Join-Path $SdkFolder 'lib/net462/Microsoft.Web.WebView2.WinForms.dll'
 Copy-Item -LiteralPath $core,$forms,(Join-Path $SdkFolder 'runtimes/win-x86/native/WebView2Loader.dll'),(Join-Path $SdkFolder 'LICENSE.txt'),(Join-Path $SdkFolder 'NOTICE.txt') -Destination $stage
 & $compiler /nologo /platform:x86 /target:exe /codepage:65001 "/out:$stage/DocumentWorker.exe" "/r:$core" "/r:$forms" /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'DocumentWorker.cs')
 if ($LASTEXITCODE) { throw 'Document renderer build failed' }
-& $compiler /nologo /target:winexe /codepage:65001 "/out:$stage/HamnafasPrintSetup.exe" /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Management.dll (Join-Path $PSScriptRoot 'LabelPrinter.cs')
+$resources = Get-ChildItem -LiteralPath $stage -File | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" }
+& $compiler /nologo /target:winexe /codepage:65001 "/out:$stage/HamnafasPrintSetup.exe" /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Drawing.dll @resources (Join-Path $PSScriptRoot 'LabelPrinter.cs') (Join-Path $PSScriptRoot 'ZebraUsb.cs')
 if ($LASTEXITCODE) { throw 'Bridge build failed' }
-Compress-Archive -Path "$stage/*" -DestinationPath (Join-Path $PSScriptRoot '../../public/label-printer/HamnafasPrint-1.1.0.zip') -Force
+$test = Start-Process -FilePath (Join-Path $stage 'HamnafasPrintSetup.exe') -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+if ($test.ExitCode -ne 0) { throw 'Bridge self-test failed' }
+Copy-Item -LiteralPath (Join-Path $stage 'HamnafasPrintSetup.exe') -Destination (Join-Path $PSScriptRoot '../../public/label-printer/HamnafasPrintSetup-1.2.2.exe') -Force
 Write-Output $stage

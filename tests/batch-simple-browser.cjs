@@ -26,10 +26,11 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const page=await browser.newPage({viewport:{width,height:900}});
   const jobs=[];let connected=true;
   const errors=[];page.on('pageerror',err=>errors.push(err.message));page.setDefaultTimeout(5000);
+  let mixed=false;
   await page.route('**/*',async r=>{
     const url=new URL(r.request().url()), pathname=url.pathname;
     if(pathname==='/printers'&&!connected)return r.abort();
-    if(pathname==='/printers')return r.fulfill({json:{printers:['GoDEX G500'],version:'1.1.0'},headers:{'Access-Control-Allow-Origin':'*'}});
+    if(pathname==='/printers')return r.fulfill({json:mixed?{version:'1.2.2',printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{name:'GoDEX G500',model:'g500'},{name:'Zebra GX430t (USB007)',model:'gx430t'},{name:'2120T(Label)',model:'2120t'}]}:{printers:['GoDEX G500'],version:'1.1.0'},headers:{'Access-Control-Allow-Origin':'*'}});
     if(pathname==='/jobs'){jobs.push(r.request().postDataJSON());return r.fulfill({json:{queued:true},headers:{'Access-Control-Allow-Origin':'*'}})}
     if(pathname==='/')return r.fulfill({contentType:'text/html;charset=utf-8',body:html});
     if(['/fonts/Vazirmatn.woff2','/brand/nafasyar-logo.png','/label-printer/direct.js'].includes(pathname))return r.fulfill({path:path.join(root,'public',pathname)});
@@ -46,7 +47,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.equal(await page.locator('[name=symbol],[name=location],[name=qrContent],option[value=a4],#save-roll-preset').count(),0);
   assert.equal(await page.locator('[data-printer-settings]').evaluate(d=>d.open),false);
   await page.locator('[data-printer-settings]>summary').click();
-  assert.equal(await page.locator('[data-install]').isVisible(),false);
+  assert.equal(await page.locator('[data-install]').evaluate(d=>d.open),false);
   await page.locator('[name=copies]').fill('3');
   assert.equal(await page.locator('.sheet .label').count(),3);
   await page.locator('[name=copies]').fill('1');
@@ -67,14 +68,31 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.reload();await page.waitForFunction(()=>!document.querySelector('[data-send]').disabled);
   assert.equal(await page.locator('[data-x]').inputValue(),'0.125');
   assert.equal(await page.locator('[data-printer]').inputValue(),'GoDEX G500');
+  assert.match(await page.locator('[data-install] a').getAttribute('href'),/HamnafasPrintSetup-1\.2\.2\.exe$/);
   connected=false;await page.reload();
   await page.locator('[data-install] a').waitFor({state:'visible'});
   assert.ok(await page.locator('[data-send]').isDisabled());
   assert.ok(await page.locator('#batch-pdf-submit').isVisible());
   connected=true;await page.locator('[data-connect]').click();
   await page.waitForFunction(()=>!document.querySelector('[data-send]').disabled);
-  assert.equal(await page.locator('[data-install]').isVisible(),false);
+  assert.equal(await page.locator('[data-install]').evaluate(d=>d.open),false);
   assert.equal(jobs.length,2);assert.deepEqual(errors,[]);
+  mixed=true;await page.reload();
+  await page.waitForFunction(()=>document.querySelector('[data-printer]').options.length===3);
+  assert.equal(await page.locator('[data-printer]').inputValue(),'GoDEX G500');
+  await page.locator('[data-printer-settings]>summary').click();
+  await page.locator('[data-printer]').selectOption('Zebra GX430t (USB007)');
+  await page.locator('[data-install]>summary').click();
+  if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/zebra-'+width+'.png',fullPage:true});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.locator('[data-test]').click();await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('صف Zebra'));
+  assert.deepEqual([jobs.length,jobs[2].width,jobs[2].height,jobs[2].model,jobs[2].pages.length],[3,540,360,'gx430t',1]);
+  await page.reload();await page.waitForFunction(()=>document.querySelector('[data-printer]').value.startsWith('Zebra'));
+  await page.locator('[data-printer-settings]>summary').click();
+  await page.locator('[data-printer]').selectOption('2120T(Label)');
+  await page.locator('[data-test]').click();await page.waitForFunction(()=>document.querySelector('[data-status]').textContent.includes('صف 2120T'));
+  assert.deepEqual([jobs.length,jobs[3].width,jobs[3].height,jobs[3].model,jobs[3].pages.length],[4,360,240,'2120t',1]);
+  console.log('PASS three-printer selection and 45x30 test',width);
   await page.close()
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

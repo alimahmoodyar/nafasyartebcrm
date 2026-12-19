@@ -52,7 +52,7 @@
     if(document.querySelector('[data-print-ui]'))return;
     const dialog=document.createElement('dialog');dialog.dir='rtl';dialog.dataset.printUi='';
     dialog.style.cssText='font:16px Tahoma,sans-serif;border:1px solid #b8c5d5;border-radius:14px;padding:20px;max-width:min(420px,90vw);color:#192833';
-    dialog.innerHTML='<strong>چاپ از هم‌نفس</strong><p><label>چاپگر این کامپیوتر <select></select></label></p><p role="status"></p><button data-send disabled>ارسال به چاپگر</button> <button data-pdf disabled>دریافت PDF</button> <button data-close>بستن</button><p data-help hidden>بسته را از حالت فشرده خارج کنید و HamnafasPrintSetup.exe را اجرا کنید. <a href="/label-printer/HamnafasPrint-1.1.0.zip" download>دریافت رابط ویندوز ۱٫۱</a></p>';
+    dialog.innerHTML='<strong>چاپ از هم‌نفس</strong><p><label>چاپگر این کامپیوتر <select></select></label></p><p role="status"></p><button data-send disabled>ارسال به چاپگر</button> <button data-pdf disabled>دریافت PDF</button> <button data-close>بستن</button><p data-help hidden>فایل نصب را اجرا کنید. <a href="/label-printer/HamnafasPrintSetup-1.2.2.exe" download>دریافت رابط ویندوز ۱٫۲٫۲</a></p>';
     document.body.append(dialog);dialog.showModal();
     const select=dialog.querySelector('select'),status=dialog.querySelector('[role=status]'),send=dialog.querySelector('[data-send]'),pdf=dialog.querySelector('[data-pdf]'),close=dialog.querySelector('[data-close]');
     close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
