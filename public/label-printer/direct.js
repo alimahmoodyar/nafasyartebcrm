@@ -16,7 +16,8 @@
   };
   const initial = fields();
   const key = 'hamnafas.label.printer';
-  const offsetsKey = () => JSON.stringify([key, printer.value, width, height]);
+  const deltaAsset = () => profile()?.model==='2120t' && !!document.querySelector('.approved-asset');
+  const offsetsKey = () => JSON.stringify([key, printer.value, width, height])+(deltaAsset()?'.asset4530':'');
   function loadOffsets() {
     const [x,y] = JSON.parse(localStorage.getItem(offsetsKey()) || '[0,0]');
     get('x').value = x; get('y').value = y;
@@ -123,7 +124,11 @@
     const scale = 25.4 * dots / 96;
     const approved = label.matches('.approved-asset');
     if (approved) await prepareApprovedAssets();
-    const image = approved ? (dots===8?label.querySelector('canvas'):await drawApprovedAsset(label,dots)) : typeof buildBatchLabelPdf === 'function' ? await buildBatchLabelPdf(label,dots) : await window.html2canvas(label, {
+    const delta = approved && deltaAsset();
+    // Offset only direct Delta asset jobs. The shared canvas is used for preview, PDF and GoDEX.
+    // Apply this here so the normal out-of-bounds check still sees all the ink.
+    if(delta)dy+=3.5*dots;
+    const image = approved ? (dots===8&&!delta?label.querySelector('canvas'):await drawApprovedAsset(label,dots,delta)) : typeof buildBatchLabelPdf === 'function' ? await buildBatchLabelPdf(label,dots) : await window.html2canvas(label, {
       scale, backgroundColor:'#fff', logging:false, onclone(doc,copy) {
         copy.style.borderColor = 'transparent';
         const style = doc.createElement('style');

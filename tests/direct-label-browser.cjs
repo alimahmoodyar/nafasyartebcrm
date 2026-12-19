@@ -150,6 +150,15 @@ function load(file) {
     }
     const bytes=Buffer.from(job.pages[0],'hex'),gray=new Uint8ClampedArray(job.width*job.height);
     for(let i=0;i<gray.length;i++)gray[i]=(bytes[Math.floor(i/job.width)*Math.ceil(job.width/8)+((i%job.width)>>3)]&(128>>((i%job.width)%8)))?0:255;
+    if(asset&&!zebra){
+      const rows=Array.from({length:job.height},(_,y)=>gray.subarray(y*job.width,(y+1)*job.width));
+      const ink=row=>row.includes(0);
+      assert.equal(rows.findIndex(ink),delta?35:7,'asset logo top');
+      assert.equal(rows.findIndex(row=>ink(row.subarray(0,160))),delta?63:35,'QR top');
+      assert.ok(rows.slice(-4).every(row=>!ink(row)),'keep the bottom of the asset number inside the label');
+      assert.ok(rows.slice(delta?216:192).some(row=>ink(row.subarray(180))),'asset number present');
+      assert.equal(job.pages[0],job.pages[1],'no cumulative offset on further copies');
+    }
     const bitmap=new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(gray,job.width,job.height)));
     for(const format of (device||receipt||asset||opening?[zx.BarcodeFormat.QR_CODE]:[zx.BarcodeFormat.QR_CODE,zx.BarcodeFormat.CODE_128])){
       const hints=new Map([[zx.DecodeHintType.POSSIBLE_FORMATS,[format]],[zx.DecodeHintType.TRY_HARDER,true]]);

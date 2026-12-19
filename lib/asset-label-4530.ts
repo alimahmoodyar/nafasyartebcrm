@@ -14,11 +14,11 @@ function prepareApprovedAssets(){
   for(const label of labels)await drawApprovedAsset(label,8);
  })().catch(error=>{approvedAssetsReady=null;throw error;});
 }
-async function drawApprovedAsset(label,dots){
+async function drawApprovedAsset(label,dots,delta=false){
    const logo=approvedLogo;
-   const canvas=dots===8?label.querySelector('canvas'):document.createElement('canvas');
+   const canvas=dots===8&&!delta?label.querySelector('canvas'):document.createElement('canvas');
    canvas.width=45*dots;canvas.height=30*dots;
-   const ctx=canvas.getContext('2d');
+   const ctx=delta?canvas.getContext('2d',{willReadFrequently:true}):canvas.getContext('2d');
    ctx.scale(dots/8,dots/8);
    ctx.fillStyle='white';ctx.fillRect(0,0,360,240);
    ctx.filter='grayscale(1) contrast(2)';
@@ -41,10 +41,11 @@ async function drawApprovedAsset(label,dots){
     ctx.fillText(value,x,y,space);
    };
    write(label.dataset.name,348,135,34,'800 SIZEpx Vazirmatn',180);
-   write('شماره اموال',348,177,21,'600 SIZEpx Vazirmatn',175);
-   write(label.dataset.assetCode,348,216,32,'bold SIZEpx Arial',183);
+   // Leave room for Delta's 28-dot feed correction without shrinking the code or QR.
+   write('شماره اموال',348,delta?172:177,21,'600 SIZEpx Vazirmatn',175);
+   write(label.dataset.assetCode,348,delta?208:216,32,'bold SIZEpx Arial',183);
    if(label.dataset.assetNumber){
-    write('ردیف ثبت گروهی: '+Number(label.dataset.assetNumber).toLocaleString('fa-IR',{minimumIntegerDigits:2}),83,208,16,'650 SIZEpx Vazirmatn',154,'center');
+    write('ردیف ثبت گروهی: '+Number(label.dataset.assetNumber).toLocaleString('fa-IR',{minimumIntegerDigits:2}),83,delta?200:208,16,'650 SIZEpx Vazirmatn',154,'center');
    }
    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
    for(let i=0;i<pixels.data.length;i+=4){

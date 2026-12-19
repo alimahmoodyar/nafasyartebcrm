@@ -15,5 +15,5 @@ export function directLabelPanel(width:number,height:number,selector:string,comp
  <a href="/label-printer/HamnafasPrintSetup-1.2.3.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۳</a>
  <p>فایل را اجرا کنید. اگر نسخهٔ قبلی فعال است، یک بار از حساب ویندوز خارج و دوباره وارد شوید. سپس چاپگرها را دوباره جست‌وجو کنید.</p></details>
  ${advanced}${compact?'</details>':''}
- </section><script defer src="/label-printer/direct.js?v=123"></script>`;
+ </section><script defer src="/label-printer/direct.js?v=124"></script>`;
 }
