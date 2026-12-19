@@ -120,7 +120,7 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0-520574ef" download="HamNafas-Station-1.0-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0-cf5ed857" download="HamNafas-Station-1.0-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
  const requestId=useRef('');

@@ -150,10 +150,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(actions.filter(a=>a.action==='start').length,2);
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('[download]');
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0-520574ef');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0-cf5ed857');
     assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'520574efe9e320d27235e71a4b0b015800c8c33f37d57c7ca6cc22d5181eeac0');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'cf5ed857672277eaba0d7267ffec4e779662c0e16ad445833c26c1df636e5f32');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await shot('settings');await by('سوابق پروگرام').click();
    }else if(role==='technical'){

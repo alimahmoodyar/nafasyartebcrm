@@ -14,7 +14,7 @@ class AccessError extends Error{constructor(m,status){super(m);this.status=statu
 const auth={AccessError,can:()=>role,requireAccess:async()=>({userId:'local:'+current,isAdmin:current==='admin'}),checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>{if(!(e instanceof AccessError))throw e;return Response.json({error:e.message},{status:e.status})}};
 const sixBridge=process.env.SIX_EMULATOR, image=sixBridge?Uint8Array.from(fs.readFileSync(process.argv[2])):new TextEncoder().encode(':020000040800F2\n:0A000000C01F0020090000080000E6\n:00000001FF\n');
 const sha=require('node:crypto').createHash('sha256').update(image).digest('hex');
-const fw=load('lib/firmware.ts',{'./batch-number':{}});
+const fw=load('lib/firmware.ts',{'./batch-number':load('lib/batch-number.ts')});
 const common={'@/lib/storage':{storage:()=>db},'@/lib/authorization':auth};
 const ctx={trainingContext:{getStore:()=>training}};
 const bucket={get:async()=>({arrayBuffer:async()=>damaged?new ArrayBuffer(1):image.buffer})};
@@ -46,7 +46,49 @@ function unwrap(t){
 const issue={agent,chip:uid,memory:'keep',action:'issue',body,product:'p',revision:'1'};
 const approve={action:'approve',product:'p',firmware,revision:'0'};
 const get=(view,fields={})=>route.GET(new Request('https://test.local/api/board-station?'+new URLSearchParams({view,role:current,...fields})));
+// Exercise the real lab manifest against a local, explicitly supplied image only.
+// No device or network access. The file is never copied to the repository.
+async function testSoshyaLab(filename){
+ const raw=Uint8Array.from(fs.readFileSync(filename));
+ const sha256=await fw.sha256(raw);
+ const data={name:'SOSHYA LAB',version:'31-lab-6369929d',deviceModel:'SA10',board:'SOSHYA STM32F030C8'};
+ const product='product:PRD-1001',other='product:PRD-1002';
+ const trial='firmware:'+await fw.sha256(new TextEncoder().encode(fw.firmwareIdentity(data)));
+ const lab=(data,key)=>route.POST(new Request('https://test.local/api/board-station?lab=1',{method:'POST',headers:key?{authorization:'Bearer '+key}:{origin:'https://test.local'},body:JSON.stringify(data)}));
+ fw.validateIntelHex(raw,path.basename(filename));
+ rules.labReleases.push(...require('../lib/board-station-lab.json'));
+ rules.testedReleases.push(...require('../lib/board-station-approved.json'));
+ assert.ok(!rules.testedReleases.some(v=>v.sha256===sha256));
+ const entry=rules.labReleases.find(v=>v.productId===product);
+ assert.equal(entry?.versionId,trial);assert.equal(entry.sha256,sha256);
+ bucket.get=async()=>({arrayBuffer:async()=>raw.buffer});
+ for(const [id,kind,fields] of [[product,'product',{model:'sa10',name:'SOSHYA 10'}],[other,'product',{model:'SA6'}],[trial,'firmware',data]])
+  db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,'now')").run(id,kind,JSON.stringify(fields));
+ db0.prepare("INSERT INTO firmware_files VALUES(?,'test-key','trial.hex',?,?,'now','test')").run(trial,raw.length,sha256);
+ current='technical';
+ assert.equal((await post({...approve,product,firmware:trial})).status,403);
+ assert.deepEqual((await (await get('versions',{product})).json()).versions,[]);
+ current='admin';assert.equal((await post({action:'enroll',fingerprint})).status,200);
+ current='board-operator';
+ const models=(await(await get('models',{lab:'1'})).json()).models;
+ assert.equal(models.find(v=>v.productId===product).trial,trial);
+ assert.equal(models.find(v=>v.productId===other).trial,null);
+ const spec={agent,chip:uid,memory:'keep',action:'issue',product,trial};
+ assert.equal((await lab({...spec,product:other})).status,409);
+ const job=unwrap(await(await lab(spec)).json());
+ const act=(action,fields={})=>lab({body:job.body,action,uid,sha256,...fields},job.secret);
+ assert.equal((await post({action:'inspect',body:job.body},job.secret)).status,403);
+ assert.equal((await(await act('inspect')).json()).lab,true);
+ assert.equal((await act('image',{sha256:'0'.repeat(64)})).status,409);
+ const file=await act('image');assert.equal(file.status,200);
+ assert.equal(await fw.sha256(await file.arrayBuffer()),sha256);
+ assert.equal((await act('image')).status,409);
+ assert.equal(db0.prepare('SELECT count(*) n FROM board_station_jobs').get().n,0);
+ assert.equal(db0.prepare('SELECT count(*) n FROM board_station_policy').get().n,0);
+ console.log('PASS SA10 lab only: verified exact HEX, single delivery, blocked other model, production approval and reuse');
+}
 async function run(){
+ if(process.env.HN_SA10_HEX)return testSoshyaLab(process.env.HN_SA10_HEX);
  assert.equal((await post(approve)).status,403);
  current='technical';
  assert.equal((await post(approve)).status,403);

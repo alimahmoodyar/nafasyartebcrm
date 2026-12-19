@@ -64,6 +64,15 @@ class Tests {
  }
  static void Reject(Action f){try{f();}catch(InvalidDataException){return;}throw new Exception("expected rejection");}
  [STAThread] public static void Main(string[] args){
+  if(args.Length==2&&args[0]=="--check-lab-image"){
+   var bytes=File.ReadAllBytes(args[1]);
+   string digest=Check.Hash(bytes);
+   Check.Image(bytes,digest,0xe000);
+   Check.That(Link.Allowed(new Order{lab=true,sha256=digest,protocol=Check.Six}),"Missing lab approval");
+   Check.That(!Link.Allowed(new Order{lab=false,sha256=digest,protocol=Check.Six}),"Lab file approved for production");
+   Check.That(!Link.Allowed(new Order{lab=true,sha256=new string('0',64),protocol=Check.Six}),"Unexpected file accepted");
+   Console.WriteLine("PASS lab-only installer release, HEX bounds and production denial, no SWD");return;
+  }
   if(args.Length==2&&args[0]=="--check-hex-only"){
    var bytes=File.ReadAllBytes(args[1]);
    Check.Image(bytes,Check.Hash(bytes),0xe000);
