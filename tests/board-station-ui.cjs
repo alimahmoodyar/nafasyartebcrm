@@ -24,7 +24,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>console.error(e.message.slice(0,180)));
   const calls=[],actions=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
-  let failure='',phase='idle',lastRun='',usb=true,prints=[];
+  let labErase=true,retryLab=false,failure='',phase='idle',lastRun='',usb=true,prints=[];
   page.on('download',()=>{throw Error('unexpected ticket download')});
   await page.addInitScript(()=>{window.print=()=>{parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg')}}});
   await page.route('**/*',route=>{
@@ -32,7 +32,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(url.port==='18746'){
     const c=route.request().postDataJSON();actions.push(c);
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase=failure?'failed':'pending'}
-    return route.fulfill({json:{agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:'idle',step:phase==='failed'?0:phase==='pending'?5:6,message:failure||(phase==='pending'?'ثبت رسید · HTTP 503 · سرور نتوانست درخواست را انجام دهد.':'')}});
+    return route.fulfill({json:{labErase,retryLab,agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:retryLab?'busy':'idle',step:phase==='failed'?0:phase==='pending'?5:6,message:failure||(phase==='pending'?'ثبت رسید · HTTP 503 · سرور نتوانست درخواست را انجام دهد.':'')}});
    }
    if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.4'}});
    if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
@@ -85,7 +85,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await model.selectOption('q');assert.ok(await labButton.isDisabled());
     await model.selectOption('p');await shot('trial');
     await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('دریافت سریال و پروگرام آزمایشی')&&!b.disabled));
-    await by('پاک‌کردن کامل').click();await labButton.click();await by('انصراف').click();
+    await by('پاک‌کردن کامل').click();await labButton.click();
+    await page.getByText(/یک سریال آزمایشی جدید/).waitFor();await shot('erase-confirm');
+    await by('انصراف').click();assert.equal(calls.length,0);
     assert.equal(await by('حفظ اطلاعات').getAttribute('aria-pressed'),'true');
     await labButton.click();await page.getByText(/رسید در صف.*HTTP 503/).waitFor();await shot('pending');
     assert.equal(await by('00431').count(),0);
@@ -137,7 +139,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(await serial.inputValue(),'123987');assert.equal(await select.inputValue(),'p');
     await page.waitForFunction(()=>window.testCamera&&!window.testCamera.active);
     await shot(role);
-    await by('پاک‌کردن کامل').click();await btn.click();await by('تأیید پاک‌کردن و پروگرام').click();
+    await by('پاک‌کردن کامل').click();await btn.click();
+    assert.equal(await page.getByText(/یک سریال آزمایشی جدید/).count(),0);
+    await by('تأیید پاک‌کردن و پروگرام').click();
     await page.getByText(/رسید در صف/).waitFor();await shot('issued');
     assert.deepEqual(calls.at(-1),{action:'issue',product:'p',body:'123987',revision:'1',agent,chip,memory:'erase'});
     phase='done';await page.getByRole('button',{name:/چاپ مجدد لیبل/}).waitFor();
@@ -159,16 +163,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.2-4d07621d');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.2-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.3-2e52497f');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.3-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'4d07621da852068c50997eb9953ef4aedf51bd2a91e009ce2fc882d66cb6a05e');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'2e52497f744741d932cdc1b1de7ec797f577a62a52baadab4ee0e861ba3f75db');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');
     for(const [msg,expected,screen] of [
      ['بررسی سفارش · HTTP 200 · صفحهٔ وب (HTML) دریافت شد.',/نوشتن روی برد شروع نشد.*HTTP 200.*HTML/,'response-error'],
-     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۲/,'old-station']
+     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۳/,'old-station']
     ]){
      failure=msg;
      await by('آزمایشی').click();await model.selectOption('p');
@@ -179,6 +183,21 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      assert.equal(actions.filter(a=>a.action==='start').length,starts+1);
      await by('پیگیری از سوابق و بازگشت').click();
     }
+    failure='';labErase=false;
+    await by('بررسی دوبارهٔ اتصال').click();await model.selectOption('p');
+    await by('پاک‌کردن کامل').click();
+    await page.getByText(/برای جایگزینی سریال/).waitFor();assert.ok(await labButton.isDisabled());
+    labErase=true;retryLab=true;
+    await by('بررسی دوبارهٔ اتصال').click();await page.getByText(/آزمون قبلی این برد/).waitFor();
+    await by('حفظ اطلاعات').click();assert.ok(await labButton.isDisabled());
+    await shot('unfinished-lab');
+    await by('پاک‌کردن کامل').click();await labButton.click();
+    const starts=actions.filter(a=>a.action==='start').length;
+    await by('تأیید پاک‌کردن و پروگرام').click();
+    await page.getByText(/رسید در صف/).waitFor();
+    assert.equal(calls.at(-1).memory,'erase');assert.equal(actions.filter(a=>a.action==='start').length,starts+1);
+    assert.equal(actions.filter(a=>a.action==='start').at(-1).lab,true);
+    retryLab=false;phase='done';await by('00431').waitFor();
     await by('سوابق پروگرام').click();
    }else if(role==='technical'){
     await page.getByLabel('مدل دستگاه').selectOption('p');

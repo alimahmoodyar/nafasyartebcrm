@@ -137,6 +137,14 @@ internal sealed class AgentService:ServiceBase {
    }catch{try{res.StatusCode=409;}catch{}}
   }
  }
+ internal static bool UnfinishedLab(Pending previous,string origin,string uid){
+  return previous!=null&&previous.code==null&&previous.order.lab&&previous.ticket.lab&&
+   previous.ticket.origin==origin&&uid!=null&&previous.uid==uid;
+ }
+ internal static bool CanStart(Pending previous,Ticket ticket,string uid,bool erase){
+  return previous==null||(erase&&ticket.lab&&ticket.protocol==Check.Six&&
+   ticket.body!=previous.ticket.body&&UnfinishedLab(previous,ticket.origin,uid));
+ }
  object Handle(Command c,string origin){
   lock(gate){
    if(c.action=="probe"&&!busy&&!probe){
@@ -147,21 +155,24 @@ internal sealed class AgentService:ServiceBase {
      lock(gate){status=found;chip=found.uid;probe=false;}
     });
    }else if(c.action=="start"){
-    Check.That(!busy&&!probe&&pending==null&&chip!=null&&c.body!=null&&c.body.Length<=100&&
+    Check.That(!busy&&!probe&&chip!=null&&c.body!=null&&c.body.Length<=100&&
       (c.protocol==Check.Protocol||c.protocol==Check.Six)&&Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"درخواست قابل اجرا نیست.");
     var parts=store.Open(c.envelope);
     Check.That(parts[1]==chip,"تراشه عوض شده است.");
     var ticket=new Ticket{body=c.body,origin=origin,lab=c.lab,protocol=c.protocol,secret=parts[0]};
+    Check.That(CanStart(pending,ticket,chip,parts[2]=="erase"),"آزمون قبلی یا رسید ایستگاه هنوز باز است.");
     busy=true;run=c.run;step=0;message="";phase="running";
     ThreadPool.QueueUserWorkItem(_=>Program(ticket,parts[1],parts[2]=="erase"));
    }else if(c.action!="status"&&c.action!="probe")throw new InvalidDataException();
    bool mine=!String.IsNullOrEmpty(run)&&run==c.run;
-   return new {agent=store.agent,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
+   return new {labErase=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
+     agent=store.agent,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
      phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};
   }
  }
  void Program(Ticket t,string expected,bool erase){
   Session session=null;
+  var previous=pending;
   try{
    var server=new Server(t,null);
    var order=server.Inspect();
@@ -174,6 +185,8 @@ internal sealed class AgentService:ServiceBase {
    session.SelectMemoryMode(erase,expected);
    var record=new Pending{ticket=t,order=order,uid=expected,run=run};
    session.Run((i,text)=>{
+    // Keep an unfinished lab checkpoint until the replacement has been
+    // authorized, matched to this chip and its image fully checked.
     if(i==2){lock(gate){store.Save(record);pending=record;}}
     lock(gate){step=i;message=text;}
    },()=>{
@@ -185,14 +198,14 @@ internal sealed class AgentService:ServiceBase {
    Finish();
   }catch(Exception e){
    lock(gate){
-    if(pending!=null){
+    if(pending!=null&&pending!=previous){
      phase=pending.code!=null?"pending":"uncertain";
      message=pending.code==null?"تطبیق برد کامل نشد. بررسی دستی لازم است.":ReceiptMessage(e);
     }else{
      phase="failed";message=e is InvalidDataException?e.Message:"پروگرام شروع نشد. اتصال را بررسی کنید.";
     }
    }
-   if(session!=null&&pending==null)try{session.ReportFailure();}catch{}
+   if(session!=null&&pending==previous)try{session.ReportFailure();}catch{}
   }finally{lock(gate){busy=false;chip=null;}}
  }
  static string ReceiptMessage(Exception e){

@@ -12,6 +12,10 @@ class Tests {
   byte[] flash=null;
   int wipes=0,writes=0;
   bool partial=false,noise=false,swapped=false;
+  bool labMode=false;
+  byte[] box=new byte[64];int assignments=0;
+  Action ready=()=>{box=new byte[64];BitConverter.GetBytes(0x32444e48).CopyTo(box,16);};
+  ready();
   Func<byte[]> populated=()=>{
    var mem=Enumerable.Repeat((byte)255,65536).ToArray();
    mem[0]=0;mem[0xdfff]=33;mem[0xe000]=11;mem[0xe400]=12;mem[0xe800]=13;mem[0xf000]=14;mem[0xffff]=15;
@@ -24,7 +28,8 @@ class Tests {
     byte[] data;
     if(cmd.Contains("0x1FFFF7CC"))data=new byte[]{64,0};
     else if(cmd.Contains("0x1FFFF7AC"))data=new byte[]{1,2,3,4,5,6,7,8,9,10,11,(byte)(swapped?13:12)};
-    else if(cmd.Contains("0x20001FC0")){data=new byte[64];BitConverter.GetBytes(0x32444e48).CopyTo(data,16);}
+    else if(cmd.Contains("0x20001FC0"))data=box.Take(cmd.Contains("0x14 ")?20:64).ToArray();
+    else if(cmd.Contains("0x0800EFE0"))data=flash.Skip(0xefe0).Take(16).ToArray();
     else if(cmd.Contains("0x0800E000"))data=flash.Skip(0xe000).ToArray();
     else if(cmd.Contains("0x08000000"))data=flash;
     else throw new Exception(cmd);
@@ -38,6 +43,19 @@ class Tests {
      data.CopyTo(flash,0);
     }else Check.Image(data,job.sha256,0xe000).CopyTo(flash,0);
     if(noise)flash[0xf000]=0;
+   }else if(labMode&&cmd.EndsWith(" -rst"))ready();
+   else if(labMode&&cmd.Contains(" -w32 0x20001FC4 ")){
+    var fields=cmd.Substring(cmd.IndexOf("0x20001FC4 ")+11).Split(' ');
+    for(int i=0;i<3;i++)BitConverter.GetBytes(Convert.ToUInt32(fields[i],16)).CopyTo(box,4+i*4);
+   }else if(labMode&&cmd.EndsWith("-w32 0x20001FC0 0x32514E48")){
+    Check.That(BitConverter.ToUInt32(box,8)==990003,"wrong new serial");
+    var op=BitConverter.ToUInt32(box,12);
+    if(op==1){
+     Check.That(flash.Skip(0xe000).All(x=>x==255)&&assignments++==0,"assignment before erase or repeated");
+     Encoding.ASCII.GetBytes("HN\u0002\0"+"9900035082OK").CopyTo(flash,0xefe0);
+    }else Check.That(op==2&&assignments==1,"readback before programming");
+    BitConverter.GetBytes(0x32524e48).CopyTo(box,32);Array.Copy(box,4,box,36,4);box[40]=1;
+    Array.Copy(flash,0xefe4,box,42,10);for(int i=0;i<12;i++)box[52+i]=(byte)(i+1);
    }else if(!cmd.EndsWith(" -rst")&&!cmd.Contains(" -w32 0x20001FFC "))throw new Exception(cmd);
    return "Device ID : 0x440";
   };
@@ -59,6 +77,28 @@ class Tests {
   Check.That(wipes==2&&writes==3&&flash.Skip(0xe000).All(x=>x==255),"erase mode");
   flash=populated();flash[0xefe0]=255;Reject(()=>link.ProgramOrVerify(file,app,uid));
   Check.That(wipes==2&&writes==3,"unexpected re-erase");
+  labMode=true;flash=populated();
+  var next=new Simulation{six=true}.Inspect();next.body=next.serial="990003";
+  var trial=new Link(next);trial.Identify();
+  Reject(()=>trial.ProgramOrVerify(file,app,uid,uid)); // Production, different serial.
+  next.lab=true;
+  Reject(()=>trial.ProgramOrVerify(file,app,uid)); // Keep must preserve the previous serial.
+  Reject(()=>trial.ProgramOrVerify(file,app,uid,"other"));
+  swapped=true;Reject(()=>trial.ProgramOrVerify(file,app,uid,uid));swapped=false;
+  Reject(()=>trial.ProgramOrVerify(new byte[0],app,uid,uid));
+  Check.That(wipes==2&&writes==3&&flash.SequenceEqual(populated()),"unconfirmed erase");
+  partial=true;Reject(()=>trial.ProgramOrVerify(file,app,uid,uid));partial=false;
+  Check.That(wipes==3&&writes==3&&assignments==0,"partial lab erase");
+  flash=populated();trial.ProgramOrVerify(file,app,uid,uid);
+  Check.That(wipes==4&&writes==4&&trial.Exchange("990003",uid,false)=="9900035082"&&
+    trial.Exchange("990003",uid,true)=="9900035082"&&assignments==1,"lab serial replacement");
+  Check.That(Encoding.ASCII.GetString(flash,0xefe4,10)=="9900035082","lab flash mismatch");
+  flash=populated();Encoding.ASCII.GetBytes("HN\u0001\0"+"0000105088OK").CopyTo(flash,0xffe0);
+  Array.Clear(flash,0xefe0,16);
+  Reject(()=>trial.ProgramOrVerify(file,app,uid));
+  trial.ProgramOrVerify(file,app,uid,uid);
+  Check.That(wipes==5&&writes==5&&flash.Skip(0xe000).All(x=>x==255),"lab older serial");
+  Console.WriteLine("PASS lab full erase, new serial, persisted code after restart, older generation, no production or keep replacement");
   Link.Emulator=null;Link.TestImage=null;
   Console.WriteLine("PASS preserve 8 KiB, update, double read, erase once, UID, serial, bad image, incomplete erase and retention failure");
  }
@@ -112,6 +152,19 @@ class Tests {
    store.Save(data);
    var fresh=new Store(tmp);
    Check.That(store.agent==fresh.agent&&fresh.Load().code==null,"interrupted write");
+   var retry=new Ticket{body="990004",origin=t.origin,protocol=Check.Six,lab=true};
+   Check.That(!AgentService.CanStart(fresh.Load(),retry,Simulation.Id,true),"pending production replaced");
+   var oldTrial=new Simulation{six=true}.Inspect();
+   oldTrial.lab=true;oldTrial.body=oldTrial.serial="990003";
+   var stop=new Pending{order=oldTrial,uid=Simulation.Id,ticket=new Ticket{origin=t.origin,lab=true,protocol=Check.Six,body=oldTrial.body}};
+   fresh.Save(stop);
+   var prev=fresh.Load();
+   Check.That(AgentService.CanStart(prev,retry,Simulation.Id,true)&&!AgentService.CanStart(prev,retry,Simulation.Id,false)
+    &&!AgentService.CanStart(prev,t,Simulation.Id,true)&&!AgentService.CanStart(prev,retry,"other",true)
+    &&!AgentService.CanStart(prev,prev.ticket,Simulation.Id,true),"lab recovery scope");
+   prev.code="9900035082";fresh.Save(prev);
+   Check.That(!AgentService.CanStart(fresh.Load(),retry,Simulation.Id,true),"pending receipt replaced");
+   Console.WriteLine("PASS restart with unfinished same-chip lab only, production and receipt queues protected");
    data.code=Simulation.Code;fresh.Save(data);
    var pending=new Store(tmp).Load();
    Check.That(!Encoding.ASCII.GetString(File.ReadAllBytes(Path.Combine(tmp,"receipt.dat"))).Contains(t.secret),"plaintext");

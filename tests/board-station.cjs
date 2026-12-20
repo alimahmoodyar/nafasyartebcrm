@@ -42,10 +42,10 @@ for(const id of ['technical','board-operator','line-manager','quality','firmware
 const keys=require('node:crypto').generateKeyPairSync('rsa',{modulusLength:2048});
 const agent=Buffer.from(keys.publicKey.export({format:'jwk'}).n,'base64url').toString('hex');
 const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
-function unwrap(t){
+function unwrap(t,expectedUid=uid,expectedMode='keep'){
  assert.equal(t.secret,undefined);assert.equal(t.fingerprint,fingerprint);
  const [secret,identity,mode]=require('node:crypto').privateDecrypt({key:keys.privateKey,oaepHash:'sha256'},Buffer.from(t.sealed,'base64')).toString().split('|');
- assert.equal(identity,uid);assert.equal(mode,'keep');return {...t,secret};
+ assert.equal(identity,expectedUid);assert.equal(mode,expectedMode);return {...t,secret};
 }
 const issue={agent,chip:uid,memory:'keep',action:'issue',body,product:'p',revision:'1'};
 const approve={action:'approve',product:'p',firmware,revision:'0'};
@@ -254,8 +254,51 @@ async function run(){
   const getNew=()=>lab({body:next.body,action:'image',uid:'ab'.repeat(12),sha256:sha},next.secret);
   assert.equal((await getNew()).status,200);assert.equal((await getNew()).status,409);
   assert.equal((await act('complete',correct)).status,200,'production receipt after upgrade');
+  const pre=db0.prepare("SELECT * FROM board_station_lab ORDER BY id").all();
+  const blocked=await lab({...spec,chip:labUid,memory:'erase'});
+  assert.equal(blocked.status,503);assert.match((await blocked.json()).error,/۰۰۴۸/);
+  db0.exec(fs.readFileSync('drizzle/0048_board_station_lab_erase.sql','utf8'));
+  const upgraded=db0.prepare('SELECT * FROM board_station_lab ORDER BY id').all();
+  assert.deepEqual(upgraded.map(({erase_uid,...rest})=>({...rest})),pre.map(r=>({...r})));
+  assert.equal((await runLab('complete',{code:valid})).status,200);
+  assert.equal((await getNew()).status,409);
   console.log('PASS schema upgrade with pending trial and offline receipts');
  }
+ // Multiple serials for one lab UID require erase in the sealed order.
+ const repeat=async(chip,memory='erase')=>{
+  const t=unwrap(await(await lab({...spec,chip,memory})).json(),chip,memory);
+  return {body:t.body,act:(action,extra={})=>lab({body:t.body,action,uid:chip,sha256:sha,...extra},t.secret)};
+ };
+ const prodBefore=db0.prepare('SELECT * FROM board_station_jobs ORDER BY id').all();
+ const serialCount=db0.prepare('SELECT count(*) n FROM serial_reservations').get().n;
+ const production=await repeat(uid6);assert.equal((await production.act('image')).status,409);
+ const keep=await repeat(labUid,'keep');
+ assert.equal((await keep.act('image',{memory:'erase'})).status,409);
+ const interrupted=await repeat(labUid);
+ assert.equal((await interrupted.act('image',{uid:'ab'.repeat(12)})).status,409);
+ assert.equal((await interrupted.act('image')).status,200);
+ const next=await repeat(labUid);
+ assert.equal((await next.act('image')).status,200);
+ assert.equal((await next.act('image')).status,409);
+ assert.notEqual(next.body,test.body);
+ const newCode=Array.from({length:10},(_,i)=>next.body+'510'+i).find(c=>rules.matchesBoard(next.body,labUid,c));
+ assert.equal((await next.act('complete',{code:valid})).status,409);
+ const result=await(await next.act('complete',{code:newCode})).json();
+ assert.equal(result.activation,activation.activationFromValidatedDigits(newCode));
+ assert.equal((await next.act('complete',{code:newCode})).status,200);
+ const recent=await(await get('history',{lab:'1'})).json();
+ assert.equal(recent.jobs.find(r=>r.body===test.body).code,valid);
+ assert.equal(recent.jobs.find(r=>r.body===next.body).code,newCode);
+ assert.equal(recent.jobs.find(r=>r.body===interrupted.body).state,'pending');
+ const freshUid='0102030405060708090a0b0f';
+ assert.equal((await (await repeat(freshUid)).act('image')).status,200);
+ assert.equal((await (await repeat(freshUid,'keep')).act('image')).status,409);
+ assert.equal(db0.prepare('SELECT count(*) n FROM serial_reservations').get().n,serialCount);
+ assert.deepEqual(db0.prepare('SELECT * FROM board_station_jobs ORDER BY id').all(),prodBefore);
+ assert.throws(()=>db0.prepare('INSERT INTO serial_reservations VALUES(?,?,?)').run(next.body,'r','p'),/LAB_SERIAL_CONFLICT/);
+ assert.equal(db0.prepare('SELECT count(*) n FROM service_activations').get().n,0);
+ assert.deepEqual(db0.prepare('PRAGMA foreign_key_check').all(),[]);
+ console.log('PASS lab-only repeated erase, interrupted trial, both histories, no reuse in keep/production');
  console.log('PASS isolated trial, real five-digit receipt function, serial-only coverage, reprint, allocation, date filters');
  }
  if(!sixBridge)delete rules.testedReleases[0].protocol;

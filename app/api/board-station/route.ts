@@ -117,6 +117,9 @@ const catalogSQL=`SELECT r.id AS productId,json_extract(r.payload,'$.name') AS n
  WHERE r.kind='product'`;
 function fail(e:unknown,operation=""){
  const denied=accessResponse(e);if(denied)return denied;
+ if(/no such column: .*erase_uid|board_station_lab has no column named erase_uid/i.test(String(e))){
+  return Response.json({error:'پاک‌کردن کامل آزمایشی به به‌روزرسانی ۰۰۴۸ پایگاه داده نیاز دارد. سریالی صادر نشد.'},{status:503,headers});
+ }
  const missing=/no such (table|column).*?(board_station_|delivered_at|station_key|j\.protocol)/i.test(String(e));
  const messages:Record<string,string>={
  history:'خواندن سوابق پروگرام از سرور ممکن نشد.',models:'دریافت فهرست مدل‌ها از سرور ممکن نشد.',
@@ -370,14 +373,17 @@ async function labRequest(data:Record<string,string>,auth:string|null,now:number
   const wrapped=await seal(data,secret);
   const hash=await digest(secret);
   const delivery=await deliveryFor('board_station_lab');
+  // The erase permission and chip come from the same fields as the sealed
+  // command. Later image requests cannot choose or change the memory mode.
+  const erase=data.memory==='erase';
   const ticket=await db.prepare(`WITH next AS (SELECT coalesce(max(body),'990001')+1 AS n FROM board_station_lab)
-    INSERT INTO board_station_lab(body,product_id,model,version,firmware_id,file_hash,operator,issued_at,expires,ticket_hash${delivery.columns})
-    SELECT CAST(n AS TEXT),r.id,trim(coalesce(json_extract(r.payload,'$.name'),'')||' '||coalesce(json_extract(r.payload,'$.model'),'')),?,?,?,?,?,?,?${delivery.value}
+    INSERT INTO board_station_lab(body,product_id,model,version,firmware_id,file_hash,operator,issued_at,expires,ticket_hash${delivery.columns}${erase?',erase_uid':''})
+    SELECT CAST(n AS TEXT),r.id,trim(coalesce(json_extract(r.payload,'$.name'),'')||' '||coalesce(json_extract(r.payload,'$.model'),'')),?,?,?,?,?,?,?${delivery.value}${erase?',?':''}
     FROM records r CROSS JOIN next WHERE r.kind='product' AND r.id=? AND n<=999999
     AND NOT EXISTS(SELECT 1 FROM serial_reservations WHERE serial=CAST(n AS TEXT))
     AND NOT EXISTS(SELECT 1 FROM records WHERE kind='device' AND id='device:'||n)
     AND NOT EXISTS(SELECT 1 FROM service_activations WHERE serial=CAST(n AS TEXT))
-    RETURNING body`).bind(meta.version,data.trial,file.sha256,actor.userId,now,now+1800000,...delivery.issue(hash,wrapped.fingerprint),data.product).first<{body:string}>();
+    RETURNING body`).bind(meta.version,data.trial,file.sha256,actor.userId,now,now+1800000,...delivery.issue(hash,wrapped.fingerprint),...(erase?[data.chip]:[]),data.product).first<{body:string}>();
   requireThat(ticket,'محصول یا سریال آزمایشی در دسترس نیست.');
   return reply({lab:true,protocol:stationProtocol,body:ticket.body,serial:ticket.body,...wrapped});
  }

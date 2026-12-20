@@ -218,6 +218,13 @@ public sealed class Link:IBoard {
   Check.Match(order,chip,code);return code;
  }
  byte[] retained;
+ // Validate the previous record against its own serial and the same chip.
+ // Only an explicitly authorized lab wipe may use a different new serial.
+ void ValidatePrevious(byte[] record,bool six){
+  Check.That(LooksSerialized(record,0,(byte)(six?2:1))&&record[14]=='O'&&record[15]=='K',"سابقهٔ سریال روی برد ناقص است.");
+  string code=Encoding.ASCII.GetString(record,4,10),serial=code.Substring(0,six?6:5);
+  Check.Match(new Order{serial=serial,body=serial,protocol=six?Check.Six:Check.Protocol},chip,code);
+ }
  public void ProgramOrVerify(byte[] file,byte[] image,string uid){
   ProgramOrVerify(file,image,uid,null);
  }
@@ -236,11 +243,15 @@ public sealed class Link:IBoard {
   Same();var before=Read(0x08000000,65536);
   byte[] record=before.Skip(offset).Take(16).ToArray();
   existing=record.Any(x=>x!=255);
-  // A full erase is never permission to reassign an already serialized chip.
-  if(existing)ValidateRecord(record);
-  if(Six)Check.That(!LooksSerialized(before,0xffe0,1),"برد از نسل قبلی است. سریال حفظ شد.");
-  else Check.That(!LooksSerialized(before,0xefe0,2),"نسل سریال با سفارش سازگار نیست.");
   bool erase=eraseOnce!=null;
+  if(erase&&order.lab&&Six&&order.serial.StartsWith("99",StringComparison.Ordinal)){
+   if(LooksSerialized(before,0xffe0,1))ValidatePrevious(before.Skip(0xffe0).Take(16).ToArray(),false);
+   else if(existing)ValidatePrevious(record,true);
+  }else{
+   if(existing)ValidateRecord(record);
+   if(Six)Check.That(!LooksSerialized(before,0xffe0,1),"برد از نسل قبلی است. سریال حفظ شد.");
+   else Check.That(!LooksSerialized(before,0xefe0,2),"نسل سریال با سفارش سازگار نیست.");
+  }
   var target=image.Take(limit).ToArray();
   if(!erase){
    if(!existing)Check.That(before.Skip(limit).All(x=>x==255),"اطلاعات قبلی بدون سریال معتبر پیدا شد. حافظه تغییر نکرد.");

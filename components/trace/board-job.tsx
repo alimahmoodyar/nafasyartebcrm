@@ -22,7 +22,7 @@ async function api<T>(query:Record<string,string>,data?:Record<string,string>):P
  if(!res.ok||!value)throw Error(value?.error||'پاسخ ایستگاه دریافت نشد. دوباره بررسی کنید.');
  return value;
 }
-type LocalState={agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
+type LocalState={labErase?:boolean;retryLab?:boolean;agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
 type Sealed={body:string;serial:string;sealed:string;lab?:boolean;protocol:string;fingerprint:string};
 const endpoint='http://127.0.0.1:18746/hn/';
 async function local(action:'status'|'probe'|'start',run='',ticket?:Sealed):Promise<LocalState>{
@@ -66,7 +66,7 @@ function useStation(enabled:boolean){
  },[enabled,refresh]);
  return {state,key,online,waiting,message,check:()=>request(r=>r+1)};
 }
-function StationStatus({link}:{link:ReturnType<typeof useStation>}){
+function StationStatus({link,lab=false}:{link:ReturnType<typeof useStation>;lab?:boolean}){
  const {state:s,message,waiting,online}=link;
  return <div className="hn-link" aria-live="polite">
  <div className="hn-devices">{[
@@ -77,7 +77,7 @@ function StationStatus({link}:{link:ReturnType<typeof useStation>}){
  ].map(([label,txt,ok])=><div key={String(label)}><strong>{label}</strong><span data-ok={!!ok}>{waiting&&!s?'در حال بررسی…':<>{ok?'✓ ':'! '}<bdi>{txt}</bdi></>}</span></div>)}</div>
  {message&&<p className="notice">{message}</p>}
  {s?.advice&&<p>{s.advice}</p>}
- {s?.phase==='busy'&&<p className="notice">ایستگاه سفارش دیگری در دست اجرا یا در انتظار ثبت دارد. سوابق را بررسی کنید.</p>}
+ {s?.phase==='busy'&&<p className="notice">{lab&&s.retryLab?'آزمون قبلی این برد ناتمام است. برای دریافت سریال آزمایشی جدید، «پاک‌کردن کامل» را انتخاب کنید.':'ایستگاه سفارش دیگری در دست اجرا یا در انتظار ثبت دارد. سوابق را بررسی کنید.'}</p>}
  <div className="tools">
  <button type="button" className="btn" disabled={waiting} onClick={link.check}>بررسی دوبارهٔ اتصال</button>
  </div>
@@ -108,7 +108,7 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.2-4d07621d" download="HamNafas-Station-1.0.2-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۲ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.3-2e52497f" download="HamNafas-Station-1.0.3-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۳ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
  const requestId=useRef('');
@@ -133,7 +133,10 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  },[role,preview,generation,lab]);
  const link=useStation(!technical&&!preview&&!waiting);
  const [erase,wipe]=useState(false),[confirm,ask]=useState(''),[progress,advance]=useState<LocalState>();
- const run=useRef(''),ready=!!link.state?.chip&&link.state.usb&&link.state.tool&&link.state.phase==='idle'&&!!link.key&&link.online&&!link.waiting;
+ const available=(s:LocalState)=>lab&&erase
+  ?s.labErase===true&&(s.phase==='idle'||(s.phase==='busy'&&s.retryLab===true))
+  :s.phase==='idle';
+ const run=useRef(''),ready=!!link.state?.chip&&link.state.usb&&link.state.tool&&available(link.state)&&!!link.key&&link.online&&!link.waiting;
  const cacheKey='hn-station-'+(lab?'lab':'production');
  useEffect(()=>{
   if(technical||preview)return;
@@ -161,7 +164,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
       notify(localState.phase==='pending'?`پروگرام برد تمام شد. رسید در صف رمزگذاری‌شده است. با اتصال مجدد فقط رسید ارسال می‌شود. ${localState.message||''}`:'پروگرام برد تمام شد. منتظر تأیید هم‌نفس…');delay=3000;return;
      }
      if(localState.phase==='failed'||localState.phase==='uncertain'){
-      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۲ را نصب کنید.':localState.message;
+      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۳ را نصب کنید.':localState.message;
       notify(localState.phase==='failed'&&localState.step<2&&detail?'نوشتن روی برد شروع نشد. '+detail:detail||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
      }
     }
@@ -232,7 +235,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
     const chip=link.state.chip;
     if(erase&&confirm!==chip){ask(chip);return}
     const freshState=await local('status');
-    if(freshState.chip!==chip||freshState.agent!==link.state.agent||freshState.phase!=='idle')throw Error('وضعیت ایستگاه تغییر کرد. اتصال را بررسی کنید.');
+    if(freshState.chip!==chip||freshState.agent!==link.state.agent||!available(freshState))throw Error('وضعیت ایستگاه تغییر کرد. اتصال را بررسی کنید.');
     if(id!==epoch.current)return;
     const device={agent:link.state.agent,chip,memory:erase?'erase':'keep'};
     const ticket=lab&&selected?.trial
@@ -257,11 +260,11 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  if(confirm&&confirm===link.state?.chip)return <div className="hn-erase" role="alert">
  <h3>پاک‌کردن کامل حافظهٔ برد؟</h3>
  <p>{lab?'آزمایشی · '+selected?.name:'سریال '+order?.body} · تراشه <bdi>{confirm}</bdi></p>
- <p>سریال قبلی، فعال‌سازی، ساعت کارکرد، سرویس و کالیبراسیون پاک می‌شوند. فقط سریال سفارش روی برد نوشته می‌شود.</p>
+ <p>سریال قبلی، فعال‌سازی، ساعت کارکرد، سرویس و کالیبراسیون پاک می‌شوند. {lab?'هم‌نفس یک سریال آزمایشی جدید روی همین برد می‌نویسد. سوابق قبلی در هم‌نفس می‌مانند.':'فقط سریال سفارش روی برد نوشته می‌شود.'}</p>
  {error&&<p>{error}</p>}
  <div className="tools"><button type="button" className="btn" disabled={busy} onClick={()=>{ask('');wipe(false)}}>انصراف</button>
  <button type="button" className="btn" disabled={busy||!ready} onClick={()=>void submit()}>تأیید پاک‌کردن و پروگرام</button></div></div>;
- return <>{!technical&&!preview&&<StationStatus link={link}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
+ return <>{!technical&&!preview&&<StationStatus link={link} lab={lab}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
  {lab?<p>محصول را از فهرست هم‌نفس انتخاب کنید. سریال و لیبل آزمایشی وارد سوابق تولید نمی‌شوند. بعد از تأیید برد، کد پنج‌رقمی همین‌جا نمایش داده می‌شود.</p>:!technical&&<div className="tools">{[false,true].map(n=><button type="button" key={String(n)} className={'btn '+(fresh===n?'primary':'')} aria-pressed={fresh===n} disabled={busy||preview} onClick={()=>{if(n!==fresh){clear();enter('');pick('');setFresh(n);requestId.current=''}}}>{n?'تولید سریال جدید':'دستگاه دارای سریال'}</button>)}</div>}
  <div className="hn-board-grid">
  <label className="field"><span>مدل دستگاه</span><select value={product||order?.product||''} disabled={busy||preview} onChange={e=>{requestId.current='';void select(e.target.value)}}>
@@ -279,6 +282,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.printedOnly?<><p>این برد قبلاً پروگرام شده است. فقط چاپ مجدد لیبل امکان دارد.</p><Warranty body={order.body}/><Label body={order.body} model={order.model} qr={order.qr}/></>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}
+ {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۳ را از تنظیمات ایستگاه نصب کنید.</p>}
  <button type="button" className="btn primary" disabled={preview||busy||(technical?!version||version===selected?.active:fresh?!selected:!ready||(lab?!selected?.trial:!order))} onClick={()=>void (fresh?reserve():submit())}>{busy?'در حال بررسی…':technical?'تأیید نسخه برای تولید':lab?'دریافت سریال و پروگرام آزمایشی':fresh?'ثبت یک سریال جدید در تولید':'شروع پروگرام'}</button>
  </>}
  </div>{!technical&&!order?.printedOnly&&<Progress/>}</div></>;
