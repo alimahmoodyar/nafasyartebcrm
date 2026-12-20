@@ -22,7 +22,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const page=await browser.newPage({viewport:{width,height:844},acceptDownloads:true});
   page.setDefaultTimeout(5000);
   page.on('pageerror',e=>console.error(e.message.slice(0,180)));
-  const calls=[],actions=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
+  const calls=[],actions=[],queries=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
   let labErase=true,retryLab=false,failure='',phase='idle',lastRun='',usb=true,prints=[];
   page.on('download',()=>{throw Error('unexpected ticket download')});
@@ -38,7 +38,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
    if(url.pathname==='/api/board-station'){
-    const q=url.searchParams;
+    const q=url.searchParams;queries.push(q);
     assert.ok(!['agent','stations'].includes(q.get('view')));
     if(route.request().method()==='POST'){
      const payload=route.request().postDataJSON();calls.push(payload);assert.ok(['issue','reserve','approve'].includes(payload.action));
@@ -212,6 +212,19 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(await by('درخواست‌های تأیید ایستگاه').count(),0);
     assert.equal(actions.length,before);
     await page.getByText(/تخصیص مسئول پروگرام/).click();assert.ok(await page.evaluate(()=>window.opened));
+    const start=queries.length;
+    await by('تعیین نسخهٔ مصوب تولید').click();
+    await page.getByLabel('مدل دستگاه').selectOption('p');
+    await page.getByLabel('نسخهٔ آزموده‌شده و برد').selectOption('v');
+    await by('تأیید نسخه برای تولید').click();
+    await page.getByText(/نسخهٔ مصوب برای سفارش/).waitFor();
+    assert.deepEqual(calls.at(-1),{action:'approve',product:'p',firmware:'v',revision:'1'});
+    assert.deepEqual(queries.slice(start).map(q=>[q.get('role'),q.get('view')]),[['admin','models'],['admin','versions'],['admin',null]]);
+    assert.ok(await by('تأیید نسخه برای تولید').isDisabled());
+    assert.equal(actions.length,before);
+    assert.equal(await by('شروع پروگرام').count(),0);
+    await shot('admin-approval');
+    await by('بازگشت به سوابق پروگرام').click();
    }
    await by('0000105088').waitFor();await by('00001').waitFor();assert.equal(await by('شروع پروگرام').count(),0);await shot('history-'+role);
   }

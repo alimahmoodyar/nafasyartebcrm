@@ -10,9 +10,9 @@ function load(file,imports={}){
  new Function('exports','require',js)(x,key=>{assert.ok(key in imports,key);return imports[key]});return x;
 }
 db.batch=async ops=>{db0.exec('BEGIN');try{for(const op of ops)await op.run();db0.exec('COMMIT')}catch(e){db0.exec('ROLLBACK');throw e}};
-let role=true,training=false,damaged=false,preview=false,onFetch=null;
+let role=true,training=false,damaged=false,preview=false,profileReview=false,onFetch=null;
 class AccessError extends Error{constructor(m,status){super(m);this.status=status}}
-const auth={AccessError,can:()=>role,requireAccess:async()=>({userId:'local:'+current,name:current,rolePreview:preview,isAdmin:current==='admin'}),checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>{if(!(e instanceof AccessError))return null;return Response.json({error:e.message},{status:e.status})}};
+const auth={AccessError,can:()=>role,requireAccess:async()=>({userId:'local:'+current,name:current,rolePreview:preview,profileReview,isAdmin:current==='admin'}),checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>{if(!(e instanceof AccessError))return null;return Response.json({error:e.message},{status:e.status})}};
 const sixBridge=process.env.SIX_EMULATOR, image=sixBridge?Uint8Array.from(fs.readFileSync(process.argv[2])):new TextEncoder().encode(':020000040800F2\n:0A000000C01F0020090000080000E6\n:00000001FF\n');
 const sha=require('node:crypto').createHash('sha256').update(image).digest('hex');
 const fw=load('lib/firmware.ts',{'./batch-number':load('lib/batch-number.ts')});
@@ -35,7 +35,7 @@ const body='DEMO-14050925-0001',firmware='firmware:test',uid='010203040506070809
 db0.exec("INSERT INTO records(id,kind,payload,created) VALUES('p','product','{}','now'),('firmware:test','firmware','{\"version\":\"DEMO\",\"board\":\"STM32F030C8\",\"deviceModel\":\"PERSIA\"}','now'); INSERT INTO serial_runs VALUES('r','p','tester','today','{\"operator\":\"issuer\"}','now');");
 for(const serial of [body,'OTHER'])db0.prepare("INSERT INTO serial_reservations VALUES(?,'r','p')").run(serial);
 db0.prepare("INSERT INTO firmware_files VALUES('firmware:test','key','fixture.hex',?,?,'now','test')").run(image.length,sha);
-const post=(payload,key)=>route.POST(new Request('https://test.local/api/board-station',{method:'POST',headers:key?{authorization:'Bearer '+key}:{origin:'https://test.local'},body:JSON.stringify(payload)}));
+const post=(payload,key,query='')=>route.POST(new Request('https://test.local/api/board-station'+query,{method:'POST',headers:key?{authorization:'Bearer '+key}:{origin:'https://test.local'},body:JSON.stringify(payload)}));
 let current='board-operator';
 for(const id of ['technical','board-operator','line-manager','quality','firmware-engineer']){
  db0.prepare("INSERT INTO app_members(id,email,name,unit,status,permissions,created,updated) VALUES(?,?,?,'unit','active','{}','now','now')").run(id,id+'@test.local',id);
@@ -102,6 +102,7 @@ async function testSoshyaLab(filename){
  fw.validateIntelHex(fixed,path.basename(productionFile));
  assert.equal(fixed.length,156362);assert.equal(await fw.sha256(fixed),prod.sha256);
  const choice={...approve,product,firmware:fixedId};
+ await adminApproval(choice);
  assert.equal((await post(choice)).status,403);
  current='technical';
  assert.equal((await post({...choice,product:other})).status,403);
@@ -123,6 +124,40 @@ async function testSoshyaLab(filename){
  assert.equal(await fw.sha256(await download.arrayBuffer()),prod.sha256);
  assert.equal((await send('image')).status,409);
  console.log('PASS SA10 production: technical selection, model restriction, exact fixed HEX, six digits and single delivery');
+}
+async function adminApproval(choice){
+ const {product,firmware}=choice;
+ const submit=(data=choice)=>post(data,null,'?role=admin');
+ const previous=current;
+ db0.exec('SAVEPOINT approval_fixture');
+ try{
+  for(const viewer of ['board-operator','quality','line-manager','firmware-engineer','technical']){
+   current=viewer;
+   assert.equal((await get('versions',{product,role:'admin'})).status,403);
+   assert.equal((await submit()).status,403);
+  }
+  current='admin';
+  assert.equal((await post(choice,null,'?role=technical')).status,403);
+  preview=true;assert.equal((await submit()).status,403);preview=false;
+  profileReview=true;assert.equal((await submit()).status,403);profileReview=false;
+  training=true;assert.equal((await submit()).status,403);training=false;
+  const models=(await(await get('models')).json()).models;
+  assert.ok(models.some(m=>m.productId===product));
+  assert.deepEqual((await(await get('versions',{product})).json()).versions.map(v=>v.id),[firmware]);
+  assert.equal((await submit({...choice,firmware:'firmware:missing'})).status,404);
+  const trial=rules.labReleases.find(v=>v.productId===product);
+  if(trial)assert.equal((await submit({...choice,firmware:trial.versionId})).status,403);
+  assert.equal((await submit({...choice,product:'wrong'})).status,403);
+  assert.equal((await submit()).status,200);
+  assert.equal((await submit()).status,409);
+  const saved=db0.prepare('SELECT approved_by,firmware_id FROM board_station_policy WHERE product_id=?').get(product);
+  assert.equal(saved.approved_by,'local:admin');assert.equal(saved.firmware_id,firmware);
+  assert.equal((await post({...issue,product},null,'?role=admin')).status,403);
+  console.log('PASS real admin approval, attribution, model and file checks, stale revision, no operator or preview access');
+ }finally{
+  current=previous;preview=profileReview=training=false;
+  db0.exec('ROLLBACK TO approval_fixture; RELEASE approval_fixture');
+ }
 }
 async function roleOnly(){
  current='admin';
@@ -146,6 +181,7 @@ async function run(){
  current='technical';
  assert.equal((await post(approve)).status,403);
  rules.testedReleases.push({versionId:firmware,productId:'p',board:'STM32F030C8',deviceModel:'PERSIA',sha256:sha});
+ await adminApproval(approve);
  assert.equal((await post(approve)).status,200);
  assert.equal((await post(approve)).status,409);
  assert.equal((await post(issue)).status,403);

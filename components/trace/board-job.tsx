@@ -98,7 +98,8 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
   <div className="hn-board-tabs">{modes.map(({key,name,Icon})=><button type="button" className={'btn '+(page===key?'primary':'')} key={key} aria-pressed={page===key} onClick={()=>setPage(key)}><Icon size={18}/>{name}</button>)}</div></>:
   <button type="button" className="btn hn-board-open" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><Cpu size={20}/>{titles[role]}<ChevronLeft size={18}/></button>}
  {(operator||expanded)&&<div className="hn-board-card">
- {role==='admin'&&<div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/></div>}
+ {role==='admin'&&<div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/>
+ {!preview&&<button type="button" className="btn" aria-expanded={page==='approve'} onClick={()=>setPage(page==='approve'?'history':'approve')}>{page==='approve'?'بازگشت به سوابق پروگرام':'تعیین نسخهٔ مصوب تولید'}</button>}</div>}
  {role==='admin'&&<p>با تخصیص نقش «مسئول پروگرام برد»، کاربر می‌تواند از هر رایانه‌ای که برنامهٔ ایستگاه روی آن نصب است اقدام کند. برای قطع دسترسی، نقش را بردارید.</p>}
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
  {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
@@ -265,6 +266,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  <div className="tools"><button type="button" className="btn" disabled={busy} onClick={()=>{ask('');wipe(false)}}>انصراف</button>
  <button type="button" className="btn" disabled={busy||!ready} onClick={()=>void submit()}>تأیید پاک‌کردن و پروگرام</button></div></div>;
  return <>{!technical&&!preview&&<StationStatus link={link} lab={lab}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
+ {technical&&role==='admin'&&<p>تأیید با نام حساب مدیر ثبت می‌شود و برای همهٔ سفارش‌های جدید مدل انتخابی اعمال می‌شود.</p>}
  {lab?<p>محصول را از فهرست هم‌نفس انتخاب کنید. سریال و لیبل آزمایشی وارد سوابق تولید نمی‌شوند. بعد از تأیید برد، کد پنج‌رقمی همین‌جا نمایش داده می‌شود.</p>:!technical&&<div className="tools">{[false,true].map(n=><button type="button" key={String(n)} className={'btn '+(fresh===n?'primary':'')} aria-pressed={fresh===n} disabled={busy||preview} onClick={()=>{if(n!==fresh){clear();enter('');pick('');setFresh(n);requestId.current=''}}}>{n?'تولید سریال جدید':'دستگاه دارای سریال'}</button>)}</div>}
  <div className="hn-board-grid">
  <label className="field"><span>مدل دستگاه</span><select value={product||order?.product||''} disabled={busy||preview} onChange={e=>{requestId.current='';void select(e.target.value)}}>

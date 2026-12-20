@@ -137,14 +137,14 @@ export async function GET(request:Request){
 
  let body=q.get('body')?.trim()||'';
  if(view==='models'){
-  requireThat(role==='technical'||role==='board-operator','دسترسی به مدل‌ها مجاز نیست.',403);
+  requireThat(role==='technical'||role==='admin'||role==='board-operator','دسترسی به مدل‌ها مجاز نیست.',403);
   const items=await db.prepare(catalogSQL+' AND r.id>? ORDER BY r.id LIMIT 101').bind(q.get('after')||'').all<{productId:string}>();
   const models=items.results.slice(0,100);
   const lab=q.get('lab')==='1'&&role==='board-operator';
   return reply({models:lab?models.map(m=>({...m,trial:trialRelease(m.productId)?.versionId||null})):models,after:items.results.length>100?models.at(-1)?.productId:null});
  }
  if(view==='versions'){
-  requireThat(role==='technical','انتخاب نسخه با واحد فنی است.',403);
+  requireThat(role==='technical'||role==='admin','انتخاب نسخه با مسئول فنی یا مدیر سامانه است.',403);
   const product=q.get('product')||'';
   const releases=testedReleases.filter(v=>v.productId===product);
   const versions=[];
@@ -247,7 +247,9 @@ export async function POST(request:Request){
   operation=data.action;
 
   if(data.action==='approve'){
-   const actor=await actorFor('technical');
+   const role=new URL(request.url).searchParams.get('role')??'technical';
+   requireThat(role==='technical'||role==='admin','انتخاب نسخه با مسئول فنی یا مدیر سامانه است.',403);
+   const actor=await actorFor(role);
    const {product,firmware}=data;
    requireThat(product&&firmware&&/^\d+$/.test(data.revision),'محصول و نسخه لازم است.',400);
    const {file}=await checked(product,firmware);
