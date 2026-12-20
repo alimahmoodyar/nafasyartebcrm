@@ -12,8 +12,8 @@ export function directLabelPanel(width:number,height:number,selector:string,comp
  <label>جابه‌جایی به پایین (میلی‌متر)<input type="number" data-y step="0.125" min="-15" max="15" value="0"></label></details></span>
  ${compact?'':'<span data-status role="status"></span>'} <details data-install><summary>نصب رابط چاپ برای ویندوز</summary>
  <p>یک فایل برای GoDEX G500، Zebra GX430t و Delta 2120T. زبرا با کابل USB و لیبل حرارتی بدون ریبون کار می‌کند. گودکس و دلتا به درایور ویندوز نیاز دارند.</p>
- <a href="/label-printer/HamnafasPrintSetup-1.2.3.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۳</a>
+ <a href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a>
  <p>فایل را اجرا کنید. اگر نسخهٔ قبلی فعال است، یک بار از حساب ویندوز خارج و دوباره وارد شوید. سپس چاپگرها را دوباره جست‌وجو کنید.</p></details>
  ${advanced}${compact?'</details>':''}
- </section><script defer src="/label-printer/direct.js?v=124"></script>`;
+ </section><script defer src="/label-printer/direct.js?v=125"></script>`;
 }

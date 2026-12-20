@@ -67,13 +67,13 @@
       let directory;
       try{directory=await call('printers',{});}catch{port=18742;directory=await call('printers',{});}
       const {version}=directory;
-      if(!['1.0.0','1.1.0','1.2.2','1.2.3'].includes(version)){
+      if(!['1.0.0','1.1.0','1.2.2','1.2.3','1.2.4'].includes(version)){
         get('controls').hidden = true; get('install').open = true;
         printer.replaceChildren(new Option('رابط چاپ نیاز به به‌روزرسانی دارد',''));
-        status.textContent='برای این صفحه، نسخهٔ ۱٫۲٫۲ رابط چاپ را نصب کنید.';
+        status.textContent='برای این صفحه، نسخهٔ ۱٫۲٫۴ رابط چاپ را نصب کنید.';
         return;
       }
-      devices=['1.2.2','1.2.3'].includes(version)?directory.labels.filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)):directory.printers.map(name=>({name,model:'g500'}));
+      devices=['1.2.2','1.2.3','1.2.4'].includes(version)?directory.labels.filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)):directory.printers.map(name=>({name,model:'g500'}));
       const printers=devices.map(p=>p.name);
       printer.replaceChildren(...devices.map(p=>new Option(p.model==='2120t'?'Delta 2120T · '+p.name:p.name,p.name)));
       if (printers.includes(localStorage.getItem(key))) printer.value = localStorage.getItem(key);
@@ -124,11 +124,7 @@
     const scale = 25.4 * dots / 96;
     const approved = label.matches('.approved-asset');
     if (approved) await prepareApprovedAssets();
-    const delta = approved && deltaAsset();
-    // Offset only direct Delta asset jobs. The shared canvas is used for preview, PDF and GoDEX.
-    // Apply this here so the normal out-of-bounds check still sees all the ink.
-    if(delta)dy+=3.5*dots;
-    const image = approved ? (dots===8&&!delta?label.querySelector('canvas'):await drawApprovedAsset(label,dots,delta)) : typeof buildBatchLabelPdf === 'function' ? await buildBatchLabelPdf(label,dots) : await window.html2canvas(label, {
+    const image = approved ? (dots===8?label.querySelector('canvas'):await drawApprovedAsset(label,dots)) : typeof buildBatchLabelPdf === 'function' ? await buildBatchLabelPdf(label,dots) : await window.html2canvas(label, {
       scale, backgroundColor:'#fff', logging:false, onclone(doc,copy) {
         copy.style.borderColor = 'transparent';
         const style = doc.createElement('style');

@@ -165,8 +165,13 @@ internal static class DeltaUsb {
     internal static void Startup() {
         try {Connect(Read(null),true,Choose,Apply);} catch(Exception) { /* Recheck when Delta is selected. */ }
     }
-    internal static void BeforePrint(string name) {
-        try {Connect(Read(name),false,Choose,Apply);} catch(Exception) {throw new Unavailable();}
+    internal static bool BeforePrint(string name) {
+        try {
+            var state=Read(name);
+            Connect(state,false,Choose,Apply);
+            // Only the local USB queue with the verified 2120T(Label) driver emits this dialect.
+            return state.Name!=null && !state.Blocked;
+        } catch(Exception) {throw new Unavailable();}
     }
 
     internal static bool Test() {

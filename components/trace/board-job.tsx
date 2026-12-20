@@ -103,7 +103,7 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
  {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
- <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.3.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۳</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
+ <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
  page==='history'?<HistoryView role={role} preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </div>}
  </section>;
@@ -313,8 +313,8 @@ function PrinterChoice({onPick}:{onPick?:(v:Printer|null)=>void}){
     try{
      const res=await fetch('http://127.0.0.1:'+port+'/printers',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(2500)});
      const directory=await res.json() as {version:string;printers:unknown;labels?:Printer[]};
-     if(!res.ok||!['1.0.0','1.1.0','1.2.2','1.2.3'].includes(directory.version)||!Array.isArray(directory.printers))continue;
-     const list:Printer[]=['1.2.2','1.2.3'].includes(directory.version)?(directory.labels||[]).filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)).map(p=>({...p,port})):directory.printers.filter((v:unknown)=>typeof v==='string'&&v).map((name:string)=>({name,port,model:'g500'}));
+     if(!res.ok||!['1.0.0','1.1.0','1.2.2','1.2.3','1.2.4'].includes(directory.version)||!Array.isArray(directory.printers))continue;
+     const list:Printer[]=['1.2.2','1.2.3','1.2.4'].includes(directory.version)?(directory.labels||[]).filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)).map(p=>({...p,port})):directory.printers.filter((v:unknown)=>typeof v==='string'&&v).map((name:string)=>({name,port,model:'g500'}));
      const current=list.find(v=>v.name===localStorage.getItem(preferred));
      if(!list.length)continue;
      set(list);pick(current?.name||'');onPick?.(current||null);return;

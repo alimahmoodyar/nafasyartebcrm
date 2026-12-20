@@ -13,5 +13,5 @@ $resources = Get-ChildItem -LiteralPath $stage -File | ForEach-Object { "/resour
 if ($LASTEXITCODE) { throw 'Bridge build failed' }
 $test = Start-Process -FilePath (Join-Path $stage 'HamnafasPrintSetup.exe') -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
 if ($test.ExitCode -ne 0) { throw 'Bridge self-test failed' }
-Copy-Item -LiteralPath (Join-Path $stage 'HamnafasPrintSetup.exe') -Destination (Join-Path $PSScriptRoot '../../public/label-printer/HamnafasPrintSetup-1.2.3.exe') -Force
+Copy-Item -LiteralPath (Join-Path $stage 'HamnafasPrintSetup.exe') -Destination (Join-Path $PSScriptRoot '../../public/label-printer/HamnafasPrintSetup-1.2.4.exe') -Force
 Write-Output $stage

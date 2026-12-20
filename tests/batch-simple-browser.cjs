@@ -30,7 +30,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.route('**/*',async r=>{
     const url=new URL(r.request().url()), pathname=url.pathname;
     if(pathname==='/printers'&&!connected)return r.abort();
-    if(pathname==='/printers')return r.fulfill({json:mixed?{version:'1.2.3',printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{name:'GoDEX G500',model:'g500'},{name:'Zebra GX430t (USB007)',model:'gx430t'},{name:'2120T(Label)',model:'2120t'}]}:{printers:['GoDEX G500'],version:'1.1.0'},headers:{'Access-Control-Allow-Origin':'*'}});
+    if(pathname==='/printers')return r.fulfill({json:mixed?{version:'1.2.4',printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{name:'GoDEX G500',model:'g500'},{name:'Zebra GX430t (USB007)',model:'gx430t'},{name:'2120T(Label)',model:'2120t'}]}:{printers:['GoDEX G500'],version:'1.1.0'},headers:{'Access-Control-Allow-Origin':'*'}});
     if(pathname==='/jobs'&&conflict)return r.fulfill({status:412,json:{code:'delta_usb'}});
     if(pathname==='/jobs'){jobs.push(r.request().postDataJSON());return r.fulfill({json:{queued:true},headers:{'Access-Control-Allow-Origin':'*'}})}
     if(pathname==='/')return r.fulfill({contentType:'text/html;charset=utf-8',body:html});
@@ -69,7 +69,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.reload();await page.waitForFunction(()=>!document.querySelector('[data-send]').disabled);
   assert.equal(await page.locator('[data-x]').inputValue(),'0.125');
   assert.equal(await page.locator('[data-printer]').inputValue(),'GoDEX G500');
-  assert.match(await page.locator('[data-install] a').getAttribute('href'),/HamnafasPrintSetup-1\.2\.3\.exe$/);
+  assert.match(await page.locator('[data-install] a').getAttribute('href'),/HamnafasPrintSetup-1\.2\.4\.exe$/);
   connected=false;await page.reload();
   await page.locator('[data-install] a').waitFor({state:'visible'});
   assert.ok(await page.locator('[data-send]').isDisabled());

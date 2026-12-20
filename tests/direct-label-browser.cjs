@@ -122,7 +122,7 @@ function load(file) {
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://127.0.0.1').pathname;
     if(url==='/'){res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'"});res.end(html.replace('</body>',probe+'</body>'));return;}
-    if(url==='/mock/printers'){res.end(JSON.stringify(zebra||delta?{printers:['Test'],labels:[{name:'Test',model:zebra?'gx430t':'2120t'}],version:'1.2.2'}:{printers:['Test G500'],version:'1.0.0'}));return;}
+    if(url==='/mock/printers'){res.end(JSON.stringify(zebra||delta?{printers:['Test'],labels:[{name:'Test',model:zebra?'gx430t':'2120t'}],version:process.env.LABEL_BRIDGE_VERSION||'1.2.4'}:{printers:['Test G500'],version:'1.0.0'}));return;}
     if(url==='/mock/jobs'||url==='/status'){
       let body='';for await(const part of req)body+=part;
       if(url.endsWith('jobs')){submissions++;job=JSON.parse(body);res.end('{"queued":true}');}
@@ -153,10 +153,10 @@ function load(file) {
     if(asset&&!zebra){
       const rows=Array.from({length:job.height},(_,y)=>gray.subarray(y*job.width,(y+1)*job.width));
       const ink=row=>row.includes(0);
-      assert.equal(rows.findIndex(ink),delta?35:7,'asset logo top');
-      assert.equal(rows.findIndex(row=>ink(row.subarray(0,160))),delta?63:35,'QR top');
+      assert.equal(rows.findIndex(ink),7,'asset logo top');
+      assert.equal(rows.findIndex(row=>ink(row.subarray(0,160))),35,'QR top');
       assert.ok(rows.slice(-4).every(row=>!ink(row)),'keep the bottom of the asset number inside the label');
-      assert.ok(rows.slice(delta?216:192).some(row=>ink(row.subarray(180))),'asset number present');
+      assert.ok(rows.slice(192).some(row=>ink(row.subarray(180))),'asset number present');
       assert.equal(job.pages[0],job.pages[1],'no cumulative offset on further copies');
     }
     const bitmap=new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(gray,job.width,job.height)));

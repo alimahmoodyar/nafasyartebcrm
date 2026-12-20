@@ -17,8 +17,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Web.Script.Serialization;
 
-[assembly: AssemblyVersion("1.2.3.0")]
-[assembly: AssemblyFileVersion("1.2.3.0")]
+[assembly: AssemblyVersion("1.2.4.0")]
+[assembly: AssemblyFileVersion("1.2.4.0")]
 
 internal class LabelPrinter {
     const string Origin = "https://newcrm.nafasyar.com";
@@ -97,6 +97,9 @@ internal class LabelPrinter {
         int stride=Validate(j),size=stride*j.height;
         if(j.model==Delta)throw new ArgumentException();
         var commands = new StringBuilder();
+        // GX430t: present the last label for manual removal. Backfeed only before
+        // the next print. One volatile setup per job; leave the tear offset alone.
+        if(j.model==Zebra)commands.Append("^XA^MMT^XZ\r\n~JSB\r\n");
         foreach (string page in j.pages) {
             commands.Append(j.model==Zebra?"^XA^MTD":"^XA^MNY");
             commands.AppendFormat(CultureInfo.InvariantCulture,"^PON^LH0,0^LT0^LS0^PW{0}^LL{1}^FO0,0^GFA,{2},{2},{3},{4}^FS^PQ1^XZ\r\n", j.width,j.height,size,stride,page);
@@ -142,10 +145,68 @@ internal class LabelPrinter {
                 && target.GetPixel(360,239).R==255 && target.GetPixel(359,240).R==255;
         }
     }
-    // Send only raster pixels to the Windows driver, never ZPL to a Delta.
-    static void PrintDelta(Job job) {
-        Validate(job);
-        DeltaUsb.BeforePrint(job.printer);
+    // The verified 2120T driver emits a TSPL header per label. Set Label Offset
+    // absolutely (3.5 mm at 8 dots/mm), preserving feed OFFSET and raster bytes.
+    static byte[] DeltaOffset(byte[] raw,int pages) {
+        int position=0, printed=0;
+        bool shifted=false, drawing=false;
+        using(var output=new MemoryStream()) {
+            while(position<raw.Length) {
+                int start=position;
+                if(raw.Length-start>=7 && Encoding.ASCII.GetString(raw,start,7)=="BITMAP ") {
+                    if(!drawing)throw new InvalidDataException();
+                    var match=Regex.Match(Encoding.ASCII.GetString(raw,start,Math.Min(96,raw.Length-start)),
+                        @"^BITMAP \d+, *\d+, *(\d+), *(\d+), *[01],");
+                    if(!match.Success)throw new InvalidDataException();
+                    int bytes=checked(int.Parse(match.Groups[1].Value)*int.Parse(match.Groups[2].Value));
+                    position=checked(start+match.Length+bytes);
+                } else {
+                    while(position<raw.Length && raw[position]!=13 && position-start<1024)position++;
+                }
+                if(position>=raw.Length-1 || raw[position]!=13 || raw[position+1]!=10)throw new InvalidDataException();
+                string line=Encoding.ASCII.GetString(raw,start,Math.Min(64,position-start));
+                position+=2;
+                if(line.StartsWith("SHIFT ",StringComparison.Ordinal)) {
+                    if(shifted || drawing || !Regex.IsMatch(line,@"^SHIFT -?\d+$"))throw new InvalidDataException();
+                    byte[] command=Encoding.ASCII.GetBytes("SHIFT 28\r\n");
+                    output.Write(command,0,command.Length);
+                    shifted=true;
+                    continue;
+                }
+                if(line=="CLS") {
+                    if(!shifted)throw new InvalidDataException();
+                    drawing=true;
+                }
+                if(line.StartsWith("PRINT ",StringComparison.Ordinal)) {
+                    if(!drawing || line!="PRINT 1,1")throw new InvalidDataException();
+                    printed++;
+                    drawing=shifted=false;
+                }
+                output.Write(raw,start,position-start);
+            }
+            if(printed!=pages || shifted || drawing)throw new InvalidDataException();
+            return output.ToArray();
+        }
+    }
+    static bool CheckDeltaOffset() {
+        const string page="SIZE 45 mm,30 mm\r\nSHIFT 0\r\nOFFSET 0 mm\r\nCLS\r\nBITMAP 0, 0, 9, 1, 1,SHIFT 0\r\n\r\nPRINT 1,1\r\n";
+        string expected=page.Replace("\r\nSHIFT 0\r\n","\r\nSHIFT 28\r\n");
+        var ascii=Encoding.ASCII;
+        if(ascii.GetString(DeltaOffset(ascii.GetBytes(page+expected),2))!=expected+expected)return false;
+        try {DeltaOffset(ascii.GetBytes(page.Replace("9, 1,","90, 1,")),1);return false;}catch(InvalidDataException){}
+        try {DeltaOffset(ascii.GetBytes(page),2);return false;}catch(InvalidDataException){}
+        return true;
+    }
+    // Render through the same driver to preserve paper, gap and density settings.
+    // No claim or physical submission until the complete stream has been checked.
+    static byte[] RenderDelta(Job job) {
+        string path=Path.Combine(Path.GetTempPath(),"hn-"+Guid.NewGuid().ToString("N")+".prn");
+        try {
+            DrawDeltaJob(job,path);
+            return DeltaOffset(File.ReadAllBytes(path),job.pages.Length);
+        } finally {File.Delete(path);}
+    }
+    static void DrawDeltaJob(Job job,string path) {
         int width=(int)Math.Round(job.width*100/203.2),height=(int)Math.Round(job.height*100/203.2);
         using(var doc=new PrintDocument()) {
             doc.PrintController=new StandardPrintController();
@@ -169,7 +230,11 @@ internal class LabelPrinter {
                 }
                 e.HasMorePages=++i<job.pages.Length;
             };
-            Claim(job.id);
+            if(path==null)Claim(job.id);
+            else {
+                doc.PrinterSettings.PrintFileName=path;
+                doc.PrinterSettings.PrintToFile=true;
+            }
             doc.Print();
         }
     }
@@ -177,13 +242,21 @@ internal class LabelPrinter {
         string model;
         Dictionary<string,string> usb;
         if(job==null||!Printers(out usb).TryGetValue(job.printer,out model)||model!=job.model)throw new ArgumentException();
-        if(model==Delta){PrintDelta(job);return;}
+        if(model==Delta) {
+            Validate(job);
+            if(DeltaUsb.BeforePrint(job.printer))Spool(job,RenderDelta(job));
+            else DrawDeltaJob(job,null);
+            return;
+        }
         var data=Encode(job);
         string path;
         if(usb.TryGetValue(job.printer,out path)) {
             ZebraUsb.Send(path,data,()=>Claim(job.id));
             return;
         }
+        Spool(job,data);
+    }
+    static void Spool(Job job,byte[] data) {
         IntPtr h;
         if (!OpenPrinter(job.printer,out h,IntPtr.Zero)) throw new IOException();
         try {
@@ -265,7 +338,7 @@ internal class LabelPrinter {
         }
         Reply(r,200,new { queued=true });
     }
-    const string Version = "1.2.3";
+    const string Version = "1.2.4";
     static bool Install() {
         string folder=Path.GetDirectoryName(Claims);
         Directory.CreateDirectory(folder);
@@ -296,7 +369,7 @@ internal class LabelPrinter {
                 using(var reader=new StreamReader(response.GetResponseStream())){
                     var status=Json.Deserialize<Dictionary<string,object>>(reader.ReadToEnd());
                     if(status.ContainsKey("version") && String.Equals(status["version"],Version))return true;
-                    if(status.ContainsKey("version") && (String.Equals(status["version"],"1.1.0")||String.Equals(status["version"],"1.2.0")||String.Equals(status["version"],"1.2.1")||String.Equals(status["version"],"1.2.2")))return false;
+                    if(status.ContainsKey("version") && (String.Equals(status["version"],"1.1.0")||String.Equals(status["version"],"1.2.0")||String.Equals(status["version"],"1.2.1")||String.Equals(status["version"],"1.2.2")||String.Equals(status["version"],"1.2.3")))return false;
                 }
             } catch(WebException) {}
             System.Threading.Thread.Sleep(250);
@@ -309,7 +382,7 @@ internal class LabelPrinter {
             try{return Install()?0:3;}catch(Exception){return 1;}
         }
         if(args.Contains("--self-test")) {
-            if(!DeltaUsb.Test() || !CheckDeltaScale())return 1;
+            if(!DeltaUsb.Test() || !CheckDeltaScale() || !CheckDeltaOffset())return 1;
             string hs="\u0002030,0,0,0366,000,0,0,0,000,0,0,0\u0003\u0002000,0,0,0,0,3,2,0,00000000,1,000\u0003\u0002000,0\u0003";
             if(!ZebraUsb.Ready(hs)||ZebraUsb.Ready(hs.Replace("0366,000","0366,001"))||
                 ZebraUsb.Ready(hs.Replace("030,0,0","030,0,1"))||ZebraUsb.Ready(hs.Replace("00000000","00000001"))||
@@ -319,12 +392,17 @@ internal class LabelPrinter {
                 Model("Delta 2120T","Label Printer")!=Delta || Model("A","Office")!=null)return 1;
             using(var bmp=Decode("80004000",9,2))if(bmp.GetPixel(0,0).R!=0||bmp.GetPixel(1,0).R!=255||bmp.GetPixel(1,1).R!=0)return 1;
             var job=new Job {model=Godex,id=Guid.NewGuid().ToString(),width=8,height=32,pages=new[]{new string('0',64)}};
-            if(!Encoding.ASCII.GetString(Encode(job)).Contains("^GFA,32,32,1,"))return 1;
+            string godex=Encoding.ASCII.GetString(Encode(job));
+            if(!godex.StartsWith("^XA^MNY")||!godex.Contains("^GFA,32,32,1,")||godex.Contains("^MM")||godex.Contains("~JS"))return 1;
             job.model=Zebra;job.width=1248;job.pages[0]=new string('0',156*32*2);
             if(!Encoding.ASCII.GetString(Encode(job)).Contains("^PW1248^LL32"))return 1;
             job.width=540;job.height=360;job.pages[0]=new string('F',68*360*2);
             string zpl=Encoding.ASCII.GetString(Encode(job));
-            if(!zpl.StartsWith("^XA^MTD")||!zpl.Contains("^PW540^LL360")||!zpl.Contains("^PQ1^XZ"))return 1;
+            const string setup="^XA^MMT^XZ\r\n~JSB\r\n";
+            string label="^XA^MTD^PON^LH0,0^LT0^LS0^PW540^LL360^FO0,0^GFA,24480,24480,68,"+job.pages[0]+"^FS^PQ1^XZ\r\n";
+            if(zpl!=setup+label)return 1;
+            var pair=new Job {model=Zebra,id=job.id,width=540,height=360,pages=new[]{job.pages[0],job.pages[0]}};
+            if(Encoding.ASCII.GetString(Encode(pair))!=setup+label+label)return 1;
             job.model=Delta;try{Validate(job);return 1;}catch(ArgumentException){}
             job.model=Zebra;
             job.pages[0]=new string('^',156*32*2);
