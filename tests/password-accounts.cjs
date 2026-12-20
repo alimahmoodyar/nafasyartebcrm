@@ -68,6 +68,32 @@ async function enter(pass='Test-password-123'){return login.POST(request('/api/a
 
  assert.equal((await login.POST(request('/api/auth/login','POST',body,{origin:'https://evil.test'}))).status,403);
  identity=null;assert.equal((await enter('bad')).status,401);r=await enter();assert.equal(r.status,200);assert.match(r.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/);cookie=r.headers.get('set-cookie').split(';')[0].split('=')[1];const oldCookie=cookie;
+ // Local browser only. A passive session read never keeps an unattended PC signed in.
+ {
+  const account=await auth.session(),sessionApi=load('app/api/session/route.ts');
+  const hash=await load('lib/password-auth.ts').digest(cookie);
+  const expiration=()=>sql.prepare('SELECT expires FROM password_sessions WHERE hash=?').get(hash).expires;
+  const setRemaining=ms=>sql.prepare('UPDATE password_sessions SET expires=? WHERE hash=?').run(new Date(Date.now()+ms).toISOString(),hash);
+  const renew=(headers={})=>sessionApi.POST(request('/api/session','POST',null,{'x-hamnafas-account':account.userId,'x-hamnafas-activity-ms':'25000',...headers}));
+  setRemaining(60000);
+  const initial=expiration(),passive=await sessionApi.GET(request('/api/session'));
+  assert.equal(passive.status,200);assert.equal(Number(passive.headers.get('X-Hamnafas-Release')),load('lib/release-number.ts').releaseNumber);
+  assert(!passive.headers.has('set-cookie'));assert.equal(expiration(),initial);
+  assert.equal((await renew({origin:'https://evil.test'})).status,403);
+  assert.equal((await renew({'x-hamnafas-account':'other'})).status,409);
+  for(const a of ['-2','999999','abc'])assert.equal((await renew({'x-hamnafas-activity-ms':a})).status,400);
+  assert.equal(expiration(),initial);
+  const t=Date.now(),extended=await renew();
+  assert.equal(extended.status,200);assert.equal((await extended.json()).userId,account.userId);
+  assert.match(extended.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=28775/);
+  assert(Date.parse(expiration())>=t+28775000&&Date.parse(expiration())<=Date.now()+28775000);
+  const latest=expiration();
+  assert.equal((await renew({'x-hamnafas-activity-ms':'110000','x-hamnafas-leaving':'1'})).status,204);
+  assert.equal(expiration(),latest);
+  setRemaining(-1000);assert.equal((await renew()).status,401);assert(Date.parse(expiration())<Date.now());
+  setRemaining(28800000);
+  console.log('PASS foreground session renewal, passive expiry, older activity, revoked window and origin');
+ }
  let actor=await auth.session();assert.equal(actor.isAdmin,false);assert.equal(actor.username,'worker01');assert.equal(actor.permissions.write.length,0);assert.equal((await userApi.GET()).status,403);
  cookie='';identity=owner;r=await userApi.PATCH(request('/api/users','PATCH',{...m,password:'Changed-password-123'}));assert.equal(r.status,200);m=(await r.json()).member;
  cookie=oldCookie;await assert.rejects(()=>auth.session(),e=>e.status===401);cookie='';identity=null;assert.equal((await enter()).status,401);r=await enter('Changed-password-123');assert.equal(r.status,200);cookie=r.headers.get('set-cookie').split(';')[0].split('=')[1];

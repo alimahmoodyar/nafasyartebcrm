@@ -28,12 +28,16 @@ const modules={
 };
 let sessionAuthorized=false;
 let sessionStatus=200;const events={};
-const win={dispatchEvent(){},location:{get search(){return search},href:'http://localhost/',hostname:'localhost'},addEventListener(k,fn){events[k]=fn},removeEventListener(){},setInterval(){return 1},clearInterval(){}};
-function loadTestModule(file){const pageExports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports:pageExports,require:n=>{
+const win={setTimeout,clearTimeout,dispatchEvent(){},location:{get search(){return search},href:'http://localhost/',hostname:'localhost'},addEventListener(k,fn){events[k]=fn},removeEventListener(){},setInterval(){return 1},clearInterval(){}};
+let now=Date.now();
+class FixtureDate extends Date {static now(){return now}}
+function loadTestModule(file,all=false){const pageExports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText,{exports:pageExports,require:n=>{
+ if(n==='@/lib/workspace-session')return loadTestModule('lib/workspace-session.ts',true);
+ if(n==='./release-number')return modules['@/lib/release-number'];
  if(n==='next/dynamic')return {default:()=>leaf('LazyWorkspace')};if(n==='@/lib/read-session')return {readSession:async()=>{calls.push({url:'/api/session',options:{}});if(!sessionAuthorized)throw Error('sign in');return user}};if(n==='react')return react;if(n==='react/jsx-runtime')return require(n);if(modules[n])return modules[n];
  if(n.startsWith('@/components/')||n==='lucide-react')return new Proxy({},{get:(_,key)=>leaf(key)});
  throw Error('Company workspace must not import sample data or training transport: '+n);
-},window:win,location:win.location,document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}},fetch:async(url,options={})=>{calls.push({url,options});if(url==='/api/session'&&sessionStatus!==200)return {ok:false,status:sessionStatus,json:async()=>({error:'failure'})};return {ok:true,json:async()=>url==='/api/session'?user:{accountId:user.userId,records:[{id:'real-product',kind:'product',data:{name:'Real product'},created:'2026-11-03'}]}}},URLSearchParams,AbortController,Date,Intl,Set,Map,console,URL,CustomEvent,Event,performance,Error});return pageExports.default}
+},navigator:{onLine:true},window:win,location:win.location,document:{visibilityState:'visible',addEventListener(){},removeEventListener(){}},fetch:async(url,options={})=>{calls.push({url,options});if(url==='/api/session'&&sessionStatus!==200)return {ok:false,headers:new Headers(),status:sessionStatus,json:async()=>({error:'failure'})};return {ok:true,headers:new Headers(),json:async()=>url==='/api/session'?user:{accountId:user.userId,records:[{id:'real-product',kind:'product',data:{name:'Real product'},created:'2026-11-03'}]}}},URLSearchParams,AbortController,Date:FixtureDate,Headers,Intl,Set,Map,console,URL,CustomEvent,Event,performance,Error});return all?pageExports:pageExports.default}
 const Home=loadTestModule('app/page.tsx');
 const nodes=x=>Array.isArray(x)?x.flatMap(nodes):React.isValidElement(x)?[x,...nodes(x.props.children)]:[],text=x=>Array.isArray(x)?x.map(text).join(''):React.isValidElement(x)?text(x.props.children):x==null?'':String(x);
 const render=fn=>{cursor=0;return fn()},tick=async()=>{effects.splice(0).forEach(f=>f());for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r))};
@@ -78,11 +82,11 @@ const render=fn=>{cursor=0;return fn()},tick=async()=>{effects.splice(0).forEach
  nodes(tree).find(n=>n.type===leaf('Tabs')).props.onValueChange('warehouse');render(Workspace);await tick();
  user.isAdmin=true;
  for(sessionStatus of [503,502,200,401,403]){
-  await events.focus();tree=render(Workspace);await tick();tree=render(Workspace);
+  now+=1000;await events.focus();tree=render(Workspace);await tick();tree=render(Workspace);
   if([401,403].includes(sessionStatus)){
    assert.equal(tree.type,leaf('LoginScreen'));
    if(sessionStatus===401){
-    sessionStatus=200;await events.focus();tree=render(Workspace);await tick();tree=render(Workspace);
+    sessionStatus=200;now+=1000;await events.focus();tree=render(Workspace);await tick();tree=render(Workspace);
     assert.ok(nodes(tree).some(n=>n.type===leaf('Tabs')));
    }
   }

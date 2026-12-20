@@ -86,3 +86,23 @@
 .conversation-file-image,.conversation-file-pdf{width:100%;margin-top:.75rem;border:0}
 .conversation-file-image{max-height:60dvh;object-fit:contain}.conversation-file-pdf{height:60dvh}
 .conversation-file-sheet{overflow-x:auto}.conversation-file-sheet td{padding:.35rem;border:1px solid #dce4ef}
+
+.direct-messenger .direct-connection {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  margin:0;
+  font-weight:normal;
+  color:#955600;
+  font-size:12px;
+  line-height:1.55;
+}
+.direct-connection::before {
+  content:"";
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:currentColor;
+}
+.direct-messenger .direct-connection.online {color:#116748}
+.direct-messenger .direct-connection.offline {color:#b1212f}

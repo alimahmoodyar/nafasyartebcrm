@@ -58,7 +58,7 @@ export async function directInboxRequest<T>(url:string,options:RequestInit={},at
 // Keep one outstanding read per visible messenger. The cursor is advanced only
 // after the consumer has processed the signal, so a failed refresh can be replayed.
 export function followDirectMailbox(mailbox:string,initial:number|undefined,idle:boolean,
- onChange:()=>Promise<void>,health:(healthy:boolean)=>void){
+ onChange:(cursor:number)=>Promise<void>,health:(healthy:boolean)=>void){
  let cursor=Number.isSafeInteger(initial)?initial!:-1;
  let controller:AbortController|undefined,timer:ReturnType<typeof setTimeout>|undefined;
  let stopped=false,failures=0;
@@ -83,7 +83,7 @@ export function followDirectMailbox(mailbox:string,initial:number|undefined,idle
     if(signal.aborted)return;
     if(result.scope!=='mailbox'||!Number.isSafeInteger(result.cursor)||result.cursor<0)throw Error('Invalid chat cursor');
     if(cursor===result.cursor&&Date.now()-started<150)throw Error('Live read returned too early');
-    if(cursor!==result.cursor)await onChange();
+    if(cursor!==result.cursor)await onChange(result.cursor);
     if(signal.aborted)return;
     cursor=result.cursor;
     failures=0;
@@ -102,12 +102,15 @@ export function followDirectMailbox(mailbox:string,initial:number|undefined,idle
   clearTimeout(timer);
   void listen();
  }
+ function restore(event:PageTransitionEvent){if(event.persisted){pause();resume()}}
+ window.addEventListener('pageshow',restore);
  window.addEventListener('offline',pause);
  window.addEventListener('online',resume);
  document.addEventListener('visibilitychange',resume);
  resume();
  return ()=>{
   stopped=true;pause();
+  window.removeEventListener('pageshow',restore);
   window.removeEventListener('offline',pause);
   window.removeEventListener('online',resume);
   document.removeEventListener('visibilitychange',resume);
