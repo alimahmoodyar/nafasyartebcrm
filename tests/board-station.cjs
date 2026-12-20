@@ -50,7 +50,7 @@ function unwrap(t,expectedUid=uid,expectedMode='keep'){
 const issue={agent,chip:uid,memory:'keep',action:'issue',body,product:'p',revision:'1'};
 const approve={action:'approve',product:'p',firmware,revision:'0'};
 const get=(view,fields={})=>route.GET(new Request('https://test.local/api/board-station?'+new URLSearchParams({view,role:current,...fields})));
-// Exercise the real lab manifest against a local, explicitly supplied image only.
+// Exercise the real SA10 manifests with explicitly supplied local images.
 // No device or network access. The file is never copied to the repository.
 async function testSoshyaLab(filename){
  const raw=Uint8Array.from(fs.readFileSync(filename));
@@ -67,9 +67,16 @@ async function testSoshyaLab(filename){
  for(const [id,kind,fields] of [[product,'product',{model:'sa10',name:'SOSHYA 10'}],[other,'product',{model:'SA6'}],[trial,'firmware',data]])
   db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,'now')").run(id,kind,JSON.stringify(fields));
  db0.prepare("INSERT INTO firmware_files VALUES(?,'test-key','trial.hex',?,?,'now','test')").run(trial,raw.length,sha256);
+ const meta={...data,name:'SOSHYA',version:'fixed-5600-500-889db2e4'};
+ const fixedId='firmware:'+await fw.sha256(new TextEncoder().encode(fw.firmwareIdentity(meta)));
+ const prod=rules.testedReleases.find(v=>v.productId===product);
+ assert.equal(prod?.versionId,fixedId);assert.equal(prod.protocol,'HN-SWD-2');
+ assert.ok(!rules.labReleases.some(v=>v.sha256===prod.sha256));
+ db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'firmware',?,'now')").run(fixedId,JSON.stringify(meta));
+ db0.prepare("INSERT INTO firmware_files VALUES(?,'prod-key','fixed.hex',?,?,'now','test')").run(fixedId,156362,prod.sha256);
  current='technical';
  assert.equal((await post({...approve,product,firmware:trial})).status,403);
- assert.deepEqual((await (await get('versions',{product})).json()).versions,[]);
+ assert.deepEqual((await (await get('versions',{product})).json()).versions.map(v=>v.id),[fixedId]);
  current='board-operator';
  const models=(await(await get('models',{lab:'1'})).json()).models;
  assert.equal(models.find(v=>v.productId===product).trial,trial);
@@ -87,6 +94,33 @@ async function testSoshyaLab(filename){
  assert.equal(db0.prepare('SELECT count(*) n FROM board_station_jobs').get().n,0);
  assert.equal(db0.prepare('SELECT count(*) n FROM board_station_policy').get().n,0);
  console.log('PASS SA10 lab only: verified exact HEX, single delivery, blocked other model, production approval and reuse');
+ const productionFile=process.env.HN_SA10_PRODUCTION_HEX;
+ if(!productionFile)return;
+ const fixed=Uint8Array.from(fs.readFileSync(productionFile));
+ fw.validateIntelHex(fixed,path.basename(productionFile));
+ assert.equal(fixed.length,156362);assert.equal(await fw.sha256(fixed),prod.sha256);
+ const choice={...approve,product,firmware:fixedId};
+ assert.equal((await post(choice)).status,403);
+ current='technical';
+ assert.equal((await post({...choice,product:other})).status,403);
+ assert.equal((await post(choice)).status,200);
+ current='board-operator';
+ db0.prepare("INSERT INTO serial_runs VALUES('fixed6',?,'tester','today',?,'now')").run(product,JSON.stringify({serialGeneration:'HN-SWD-2'}));
+ const body='123987';
+ db0.prepare("INSERT INTO serial_reservations VALUES(?,'fixed6',?)").run(body,product);
+ const ticket=unwrap(await(await post({...issue,product,body})).json());
+ assert.equal(ticket.protocol,'HN-SWD-2');assert.equal(ticket.serial,body);
+ const send=(action,digest=prod.sha256)=>post({body,action,uid,sha256:digest},ticket.secret);
+ const bound=await(await send('inspect')).json();
+ assert.equal(bound.serial,body);assert.equal(bound.sha256,prod.sha256);
+ // Reject storage returning the lab bytes. The client cannot override the job's file.
+ assert.equal((await send('image')).status,409);
+ bucket.get=async()=>({arrayBuffer:async()=>fixed.buffer});
+ const download=await send('image',sha256);assert.equal(download.status,200);
+ assert.equal(download.headers.get('X-Content-SHA256'),prod.sha256);
+ assert.equal(await fw.sha256(await download.arrayBuffer()),prod.sha256);
+ assert.equal((await send('image')).status,409);
+ console.log('PASS SA10 production: technical selection, model restriction, exact fixed HEX, six digits and single delivery');
 }
 async function roleOnly(){
  current='admin';

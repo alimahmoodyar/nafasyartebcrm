@@ -163,16 +163,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.4-f03a3c19');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.4-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.5-70bf924e');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.5-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'f03a3c19e998ad0e35d9f072469d6bc40523d8db6ec148fe9a3e1b3d6b2907b6');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'70bf924ee7400f44b7267eb8c150af617c2da4540dc4bbd5a74763516762874b');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');
     for(const [msg,expected,screen] of [
      ['بررسی سفارش · HTTP 200 · صفحهٔ وب (HTML) دریافت شد.',/نوشتن روی برد شروع نشد.*HTTP 200.*HTML/,'response-error'],
-     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۴/,'old-station']
+     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۵/,'old-station']
     ]){
      failure=msg;
      await by('آزمایشی').click();await model.selectOption('p');

@@ -108,7 +108,7 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.4-f03a3c19" download="HamNafas-Station-1.0.4-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۴ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.5-70bf924e" download="HamNafas-Station-1.0.5-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۵ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
  const requestId=useRef('');
@@ -164,7 +164,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
       notify(localState.phase==='pending'?`پروگرام برد تمام شد. رسید در صف رمزگذاری‌شده است. با اتصال مجدد فقط رسید ارسال می‌شود. ${localState.message||''}`:'پروگرام برد تمام شد. منتظر تأیید هم‌نفس…');delay=3000;return;
      }
      if(localState.phase==='failed'||localState.phase==='uncertain'){
-      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۴ را نصب کنید.':localState.message;
+      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۵ را نصب کنید.':localState.message;
       notify(localState.phase==='failed'&&localState.step<2&&detail?'نوشتن روی برد شروع نشد. '+detail:detail||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
      }
     }
@@ -282,7 +282,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.printedOnly?<><p>این برد قبلاً پروگرام شده است. فقط چاپ مجدد لیبل امکان دارد.</p><Warranty body={order.body}/><Label body={order.body} model={order.model} qr={order.qr}/></>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}
- {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۴ را از تنظیمات ایستگاه نصب کنید.</p>}
+ {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۵ را از تنظیمات ایستگاه نصب کنید.</p>}
  <button type="button" className="btn primary" disabled={preview||busy||(technical?!version||version===selected?.active:fresh?!selected:!ready||(lab?!selected?.trial:!order))} onClick={()=>void (fresh?reserve():submit())}>{busy?'در حال بررسی…':technical?'تأیید نسخه برای تولید':lab?'دریافت سریال و پروگرام آزمایشی':fresh?'ثبت یک سریال جدید در تولید':'شروع پروگرام'}</button>
  </>}
  </div>{!technical&&!order?.printedOnly&&<Progress/>}</div></>;

@@ -1,1 +1,10 @@
-[]
+[
+  {
+    "productId": "product:PRD-1001",
+    "deviceModel": "SA10",
+    "board": "SOSHYA STM32F030C8",
+    "versionId": "firmware:ba3b7922abd0b398644a32c92a6f44bfc4aec205f6f1261ce7ea72528dde9fee",
+    "protocol": "HN-SWD-2",
+    "sha256": "889db2e4f1ea18baaf766a83f6d0450d74767409c2a93b0f3b2cf4e49d83b0a1"
+  }
+]
