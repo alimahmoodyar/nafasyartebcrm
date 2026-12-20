@@ -9,5 +9,9 @@ function labEntry({protocol,...entry}:Omit<StationRelease,'protocol'>&{protocol:
  return {...entry,protocol};
 }
 export const labReleases:readonly StationRelease[]=lab.map(labEntry);
-export const testedReleases:readonly StationRelease[]=approved;
+function productionEntry({protocol,...entry}:Omit<StationRelease,'protocol'>&{protocol?:string}):StationRelease{
+ if(protocol!==undefined&&protocol!=='HN-SWD-1'&&protocol!==stationProtocol)throw new Error('Unsupported production firmware protocol');
+ return {...entry,protocol};
+}
+export const testedReleases:readonly StationRelease[]=approved.map(productionEntry);
 export {matchesBoard} from './board-match';

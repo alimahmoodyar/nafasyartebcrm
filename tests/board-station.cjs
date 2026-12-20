@@ -22,6 +22,8 @@ const bucket={get:async()=>{onFetch?.();return {arrayBuffer:async()=>damaged?new
 const files=load('lib/firmware-storage.ts',{...common,'./training-context':ctx,'cloudflare:workers':{env:{BUCKET:bucket}}});
 const releaseRules=(lab=[],approved=[])=>load('lib/board-station.ts',{'./board-match':load('lib/board-match.ts'),'./board-station-approved.json':{default:approved},'./board-station-lab.json':{default:lab}});
 assert.throws(()=>releaseRules([{protocol:'HN-SWD-1'}]),/Unsupported lab firmware protocol/);
+assert.throws(()=>releaseRules([],[{protocol:'unknown'}]),/Unsupported production firmware protocol/);
+assert.deepEqual(releaseRules([],[{},{protocol:'HN-SWD-1'},{protocol:'HN-SWD-2'}]).testedReleases.map(v=>v.protocol),[undefined,'HN-SWD-1','HN-SWD-2']);
 const rules=process.env.HN_SA10_HEX?releaseRules(require('../lib/board-station-lab.json'),require('../lib/board-station-approved.json')):releaseRules();
 const calendar=load('lib/persian-date.ts'),activation=load('lib/activation-code.ts',{'./activation-input':load('lib/activation-input.ts')});
 const registry=load('lib/registered-board.ts',{'./activation-code':activation,'./board-match':rules,'./authorization':auth,'./service-device-contract':{serviceDeviceQr:s=>s}});
