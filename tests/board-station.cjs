@@ -55,7 +55,7 @@ const get=(view,fields={})=>route.GET(new Request('https://test.local/api/board-
 async function testSoshyaLab(filename){
  const raw=Uint8Array.from(fs.readFileSync(filename));
  const sha256=await fw.sha256(raw);
- const data={name:'SOSHYA LAB',version:'31-lab-6369929d',deviceModel:'SA10',board:'SOSHYA STM32F030C8'};
+ const data={name:'SOSHYA LAB',version:'31-lab-67ba33fc',deviceModel:'SA10',board:'SOSHYA STM32F030C8'};
  const product='product:PRD-1001',other='product:PRD-1002';
  const trial='firmware:'+await fw.sha256(new TextEncoder().encode(fw.firmwareIdentity(data)));
  const lab=(data,key)=>route.POST(new Request('https://test.local/api/board-station?lab=1',{method:'POST',headers:key?{authorization:'Bearer '+key}:{origin:'https://test.local'},body:JSON.stringify(data)}));
