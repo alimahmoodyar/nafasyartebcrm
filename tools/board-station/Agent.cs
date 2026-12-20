@@ -187,13 +187,16 @@ internal sealed class AgentService:ServiceBase {
    lock(gate){
     if(pending!=null){
      phase=pending.code!=null?"pending":"uncertain";
-     message=pending.code==null?"تطبیق برد کامل نشد. بررسی دستی لازم است.":"رسید منتظر تأیید هم‌نفس است.";
+     message=pending.code==null?"تطبیق برد کامل نشد. بررسی دستی لازم است.":ReceiptMessage(e);
     }else{
      phase="failed";message=e is InvalidDataException?e.Message:"پروگرام شروع نشد. اتصال را بررسی کنید.";
     }
    }
    if(session!=null&&pending==null)try{session.ReportFailure();}catch{}
   }finally{lock(gate){busy=false;chip=null;}}
+ }
+ static string ReceiptMessage(Exception e){
+  return "رسید منتظر تأیید هم‌نفس است."+(e is InvalidDataException?" "+e.Message:"");
  }
  void Finish(){
   lock(gate){
@@ -236,7 +239,7 @@ internal sealed class AgentService:ServiceBase {
    var job=new Session(p.order,server,null){uid=p.uid,code=p.code,awaiting=true};
    job.Run((i,text)=>{});
    Finish();
-  }catch{lock(gate){phase="pending";}}
+  }catch(Exception e){lock(gate){phase="pending";message=ReceiptMessage(e);}}
   finally{lock(gate){busy=false;}}
  }
 }

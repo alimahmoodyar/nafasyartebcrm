@@ -87,44 +87,102 @@ public sealed class Server:IHost {
     !String.IsNullOrEmpty(t.body)&&t.body.Length<=100&&
     (t.origin=="https://newcrm.nafasyar.com"||t.origin=="https://nafasyar-trace.dr-aliebrahimi1368.chatgpt.site"),"مجوز متعلق به هم‌نفس نیست.");
  }
+ // Keep the gateway session in memory only, scoped to this order.
+ readonly CookieContainer cookies=new CookieContainer();
+ static string Stage(string action){
+  return action=="inspect"?"بررسی سفارش":action=="image"?"دریافت فایل برد":action=="complete"?"ثبت رسید":"گزارش خطا";
+ }
+ static string HttpError(int status){
+  switch(status){
+   case 401:case 403:return "مجوز سفارش یا دسترسی ایستگاه تأیید نشد.";
+   case 404:return "مسیر ایستگاه روی سرور یافت نشد.";
+   case 409:return "وضعیت سفارش یا برد تطابق ندارد. سوابق را بررسی کنید.";
+   case 429:return "تعداد درخواست‌ها بیش از حد مجاز است.";
+   default:return status>=500?"سرور نتوانست درخواست را انجام دهد.":"وضعیت پاسخ مورد انتظار نیست.";
+  }
+ }
+ static string ConnectionError(WebExceptionStatus status){
+  switch(status){
+   case WebExceptionStatus.Timeout:return "زمان پاسخ هم‌نفس تمام شد.";
+   case WebExceptionStatus.NameResolutionFailure:return "نشانی سرور هم‌نفس پیدا نشد.";
+   case WebExceptionStatus.ConnectFailure:return "اتصال به سرور برقرار نشد.";
+   case WebExceptionStatus.TrustFailure:case WebExceptionStatus.SecureChannelFailure:return "اتصال امن به سرور تأیید نشد.";
+   default:return "خطای ارتباط با هم‌نفس ("+status+").";
+  }
+ }
  byte[] Send(string action,string uid,string code,int limit){
   var origin=t.origin;
 #if STATION_TEST
   if(TestPort>0)origin="http://127.0.0.1:"+TestPort;
 #endif
-  var req=(HttpWebRequest)WebRequest.Create(origin+"/api/board-station"+(t.lab?"?lab=1":""));
-  req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
-  req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-  req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
+  var path="/api/board-station"+(t.lab?"?lab=1":"");
+  var url=origin+path;
+  var expected=action=="image"?"application/octet-stream":"application/json";
   var bytes=Encoding.UTF8.GetBytes(json.Serialize(new {action,body=t.body,uid,code,sha256=order==null?"":order.sha256}));
-  try{
-   using(var output=req.GetRequestStream())output.Write(bytes,0,bytes.Length);
-   using(var resp=(HttpWebResponse)req.GetResponse()){
-    Check.That(resp.StatusCode==HttpStatusCode.OK&&resp.ContentLength<=limit&&
-     resp.ContentType.StartsWith(action=="image"?"application/octet-stream":"application/json"),"پاسخ ایستگاه معتبر نیست.");
-    using(var s=resp.GetResponseStream())using(var m=new MemoryStream()){
-     byte[] part=new byte[8192];int count;
-     while((count=s.Read(part,0,part.Length))>0){Check.That(m.Length+count<=limit,"فایل بزرگ است.");m.Write(part,0,count);}
-     return m.ToArray();
+  string stage=Stage(action)+" · ";
+  for(int attempt=0;;attempt++){
+   var req=(HttpWebRequest)WebRequest.Create(url);
+   req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+   req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
+   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.2";
+   req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
+   req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
+   req.ContentLength=bytes.Length;
+   try{
+    using(var output=req.GetRequestStream())output.Write(bytes,0,bytes.Length);
+    using(var resp=(HttpWebResponse)req.GetResponse()){
+     int status=(int)resp.StatusCode;
+     string context=stage+"HTTP "+status+" · ";
+     if(status>=300&&status<400){
+      string location=resp.Headers["Location"];
+      // Never use Location as a destination. Only repeat inspection or an
+      // idempotent acknowledgment at the original URL, including its query.
+      Check.That(location==url||location==path,context+"درخواست به نشانی دیگری هدایت شد. مجوز به آن نشانی ارسال نشد.");
+      Check.That(status==307&&(action=="inspect"||action=="complete"),context+"تغییر مسیر مجاز نیست. درخواست تکرار نشد.");
+      Check.That(attempt<2,context+"تغییر مسیر تکرار شد و نشست برقرار نشد.");
+      continue;
+     }
+     Check.That(status==200,context+HttpError(status));
+     string type=(resp.ContentType??"").Split(';')[0].Trim();
+     Check.That(String.Equals(type,expected,StringComparison.OrdinalIgnoreCase),context+
+       (String.Equals(type,"text/html",StringComparison.OrdinalIgnoreCase)?"صفحهٔ وب (HTML) دریافت شد.":
+        type.Length==0?"نوع پاسخ اعلام نشد.":"نوع پاسخ با "+expected+" مطابقت ندارد."));
+     string large=context+"اندازهٔ پاسخ از "+limit+" بایت بیشتر است.";
+     Check.That(resp.ContentLength<=limit,large);
+     using(var s=resp.GetResponseStream())using(var m=new MemoryStream()){
+      byte[] part=new byte[8192];int count;
+      while((count=s.Read(part,0,part.Length))>0){Check.That(m.Length+count<=limit,large);m.Write(part,0,count);}
+      Check.That(m.Length>0,context+"پاسخ خالی است.");
+      return m.ToArray();
+     }
     }
-   }
-  }catch(WebException e){
-   using(var resp=e.Response as HttpWebResponse){
-    if(resp!=null&&(int)resp.StatusCode==403)throw new InvalidDataException("مجوز یا دسترسی سایت را بررسی کنید.");
-    if(resp!=null&&(int)resp.StatusCode==409)throw new InvalidDataException("سفارش با برد هم‌خوان نیست یا قبلاً ثبت شده است. نتیجه را بررسی کنید.");
-   }
-   throw new InvalidDataException("ارتباط با هم‌نفس برقرار نشد. ثبت نتیجه را بررسی کنید.");
+   }catch(WebException e){
+    using(var resp=e.Response as HttpWebResponse){
+     if(resp!=null){
+      int status=(int)resp.StatusCode;
+      throw new InvalidDataException(stage+"HTTP "+status+" · "+HttpError(status));
+     }
+    }
+    throw new InvalidDataException(stage+ConnectionError(e.Status));
+   }catch(IOException){throw new InvalidDataException(stage+"ارسال یا دریافت داده کامل نشد.");}
   }
  }
+ T ReadJson<T>(string action,string uid,string code){
+  var data=Send(action,uid,code,8192);
+  try{
+   return json.Deserialize<T>(new UTF8Encoding(false,true).GetString(data));
+  }catch(ArgumentException){}catch(InvalidOperationException){}catch(FormatException){}
+  throw new InvalidDataException(Stage(action)+" · پاسخ JSON معتبر نیست.");
+ }
  public Order Inspect(){
-  order=json.Deserialize<Order>(Encoding.UTF8.GetString(Send("inspect","","",8192)));
+  order=ReadJson<Order>("inspect","","");
   Check.That(order!=null&&order.body==t.body&&order.protocol==t.protocol&&Check.Valid(order)&&Regex.IsMatch(order.sha256??"",@"\A[0-9a-f]{64}\z"),"مشخصات سفارش ناقص است.");
   Check.That(order.lab==t.lab&&(!t.lab||(order.protocol==Check.Six&&order.serial.StartsWith("99"))),"نوع مجوز آزمایش و تولید مطابقت ندارد.");
   return order;
  }
  public void Failed(){Send("failed","","",8192);}
  public byte[] Fetch(string uid){return Send("image",uid,"",10485760);}
- public Receipt Record(string uid,string code){return json.Deserialize<Receipt>(Encoding.UTF8.GetString(Send("complete",uid,code,8192)));}
+ public Receipt Record(string uid,string code){return ReadJson<Receipt>("complete",uid,code);}
 }
 public class Session {
  readonly IHost host;readonly IBoard board;

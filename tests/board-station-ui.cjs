@@ -24,15 +24,15 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>console.error(e.message.slice(0,180)));
   const calls=[],actions=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
-  let phase='idle',lastRun='',usb=true,prints=[];
+  let failure='',phase='idle',lastRun='',usb=true,prints=[];
   page.on('download',()=>{throw Error('unexpected ticket download')});
   await page.addInitScript(()=>{window.print=()=>{parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg')}}});
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
    if(url.port==='18746'){
     const c=route.request().postDataJSON();actions.push(c);
-    if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase='pending'}
-    return route.fulfill({json:{agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:'idle',step:phase==='pending'?5:6}});
+    if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase=failure?'failed':'pending'}
+    return route.fulfill({json:{agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:'idle',step:phase==='failed'?0:phase==='pending'?5:6,message:failure||(phase==='pending'?'ثبت رسید · HTTP 503 · سرور نتوانست درخواست را انجام دهد.':'')}});
    }
    if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.4'}});
    if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
@@ -87,7 +87,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.includes('دریافت سریال و پروگرام آزمایشی')&&!b.disabled));
     await by('پاک‌کردن کامل').click();await labButton.click();await by('انصراف').click();
     assert.equal(await by('حفظ اطلاعات').getAttribute('aria-pressed'),'true');
-    await labButton.click();await page.getByText(/رسید در صف/).waitFor();await shot('pending');
+    await labButton.click();await page.getByText(/رسید در صف.*HTTP 503/).waitFor();await shot('pending');
     assert.equal(await by('00431').count(),0);
     phase='done';
     await by('00431').waitFor();await shot('trial-done');
@@ -159,13 +159,27 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.1-71440c4f');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.1-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.2-4d07621d');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.2-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'71440c4fada92b5ff763662c6815f2405aa6c854b083226ef9933fc3c213afbf');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'4d07621da852068c50997eb9953ef4aedf51bd2a91e009ce2fc882d66cb6a05e');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
-    await shot('settings');await by('سوابق پروگرام').click();
+    await shot('settings');
+    for(const [msg,expected,screen] of [
+     ['بررسی سفارش · HTTP 200 · صفحهٔ وب (HTML) دریافت شد.',/نوشتن روی برد شروع نشد.*HTTP 200.*HTML/,'response-error'],
+     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۲/,'old-station']
+    ]){
+     failure=msg;
+     await by('آزمایشی').click();await model.selectOption('p');
+     const starts=actions.filter(a=>a.action==='start').length;
+     await labButton.click();await page.getByRole('status').filter({hasText:expected}).waitFor();
+     assert.equal(await page.locator('.hn-steps [data-current=true]').count(),0);
+     await shot(screen);
+     assert.equal(actions.filter(a=>a.action==='start').length,starts+1);
+     await by('پیگیری از سوابق و بازگشت').click();
+    }
+    await by('سوابق پروگرام').click();
    }else if(role==='technical'){
     await page.getByLabel('مدل دستگاه').selectOption('p');
     await page.locator('select').nth(1).selectOption('v');

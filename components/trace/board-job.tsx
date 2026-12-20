@@ -86,7 +86,7 @@ function StationStatus({link}:{link:ReturnType<typeof useStation>}){
 const tasks=['تطبیق تراشه','دریافت و بررسی فایل برد','پروگرام و تطبیق حافظه','ثبت سریال دستگاه','خواندن و تأیید کد ده‌رقمی','ثبت رسید در هم‌نفس'];
 function Progress({state}:{state?:LocalState}){
  const step=state?.step??0;
- return <div className="hn-steps"><h3>مراحل پروگرام</h3><progress max={6} value={step}/>{tasks.map((v,i)=><div key={v} data-current={i===step}><b>{step>i?'✓':(i+1).toLocaleString('fa-IR')}</b>{v}</div>)}</div>;
+ return <div className="hn-steps"><h3>مراحل پروگرام</h3><progress max={6} value={step}/>{tasks.map((v,i)=><div key={v} data-current={i===step&&state?.phase!=='failed'}><b>{step>i?'✓':(i+1).toLocaleString('fa-IR')}</b>{v}</div>)}</div>;
 }
 export function BoardTools({role,preview=false,users}:{role:string;preview?:boolean;users?:()=>void}){
  const operator=role==='board-operator';
@@ -108,7 +108,7 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.1-71440c4f" download="HamNafas-Station-1.0.1-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۱ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.2-4d07621d" download="HamNafas-Station-1.0.2-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۲ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
  const requestId=useRef('');
@@ -158,10 +158,11 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
      advance(localState);
      if(localState.phase==='running'){notify(localState.message||'در حال پروگرام…');return}
      if(['pending','syncing'].includes(localState.phase)){
-      notify(localState.phase==='pending'?'پروگرام برد تمام شد. رسید در صف رمزگذاری‌شده است. با اتصال مجدد فقط رسید ارسال می‌شود.':'پروگرام برد تمام شد. منتظر تأیید هم‌نفس…');delay=3000;return;
+      notify(localState.phase==='pending'?`پروگرام برد تمام شد. رسید در صف رمزگذاری‌شده است. با اتصال مجدد فقط رسید ارسال می‌شود. ${localState.message||''}`:'پروگرام برد تمام شد. منتظر تأیید هم‌نفس…');delay=3000;return;
      }
      if(localState.phase==='failed'||localState.phase==='uncertain'){
-      notify(localState.message||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
+      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۲ را نصب کنید.':localState.message;
+      notify(localState.phase==='failed'&&localState.step<2&&detail?'نوشتن روی برد شروع نشد. '+detail:detail||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
      }
     }
     const {jobs}=await api<Report>({view:'history',role,body:waiting,...(lab?{lab:'1'}:{})});
@@ -252,7 +253,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
   }catch(e){fail((e as Error).message);ask('');wipe(false)}finally{lock(false)}
  }
  if(trial)return <><h3>نتیجهٔ پروگرام آزمایشی</h3><BoardResult row={trial} lab/><button type="button" className="btn" onClick={()=>{setTrial(null);pick('')}}>آزمون برد بعدی</button></>;
- if(waiting)return <><div className="hn-board-receipt"><strong>{lab?'سریال آزمایشی':'سریال دستگاه'}</strong><bdi>{waiting}</bdi></div><p role="status" className="notice">{note}</p><Progress state={progress}/><button className="btn" type="button" onClick={()=>{exit();pick('');show(null)}}>پیگیری از سوابق و بازگشت</button></>;
+ if(waiting)return <><div className="hn-board-receipt"><strong>{lab?'سریال آزمایشی':'سریال دستگاه'}</strong><bdi>{waiting}</bdi></div><p role="status" className={progress?.phase==='failed'?'notice error':'notice'}>{note}</p><Progress state={progress}/><button className="btn" type="button" onClick={()=>{exit();pick('');show(null)}}>پیگیری از سوابق و بازگشت</button></>;
  if(confirm&&confirm===link.state?.chip)return <div className="hn-erase" role="alert">
  <h3>پاک‌کردن کامل حافظهٔ برد؟</h3>
  <p>{lab?'آزمایشی · '+selected?.name:'سریال '+order?.body} · تراشه <bdi>{confirm}</bdi></p>

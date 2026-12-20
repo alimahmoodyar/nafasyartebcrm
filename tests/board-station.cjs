@@ -262,13 +262,18 @@ async function run(){
  if(process.argv[2]){
   db0.exec("INSERT INTO serial_reservations VALUES('EXTRA','r','p'); DELETE FROM board_station_jobs; DELETE FROM sqlite_sequence WHERE name='board_station_jobs';");
   const t=sixBridge?unwrap(await (await post(sixIssue)).json()):null;
+  const gateway=process.argv.includes('--gateway');
   const loseReceipt=process.argv[3]==='--drop-ack';
   const actions=[];
   const http=require('node:http').createServer(async(req,res)=>{
    try{let parts=[];for await(const chunk of req)parts.push(chunk);
-    const r=await route.POST(new Request('https://test.local/api/board-station',{method:'POST',headers:{authorization:req.headers.authorization},body:Buffer.concat(parts)}));
     const action=JSON.parse(Buffer.concat(parts)).action;
     actions.push(action);
+    if(gateway&&!req.headers.cookie&&action==='inspect'){
+     res.writeHead(307,{Location:req.url,'Set-Cookie':'session=test; Path=/; HttpOnly'});res.end();return;
+    }
+    if(gateway)assert.equal(req.headers.cookie,'session=test');
+    const r=await route.POST(new Request('https://test.local/api/board-station',{method:'POST',headers:{authorization:req.headers.authorization},body:Buffer.concat(parts)}));
     if(loseReceipt&&action==='complete'&&actions.filter(x=>x==='complete').length===1&&r.status===200){
      res.writeHead(503);res.end();return;
     }
@@ -292,6 +297,7 @@ async function run(){
    }
    assert.equal(await closed,0);
    assert.equal(db0.prepare('SELECT code FROM board_station_jobs WHERE body=?').get(sixBridge?'123987':body).code,sixBridge?'1239875087':code);
+   if(gateway)assert.deepEqual(actions,['inspect','inspect','image','complete']);
    if(loseReceipt){
     assert.deepEqual(actions,['inspect','image','complete','complete']);
     assert.equal(db0.prepare('SELECT count(*) n FROM board_station_jobs WHERE code IS NOT NULL').get().n,1);

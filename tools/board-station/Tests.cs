@@ -78,6 +78,19 @@ class Tests {
    Check.Image(bytes,Check.Hash(bytes),0xe000);
    Console.WriteLine("PASS HEX structural bounds only, no SWD connection");return;
   }
+  if(args.Length==2&&args[0]=="--lab-http"){
+   Console.OutputEncoding=new UTF8Encoding(false);
+   var sample=new Ticket{body="990002",lab=true,protocol=Check.Six,secret=new string('a',64)};
+   var server=new Server(sample,Int32.Parse(args[1]));
+   try{
+    var order=server.Inspect();
+    Check.Image(server.Fetch(Simulation.Id),order.sha256,0xe000);
+    var receipt=server.Record(Simulation.Id,"9900020000");
+    Check.That(receipt.recorded&&receipt.body==sample.body&&receipt.lab,"invalid test receipt");
+    Console.WriteLine("OK");
+   }catch(InvalidDataException e){Console.WriteLine(e.Message);}
+   return;
+  }
   if(args.Length==2&&args[0]=="--integration"){AgentService.Integration(Int32.Parse(args[1]));return;}
   if(args.Length==2&&args[0]=="--emulated-swd"){
    var t=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Ticket>(Console.ReadLine());
