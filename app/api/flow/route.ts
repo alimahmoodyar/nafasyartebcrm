@@ -72,6 +72,52 @@ async function previewGET(request?:Request){try{
   return json({warehouses:warehouses.map(w=>w.data.directOffice||w.data.officeSourceId?{...w,inventoryMembers:keepers.filter(k=>k.wid===w.id)}:w),serviceWarehouseOwners:agents.results,warehouseStock:stock.results,entities:[],roles:[],canManageWarehouses:true});
  }
  if(!['inventory','qc','production','procurement'].some(r=>flowRole(u,r))&&!materialCatalogEngineer(u)&&!u.isAdmin)fail('دسترسی گردش مواد ندارید.',403);const engineeringCatalogOnly=!u.isAdmin&&materialCatalogEngineer(u)&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r));if(!u.isAdmin&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r))){const ws=await materialWarehouses();if(!u.permissions.warehouseResponsibilities?.some(r=>ws.some(w=>w.id===r.warehouseId&&w.data.active))&&!engineeringCatalogOnly)fail('مسئولیت انبار فعالی ندارید.',403);}
+ // The warehouse catalog is a read-only projection. Do not run receipt
+ // synchronization or compute production demand when looking up a material.
+ const catalogView=request&&new URL(request.url).searchParams.get('view');
+ if(catalogView==='material-catalog'||catalogView==='material-index'||catalogView==='material-detail'){
+  const scope=await inventoryWorkspaceScope(u,request);
+  const aliases=await materialCodes(db);
+  if(catalogView==='material-catalog'){
+   return json({entities:[],roles:[...flowRoles.filter(r=>flowRole(u,r)),...(u.permissions.supplyRoles?.includes('engineering')?['engineering']:[])],
+    canDefineMaterials:!!(u.isAdmin||u.permissions.flowRoles?.includes('inventory')),
+    canEditMaterials:canEditMaterialCatalog(u),canEditMaterialQuality:canEditMaterialQualityTemplate(u),
+    canDeleteMaterials:u.isAdmin||u.profileReview?.id==='technical',
+    canImportAccountingMaterials:u.isAdmin&&!u.profileReview,
+    canRegisterMaterialCodes:u.isAdmin&&!u.rolePreview&&!u.profileReview&&!aliases.active});
+  }
+  const presentCode=(code:string)=>aliases.display(code)!==code?{hamnafasCode:aliases.display(code)}:{};
+  if(catalogView==='material-index'){
+   // Only fields used for local text matching and the result cards.
+   const rows=await db.prepare(`SELECT id,revision,json_extract(data,'$.code') code,
+    json_extract(data,'$.name') name,json_extract(data,'$.accountingCode') accountingCode,
+    json_extract(data,'$.specs') specs FROM flow_entities WHERE type='material'
+    ORDER BY created DESC,id LIMIT 20001`).all<{id:string;revision:number;code:string;name:string;accountingCode:string|null;specs:string|null}>();
+   if(rows.results.length>20000)fail('فهرست کالاها بیش از حد بزرگ است. اطلاعات ناقص نمایش داده نشد.',409);
+   return json({entities:rows.results.map(({id,revision,...data})=>({id,revision,type:'material',data:{...data,...presentCode(data.code)}}))});
+  }
+  if(!purchaseMaterialId)fail('شناسهٔ کالا لازم است.',400);
+  const row=await db.prepare("SELECT id,revision,data FROM flow_entities WHERE type='material' AND id=?").bind(purchaseMaterialId).first<{id:string;revision:number;data:string}>();
+  if(!row)return Response.json({error:'کالا پیدا نشد. فهرست را تازه کنید.'},{status:404,headers:{'Cache-Control':'no-store'}});
+  const data=JSON.parse(row.data);
+  const material={id:row.id,type:'material',revision:row.revision,data:{...data,...presentCode(data.code)}};
+  const scoped=!!scope||!u.isAdmin&&!u.permissions.flowRoles?.some(r=>['inventory','qc','production','procurement'].includes(r));
+  const directory=await warehouseDirectory();
+  const visible=directory.filter(w=>scope?scope.ids.has(w.id):!scoped||warehouseMember(u,w,'inventory')||warehouseMember(u,w,'qc'));
+  const warehouses=(engineeringCatalogOnly?directory:visible).map(w=>({
+   id:w.id,data:{name:w.data.name,active:w.data.active,parentId:w.data.parentId||'',locations:w.data.locations||[],
+    warehouseType:w.data.warehouseType,stockCategories:w.data.stockCategories,directReceiptEnabled:w.data.directReceiptEnabled},
+   canReceive:!engineeringCatalogOnly&&canReceiveWarehouse(u,w),
+   canIssue:!engineeringCatalogOnly&&w.data.active&&warehouseMember(u,w,'inventory')&&warehouseAccess(u,'raw'),
+   canEditMaterialLocation:materialCatalogEngineer(u)&&w.data.active&&!w.data.deletedAt}));
+  const allowed=new Set(warehouses.map(w=>w.id));
+  const occupied=engineeringCatalogOnly?[]:(await db.prepare(`SELECT DISTINCT s.location,json_extract(r.data,'$.warehouseId') source
+   FROM flow_entities r JOIN flow_slots s ON s.batch_id=r.id
+   WHERE r.type='receipt' AND json_extract(r.data,'$.materialId')=? AND s.quantity>0`).bind(row.id).all<{location:string;source:string}>()).results;
+  const bins=occupied.map(s=>({warehouseId:slotWarehouse(s.location,s.source||''),location:s.location})).filter(s=>allowed.has(s.warehouseId));
+  const control=await db.prepare("SELECT json_extract(data,'$.labelsOpen') enabled FROM flow_entities WHERE id=? AND type='opening_stock_control'").bind(openingControlId).first<{enabled:number}>();
+  return json({material,warehouses,bins,openingLabelsOpen:control?.enabled===1});
+ }
  const templateSync=await syncReceiptTemplates(u);if(templateSync.needsTaskSync)await syncMaterialTasks();
  const all=(await db.prepare("SELECT * FROM flow_entities WHERE type NOT GLOB 'qms_*' AND type<>'form_record' ORDER BY created DESC,id").all()).results.map(entity);
  const rows=(await db.prepare("SELECT * FROM records WHERE kind IN ('batch','product','device')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.payload),payload:undefined}));

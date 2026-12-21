@@ -84,6 +84,34 @@ const registry=()=>sql.prepare("SELECT count(*) n FROM inventory_operations WHER
  }
  const preview={mode:'preview',catalog:'public-codes'};
  const before=original();
+ const flow=load('app/api/flow/route.ts');
+ const get=async(view,materialId='',user=admin,status=200)=>{
+  const req=new Request(origin+'/api/flow?'+new URLSearchParams({view,materialId}));
+  const response=await ctx.run(user,()=>flow.GET(req));
+  const value=await response.json();
+  assert.equal(response.status,status,JSON.stringify(value).slice(0,160));
+  return value;
+ };
+ const mid='material:'+old[0],keeper={...admin,isAdmin:false,userId:'test-keeper'};
+ const access=await get('material-catalog');
+ assert.equal(access.canRegisterMaterialCodes,true);
+ assert.deepEqual(access.entities,[]);
+ assert.equal((await get('material-catalog','',keeper)).canRegisterMaterialCodes,false);
+ assert.equal((await get('material-catalog','',{...admin,rolePreview:true})).canRegisterMaterialCodes,false);
+ for(const view of ['material-catalog','material-index','material-detail'])await get(view,mid,{...keeper,permissions:{}},403);
+ const index=await get('material-index','',keeper);
+ assert.equal(index.entities.length,items.length);
+ assert(index.entities.every(e=>e.type==='material'&&!e.data.defaultLocations&&!e.data.fields));
+ assert(!index.rows&&!index.balances&&!index.boms&&!index.lowStock);
+ const detail=await get('material-detail',mid);
+ assert.equal(detail.material.id,mid);
+ assert.equal(detail.material.data.defaultLocations.w,'A');
+ assert.equal(detail.bins.length,1);
+ assert.equal(detail.bins[0].warehouseId,'w');
+ assert(!detail.rows&&!detail.balances&&!detail.boms&&!detail.entities);
+ await get('material-detail','w',admin,404);
+ await get('material-detail','',admin,400);
+ assert.equal(original(),before);
  for(const other of [{isAdmin:false},{rolePreview:true},{profileReview:{id:'inventory'}}])await post(preview,403,{...admin,...other});
  await load('lib/training-context.ts').trainingContext.run({actor:'fixture',role:'admin'},()=>post(preview,403));
  const p=await post(preview);
@@ -96,6 +124,16 @@ const registry=()=>sql.prepare("SELECT count(*) n FROM inventory_operations WHER
  fault=true;await post(commit,503);fault=false;assert.equal(registry(),0);
  assert.equal((await post(commit)).count,81);assert((await post(commit)).repeated);
  assert.equal(registry(),1);assert.equal(sql.prepare("SELECT count(*) n FROM access_audit WHERE action='material_public_codes_v1'").get().n,1);
+ assert.equal((await get('material-catalog')).canRegisterMaterialCodes,false);
+ const recoded=(await get('material-index')).entities.find(m=>m.id===mid);
+ assert.equal(recoded.data.hamnafasCode,expected[0][1]);
+ assert.equal(recoded.data.code,old[0]);
+ assert.equal(recoded.data.accountingCode,old[0]);
+ const reopened=await get('material-detail',mid);
+ assert.deepEqual(reopened.bins,detail.bins);
+ assert.equal(reopened.material.data.hamnafasCode,recoded.data.hamnafasCode);
+ assert.equal(reopened.material.data.code,old[0]);
+ console.log('PASS scoped catalog, index, detail and immutable opening locations before and after alias confirmation');
  const codes=await materialCodes(db);
  for(const [legacy,code] of expected){
   assert.equal(codes.display(legacy),code);assert.equal(codes.resolve(code),legacy);

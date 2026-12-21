@@ -60,6 +60,31 @@ function MaterialLocationFields({warehouses,value,onChange,defaults}:{warehouses
   <label className="field">راهنمای محل پیش‌فرض (اختیاری)<textarea placeholder="مثلاً سمت راست قفسه، پشت برچسب سبز" maxLength={500} value={value.locationNote||''} onChange={e=>onChange({...value,locationNote:e.target.value})}/></label>
  </>;
 }
+async function readCatalog(view:'material-catalog'|'material-index'|'material-detail',workspace:string,materialId=''){
+ const q=new URLSearchParams({view});
+ if(workspace)q.set('workspace',workspace);
+ if(materialId)q.set('materialId',materialId);
+ const controller=new AbortController();
+ const timer=window.setTimeout(()=>controller.abort(),20000);
+ try{
+  const response=await fetch('/api/flow?'+q,{cache:'no-store',signal:controller.signal});
+  if(!response.ok){
+   const data=await response.json().catch(()=>null) as {error?:unknown}|null;
+   if(typeof data?.error==='string'&&/[آ-ی]/.test(data.error)&&response.status<500)throw Error(data.error);
+   throw Error('دریافت اطلاعات کالا از سرور انجام نشد (خطای '+response.status+').');
+  }
+  const result=await response.json() as {
+   entities?:unknown[]; material?:{id:string}; warehouses?:any[]; openingLabelsOpen?:boolean; bins?:unknown[];
+  };
+  if(view==='material-detail'?result?.material?.id!==materialId||!Array.isArray(result.warehouses)||!Array.isArray(result.bins):!Array.isArray(result?.entities))throw Error('پاسخ شناسنامهٔ کالا کامل نیست.');
+  return result;
+ }catch(e){
+  if(controller.signal.aborted)throw Error('مهلت دریافت اطلاعات کالا تمام شد.');
+  if(e instanceof Error&&/[آ-ی]/.test(e.message))throw e;
+  throw Error('ارتباط با سرور هنگام دریافت اطلاعات کالا برقرار نشد.');
+ }finally{window.clearTimeout(timer)}
+}
+
 export function MaterialFlow({demo,onSaved,onOpen,initialTab='tasks',targetId='',embedded=false,initialAction,allowedTabs,onWarehouseReceipt,receiptLaunch,receiptContext,initialSourcingPlanId='',hideHeading=false,catalogLocationsOnly=false,initialReceiptFilter='',endpoint='/api/flow',isolatedWarehouseSetup=false,workspace='',lineRequests=false}:{lineRequests?:boolean;workspace?:string;receiptContext?:any;endpoint?:string;isolatedWarehouseSetup?:boolean;hideHeading?:boolean;catalogLocationsOnly?:boolean;initialReceiptFilter?:string;initialSourcingPlanId?:string;receiptLaunch?:number;targetId?:string;initialTab?:string;embedded?:boolean;onWarehouseReceipt?:(materialId:string)=>void;initialAction?:'reject';allowedTabs?:string[];demo:boolean;onSaved:()=>void;onOpen:(r:Row)=>void}){
  const [scannedReceipt,setScannedReceipt]=useState<any>(null);const scanTarget=useRef('');
  const [qcSerial,setQcSerial]=useState(''),[qcScanError,setQcScanError]=useState(''),[qcFromScan,setQcFromScan]=useState(false);
@@ -74,6 +99,14 @@ export function MaterialFlow({demo,onSaved,onOpen,initialTab='tasks',targetId=''
  useEffect(()=>{setFocusId(targetId);openedTarget.current=''},[targetId]);
  const [state,setState]=useState<any>(null),[tab,setTab]=useState(initialTab),[error,setError]=useState(''),[message,setMessage]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[draft,setDraft]=useState<any>(null),[qc,setQc]=useState(''),[fileBatch,setFileBatch]=useState(''),[photoMaterialId,setPhotoMaterialId]=useState(''),[attachmentsBusy,setAttachmentsBusy]=useState(false),[createdReceipt,setCreatedReceipt]=useState('');
  const warehouseSettings=embedded&&initialTab==='warehouses'&&endpoint==='/api/flow'&&!workspace;
+ // Dedicated warehouse catalog only. Other tabs, embedded receipt forms and
+ // legacy deep links continue to use the full flow handler.
+ const catalogOnly=embedded&&initialTab==='materials'&&!!onWarehouseReceipt&&!targetId&&endpoint==='/api/flow'&&!demo;
+ const [indexLoading,setIndexLoading]=useState(false),[indexError,setIndexError]=useState('');
+ const [indexRetry,setIndexRetry]=useState(0);
+ const [detailLoading,setDetailLoading]=useState(''),[detailError,setDetailError]=useState('');
+ const detailRequest=useRef(0);
+ const retryDetail=useRef<(()=>void)|null>(null);
  const [warehousePreview,setWarehousePreview]=useState<'profile'|'member'|null>(null);
  async function returnToAdmin(){
   setLoading(true);
@@ -83,8 +116,45 @@ export function MaterialFlow({demo,onSaved,onOpen,initialTab='tasks',targetId=''
    window.location.reload();
   }catch{setError('خروج از پیش‌نمایش انجام نشد. صفحه را تازه کنید.');setLoading(false)}
  }
- async function load(){if(demo)return;const sequence=++loadSequence.current;setLoading(true);try{const r=await fetch(warehouseSettings?endpoint+'?view=warehouse-settings':workspace?endpoint+'?'+new URLSearchParams({workspace}):endpoint,{cache:'no-store'}),d=await r.json() as any;if(sequence!==loadSequence.current)return;if(warehouseSettings){setWarehousePreview(r.status===403?d.preview||null:null);if(r.status===403)setState(null)}if(!r.ok)throw new Error(d.error);setState(d);setError('')}catch(e){if(sequence===loadSequence.current)setError((e as Error).message)}finally{if(sequence===loadSequence.current)setLoading(false)}}
- useEffect(()=>{void load()},[demo]);
+ async function load(){if(demo)return;const sequence=++loadSequence.current;setLoading(true);try{
+  if(catalogOnly){
+   detailRequest.current++;setDetailError('');setDetailLoading('');setIndexError('');setError('');
+   const access=await readCatalog('material-catalog',workspace);
+   if(sequence===loadSequence.current)setState({...access,catalogGeneration:sequence});
+   return;
+  }
+  const r=await fetch(warehouseSettings?endpoint+'?view=warehouse-settings':workspace?endpoint+'?'+new URLSearchParams({workspace}):endpoint,{cache:'no-store'}),d=await r.json() as any;if(sequence!==loadSequence.current)return;if(warehouseSettings){setWarehousePreview(r.status===403?d.preview||null:null);if(r.status===403)setState(null)}if(!r.ok)throw new Error(d.error);setState(d);setError('')}catch(e){if(sequence===loadSequence.current){if(catalogOnly)setState(null);setError((e as Error).message)}}finally{if(sequence===loadSequence.current)setLoading(false)}}
+ useEffect(()=>{void load();return ()=>{loadSequence.current++;detailRequest.current++}},[demo,catalogOnly,catalogOnly?workspace:'']);
+ const needIndex=catalogOnly&&!!state?.catalogGeneration&&!state?.indexReady&&!!catalogText(materialQuery);
+ useEffect(()=>{
+  if(!needIndex){setIndexLoading(false);setIndexError('');return}
+  let live=true;
+  setIndexLoading(true);setIndexError('');
+  void readCatalog('material-index',workspace).then(index=>{
+   if(live)setState((current:any)=>current?.catalogGeneration===state.catalogGeneration?{...current,entities:index.entities,indexReady:true}:current);
+  }).catch(e=>{if(live)setIndexError(e.message)}).finally(()=>{if(live)setIndexLoading(false)});
+  return ()=>{live=false};
+ },[needIndex,state?.catalogGeneration,workspace,indexRetry]);
+
+ async function openMaterial(m:any,action:'view'|'edit'|'location'|'refresh'){
+  let full=m;
+  if(catalogOnly){
+   const request=++detailRequest.current;
+   setDetailLoading(m.id);setDetailError('');retryDetail.current=()=>void openMaterial(m,action);
+   try{
+    const detail=await readCatalog('material-detail',workspace,m.id);
+    if(request!==detailRequest.current)return;
+    full={...detail.material,loaded:true};
+    setState((current:any)=>({...current,entities:current.entities.map((row:any)=>row.id===m.id?full:row),
+     warehouses:detail.warehouses,openingLabelsOpen:detail.openingLabelsOpen,bins:detail.bins}));
+    if(action==='location'){openDefaultLocation(full,detail.warehouses!);return}
+   }catch(e){if(request===detailRequest.current)setDetailError((e as Error).message);return}
+   finally{if(request===detailRequest.current)setDetailLoading('')}
+  }
+  if(action==='location')openDefaultLocation(full);
+  if(action==='edit')start('material',{...full.data,originalMaterialCode:stockGroup(materialCategory(full.data))==='materials'?materialCategory(full.data):undefined,fields:full.data.fields||[],revision:full.revision});
+ }
+
  const all=state?.entities||[],rows=state?.rows||[],roles=state?.roles||[],balances=state?.balances||[],slots=state?.slots||[];
  const of=(type:string)=>all.filter((e:any)=>e.type===type),find=(id:string)=>all.find((e:any)=>e.id===id),rec=(id:string)=>rows.find((r:any)=>r.id===id),mat=(id:string)=>find(id)?.data;
  async function deleteMaterial(material:{id:string;revision:number;data:{name:string;code:string}}){
@@ -128,6 +198,10 @@ export function MaterialFlow({demo,onSaved,onOpen,initialTab='tasks',targetId=''
  const passportReceiving=warehouses.filter((w:any)=>w.data.active&&w.canReceive&&(!passportMaterial||acceptsStock(w.data,materialCategory(passportMaterial.data))));
  const passportBins=new Map<string,Set<string>>();
  if(passportMaterial){
+  if(catalogOnly)for(const slot of state.bins||[]){
+   if(!passportBins.has(slot.warehouseId))passportBins.set(slot.warehouseId,new Set());
+   passportBins.get(slot.warehouseId)!.add(locLabel(slot.location));
+  }
   const sources=new Map<string,string>();
   for(const row of all)if(row.type==='receipt'&&row.data.materialId===passportMaterial.id)sources.set(row.id,row.data.warehouseId);
   for(const slot of slots){
@@ -155,14 +229,15 @@ export function MaterialFlow({demo,onSaved,onOpen,initialTab='tasks',targetId=''
    const result=await response.json() as {error?:string;revision?:number};
    if(!response.ok)throw Error(result.error||'ثبت محل پیش‌فرض انجام نشد.');
    setDraft((current:any)=>current?.mode==='material'&&materialCodeId(current.code)===materialId?{...current,revision:result.revision??revision+1}:current);
-   await load();
+   if(catalogOnly)await openMaterial(passportMaterial,'refresh');else await load();
    setPassportLocationMessage('محل پیش‌فرض ثبت شد. محل را برای لیبل انتخاب کنید.');
   }catch(error){setPassportLocationError((error as Error).message);}
   finally{setSavingPassportLocation(false);}
  }
 
- function openDefaultLocation(m:any){
-  const warehouseId=locationWarehouses.length===1?locationWarehouses[0].id:'';
+ function openDefaultLocation(m:any,available=locationWarehouses){
+  const options=available.filter((w:any)=>w.data.active&&(w.canIssue||w.canReceive||w.canEditMaterialLocation));
+  const warehouseId=options.length===1?options[0].id:'';
   start('material_location',{materialId:m.id,revision:m.revision,warehouseId,location:m.data.defaultLocations?.[warehouseId]||'',locationNote:m.data.defaultLocationNotes?.[warehouseId]||''});
  }
  function start(mode:string,data:any={}){setError('');setMessage('');setDraft({id:crypto.randomUUID(),mode,confirmed:true,...data});}
@@ -232,12 +307,17 @@ export function MaterialFlow({demo,onSaved,onOpen,initialTab='tasks',targetId=''
  {focusId&&!directRequest&&<p className="notice">نمایش پرونده انتخاب‌شده<button data-pair-open="material-flow:3c2f008a71dd" className="btn" onClick={()=>setFocusId('')}>نمایش همه پرونده‌ها</button></p>}
  {!embedded&&<SubprogramNavigation items={(Object.entries({tasks:'کارتابل',warehouses:'انبارها',materials:'کالاها',receipts:'دریافت و قرنطینه',requests:'درخواست مواد',plans:'برنامه تولید محصول نهایی',builds:'مونتاژ و آزمون',supply:'تأمین',analysis:'گزارش کیفیت'}).filter(([k])=>(!allowedTabs||allowedTabs.includes(k))&&(!['plans','builds','analysis'].includes(k)||has('production')||state?.canFinalQC!==false&&has('qc')))).map(([key,title])=>[String(key),String(title)] as [string,string])} value={tab} onChange={setTab}/>}
  {warehousePreview&&!draft&&<button type="button" className="btn primary" disabled={loading} onClick={returnToAdmin}>پایان پیش‌نمایش و بازگشت به مدیر سامانه</button>}
- {error&&!draft&&<p className="notice error" role="alert">{error}</p>}{message&&<p className="notice">{message}</p>}{loading&&<p role="status">در حال دریافت…</p>}
+ {error&&!draft&&<p className="notice error" role="alert">{error} {catalogOnly&&!state&&<button className="btn" type="button" disabled={loading} onClick={()=>void load()}>تلاش مجدد</button>}</p>}{message&&<p className="notice">{message}</p>}{loading&&<p role="status">در حال دریافت…</p>}
  {state&&<>
  {['tasks','receipts'].includes(tab)&&(has('inventory')||has('engineering'))&&<PurchaseReturnsPanel onChanged={()=>void load()} onReceive={r=>{setTab('receipts');start('receipt',{...newReceipt(r.data.replacement.materialId),purchaseOrderId:r.data.replacementOrderId||r.data.orderId,replacementReturnId:r.id,replacementSourceName:r.data.partName,quantity:String((r.data.replacement.quantity-(r.data.replacementReceived||0))/1000)})}}/>}
  {tab==='tasks'&&<><p className="notice">اعلان‌ها در همین کارتابل نمایش داده می‌شوند. مسئول تعیین‌شده در شناسنامه کالا (یا مدیر) مرحله مربوطه را انجام می‌دهد.</p>{!tasks.length&&<p className="empty">کار بازی در این مرحله ندارید.</p>}{focused(tasks).map((e:any)=><article data-pair-row={JSON.stringify(e.id)} className="flow-card" key={e.id}><h3>{e.type==='build'?serial(e.id):label(e)}</h3><p>{states[e.data.state]} · {when(e.created)}</p>{e.type==='receipt'?receiptActions(e):e.type==='request'?e.data.state==='pending'?<button className="btn primary" onClick={()=>issue(e)}>تأیید و تحویل به خط</button>:<button data-pair-open="material-flow:ede33ffec022" className="btn primary" onClick={()=>receiveLine(e)}>تأیید دریافت مواد در خط</button>:e.type==='supply'?<button data-pair-open="material-flow:c8fce31ede76" data-pair-item={JSON.stringify([e.id])} className="btn" onClick={()=>start('supply_close',{supplyId:e.id,result:''})}>ثبت نتیجه تأمین</button>:<button data-pair-open="material-flow:4e32c80b29fe" data-pair-item={JSON.stringify([e.id])} className="btn primary" onClick={()=>setQc(e.id)}>فرم کنترل نهایی / آزمون مجدد</button>}</article>)}</>}
  {tab==='warehouses'&&<>{state?.canManageWarehouses&&<button data-pair-open="material-flow:41ab4f2a3ce2" className="btn primary" onClick={()=>start('warehouse',{name:'',warehouseId:'',warehouseType:'storage',stockCategories:[],directReceiptEnabled:false,quarantineWarehouseId:'',parentId:'',serviceDomain:'',serviceOwner:'',locationsText:'',active:true,revision:0})}>تعریف انبار</button>}{warehouses.filter((w:any)=>!w.data.deletedAt&&!w.data.internalQuarantine).map((w:any)=><article data-pair-row={JSON.stringify(w.id)} className="flow-card" key={w.id}><h3>{warehousePath(warehouses,w.id)}</h3><p>{warehouseTypes[w.data.warehouseType]||warehouseTypes.other} · {stockSummary(w.data.stockCategories)}{!w.data.active&&' · غیرفعال'}</p><p className="subtle">ورود مستقیم: {w.data.directReceiptEnabled?'فعال؛ فقط از قرنطینه':'غیرفعال'}{w.receiptQuarantine&&' · '+w.receiptQuarantine.name}</p><p>مسئول انبار: {(w.inventoryMembers||[]).map((m:any)=>m.name).join('، ')||'تعیین نشده'} · مسئول کیفیت: {(w.qcMembers||[]).map((m:any)=>m.name).join('، ')||'تعیین نشده'}</p>{state?.canManageWarehouses&&<button data-pair-open="material-flow:3a980af9e7d6" data-pair-item={JSON.stringify([w.id])} className="btn" onClick={()=>start('warehouse',{...warehouseEditData(w),warehouseId:w.id,revision:w.revision,locationsText:(w.data.locations||[]).join('\n')})}>ویرایش و تکمیل اطلاعات</button>}{(state?.warehouseStock||[]).filter((s:any)=>s.warehouseId===w.id).map((s:any)=><p key={s.materialId}>{s.code} · {s.name}: {n(s.quantity/1000)} {s.unit}</p>)}{materials.map((m:any)=>{const ids=receipts.filter((r:any)=>r.data.warehouseId===w.id&&r.data.materialId===m.id).map((r:any)=>r.id),quantity=slots.filter((s:any)=>ids.includes(s.batch_id)).reduce((n:number,s:any)=>n+s.quantity,0);return quantity>0&&<p key={m.id}>{m.data.hamnafasCode||m.data.code} · {m.data.name}: {n(quantity/1000)} {m.data.unit}</p>})}</article>)}{!warehouses.length&&<p className="notice">مدیر سامانه انبار را تعریف کند؛ مسئولیت‌های آن در پروفایل کارکنان تعیین می‌شوند. سوابق قبلی بدون تغییر حفظ شده‌اند.</p>}</>}
- {tab==='materials'&&<><div className="material-catalog-search"><Input label="جست‌وجوی کالا (کد هم‌نفس، کد حسابداری، نام یا مشخصات)" value={materialQuery} onChange={setMaterialQuery}/><RefreshButton retry={!!error} disabled={loading||busy} onRefresh={load}/>{!catalogLocationsOnly&&has('inventory')&&state?.canDefineMaterials!==false&&<><button data-pair-open="material-flow:6f415d8b1c86" className="btn primary" onClick={()=>start('material',{code:'',name:'',kind:'raw',unit:'عدد',specs:'',fields:[],revision:0})}>تعریف کالا</button><MaterialCatalogImport onSaved={()=>{void load();onSaved();}}/>{endpoint==='/api/flow'&&state?.canImportAccountingMaterials&&<>{state.canRegisterMaterialCodes&&<MaterialCodeReview onSaved={()=>{void load();setMessage('۸۱ کد هم‌نفس ثبت شد. کدهای حسابداری و سوابق کالا حفظ شدند.');onSaved();}}/>}<MaterialCatalogImport accounting onSaved={()=>{void load();onSaved();}}/><a className="btn" href="/api/material-import">خروجی اکسل کدهای کالا</a></>}</>}</div>{receiptEntry}{showCatalogResults&&!visibleMaterials.length&&!loading&&<p role="status">{materials.length?'کالایی مطابق جست‌وجو پیدا نشد.':'هنوز کالایی ثبت نشده است.'}</p>}{visibleMaterials.map((m:any)=><article data-pair-row={JSON.stringify(m.id)} className="flow-card" key={m.id}><div className="material-catalog-item-heading"><h3><MaterialName materialId={m.id} name={m.data.name}><bdi>{m.data.hamnafasCode||m.data.code}</bdi> · {m.data.name}</MaterialName></h3>{m.data.hamnafasCode&&<small>کد قبلی <bdi>{m.data.code}</bdi></small>}{m.data.accountingCode&&<small>کد حسابداری <bdi>{m.data.accountingCode}</bdi></small>}{(has('inventory')||has('engineering'))&&state?.canEditMaterials!==false&&<>{(has('inventory')||has('engineering'))&&<button data-pair-open="material-flow:a2d0b8153c44" data-pair-item={JSON.stringify([m.id])} className="btn" onClick={()=>openDefaultLocation(m)}>محل پیش‌فرض کالا</button>}{!catalogLocationsOnly&&<button data-pair-open="material-flow:a9bc6b4897d7" className="btn" onClick={()=>start('material',{...m.data,originalMaterialCode:stockGroup(materialCategory(m.data))==='materials'?materialCategory(m.data):undefined,fields:m.data.fields||[],revision:m.revision})}>ویرایش و تکمیل اطلاعات</button>}</>}{!catalogLocationsOnly&&endpoint==='/api/flow'&&state?.canDeleteMaterials&&<button type="button" className="btn" disabled={busy||demo} onClick={()=>void deleteMaterial(m)}>حذف کالا</button>}</div>{!catalogLocationsOnly&&<details><summary>مشاهده شناسنامه کالا</summary><p><strong>نوع:</strong> {m.data.kind==='semi_finished'?'قطعه واسط (نیمه‌ساخته)':'مواد اولیه / قطعه خریدنی'}</p><p><strong>مسیر تأمین:</strong> {(m.data.sourcingRoutes||[]).map((r:string)=>r==='domestic'?'بازرگانی داخلی':'بازرگانی خارجی').join(' و ')||'تعیین نشده'}</p><button data-pair-open="material-flow:906b4badb07b" data-pair-item={JSON.stringify([m.id])} className="btn" onClick={()=>setPhotoMaterialId(m.id)}>عکس و فایل‌های کالا</button>{['inventory','qc','procurement'].some(has)&&<button data-pair-open="material-flow:8bfc651e60e3" data-pair-item={JSON.stringify([m.id])} className="btn" onClick={()=>setSupplierMaterial(m.id)}>تأمین‌کنندگان این کالا</button>}{supplierMaterial===m.id&&<><button data-pair-open="material-flow:d8ea79e29afc" className="btn" onClick={()=>setSupplierMaterial('')}>بستن تأمین‌کنندگان کالا</button><SupplierPanel key={m.id} materialId={m.id}/></>}<p>{m.data.specs||'بدون مشخصات تکمیلی'} · واحد: {m.data.unit}</p><IconActions scope="material-flow-actions-4f3efdea5c">{has('inventory')&&<><button className="btn primary" onClick={()=>onWarehouseReceipt?onWarehouseReceipt(m.id):start('receipt',newReceipt(m.id))}>دریافت بچ جدید</button></>}</IconActions></details>}</article>)}</>}
+ {tab==='materials'&&<><div className="material-catalog-search"><Input label="جست‌وجوی کالا (کد هم‌نفس، کد حسابداری، نام یا مشخصات)" value={materialQuery} onChange={setMaterialQuery}/><RefreshButton retry={!!error} disabled={loading||busy} onRefresh={load}/>{!catalogLocationsOnly&&has('inventory')&&state?.canDefineMaterials!==false&&<><button data-pair-open="material-flow:6f415d8b1c86" className="btn primary" onClick={()=>start('material',{code:'',name:'',kind:'raw',unit:'عدد',specs:'',fields:[],revision:0})}>تعریف کالا</button><MaterialCatalogImport onSaved={()=>{void load();onSaved();}}/>{endpoint==='/api/flow'&&state?.canImportAccountingMaterials&&<>{state.canRegisterMaterialCodes&&<MaterialCodeReview onSaved={()=>{void load();setMessage('۸۱ کد هم‌نفس ثبت شد. کدهای حسابداری و سوابق کالا حفظ شدند.');onSaved();}}/>}<MaterialCatalogImport accounting onSaved={()=>{void load();onSaved();}}/><a className="btn" href="/api/material-import">خروجی اکسل کدهای کالا</a></>}</>}</div>{receiptEntry}
+ {catalogOnly&&indexError&&<p role="alert" className="notice error">{indexError} <button type="button" className="btn" onClick={()=>setIndexRetry(n=>n+1)}>تلاش مجدد</button></p>}
+ {catalogOnly&&indexLoading&&<p role="status">در حال دریافت فهرست کالاها…</p>}
+ {catalogOnly&&detailError&&<p role="alert" className="notice error">{detailError} <button type="button" className="btn" onClick={()=>retryDetail.current?.()}>تلاش مجدد</button></p>}
+ {showCatalogResults&&!visibleMaterials.length&&!loading&&(!catalogOnly||state.indexReady)&&<p role="status">{materials.length?'کالایی مطابق جست‌وجو پیدا نشد.':'هنوز کالایی ثبت نشده است.'}</p>}{visibleMaterials.map((m:any)=><article data-pair-row={JSON.stringify(m.id)} className="flow-card" key={m.id}><div className="material-catalog-item-heading"><h3><MaterialName materialId={m.id} name={m.data.name}><bdi>{m.data.hamnafasCode||m.data.code}</bdi> · {m.data.name}</MaterialName></h3>{m.data.hamnafasCode&&<small>کد قبلی <bdi>{m.data.code}</bdi></small>}{m.data.accountingCode&&<small>کد حسابداری <bdi>{m.data.accountingCode}</bdi></small>}{(has('inventory')||has('engineering'))&&state?.canEditMaterials!==false&&<>{(has('inventory')||has('engineering'))&&<button data-pair-open="material-flow:a2d0b8153c44" data-pair-item={JSON.stringify([m.id])} className="btn" onClick={()=>void openMaterial(m,'location')}>محل پیش‌فرض کالا</button>}{!catalogLocationsOnly&&<button data-pair-open="material-flow:a9bc6b4897d7" className="btn" onClick={()=>void openMaterial(m,'edit')}>ویرایش و تکمیل اطلاعات</button>}</>}{!catalogLocationsOnly&&endpoint==='/api/flow'&&state?.canDeleteMaterials&&<button type="button" className="btn" disabled={busy||demo} onClick={()=>void deleteMaterial(m)}>حذف کالا</button>}</div>{catalogOnly&&detailLoading===m.id&&<p role="status">در حال دریافت شناسنامهٔ کالا…</p>}
+ {!catalogLocationsOnly&&<details onToggle={e=>{if(catalogOnly&&e.currentTarget.open&&!m.loaded)void openMaterial(m,'view')}}><summary>مشاهده شناسنامه کالا</summary>{(!catalogOnly||m.loaded)&&<><p><strong>نوع:</strong> {m.data.kind==='semi_finished'?'قطعه واسط (نیمه‌ساخته)':'مواد اولیه / قطعه خریدنی'}</p><p><strong>مسیر تأمین:</strong> {(m.data.sourcingRoutes||[]).map((r:string)=>r==='domestic'?'بازرگانی داخلی':'بازرگانی خارجی').join(' و ')||'تعیین نشده'}</p><button data-pair-open="material-flow:906b4badb07b" data-pair-item={JSON.stringify([m.id])} className="btn" onClick={()=>setPhotoMaterialId(m.id)}>عکس و فایل‌های کالا</button>{['inventory','qc','procurement'].some(has)&&<button data-pair-open="material-flow:8bfc651e60e3" data-pair-item={JSON.stringify([m.id])} className="btn" onClick={()=>setSupplierMaterial(m.id)}>تأمین‌کنندگان این کالا</button>}{supplierMaterial===m.id&&<><button data-pair-open="material-flow:d8ea79e29afc" className="btn" onClick={()=>setSupplierMaterial('')}>بستن تأمین‌کنندگان کالا</button><SupplierPanel key={m.id} materialId={m.id}/></>}<p>{m.data.specs||'بدون مشخصات تکمیلی'} · واحد: {m.data.unit}</p><IconActions scope="material-flow-actions-4f3efdea5c">{has('inventory')&&<><button className="btn primary" onClick={()=>onWarehouseReceipt?onWarehouseReceipt(m.id):start('receipt',newReceipt(m.id))}>دریافت بچ جدید</button></>}</IconActions></>}</details>}</article>)}</>}
  {tab==='receipts'&&<>
  <div className="tools">{receiptLaunch===undefined&&has('inventory')&&<button className="btn primary" onClick={()=>start('receipt',newReceipt(''))}>ثبت ورود</button>}{compactReceipts&&<RefreshButton label="تازه‌سازی" catalogUpdates retry={!!error} disabled={loading||busy||!!draft||attachmentsBusy} pauseAuto={!!draft} onRefresh={load}/>}</div>
  <div className="tools" role="group" aria-label="نمایش رسیدها"><button data-pair-open="material-flow:ab220ffad22e" type="button" className={'btn '+(receiptView==='open'?'primary':'')} aria-pressed={receiptView==='open'} onClick={()=>{setReceiptView('open');setReceiptFilter('');setReceiptPage(1);setFocusId('')}}>رسیدهای باز ({n(receiptListing.openCount)})</button><button data-pair-open="material-flow:66f0cb7b4eb1" type="button" className={'btn '+(receiptView==='history'?'primary':'')} aria-pressed={receiptView==='history'} onClick={()=>{setReceiptView('history');setReceiptFilter('');setReceiptPage(1);setFocusId('')}}>سوابق ({n(receiptListing.historyCount)})</button></div>
@@ -362,7 +442,7 @@ export function MaterialFlow({demo,onSaved,onOpen,initialTab='tasks',targetId=''
     <OpeningLabelSetup key={passportMaterial.id} demo={demo} material={{id:passportMaterial.id,name:passportMaterial.data.name,code:passportMaterial.data.code}}
      data={{opening:{open:false,labelsOpen:state?.openingLabelsOpen===true,revision:0},canManageOpening:false,openingLabels:[],openingMaterials:[],openingSuppliers:[],
       physicalWarehouses:passportReceiving.map((w:any)=>({id:w.id,name:w.data.name,canReceive:true}))}}
-     locationRevision={passportMaterial.revision} onChanged={async()=>{await load();onSaved()}}/>
+     locationRevision={passportMaterial.revision} onChanged={async()=>{if(catalogOnly)await openMaterial(passportMaterial,'refresh');else await load();onSaved()}}/>
    </>}
   </DialogContent>
  </Dialog>
