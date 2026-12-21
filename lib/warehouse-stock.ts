@@ -3,7 +3,7 @@ import {warehouseDescendants} from './warehouse-tree';
 import type {Session} from './permissions';
 export const normalizeStockSearch=(s:string)=>String(s||'').toLowerCase().replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/\u200c/g,' ').trim();
 export type WarehouseStockLocation={location:string;quantity:number};
-export type WarehouseStockSummary={key:string;warehouseId:string;warehouseName:string;quantity:number;locations:WarehouseStockLocation[]};
+export type WarehouseStockSummary={key:string;warehouseId:string;warehouseName:string;defaultLocation?:string;quantity:number;locations:WarehouseStockLocation[]};
 export function filterWarehouseStock(entries:any[],filters:{kind?:string;query?:string;warehouse?:string;stage?:string;includeChildren?:boolean},warehouses:any[]=[]){
  const scope=filters.warehouse?filters.includeChildren===false?new Set([filters.warehouse]):warehouseDescendants(warehouses,filters.warehouse):null;
  const words=normalizeStockSearch(filters.query||'').split(/\s+/).filter(Boolean);
@@ -20,7 +20,7 @@ export function warehouseStockBreakdown(entries:any[]):WarehouseStockSummary[]{
   const key=warehouseId?JSON.stringify(['warehouse',warehouseId]):JSON.stringify(['stage',entry.warehouse,warehouseName]);
   let stock=grouped.get(key);
   if(!stock){
-   stock={key,warehouseId,warehouseName,quantity:0,locations:new Map()};
+   stock={key,warehouseId,warehouseName,...(entry.defaultLocation!==undefined?{defaultLocation:entry.defaultLocation}:{}),quantity:0,locations:new Map()};
    grouped.set(key,stock);
   }
   stock.quantity+=entry.quantity;
@@ -54,9 +54,9 @@ export function materialStockEntries(data:any,user:Session){
   const receipt=receipts.find((r:any)=>r.id===row.id),material=receipt?.data.materialId?materials.find((m:any)=>m.id===receipt.data.materialId):materials.find((m:any)=>m.data.code===row.data.partCode);
   const passport={title:'شناسنامه کالا',materialId:material?.id||'',historical:!material,details:[{label:'نام کالا',value:material?.data.name||row.data.part},{label:'کد کالا',value:material?.data.hamnafasCode||material?.data.code||row.data.partCode},{label:'واحد',value:material?.data.unit||row.data.unit},{label:'مشخصات فنی / نقشه مرجع',value:material?.data.specs}],lot:[{label:'کد بچ',value:row.data.code},{label:'مشخصات این بچ',value:row.data.specs||receipt?.data.specs},{label:'تأمین‌کننده',value:row.data.supplier},{label:'سازنده',value:row.data.maker},{label:'لات سازنده',value:row.data.manufacturerLot}]};
   const common={...b,quality:stockQuality(b.warehouse,b.quantity,receipt,row),row,passport,kind:'material',name:material?.data.name||row.data.part||'',legacyCode:material?.data.hamnafasCode?material.data.code:undefined,itemCode:material?.data.hamnafasCode||material?.data.code||row.data.partCode||'',unit:row.data.unit};
-  if(b.warehouse==='raw'&&(data.slots||[]).some((s:any)=>s.batch_id===row.id))return data.slots.filter((s:any)=>s.batch_id===row.id&&s.quantity>0).flatMap((s:any)=>{const wid=s.location.includes('|')?s.location.slice(0,s.location.indexOf('|')):receipt?.data.warehouseId||row.data.warehouseId||'',w=warehouses.find((w:any)=>w.id===wid);if(wid&&!w)return [];return [{...common,quantity:s.quantity,quality:stockQuality(b.warehouse,s.quantity,receipt,row),warehouseId:wid,warehouseName:w?.data.name||'سوابق بدون انبار فیزیکی',locations:s.location.includes('|')?s.location.slice(s.location.indexOf('|')+1):s.location}];});
+  if(b.warehouse==='raw'&&(data.slots||[]).some((s:any)=>s.batch_id===row.id))return data.slots.filter((s:any)=>s.batch_id===row.id&&s.quantity>0).flatMap((s:any)=>{const wid=s.location.includes('|')?s.location.slice(0,s.location.indexOf('|')):receipt?.data.warehouseId||row.data.warehouseId||'',w=warehouses.find((w:any)=>w.id===wid);if(wid&&!w)return [];return [{...common,quantity:s.quantity,quality:stockQuality(b.warehouse,s.quantity,receipt,row),warehouseId:wid,defaultLocation:w&&material?material.data.defaultLocations?.[wid]||'':undefined,warehouseName:w?.data.name||'سوابق بدون انبار فیزیکی',locations:s.location.includes('|')?s.location.slice(s.location.indexOf('|')+1):s.location}];});
   const stored=['raw','quarantine'].includes(b.warehouse),physicalId=b.warehouse==='quarantine'?(receipt?.data.quarantineWarehouseId||receipt?.data.warehouseId||row.data.warehouseId):(receipt?.data.warehouseId||row.data.warehouseId),w=stored?warehouses.find((w:any)=>w.id===physicalId):undefined;
   if(stored&&physicalId&&!w)return [];
-  return [{...common,warehouseId:w?.id||'',warehouseName:w?.data.name||(stored?'سوابق بدون انبار فیزیکی':'محل فیزیکی جداگانه ثبت نشده'),locations:''}];
+  return [{...common,warehouseId:w?.id||'',defaultLocation:w&&material?material.data.defaultLocations?.[w.id]||'':undefined,warehouseName:w?.data.name||(stored?'سوابق بدون انبار فیزیکی':'محل فیزیکی جداگانه ثبت نشده'),locations:''}];
  });
 }

@@ -219,6 +219,53 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  assert.equal((await print('elsewhere')).status,403);
  const page=await print(labels.batches[0].id);
  assert.equal(page.status,200,(await page.clone().text()).slice(0,120));
+ {
+ // Direct and reviewed placements, across two identities, using the same real handlers.
+ const view=(actor,id)=>get(actor,wh.id+'&view=passport&materialId='+id);
+ const submitPlace={mode:'dossier',warehouseId:wh.id,materialId:'material:13',location:'8-6-3-2',revision:1};
+ await post(plain,submitPlace);
+ const proposal=(await get(a,wh.id+'&view=dossier')).pending.find(j=>j.materialId===submitPlace.materialId);
+ const checkReview=wh.id+'&view=review&jobId='+proposal.id;
+ assert.equal((await get(plain,checkReview)).revision,proposal.revision);
+ assert.equal((await view(plain,submitPlace.materialId)).location,'');
+ await post(a,{mode:'return',warehouseId:wh.id,jobId:proposal.id,revision:proposal.revision,feedback:'Adjust'});
+ assert.equal((await get(plain,checkReview)).revision,null);
+ assert((await get(plain,wh.id+'&view=dossier')).returned.includes(submitPlace.materialId));
+ await post(plain,submitPlace);
+ const pendingAgain=(await get(a,wh.id+'&view=dossier')).pending.find(j=>j.materialId===submitPlace.materialId);
+ await post(a,{mode:'approve',warehouseId:wh.id,jobId:pendingAgain.id,revision:pendingAgain.revision});
+ const approved=await view(plain,submitPlace.materialId);
+ assert.equal(approved.location,submitPlace.location);
+ assert.equal(approved.placement.submittedBy,plain.name);
+ assert.equal(approved.placement.approvedBy,a.name);
+ assert(Number.isFinite(Date.parse(approved.placement.approvedAt)));
+ assert.deepEqual(approved.occupied,[]);
+ assert.deepEqual((await view(a,multi.id)).occupied,multi.locations);
+ assert(!(await get(plain,wh.id+'&view=dossier')).returned.includes(submitPlace.materialId));
+ const issued=await post(plain,{...order,materialId:submitPlace.materialId,locations:[{location:approved.location}]});
+ assert.equal(issued.batches.length,1);
+ assert.equal((await view(a,submitPlace.materialId)).labels[0].location,approved.location);
+ assert.equal((await print(issued.batches[0].id)).status,200);
+ assert.equal((await get(a,wh.id+'&view=dossier')).catalog.find(i=>i.id===submitPlace.materialId).issued,1);
+ await post(a,{...submitPlace,revision:approved.revision,location:'8-6-3-3'});
+ const direct=await view(plain,submitPlace.materialId);
+ assert.equal(direct.placement.submittedBy,a.name);
+ assert.equal(direct.placement.approvedBy,undefined);
+ assert.equal(direct.labels[0].location,approved.location);
+ assert.equal(stock('batch','raw'),before);
+ console.log('PASS proposal, return, re-submit, approval history, separate bins, label, direct edit and original batch location');
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.defaultLocations',json(?)) WHERE id='material:11'").run(JSON.stringify({a:'A-2-2-2',b:'B-8-8-8',[wh.id]:'F-02-02'}));
+ const stockResponse=await context.run(a,()=>stockReport.GET(request('/api/warehouse/stock')));
+ assert.equal(stockResponse.status,200);
+ const physical=await stockResponse.json();
+ const sample=physical.entries.find(e=>e.warehouseId==='a'&&e.itemCode==='11');
+ assert.equal(sample.defaultLocation,'A-2-2-2');
+ assert.notEqual(sample.defaultLocation,sample.locations);
+ assert(!JSON.stringify(physical).includes('B-8-8-8'));
+ if(process.env.DOSSIER_BROWSER==='1')await require('./warehouse-dossier-browser.cjs')({
+  sql,insert,wh,context,api,plain,a,stockReport,labelsApi:load('app/api/batch-labels/route.ts'),base
+ });
+ }
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.bindings',json('[]')),revision=revision+1 WHERE id='member-role-assignment:c'").run();
  await get(plain,wh.id,403);
  assert.equal((await print(labels.batches[0].id)).status,403);

@@ -1,0 +1,159 @@
+// Run with DOSSIER_BROWSER=1 node tests/warehouse-helpers.cjs. Browser requests go only to the in-memory handlers.
+const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path'),root=process.cwd();
+const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(process.execPath,'../..')]}));
+module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,base})=>{
+ const vite=await import(require('node:url').pathToFileURL(require.resolve('vite')));
+ const id=root+'/dossier-fixture.tsx';
+ const src=`
+ import React from 'react';
+ import {createRoot} from 'react-dom/client';
+ import {WarehouseDossier} from './components/trace/warehouse-dossier';
+ import {MaterialFlow} from './components/trace/material-flow';
+ import {WarehouseStockPanel} from './components/trace/warehouse-stock-panel';
+ const params=new URLSearchParams(location.search);
+ createRoot(document.querySelector('main')).render(params.has('material')
+  ?<MaterialFlow embedded demo={false} initialTab="materials" onSaved={()=>{}} onOpen={()=>{}}/>
+  :params.has('stock')
+  ?<WarehouseStockPanel demo={false} user={{isAdmin:false,permissions:{}}} onOpen={()=>{}}/>
+  :<WarehouseDossier wid="${wh.id}" warehouse={params.has('keeper')?'پرند':'انبار مرکزی'}/>);
+ `;
+ const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},
+  plugins:[{name:'dossier',resolveId(v){if(v.endsWith('dossierFixture'))return id},load(v){if(v===id)return src}}],
+  build:{write:false,minify:false,lib:{entry:'dossierFixture',formats:['iife'],name:'Fixture'}}});
+ const out=[result].flat()[0].output,js=out.find(x=>x.type==='chunk').code;
+ const css=process.env.DOSSIER_CSS||'dist/client/_next/static/css/';
+ const styles=fs.readdirSync(css).filter(n=>/^(index\.|company-workspace\.)/.test(n)).map(n=>fs.readFileSync(path.join(css,n),'utf8')).join('\n')+out.filter(x=>x.fileName.endsWith('.css')).map(x=>x.source).join('\n');
+ const html='<html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style><body><main class="trace workspace-body warehouse-compact-pilot" style="padding:12px"></main><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>';
+ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+ const output=process.env.DOSSIER_EVIDENCE;
+ const capture=async(page,name)=>{
+  await page.evaluate(()=>document.fonts.ready.then(()=>true));
+  if(output)await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' has horizontal overflow');
+ };
+ const errors=[];
+ const button=(p,name)=>p.getByRole('button',{name,exact:true});
+ try{for(const width of [1280,390]){
+  const code=width===1280?'907123451280':'907123450390',mid='material:'+code;
+  insert(mid,'material',{code,name:'زانویی مسی نمونه '+width,unit:'عدد',kind:'raw',stockCategory:'raw',fields:[]});
+  let polls=0;
+  const open=async(actor)=>{
+   const c=await browser.newContext({viewport:{width,height:930},serviceWorkers:'block'});
+   await c.addInitScript(()=>{window.print=()=>{window.printCalled=true}});
+   await c.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),p=url.pathname;
+    if(url.origin!==base)return route.abort();
+    if(p==='/')return route.fulfill({contentType:'text/html',body:html});
+    if(p==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:js});
+    if(p==='/fonts/Vazirmatn.woff2')return route.fulfill({path:path.join(root,'public',p)});
+    const handler=p==='/api/warehouse/helpers'?api:p==='/api/batch-labels'?labelsApi:p==='/api/warehouse/stock'?stockReport:null;
+    if(p==='/api/flow'&&req.method()==='GET'){
+     return route.fulfill({json:{roles:['inventory'],canEditMaterials:true,warehouseIds:['raw'],
+      warehouses:[{id:'a',canReceive:true,data:{name:'انبار نمونه',active:true,warehouseType:'storage',locations:[]}}],
+      entities:[{type:'material',id:'material:11',revision:1,data:{name:'زانویی آزمایشی',unit:'عدد',fields:[],kind:'raw',code:'11',defaultLocations:{a:'A-2-2-2'}}},
+       {type:'receipt',id:'lot',data:{warehouseId:'a',materialId:'material:11',state:'stored'}}],
+      balances:[],rows:[],slots:[{batch_id:'lot',location:'a|F-01-01',quantity:2000}]}});
+    }
+    if(!handler)return p.startsWith('/api/material-')?route.fulfill({json:{items:[],files:[],attachments:[]}}):route.abort();
+    if(url.searchParams.get('view')==='review')polls++;
+    const method=req.method(),request=new Request(req.url(),{method,headers:{...req.headers(),origin:base},body:req.postDataBuffer()});
+    const r=await context.run(actor,()=>handler[method](request));
+    const body=Buffer.from(await r.arrayBuffer());
+    if(!r.ok)errors.push(p+' '+r.status+' '+body.toString().slice(0,140));
+    await route.fulfill({status:r.status,headers:Object.fromEntries(r.headers.entries()),body});
+   });
+   const page=await c.newPage();
+   page.on('pageerror',e=>errors.push(e.message));
+   page.on('dialog',d=>d.accept());
+   page.setDefaultTimeout(11000);
+   await page.goto(base+'/?'+(actor===a?'keeper':'helper'));
+   await page.locator('.wd-search input').fill(code);
+   await capture(page,'catalog-'+(actor===a?'keeper-':'helper-')+width);
+   await button(page,'باز کردن شناسنامه').click();
+   return page;
+  };
+  const h=await open(plain);
+  await button(h,'ویرایش، عکس و جانمایی').click();
+  for(const [idx,value] of ['8','6','3','2'].entries())await h.locator('input[pattern]').nth(idx).fill(value);
+  await h.locator('input[type=file]').setInputFiles('tests/fixtures/material-reference.jpg');
+  await button(h,'ارسال برای تأیید مسئول انبار').click();
+  await h.getByText('پیشنهاد در انتظار تأیید مسئول انبار').waitFor();
+  assert.equal(await h.getByRole('link',{name:'چاپ لیبل بچ'}).count(),0);
+  assert.equal(await button(h,'تأیید و ثبت تغییرات').count(),0);
+  await capture(h,'helper-pending-'+width);
+  const k=await open(a);
+  await button(k,'تأیید و ثبت تغییرات').waitFor();
+  await capture(k,'keeper-proposal-'+width);
+  await button(k,'تأیید و ثبت تغییرات').click();
+  await k.getByText('آمادهٔ ساخت بچ',{exact:true}).waitFor();
+  await capture(k,'keeper-ready-'+width);
+  await h.bringToFront();
+  if(width===390)await h.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await h.getByText('آمادهٔ ساخت بچ',{exact:true}).waitFor({timeout:27000});
+  assert(polls>0);
+  const log=await h.locator('.wd-log').innerText();
+  assert(log.includes(plain.name)&&log.includes(a.name)&&!log.includes('نامشخص'));
+  assert(!(await h.locator('body').innerText()).includes('ارسال برای تأیید انباردار انجام شد'));
+  await capture(h,'helper-ready-'+width);
+  await button(h,'ساخت بچ و آماده‌سازی لیبل').click();
+  const link=h.getByRole('link',{name:'چاپ لیبل بچ',exact:true});
+  await link.waitFor();
+  await capture(h,'helper-issued-'+width);
+  const [label]=await Promise.all([h.waitForEvent('popup'),link.click()]);
+  await label.waitForLoadState('domcontentloaded');
+  const batch=sql.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.partCode')=?").all(code);
+  assert.equal(batch.length,1);
+  const data=JSON.parse(batch[0].payload);
+  assert.equal(data.openingLocation,'8-6-3-2');
+  assert.equal(data.openingLabel,true);
+  assert.equal(sql.prepare('SELECT count(*) n FROM inventory_balances WHERE item_id=?').get(batch[0].id).n,0);
+  assert((await label.content()).includes(data.code));
+  assert((await label.content()).includes(data.openingLocation));
+  assert(await label.locator('svg').count());
+  const pdf=await label.pdf({preferCSSPageSize:true,printBackground:true});
+  assert(pdf.length>1000);
+  if(output)fs.writeFileSync(path.join(output,'print-'+width+'.pdf'),pdf);
+  await k.reload();
+  await k.locator('.wd-search input').fill(code);
+  await button(k,'باز کردن شناسنامه').click();
+  const reprint=k.getByRole('link',{name:'چاپ مجدد لیبل'});
+  await reprint.waitFor();
+  const [again]=await Promise.all([k.waitForEvent('popup'),reprint.click()]);
+  await again.waitForLoadState('domcontentloaded');
+  assert((await again.content()).includes(data.code));
+  await capture(k,'keeper-reprint-'+width);
+  await button(k,'بازگشت به فهرست').click();
+  await k.locator('.wd-search input').fill('Item 15');
+  await button(k,'باز کردن شناسنامه').click();
+  await k.getByText(/عکس فعال کالا برای ساخت بچ لازم است/).waitFor();
+  const missing=await k.locator('.wd-card').last().innerText();
+  assert(missing.includes('F-01-03')&&missing.includes('ثبت شده است'));
+  assert(!missing.includes('جانمایی کالا را تکمیل'));
+  await capture(k,'photo-only-'+width);
+  await k.goto(base+'/?stock');
+  await k.locator('button.warehouse-stock__code').filter({hasText:/^11$/}).first().click();
+  const stock=k.getByRole('dialog');
+  await stock.getByText('A-2-2-2',{exact:true}).first().waitFor();
+  assert((await stock.innerText()).includes('F-01-01'));
+  await stock.evaluate(async el=>{await Promise.all(el.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{})))});
+  await capture(k,'stock-'+width);
+  if(output)await stock.screenshot({path:path.join(output,'stock-dialog-'+width+'.png'),animations:'disabled'});
+  await k.goto(base+'/?material');
+  await k.getByLabel(/جست‌وجوی کالا/).first().fill('11');
+  await button(k,'ویرایش و تکمیل اطلاعات').click();
+  const placement=k.locator('.flow-card').filter({has:k.getByText('جانمایی در انبارهای مجاز',{exact:true})}).last();
+  await placement.scrollIntoViewIfNeeded();
+  assert((await placement.innerText()).includes('A-2-2-2'));
+  assert((await placement.innerText()).includes('F-01-01'));
+  assert(await placement.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  if(output)await placement.screenshot({path:path.join(output,'material-'+width+'.png')});
+  await k.context().close();await h.context().close();
+  console.log('PASS',width,'two sessions, photo and rack, review, auto-refresh, zero-stock opening, label PDF and reprint',polls);
+ }
+ assert.deepEqual(errors,[]);
+ }catch(e){
+  console.error(errors);
+  for(const c of browser.contexts())for(const p of c.pages())console.error((await p.locator('body').innerText().catch(()=>'' )).slice(-540));
+  throw e;
+ }finally{await browser.close()}
+};
