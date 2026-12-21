@@ -8,7 +8,7 @@ import {validWarehouseLocation} from '@/lib/warehouse-floor';
 import {prepareMaterialPhoto} from '@/lib/prepare-material-photo';
 
 const api='/api/warehouse/helpers';
-type Item={id:string;code:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number};
+type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number};
 type Job={id:string;revision:number;materialId:string;materialRevision:number;description?:string;note?:string;location?:string;photoId?:string;canReview:boolean};
 type Place={id:string;locations:string[]};
 type List={keeper:boolean;catalog:Item[];locations:string[];pending:Job[];opening:null|{enabled:boolean;items:Place[]}};
@@ -68,7 +68,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  const readyHere=(m:Item)=>!!m.photos&&!!ready.get(m.id)?.locations.length&&!pending.has(m.id);
  const query=materialNameKey(search);
  const rows=list?.catalog.filter(m=>[true,readyHere(m),!m.photos,!m.location,pending.has(m.id)][filter]&&
-  [m.code,m.name,m.accountingCode,m.location,...(ready.get(m.id)?.locations||[])].some(v=>materialNameKey(v).includes(query)))||[];
+  [m.code,m.legacyCode,m.name,m.accountingCode,m.location,...(ready.get(m.id)?.locations||[])].some(v=>materialNameKey(v).includes(query)))||[];
  const job=pending.get(picked),eligible=ready.get(picked);
  const thumb=(id:string)=>{const q=scope();q.set('view','passport');q.set('materialId',picked);q.set('thumb',id);return api+'?'+q};
  async function send(change:Record<string,unknown>,image?:File){

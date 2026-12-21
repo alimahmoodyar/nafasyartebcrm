@@ -1,3 +1,4 @@
+import {materialCodes} from '@/lib/material-public-codes';
 import {inspectNewMaterials} from '@/lib/material-identity';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
 import {syncServiceCommercialTasks} from '@/lib/service-commercial-tasks';
@@ -15,7 +16,11 @@ async function post(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,250000))),domain=req(b.domain),source=req(b.source,500),validFrom=date(b.validFrom);
  need(u,domain,'manager');if(!(u.isAdmin||u.permissions.flowRoles?.includes('inventory')))fail('ورود قطعات و تعرفه به مجوز مدیر خدمات و تعریف کالا در انبار نیاز دارد.',403);
  if(!['preview','commit'].includes(b.mode))fail('عملیات واردسازی معتبر نیست.');
- const normalized=normalizeServicePartRows(b.rows),rows=normalized.rows.sort((a,b)=>a.code>b.code?1:a.code<b.code?-1:0),db=storage(),now=new Date().toISOString();
+ const aliases=await materialCodes(storage()),normalized=normalizeServicePartRows(b.rows);
+ const uniqueInput=new Set(normalized.rows.map(r=>r.code)).size;
+ for(const row of normalized.rows)row.code=aliases.resolve(row.code);
+ if(new Set(normalized.rows.map(r=>r.code)).size!==uniqueInput)fail('کد قبلی و جدید یک کالا هم‌زمان وارد شده‌اند.',400);
+ const rows=normalized.rows.sort((a,b)=>a.code>b.code?1:a.code<b.code?-1:0),db=storage(),now=new Date().toISOString();
  const signature=JSON.stringify({domain,source,validFrom,rows,catalogSnapshot:b.catalogSnapshot});
  if(b.mode==='commit'){
   if(b.confirmed!==true)fail('تأیید صریح پیش‌نمایش لازم است.');

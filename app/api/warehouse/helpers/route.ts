@@ -1,3 +1,4 @@
+import {materialCodes} from '@/lib/material-public-codes';
 import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
 import {storedMaterialPhoto,materialPhotoBytes,MAX_MATERIAL_PHOTOS,MAX_MATERIAL_PHOTO_BYTES,MAX_MATERIAL_THUMB_BYTES} from '@/lib/material-photos';
 import {centralKeeperRoot} from '@/lib/warehouse-tree';
@@ -49,7 +50,8 @@ async function stock(c:Context,wid:string,request:Request){
  .map(({id,data:d}:any)=>({id,name:d.name,code:d.code,quantity:d.quantity,unit:d.unit,kind:d.kind}));
  const catalog=(await c.db.prepare("SELECT id,json_extract(data,'$.code') code,json_extract(data,'$.name') name,json_extract(data,'$.unit') unit FROM flow_entities WHERE type='material' AND COALESCE(json_extract(data,'$.deletedAt'),'')='' ORDER BY code").all()).results;
  const pending=(await c.db.prepare("SELECT id,json_extract(data,'$.materialId') materialId,json_extract(data,'$.quantity') quantity,json_extract(data,'$.state') state FROM flow_entities WHERE type='receipt' AND json_extract(data,'$.quarantineWarehouseId')=? AND json_extract(data,'$.state') IN ('pending_qc','awaiting_qc_template','awaiting_relabel','awaiting_warehouse')").bind(wid).all()).results;
- return {items,incoming,catalog,pending};
+ const aliases=await materialCodes(c.db);
+ return {items,incoming,catalog:catalog.map((m:any)=>aliases.project(m)),pending};
 }
 async function dossierCatalog(db:D1Database,w:any){
  const rows=await db.prepare(`WITH pictures AS (
@@ -62,7 +64,8 @@ async function dossierCatalog(db:D1Database,w:any){
  coalesce(p.n,0) photos FROM flow_entities m LEFT JOIN pictures p ON m.id=p.mid
  WHERE m.type='material' AND coalesce(json_extract(m.data,'$.deletedAt'),'')='' ORDER BY code LIMIT 20001`).bind(w.id).all<any>();
  if(rows.results.length>20000)fail('فهرست بزرگ است. نمایش ناقص انجام نشد.',409);
- return rows.results.filter(r=>acceptsStock(w.data,materialCategory(r)));
+ const aliases=await materialCodes(db);
+ return rows.results.filter(r=>acceptsStock(w.data,materialCategory(r))).map(r=>aliases.project(r));
 }
 async function dossierMaterial(db:D1Database,w:any,id:string){
  const row=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='material'").bind(id).first();

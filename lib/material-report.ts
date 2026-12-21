@@ -1,3 +1,4 @@
+import {materialCodes} from './material-public-codes';
 import {AccessError} from './authorization';
 import {duplicateGroups,materialDuplicateReport} from './material-duplicate-report';
 import {materialNameKey} from './material-identity';
@@ -8,7 +9,7 @@ type Group=keyof typeof groupNames;
 const kinds=Object.keys(groupNames) as Group[];
 const invalid=(message:string,status=400):never=>{throw new AccessError(message,status)};
 
-async function loadReport(db:D1Database,details:boolean){
+async function loadReport(db:D1Database,details:boolean,codes:Awaited<ReturnType<typeof materialCodes>>){
  const started=Date.now();
  // One narrow read for ordinary reports. No file data, supplier contacts, notes or transaction payloads.
  async function basic(){
@@ -26,8 +27,8 @@ async function loadReport(db:D1Database,details:boolean){
   }
  }
  const {total,asOf,affected,missingAccounting,groupCounts}=report;
- return {id:crypto.randomUUID(),started,meta:{total,asOf,affected,missingAccounting,groupCounts},index,
-  rows:materials.map(row=>({row,keys:[row.name,row.code,row.accountingCode].map(materialNameKey)}))};
+ return {id:crypto.randomUUID(),started,aliases:codes.active,meta:{total,asOf,affected,missingAccounting,groupCounts},index,
+  rows:materials.map(row=>({row:codes.project(row),keys:[row.name,row.code,codes.display(row.code),row.accountingCode].map(materialNameKey)}))};
 }
 type Snapshot=Awaited<ReturnType<typeof loadReport>>;
 type Slot={value?:Snapshot;busy?:boolean};
@@ -39,10 +40,11 @@ export async function readMaterialReport(db:D1Database,p:URLSearchParams){
  const view=p.get('view')??'summary',group=p.get('group') as Group|null,raw=p.get('query')??'',query=materialNameKey(raw);
  const limit=Number(p.get('limit')??10),offset=Number(p.get('offset')??0),snapshot=p.get('snapshot'),fresh=p.get('fresh')==='true';
  const details=view==='dependencies';
+ const codes=await materialCodes(db);
  if(view==='lookup'){
   if(!/^[0-9]{2,12}$/.test(query)||snapshot||offset||group||raw.length>100)invalid('کد داخلی دقیق کالا را وارد کنید.');
-  const result=await db.prepare("SELECT id,revision,created,json_extract(data,'$.code') code,json_extract(data,'$.name') name,json_extract(data,'$.accountingCode') accountingCode,json_extract(data,'$.unit') unit,coalesce(json_extract(data,'$.deletedAt'),'')<>'' archived FROM flow_entities WHERE id=? AND type='material'").bind('material:'+query).first();
-  return {view,asOf:new Date().toISOString(),reused:false,matched:result?1:0,items:result?[result]:[],nextOffset:null};
+  const result=await db.prepare("SELECT id,revision,created,json_extract(data,'$.code') code,json_extract(data,'$.name') name,json_extract(data,'$.accountingCode') accountingCode,json_extract(data,'$.unit') unit,coalesce(json_extract(data,'$.deletedAt'),'')<>'' archived FROM flow_entities WHERE id=? AND type='material'").bind('material:'+codes.resolve(query)).first<{code:string}>();
+  return {view,asOf:new Date().toISOString(),reused:false,matched:result?1:0,items:result?[codes.project(result)]:[],nextOffset:null};
  }
  if(!['summary','catalog','duplicates','dependencies'].includes(view)||raw.length>100||((raw||view==='catalog')&&query.length<2)
   ||(group!==null&&(!kinds.includes(group)||view==='summary'||view==='catalog'))||(view==='summary'&&(raw||offset))
@@ -53,14 +55,14 @@ export async function readMaterialReport(db:D1Database,p:URLSearchParams){
  const slot=details?slots.details:slots.basic;
  let data=slot.value;
  const age=data?Date.now()-data.started:Infinity;
- if(age<0||age>=120000)data=slot.value=undefined;
+ if(age<0||age>=120000||data?.aliases!==codes.active)data=slot.value=undefined;
  if(snapshot&&data?.id!==snapshot)invalid('گزارش قبلی در دسترس نیست. از صفحهٔ اول شروع کنید.',409);
  if(fresh&&data&&age<10000)invalid('برای تهیهٔ دوبارهٔ گزارش ده ثانیه صبر کنید.',429);
  const reused=!!data&&!fresh;
  if(!data||fresh){
   if(slots.basic.busy||slots.details.busy)invalid('گزارش دیگری در حال تهیه است.',429);
   slot.busy=true;
-  try{data=slot.value=await loadReport(db,details)}finally{slot.busy=false}
+  try{data=slot.value=await loadReport(db,details,codes)}finally{slot.busy=false}
  }
  const {index,rows,meta}=data;
  const base={...meta,view,snapshot:data.id,reused,ageSeconds:Math.max(0,Math.floor((Date.now()-data.started)/1000)),includesArchived:true};

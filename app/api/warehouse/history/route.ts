@@ -5,6 +5,7 @@ import {storage} from '@/lib/storage';
 import {warehouseDirectory,warehouseMember} from '@/lib/material-warehouses';
 import {slotWarehouse,internalWarehouseUser} from '@/lib/warehouse-custody';
 import {warehouseAccess,flowRole,entity} from '@/lib/material-flow';
+import {materialCodes} from '@/lib/material-public-codes';
 import {historyMatch,ledgerMovements} from '@/lib/warehouse-history';
 import {GET as stockSnapshot} from '@/app/api/warehouse/stock/route';
 export async function GET(request:Request){try{
@@ -14,6 +15,7 @@ export async function GET(request:Request){try{
  if(Object.values(filter).some(v=>v.length>200)||!['','material','product'].includes(filter.kind))throw new AccessError('جست‌وجوی گردش کالا معتبر نیست.',400);
  const scope=await inventoryWorkspaceScope(u,request);
  const db=storage(),ws=await warehouseDirectory(),own=new Set(ws.filter(w=>(!scope||scope.ids.has(w.id))&&(w.data.active||w.data.deletedAt)&&(warehouseMember(u,w,'inventory')||warehouseMember(u,w,'qc'))).map(w=>w.id)),names=new Map(ws.map(w=>[w.id,warehouseDisplayName(w)]));
+ const aliases=await materialCodes(db);
  const globalRead=u.isAdmin||materialRead&&!u.permissions.warehouseResponsibilities?.length;
  const all=(await db.prepare("SELECT * FROM flow_entities WHERE type IN ('receipt','request','build','warehouse_transfer','material')").all()).results.map(entity),byId=new Map(all.map(e=>[e.id,e]));
  const rows=(await db.prepare("SELECT id,kind,payload,created FROM records WHERE kind IN ('batch','device','product') ORDER BY created DESC,id").all()).results.map((r:any)=>({...r,data:JSON.parse(r.payload)}));
@@ -39,7 +41,9 @@ export async function GET(request:Request){try{
   if(!belongs)continue;
   const master=kind==='material'?(receipt?.data.materialId?byId.get(receipt.data.materialId):all.find(e=>e.type==='material'&&e.data.code===r.data.partCode)):rows.find(v=>v.kind==='product'&&v.id===r.data.product);
   const item={id:r.id,kind,materialId:kind==='material'?master?.id:undefined,name:master?.data.name||(kind==='material'?r.data.part:r.data.productName||r.data.model)||'',itemCode:master?.data.code||(kind==='material'?r.data.partCode:r.data.productCode)||'',code:r.data.code||'',unit:r.data.unit||(kind==='product'?'دستگاه':''),quantity:balance.length?balance.reduce((n,e)=>n+e.quantity,0):events.length&&stock.ok?0:null};
-  if(!historyMatch(item,filter))continue;
+  const previous=item.itemCode;
+  if(kind==='material')item.itemCode=aliases.display(previous);
+  if(!historyMatch({...item,legacyCode:previous},filter))continue;
   items.push({...item,...(filter.itemId?{movements:ledgerMovements(events,names)}:{})});
  }
  if(filter.itemId&&!items.length)throw new AccessError('سابقهٔ کالا در دسترسی شما یافت نشد.',404);

@@ -1,6 +1,7 @@
 import {validMaterialAccount,invalidMaterialAccountMessage} from './material-accounting-code';
 import {AccessError} from './authorization';
 import {clean} from './bom-import';
+import {materialCodes} from './material-public-codes';
 import {materialAccountingCode,materialAccountingSql,nextMaterialCode} from './material-accounting-code';
 import {normalizeMaterialUnit} from './material-units';
 import {financeMaterialImportLimit} from './material-import';
@@ -60,7 +61,9 @@ export async function accountingMaterialImport(user:Session,input:any){
  const products=await productKeys(db);
  const productNames=new Map(products.rows.map(r=>[normName(r.name),r.code]));
  const productAccounts=new Map(products.rows.filter(r=>r.accountingCode).map(r=>[accountKey(r.accountingCode),r.code]));
+ const codes=await materialCodes(db);
  const byCode=new Map(masters.map(m=>[m.values.code,m]));
+ for(const m of masters)byCode.set(codes.display(m.values.code),m);
  const byAccounting=new Map<string,CatalogEntry[]>(),byName=new Map<string,CatalogEntry[]>();
  for(const master of masters){
   const code=accountKey(master.values.accountingCode||''),name=normName(master.values.name);
@@ -73,7 +76,7 @@ export async function accountingMaterialImport(user:Session,input:any){
  if(finance)for(const row of rows)financeCodes.set(row.code,(financeCodes.get(row.code)||0)+1);
  for(const [index,row] of rows.entries()){
   const key=accountKey(row.code),rowNumber=index+1;
-  const add=(status:Change['status'],message:string,match?:CatalogEntry,code=match?.values.code||'')=>{
+  const add=(status:Change['status'],message:string,match?:CatalogEntry,code=match?codes.display(match.values.code):'')=>{
    plans.push({row:rowNumber,status:finance&&status==='review'?'excluded':status,message,match,internalCode:code,name:match?.values.name||row.name,accountingCode:row.code,source:row});
    if(status==='review'&&!finance)errors.push('قلم '+rowNumber+' ('+row.code+'): '+message);
   };
@@ -117,13 +120,13 @@ export async function accountingMaterialImport(user:Session,input:any){
   if(productNames.has(nameKey)){add('review','نام متعلق به محصول '+productNames.get(nameKey)+' است.');continue;}
   if(proposedNames.has(nameKey)){add('review','نام تکراری در همین فایل با کد حسابداری '+proposedNames.get(nameKey));continue;}
   if(suggestions.length||(!row.createNew&&legacy)){
-   const options=[...new Set([legacy,...suggestions].flatMap(m=>m?[m.values.code]:[]))].slice(0,5);
+   const options=[...new Set([legacy,...suggestions].flatMap(m=>m?[codes.display(m.values.code)]:[]))].slice(0,5);
    add('review','پروندهٔ مشابه: '+options.join('، ')+(finance?'؛ تطبیق دستی لازم است.':'؛ کد هم‌نفس موجود را وارد کنید یا مشخصهٔ متمایز کالا را در نام بنویسید.'));
    continue;
   }
   const unit=normalizeMaterialUnit(row.unit);
   if(!row.name||!unit){add('review','برای ساخت کالای جدید، نام و واحد معتبر لازم است.');continue;}
-  const code=await nextMaterialCode(key,value=>byCode.has(value)||used.has(value));
+  const code=await nextMaterialCode(key,value=>byCode.has(value)||codes.reserved(value)||used.has(value));
   proposedNames.set(nameKey,row.code);used.add(code);add('new','ایجاد شناسنامهٔ جدید',undefined,code);
  }
  const changes=plans.map(({source,match,...change})=>change);
@@ -156,7 +159,7 @@ export async function accountingMaterialImport(user:Session,input:any){
   OR (c.revision IS NOT NULL AND (f.id IS NULL OR f.type<>'material' OR f.revision<>c.revision OR f.data<>c.original))
   OR (c.accounting_key IS NOT NULL AND EXISTS(SELECT 1 FROM flow_entities WHERE type='material' AND ${materialAccountingSql}=c.accounting_key))
  ) THEN guard ELSE 0 END WHERE id=?`,id);
- if(inserts.length||updates.length)checks.push(catalogVersion(masters,products.raw).check(db,id));
+ if(inserts.length||updates.length)checks.push(catalogVersion(masters,products.raw,codes.active).check(db,id));
  const writes=[
   ...statements(inserts,"WITH incoming AS (SELECT value FROM json_each(?)) INSERT INTO flow_entities(id,type,data,revision,created,updated) SELECT json_extract(value,'$[0]'),'material',json_extract(value,'$[1]'),1,?,? FROM incoming",now,now),
   ...statements(updates,"WITH changes AS (SELECT json_extract(value,'$[0]') AS item_id,json_extract(value,'$[1]') AS expected,json_extract(value,'$[2]') AS next FROM json_each(?)) UPDATE flow_entities AS f SET data=c.next,revision=f.revision+1,updated=? FROM changes c WHERE f.id=c.item_id AND f.revision=c.expected",now)

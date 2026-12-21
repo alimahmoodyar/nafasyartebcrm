@@ -13,13 +13,19 @@ export async function productKeys(db:D1Database){
  return {rows,raw:result.keysJson};
 }
 // Material revisions increase on update. Recheck the catalog inside the write transaction.
-export function catalogVersion(rows:{revision:number}[],products:string){
+const aliasStateSql="EXISTS(SELECT 1 FROM inventory_operations WHERE id='material_public_codes_v1' AND kind='material_public_codes_v1')";
+export function catalogVersion(rows:{revision:number}[],products:string,aliases?:boolean){
  const args=[rows.length,rows.reduce((n,r)=>n+r.revision,0),products];
- const sql="(SELECT count(*)=? AND coalesce(sum(revision),0)=? FROM flow_entities WHERE type='material') AND "+productKeysSql+'=?';
+ const sql="(SELECT count(*)=? AND coalesce(sum(revision),0)=? FROM flow_entities WHERE type='material') AND "+productKeysSql+'=?'+(aliases===undefined?'':' AND '+aliasStateSql+'='+(aliases?1:0));
  return {sql,args,check:(db:D1Database,id:string)=>db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+sql+' THEN guard ELSE 0 END WHERE id=?').bind(...args,id)};
 }
 export async function inspectNewMaterials(db:D1Database,candidates:Candidate[],errors:string[],ignoreCode='',ignoreProductId=''){
  if(!candidates.length)return;
+ const registry=await db.prepare("SELECT payload FROM inventory_operations WHERE id='material_public_codes_v1' AND kind='material_public_codes_v1'").first<{payload:string}>();
+ if(registry){
+  const reserved=new Set((JSON.parse(registry.payload) as [string,string][]).flat());
+  if(candidates.some(c=>c.code!==ignoreCode&&reserved.has(c.code)))errors.push('کد هم‌نفس قبلاً برای شناسنامهٔ دیگری ثبت شده است.');
+ }
  const existing=(await db.prepare("SELECT revision,json_extract(data,'$.code') code,json_extract(data,'$.name') name,json_extract(data,'$.accountingCode') accountingCode FROM flow_entities WHERE type='material'").all<Candidate&{revision:number}>()).results;
  const names=new Map<string,string>(),accounts=new Map<string,string>();
  const products=await productKeys(db);
@@ -41,5 +47,5 @@ export async function inspectNewMaterials(db:D1Database,candidates:Candidate[],e
   if(account&&accounts.has(account))errors.push('این کد حسابداری قبلاً به کالای دیگری وصل شده است. کد هم‌نفس '+accounts.get(account));
   if(account)accounts.set(account,row.code);
  }
- return catalogVersion(existing,products.raw);
+ return catalogVersion(existing,products.raw,!!registry);
 }

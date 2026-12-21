@@ -1,3 +1,4 @@
+import {materialCodes} from '@/lib/material-public-codes';
 import {inspectNewMaterials} from '@/lib/material-identity';
 import {storage} from '@/lib/storage';
 import {requireAccess,can,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
@@ -15,8 +16,10 @@ export async function POST(request:Request){try{
   return json(parseMappedBomGrid(b.grid,b.header,b.mapping));
  }
  if(!['preview','commit'].includes(b.mode))fail('عملیات ورود معتبر نیست.');
- const lines=importLines(b.lines).sort((a,b)=>a.partCode.localeCompare(b.partCode));
+ const aliases=await materialCodes(storage());
+ const lines=importLines(b.lines).map(l=>({...l,partCode:aliases.resolve(l.partCode)})).sort((a,b)=>a.partCode.localeCompare(b.partCode));
  if(typeof b.productId!=='string'||b.productId.length>200)fail('محصول را انتخاب کنید.');
+ if(new Set(lines.map(l=>l.partCode)).size!==lines.length)fail('کد قدیمی و جدید یک کالا هم‌زمان وارد شده‌اند.');
  if(!Number.isInteger(b.previousVersion)||b.previousVersion<0)fail('نسخه قبلی معتبر نیست.');
  const source=typeof b.source==='string'?b.source.trim():'';if(source.length>500)fail('عنوان فایل طولانی است.');
  const db=storage(),now=new Date().toISOString(),signature=JSON.stringify({productId:b.productId,previousVersion:b.previousVersion,lines,source});

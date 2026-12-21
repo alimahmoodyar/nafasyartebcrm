@@ -1,4 +1,5 @@
-import {readMaterialReport} from '@/lib/material-report';
+import {materialCodes,registerMaterialCodes} from '@/lib/material-public-codes';
+import {readMaterialReport,invalidateMaterialReports} from '@/lib/material-report';
 import {inspectNewMaterials} from '@/lib/material-identity';
 import {storage} from '@/lib/storage';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
@@ -18,10 +19,11 @@ export async function GET(request?:Request){
   if(request&&new URL(request.url).searchParams.has('audit'))fail('مسیر گزارش معتبر نیست.',404);
   const rows=(await storage().prepare("SELECT data FROM flow_entities WHERE type='material' ORDER BY id LIMIT 20001").all<{data:string}>()).results;
   if(rows.length>20000)fail('تعداد کالاها بیش از سقف این خروجی است.',409);
+  const codes=await materialCodes(storage());
   const XLSX=await import('xlsx'),book=XLSX.utils.book_new();
   const values=[['کد هم‌نفس','کد حسابداری','نام کالا','واحد'],...rows.map(row=>{
    const {code,accountingCode,name,unit}=JSON.parse(row.data);
-   return [code,accountingCode,name,unit].map(value=>String(value||''));
+   return [codes.display(code),accountingCode,name,unit].map(value=>String(value||''));
   })];
   XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(values),'کالاها');
   return new Response(XLSX.write(book,{type:'array',bookType:'xlsx'}),{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':'attachment; filename="material-accounting-codes.xlsx"','Cache-Control':'private, no-store'}});
@@ -32,12 +34,21 @@ export async function POST(request:Request){try{
  if(!u.isAdmin&&!u.permissions.flowRoles?.includes('inventory'))fail('ورود گروهی کالا به مجوز تعریف کالا در انبار نیاز دارد.',403);
  const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,u.isAdmin&&!u.profileReview?800000:180000)));
  if(!b||typeof b!=='object'||Array.isArray(b))fail('ساختار درخواست معتبر نیست.');
+ if(b.catalog==='public-codes'){
+  const db=storage(),result=await registerMaterialCodes(u,db,b);
+  if('saved' in result)invalidateMaterialReports(db);
+  return json(result);
+ }
  if(b.catalog==='accounting')return json(await accountingMaterialImport(u,b));
  if(b.mode==='parse'){try{return json({rows:parseMaterialImportGrid(b.grid,b.header,b.mapping)});}catch(e){fail(e instanceof Error?e.message:'ساختار فایل معتبر نیست.');}}
  if(!['preview','commit'].includes(b.mode))fail('عملیات ورود کالا معتبر نیست.');
  if(typeof b.source!=='string'||!b.source.trim()||b.source.length>500)fail('نام فایل را مشخص کنید.');
  const source=b.source.trim();let normalized:ReturnType<typeof normalizeMaterialImportRows>;
  try{normalized=normalizeMaterialImportRows(b.rows);}catch(e){return json({error:e instanceof Error?e.message:'فهرست معتبر نیست.'},400);}
+ const codes=await materialCodes(storage());
+ const uniqueInput=new Set(normalized.rows.map(r=>r.code)).size;
+ for(const row of normalized.rows)row.code=codes.resolve(row.code);
+ if(new Set(normalized.rows.map(r=>r.code)).size!==uniqueInput)fail('کد قدیمی و جدید یک کالا هم‌زمان وارد شده‌اند.');
  const rows=normalized.rows.sort((a,b)=>a.code.localeCompare(b.code)),db=storage(),now=new Date().toISOString();
  const signature=JSON.stringify({source,rows,catalogSnapshot:b.catalogSnapshot});
  if(b.mode==='commit'){

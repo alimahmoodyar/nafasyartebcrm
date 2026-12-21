@@ -1,3 +1,4 @@
+import {materialCodes} from '@/lib/material-public-codes';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {materialWarehouses} from '@/lib/material-warehouses';
 import {serviceWarehouseStock,stockServiceDomains} from '@/lib/service-warehouse-stock';
@@ -31,9 +32,10 @@ export async function GET(request:Request){try{
    const {code,name,quantity,unit,serial,state,stockId}=JSON.parse(r.data);return {code,name,quantity,unit,serial,state,stockId};
   });
   const product=kind==='product',source=product?"records WHERE kind='product'":"flow_entities WHERE type='material'",field=product?'payload':'data';
+  const aliases=await materialCodes(db);
   const items=query.trim().length<2?[]:(await db.prepare("SELECT id,json_extract("+field+",'$.name') name,json_extract("+field+",'$.code') code,json_extract("+field+",'$.unit') unit FROM "+source+
-    " AND coalesce(json_extract("+field+",'$.deletedAt'),'')='' AND coalesce(json_extract("+field+",'$.active'),1)=1 AND (instr(json_extract("+field+",'$.name'),?) OR instr(json_extract("+field+",'$.code'),?)) ORDER BY name,id LIMIT 15").bind(query.trim(),query.trim()).all()).results;
-  return Response.json({recent,items},{headers:{'Cache-Control':'private, no-store'}});
+    " AND coalesce(json_extract("+field+",'$.deletedAt'),'')='' AND coalesce(json_extract("+field+",'$.active'),1)=1 AND (instr(json_extract("+field+",'$.name'),?) OR instr(json_extract("+field+",'$.code'),?)) ORDER BY name,id LIMIT 15").bind(query.trim(),product?query.trim():aliases.resolve(query.trim())).all()).results;
+  return Response.json({recent,items:product?items:items.map((m:any)=>aliases.project(m))},{headers:{'Cache-Control':'private, no-store'}});
  }
  const snapshot=await flowSnapshot(request);if(!snapshot.ok&&(snapshot.status!==403||!inventory&&!stockServiceDomains(u).length))return snapshot;
  const data:any=snapshot.ok?await snapshot.json():{},warehouses=(data.warehouses||[]).filter((w:any)=>u.isAdmin||warehouseMember(u,w,'inventory')),entries=materialStockEntries(data,u);
@@ -82,6 +84,14 @@ export async function GET(request:Request){try{
  }
  const scopedEntries=inventory?entries.filter((entry:{warehouseId:string})=>inventory.ids.has(entry.warehouseId)):entries;
  const matching=materialId?scopedEntries.filter((entry:any)=>entry.kind==='material'&&entry.passport?.materialId===materialId):scopedEntries;
+ // Service and production-line stock can bypass the material flow projection.
+ if(matching.some((entry:any)=>entry.kind==='material'&&!entry.legacyCode)){
+  const aliases=await materialCodes(storage());
+  for(const entry of matching as any[]){
+   if(entry.kind!=='material'||entry.legacyCode||entry.itemCode===aliases.display(entry.itemCode))continue;
+   entry.legacyCode=entry.itemCode;entry.itemCode=aliases.display(entry.itemCode);
+  }
+ }
  const filtered=filterWarehouseStock(matching,{kind,query,warehouse,stage,includeChildren},directory);
  return Response.json({openingWarehouses,warehouses:directory,assignedWarehouses:inventory?.warehouses,unassignedLineStock:inventory?.profileId==='line-store'&&allWarehouses.filter(w=>w.data.warehouseType==='production_line'&&w.data.active&&!w.data.deletedAt).length>1,entries:filtered,groups:groupWarehouseStock(filtered)},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت موجودی ممکن نشد.'},{status:503});}}

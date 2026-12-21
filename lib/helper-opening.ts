@@ -1,4 +1,5 @@
 import {acceptsStock,materialCategory,receiptPolicyEnabled} from './warehouse-receipt-policy';
+import {materialCodes} from './material-public-codes';
 import {openingControlId} from './opening-stock-control';
 
 // Use the same two sources as openingLocations: registered bins and occupied slots.
@@ -33,5 +34,6 @@ export async function helperOpening(db:D1Database,w:any){
  const recent=await db.prepare(`SELECT id,json_extract(payload,'$.code') code,json_extract(payload,'$.part') name,
  json_extract(payload,'$.openingLocation') location FROM records WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1
  AND json_extract(payload,'$.warehouseId')=? ORDER BY created DESC,id DESC LIMIT 40`).bind(w.id).all();
- return {enabled:control?.enabled===1,items:Array.from(items.values()),recent:recent.results};
+ const aliases=await materialCodes(db);
+ return {enabled:control?.enabled===1,items:Array.from(items.values(),m=>aliases.project(m)),recent:recent.results};
 }
