@@ -12,7 +12,7 @@ export function OpeningLocationForm({chosen,enabled,issue,back}:{
   if(enabled)void issue(locations);
  }}>
  <h4>{chosen.code} · {chosen.name}</h4>
- <p>برای هر محل انتخابی یک لیبل ساخته می‌شود. بعد از ساخت، این کد از فهرست خارج می‌شود. تعداد موجودی در این مرحله ثبت نمی‌شود.</p>
+ <p>برای هر محل انتخابی یک لیبل ساخته می‌شود. فقط محل‌های انتخاب‌شده از صف خارج می‌شوند. تعداد موجودی در این مرحله ثبت نمی‌شود.</p>
  {chosen.locations.map((loc,i)=><article key={loc}><label style={{display:'flex'}}><input type="checkbox" style={{width:22,minHeight:22}} disabled={!enabled} name={'bin'+i} defaultChecked={chosen.locations.length===1}/><bdi>{loc}</bdi></label>
  <label>لات سازنده (اختیاری)<input disabled={!enabled} name={'lot'+i} maxLength={200}/></label></article>)}
  <button type="submit" className="btn primary" disabled={!enabled}>ساخت بچ و آماده‌سازی لیبل</button>

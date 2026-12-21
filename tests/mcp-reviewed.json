@@ -934,7 +934,7 @@
     ],
     "warehouse/helpers": [
       "warehouseHelpersApi",
-      "7e8657bd3279470f1264dcecae7594dddaec6ddad63aaa377fda66879c6e7370"
+      "8623db2e2ffd21a58312f04811fd137d714e5de545da88b907768862e7fd8257"
     ],
     "warehouse/history": [
       "warehouseHistoryApi",
@@ -2340,7 +2340,7 @@
     ],
     "get_warehouse_helpers": [
       "read",
-      "27a16f2c5b1d9c03c352bbbab9094c586a24118f9152a7e1a4ec9df3386fa271"
+      "9e8c031e2ad6450bfed3d7e43fd7ea047fe0d95ee52ce63e6d39fa50f991ec3b"
     ],
     "get_warehouse_item_history": [
       "read",

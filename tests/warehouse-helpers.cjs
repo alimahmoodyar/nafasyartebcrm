@@ -153,6 +153,8 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const fake=sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)");
  fake.run('elsewhere',JSON.stringify({openingLabel:true,warehouseId:'b',partCode:'12',code:'elsewhere'}),now);
  fake.run('already',JSON.stringify({openingLabel:true,warehouseId:wh.id,partCode:'17',code:'already'}),now);
+ const legacy=()=>sql.prepare("SELECT * FROM records WHERE id IN ('already','elsewhere','batch') ORDER BY id").all();
+ const originalRecords=legacy();
  const queue=async()=> (await get(plain,wh.id)).opening;
  assert.deepEqual((await queue()).items.map(x=>x.code),['12']);
  const previewRequest=(who,extra='')=>context.run(who,()=>api.GET(request('/api/warehouse/helpers?previewOpening=1'+extra)));
@@ -181,8 +183,9 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const more=entities('receipt').find(r=>r.id!=='batch');
  sql.prepare("INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?)").run(wh.id+'|F-01-05',more.id,1000);
  sql.prepare("INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?)").run(wh.id+'|F-01-06',more.id,1000);
+ sql.prepare("INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,?)").run(wh.id+'|F-01-07',more.id,1000);
  const multi=(await queue()).items.find(x=>x.id==='material:11');
- assert.equal(multi.locations.length,2);
+ assert.equal(multi.locations.length,3);
  const dossierQueue=await get(plain,wh.id+'&view=dossier');
  const inQueue=dossierQueue.opening.items.find(x=>x.id===multi.id);
  assert.deepEqual(inQueue.locations,multi.locations);
@@ -201,7 +204,68 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  await proxied(plain,order,'https://other.invalid',403);
  await proxied(plain,order,'',403);
  await proxied(b,order,base,403);
- const multiple=await proxied(plain,{...order,materialId:multi.id,locations:multi.locations.map(location=>({location}))});
+ const one={...order,materialId:multi.id,locations:[{location:multi.locations[0],manufacturerLot:'LOT-A'}]};
+ const mcpOrder={...one,id:crypto.randomUUID(),confirmed:true};
+ const readOnly=await mint();
+ assert(readOnly.token);
+ assert((await call('warehouse_helper_action',mcpOrder,readOnly.token)).error);
+ assert((await context.run(b,()=>call('warehouse_helper_action',mcpOrder))).error);
+ const first=await context.run(plain,()=>call('warehouse_helper_action',mcpOrder));
+ assert.equal(first.batches?.length,1,JSON.stringify(first));
+ assert.equal(sql.prepare("SELECT actor FROM access_audit WHERE target=? AND action='production_opening_labels'").get(mcpOrder.id).actor,plain.userId);
+ const remainder=await context.run(a,()=>call('get_warehouse_helpers',{warehouseId:wh.id}));
+ assert.deepEqual(remainder.opening.items.find(m=>m.id===multi.id).locations,multi.locations.slice(1));
+ assert((await context.run(plain,()=>call('warehouse_helper_action',mcpOrder))).error);
+ const snapshot=()=>sql.prepare("SELECT payload FROM records WHERE id=?").get(first.batches[0].id).payload;
+ const original=snapshot();
+ const waitingBins=async actor=>(await get(actor,wh.id+'&view=dossier')).opening.items.find(m=>m.id===multi.id)?.locations;
+ assert.deepEqual(await waitingBins(plain),multi.locations.slice(1));
+ assert.deepEqual(await waitingBins(a),multi.locations.slice(1));
+ const byBin=await get(a,wh.id+'&view=passport&materialId='+multi.id);
+ assert.equal(byBin.labels[0].manufacturerLot,'LOT-A');
+ assert.equal(byBin.labels[0].id,first.batches[0].id);
+ await proxied(a,one,base,400);
+ await proxied(a,{...one,locations:[...one.locations,{location:multi.locations[1]}]},base,400);
+ assert.deepEqual(await waitingBins(plain),multi.locations.slice(1));
+ const extra=manufacturerLot=>({...one,additionalLot:true,locations:[{location:multi.locations[0],manufacturerLot}]});
+ await proxied(plain,extra(''),base,400);
+ await proxied(b,extra('lot-b'),base,403);
+ await proxied(plain,{...extra('lot-b'),materialId:'material:17'},base,409);
+ const same=await proxied(a,extra('  lot-a '));
+ assert.deepEqual(same.batches,first.batches);
+ const second=await proxied(plain,extra('LOT-B'));
+ assert.notEqual(second.batches[0].code,first.batches[0].code);
+ assert.equal((await get(a,wh.id+'&view=passport&materialId='+multi.id)).labels.length,2);
+ assert.equal(snapshot(),original);
+ assert.deepEqual(await waitingBins(a),multi.locations.slice(1));
+ const remainingOrder={...order,materialId:multi.id,locations:multi.locations.slice(1).map(location=>({location,manufacturerLot:'LOT-A'}))};
+ // Another operator wins after validation, before the write. A different lot is
+ // deliberate: the exact tuple guard alone would not catch a stale first issue.
+ const batchWrite=db.batch;
+ const raceId=crypto.randomUUID();
+ let intercepted=false;
+ db.batch=async statements=>{
+  if(!intercepted){
+   intercepted=true;
+   fake.run('simultaneous',JSON.stringify({openingLabel:true,warehouseId:wh.id,partCode:'11',code:'concurrent',
+    openingLocation:multi.locations[1],manufacturerLot:'LOT-OTHER'}),now);
+  }
+  return batchWrite(statements);
+ };
+ try{
+  const reply=await context.run(a,()=>api.POST(request('/api/warehouse/helpers','POST',{...remainingOrder,id:raceId,confirmed:true})));
+  assert([400,409].includes(reply.status),'stale first issue: '+reply.status);
+  assert(intercepted);
+  assert.equal(sql.prepare('SELECT count(*) n FROM inventory_operations WHERE id=?').get(raceId).n,0);
+  assert.deepEqual(await waitingBins(plain),multi.locations.slice(2));
+ }finally{
+  db.batch=batchWrite;
+  sql.prepare("DELETE FROM records WHERE id='simultaneous'").run();
+ }
+ const multiple=await proxied(a,remainingOrder);
+ assert.equal(await waitingBins(plain),undefined);
+ assert.deepEqual(legacy(),originalRecords);
+ console.log('PASS one of three bins, two roles, stale mixed request, original record, same lot retry, new lot, cross-warehouse isolation');
  assert.equal(multiple.batches.length,2);
  // Lose the successful response, retry via IIS, recover the original labels from the queue.
  const priorIds=(await queue()).recent.map(x=>x.id);
@@ -252,6 +316,24 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  assert.equal(direct.placement.submittedBy,a.name);
  assert.equal(direct.placement.approvedBy,undefined);
  assert.equal(direct.labels[0].location,approved.location);
+ assert.deepEqual((await queue()).items.find(i=>i.id===submitPlace.materialId).locations,['8-6-3-3']);
+ const originalPage=await (await print(issued.batches[0].id)).text();
+ assert(originalPage.includes(approved.location)&&originalPage.includes(issued.batches[0].code));
+ assert.equal(snapshot(),original);
+ assert.deepEqual(legacy(),originalRecords);
+ const oldView=await view(a,'material:17');
+ assert.equal(oldView.labels[0].id,'already');
+ assert.equal(oldView.labels[0].location,null);
+ for(let i=0;i<22;i++)fake.run('archive-'+i,JSON.stringify({openingLabel:true,warehouseId:wh.id,partCode:'17',openingLocation:location,code:'archive-'+i,manufacturerLot:'old-'+i}),now);
+ const archive=await view(plain,'material:17');
+ assert.equal(archive.moreLabels,true);
+ const rest=await get(plain,wh.id+'&view=passport&materialId=material:17&labelOffset=20');
+ assert.equal(rest.moreLabels,false);
+ const ids=new Set([...archive.labels,...rest.labels].map(l=>l.id));
+ assert.equal(ids.size,23);
+ assert(ids.has('already'));
+ await get(plain,wh.id+'&view=passport&materialId=material:17&labelOffset=-1',400);
+ assert.deepEqual(legacy(),originalRecords);
  assert.equal(stock('batch','raw'),before);
  console.log('PASS proposal, return, re-submit, approval history, separate bins, label, direct edit and original batch location');
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.defaultLocations',json(?)) WHERE id='material:11'").run(JSON.stringify({a:'A-2-2-2',b:'B-8-8-8',[wh.id]:'F-02-02'}));

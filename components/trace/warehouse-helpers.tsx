@@ -132,7 +132,7 @@ export function WarehouseHelpers({central=false,preview=false,focus}:{central?:b
 }
 
 type OpeningItem={id:string;code:string;name:string;locations:string[]};
-type Label={id:string;code:string;name?:string;location:string};
+type Label={id:string;code:string;name?:string;location:string;manufacturerLot?:string};
 function OpeningQueue({preview,queue,query,setQuery,selected,choose,printed,send}:{
  preview:boolean;queue:{items:OpeningItem[];enabled:boolean;recent:Label[]}|null;query:string;setQuery:(s:string)=>void;
  selected:string;choose:(s:string)=>void;printed:Label[];send:(body:unknown)=>Promise<void>;
@@ -141,10 +141,10 @@ function OpeningQueue({preview,queue,query,setQuery,selected,choose,printed,send
  const normalize=(s:string)=>s.toLowerCase().replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).trim();
  const items=queue.items.filter(m=>normalize([m.code,m.name,...m.locations].join(' ')).includes(normalize(query)));
  const chosen=queue.items.find(m=>m.id===selected);
- const links=(rows:Label[])=>rows.map(b=><article key={b.id}>{b.name} · <bdi>{b.code}</bdi> · <bdi>{b.location}</bdi>
+ const links=(rows:Label[])=>rows.map(b=><article key={b.id}>{b.name} · <bdi>{b.code}</bdi> · <bdi>{b.location||'محل ثبت نشده'}</bdi>{b.manufacturerLot&&<bdi> · لات {b.manufacturerLot}</bdi>}
  <a className="btn primary" target="_blank" rel="noopener noreferrer" href={'/api/batch-labels?id='+encodeURIComponent(b.id)}>چاپ لیبل بچ</a></article>);
  return <>
- <h4>کالاهای عکس‌دار و جانمایی‌شده بدون بچ آغازین · {queue.items.length.toLocaleString('fa-IR')} کد</h4>
+ <h4>کالاهای عکس‌دار با حداقل یک محل بدون بچ آغازین · {queue.items.length.toLocaleString('fa-IR')} کد</h4>
  {!preview&&!queue.enabled&&<p role="status">ساخت لیبل آغازین بسته است. فهرست را می‌توانید ببینید.</p>}
  {links(printed)}
  {!preview&&<details><summary>چاپ دوبارهٔ لیبل‌های اخیر همین انبار</summary>{links(queue.recent)}</details>}

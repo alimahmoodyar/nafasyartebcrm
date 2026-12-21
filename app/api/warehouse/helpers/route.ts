@@ -7,7 +7,7 @@ import {storage} from '@/lib/storage';
 import {warehouseDirectory,warehouseMember} from '@/lib/material-warehouses';
 import {internalWarehouseUser} from '@/lib/permissions';
 import {assistantRequest,centralHelper} from '@/lib/warehouse-assistance';
-import {helperOpening,openingGuard} from '@/lib/helper-opening';
+import {helperOpening,openingGuard,openingSelection} from '@/lib/helper-opening';
 import {POST as production} from '../../production/route';
 import {boundedBody} from '@/lib/firmware-storage';
 import {scaled} from '@/lib/production';
@@ -57,13 +57,14 @@ async function dossierCatalog(db:D1Database,w:any){
  const rows=await db.prepare(`WITH pictures AS (
  SELECT json_extract(data,'$.materialId') mid,count(*) n FROM flow_entities
  WHERE type='material_photo' AND json_extract(data,'$.active')=1 GROUP BY 1),
- issued AS (SELECT DISTINCT json_extract(payload,'$.partCode') code FROM records
- WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.warehouseId')=?)
+ issued AS (SELECT json_extract(payload,'$.partCode') code,
+ max(coalesce(json_extract(payload,'$.openingLocation'),'')='') unlocated FROM records
+ WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.warehouseId')=? GROUP BY 1)
  SELECT m.id,m.revision,json_extract(m.data,'$.code') code,json_extract(m.data,'$.name') name,
  json_extract(m.data,'$.unit') unit,json_extract(m.data,'$.accountingCode') accountingCode,
  json_extract(m.data,'$.kind') kind,json_extract(m.data,'$.stockCategory') stockCategory,
  (SELECT value FROM json_each(m.data,'$.defaultLocations') WHERE key=?) location,
- coalesce(p.n,0) photos,issued.code IS NOT NULL issued FROM flow_entities m LEFT JOIN pictures p ON m.id=p.mid
+ coalesce(p.n,0) photos,issued.code IS NOT NULL issued, issued.unlocated FROM flow_entities m LEFT JOIN pictures p ON m.id=p.mid
  LEFT JOIN issued ON issued.code=json_extract(m.data,'$.code')
  WHERE m.type='material' AND coalesce(json_extract(m.data,'$.deletedAt'),'')='' ORDER BY code LIMIT 20001`).bind(w.id,w.id).all<any>();
  if(rows.results.length>20000)fail('فهرست بزرگ است. نمایش ناقص انجام نشد.',409);
@@ -91,8 +92,13 @@ async function dossierDetails(db:D1Database,w:any,params:URLSearchParams,keeper:
   return new Response(new Uint8Array(await materialPhotoBytes(img,true)),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store'}});
  }
  const photos=(await db.prepare("SELECT id FROM flow_entities WHERE type='material_photo' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.active')=1 ORDER BY created DESC LIMIT 20").bind(m.id).all()).results;
- const labels=(await db.prepare(`SELECT id,json_extract(payload,'$.code') code,json_extract(payload,'$.openingLocation') location
- FROM records WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.partCode')=? AND json_extract(payload,'$.warehouseId')=? ORDER BY created DESC LIMIT 21`).bind(m.data.code,w.id).all()).results;
+ const offset=Number(params.get('labelOffset')||0);
+ if(!Number.isSafeInteger(offset)||offset<0)fail('صفحهٔ لیبل‌ها معتبر نیست.',400);
+ const labels=(await db.prepare(`SELECT id,json_extract(payload,'$.code') code,json_extract(payload,'$.openingLocation') location,
+ json_extract(payload,'$.manufacturerLot') manufacturerLot
+ FROM records WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.partCode')=? AND json_extract(payload,'$.warehouseId')=? ORDER BY created DESC,id DESC LIMIT 21 OFFSET ?`).bind(m.data.code,w.id,offset).all()).results;
+ const history={labels:labels.slice(0,20),moreLabels:labels.length>20};
+ if(offset)return json({id:m.id,revision:m.revision,...history});
  // Only the current warehouse and the event responsible for its current default.
  const location=m.data.defaultLocations?.[w.id]||'';
  const last=Array.isArray(m.data.locationHistory)?[...m.data.locationHistory].reverse().find(h=>h.warehouseId===w.id):null;
@@ -115,7 +121,7 @@ async function dossierDetails(db:D1Database,w:any,params:URLSearchParams,keeper:
   AND CASE WHEN instr(s.location,'|') THEN substr(s.location,1,instr(s.location,'|')-1)
    ELSE json_extract(r.data,'$.warehouseId') END=? ORDER BY bin`).bind(m.id,w.id).all<{bin:string}>();
  return json({id:m.id,revision:m.revision,location,placement,occupied:slots.results.map(s=>s.bin).filter(Boolean),note:m.data.defaultLocationNotes?.[w.id]||'',
-  description:m.data.warehouseDescriptions?.[w.id]||'',photos,labels});
+  description:m.data.warehouseDescriptions?.[w.id]||'',photos,...history});
 }
 // Bounded diagnostics. Never log the body, query, user, headers or raw error.
 const nextWarning = new Map<string, number>();
@@ -281,17 +287,19 @@ async function writeHelpers(request:Request){try{
  }
  if(b.mode==='opening_labels'){
   const materialId=str(b.materialId);
-  const queue=await helperOpening(db,w);
-  if(!queue?.enabled)fail('لیبل‌گذاری آغازین در این انبار باز نیست.',409);
-  const item=queue.items.find(i=>i.id===materialId);
-  if(!item)fail('این کالا در صف نیست یا بچ آن قبلاً صادر شده است. فهرست را تازه کنید.',409);
-  if(!Array.isArray(b.locations)||!b.locations.length||b.locations.length>20)fail('محل ثبت‌شده را انتخاب کنید.',400);
+  const additionalLot=b.additionalLot===true;
+  if(!Array.isArray(b.locations)||!b.locations.length||b.locations.length>(additionalLot?1:20))fail('محل ثبت‌شده را انتخاب کنید.',400);
+  const allowed=await openingSelection(db,w,materialId,additionalLot);
+  if(!allowed)fail('لیبل‌گذاری آغازین در این انبار باز نیست.',409);
+  if(!allowed.length)fail('وضعیت صدور این کالا تغییر کرده است. لیبل‌های قبلی را در شناسنامه بررسی کنید.',409);
   const locations=b.locations.map((v:any)=>{
-   const location=str(v.location,100);
-   if(!item.locations.includes(location))fail('محل انتخابی متعلق به این کالا نیست.',400);
-   guard(openingGuard,wid,wid,wid,materialId,location);
-   return {warehouseId:wid,location,manufacturerLot:v.manufacturerLot?str(v.manufacturerLot,200):''};
+   const location=str(v?.location,100);
+   if(!allowed.includes(location))fail('محل برای این نوع صدور در دسترس نیست. شناسنامه و لیبل‌های قبلی را بررسی کنید.',400);
+   const manufacturerLot=v.manufacturerLot?str(v.manufacturerLot,200):'';
+   if(additionalLot&&!manufacturerLot)fail('برای لات دیگر، شمارهٔ لات سازنده لازم است.',400);
+   return {warehouseId:wid,location,manufacturerLot};
   });
+  guard(openingGuard,wid,wid,wid,materialId,Number(additionalLot),JSON.stringify(locations.map((v:{location:string})=>v.location)),locations.length);
   const next=new Request(request.url,{method:'POST',headers:{...originHeaders,'Content-Type':'application/json'},
    body:JSON.stringify({id,confirmed:true,mode:'opening_labels',materialId,locations})});
   return production(assistantRequest(next,u,wid,commit));

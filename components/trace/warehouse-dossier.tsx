@@ -8,12 +8,12 @@ import {validWarehouseLocation} from '@/lib/warehouse-floor';
 import {prepareMaterialPhoto} from '@/lib/prepare-material-photo';
 
 const api='/api/warehouse/helpers';
-type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;issued?:number};
+type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;issued?:number;unlocated?:number};
 type Job={id:string;revision:number;materialId:string;materialRevision:number;byName?:string;description?:string;note?:string;location?:string;photoId?:string;canReview:boolean};
 type Place={id:string;locations:string[]};
 type List={returned?:string[];keeper:boolean;catalog:Item[];locations:string[];pending:Job[];opening:null|{enabled:boolean;items:Place[]}};
-type Label={id:string;code:string;location?:string};
-type Detail={id:string;revision:number;description:string;note:string;location:string;photos:{id:string}[];labels:Label[];
+type Label={id:string;code:string;location?:string;manufacturerLot?:string};
+type Detail={id:string;revision:number;description:string;note:string;location:string;photos:{id:string}[];labels:Label[];moreLabels?:boolean;
  occupied?:string[];placement?:{submittedBy?:string;approvedBy?:string;approvedAt?:string;savedAt?:string}};
 function localTime(value?:string){
  if(!value||!Number.isFinite(Date.parse(value)))return 'نامشخص';
@@ -22,7 +22,7 @@ function localTime(value?:string){
 // Display only. The server queue continues to determine eligible bins.
 const states={
  waiting:[Clock3,'در انتظار تأیید','amber'],returned:[Undo2,'برگشت برای اصلاح','purple'],
- issued:[Tag,'بچ صادر شده','blue'],closed:[LockKeyhole,'صدور بسته است','gray'],
+ partial:[Tag,'بعضی محل‌ها بدون بچ‌اند','amber'],issued:[Tag,'بچ صادر شده','blue'],closed:[LockKeyhole,'صدور بسته است','gray'],
  inactive:[Info,'انبار غیرفعال برای صدور','gray'],missing:[MapPin,'بدون عکس و محل پیش‌فرض','red'],
  photo:[Camera,'بدون عکس فعال','amber'],place:[MapPin,'بدون محل مجاز','red'],
  ready:[CheckCircle2,'آمادهٔ ساخت بچ','green'],check:[Info,'نیاز به بررسی صف','gray'],
@@ -87,7 +87,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  const readyHere=(m:Item)=>!!m.photos&&!!ready.get(m.id)?.locations.length&&!pending.has(m.id);
  function status(m:Item):keyof typeof states{
   if(pending.has(m.id))return 'waiting';
-  if(m.issued)return 'issued';
+  if(m.issued)return readyHere(m)?'partial':'issued';
   if(returned.has(m.id))return 'returned';
   if(!list?.opening)return 'inactive';
   if(!m.photos)return m.location?'photo':'missing';
@@ -124,10 +124,20 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
    window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check);
   };
  },[wid,job,editing,busy,preview,picked]);
+ async function olderLabels(){
+  if(!detail?.moreLabels||lock.current)return;
+  const q=scope();q.set('view','passport');q.set('materialId',detail.id);q.set('labelOffset',String(detail.labels.length));
+  lock.current=true;setBusy(true);setError('');
+  try{
+   const older=await get<Detail>(q,new AbortController().signal);
+   if(older.id!==detail.id||older.revision!==detail.revision)throw Error('شناسنامه تغییر کرد. فهرست را تازه کنید.');
+   setDetail(current=>current===detail?{...current,labels:[...current.labels,...older.labels],moreLabels:older.moreLabels}:current);
+  }catch(e){setError((e as Error).message)}finally{setBusy(false);lock.current=false}
+ }
  const thumb=(id:string)=>{const q=scope();q.set('view','passport');q.set('materialId',picked);q.set('thumb',id);return api+'?'+q};
  async function send(change:Record<string,unknown>,image?:File){
   if(preview||lock.current||!item||!detail||!list)return;
-  const action=change.mode==='approve'?'تأیید پیشنهاد':change.mode==='return'?'برگشت برای اصلاح':change.mode==='opening_labels'?'ساخت بچ آغازین بدون تغییر موجودی':list.keeper?'ذخیره در شناسنامه':'ارسال برای تأیید انباردار';
+  const action=change.additionalLot?'بررسی لات و ساخت بچ فقط برای لات جدید':change.mode==='approve'?'تأیید پیشنهاد':change.mode==='return'?'برگشت برای اصلاح':change.mode==='opening_labels'?'ساخت بچ آغازین بدون تغییر موجودی':list.keeper?'ذخیره در شناسنامه':'ارسال برای تأیید انباردار';
   if(!window.confirm(action+' · '+item.name+' · '+item.code+' · '+warehouse+'؟'))return;
   lock.current=true;setBusy(true);setError('');setNotice('');
   try{
@@ -142,10 +152,12 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
    if(!r.ok)throw Error(result.error||'ثبت انجام نشد.');
    setPrinted(result.batches||[]);setNotice(change.mode==='approve'&&job?.location
     ?'جانمایی در '+warehouse+' تأیید شد. محل ثبت‌شده را در شناسنامه ببینید.'
-    :change.mode==='approve'?'تغییرات تأیید شد. محل پیش‌فرض تغییری نکرد.':action+' انجام شد.');setRefresh(n=>n+1);onSaved?.();
+    :change.mode==='approve'?'تغییرات تأیید شد. محل پیش‌فرض تغییری نکرد.':change.additionalLot?'لیبل لات درخواستی آماده است. برای لات تکراری همان بچ قبلی نمایش داده می‌شود.':action+' انجام شد.');setRefresh(n=>n+1);onSaved?.();
   }catch(e){setError((e as Error).message)}finally{setBusy(false);lock.current=false}
  }
  const labels=[...new Map([...printed,...(detail?.labels||[])].map(b=>[b.id,b])).values()];
+ const registered=new Set([detail?.location,...(detail?.occupied||[])].filter(Boolean));
+ const issuedHere=new Set(labels.map(b=>b.location).filter((loc):loc is string=>!!loc&&registered.has(loc)));
  return <fieldset className="wh-dossier" dir="rtl" disabled={busy}>
  <style>{styles}</style>
  <div className="wd-bar"><strong><ClipboardList/> شناسنامهٔ کالا · {warehouse}</strong>
@@ -157,7 +169,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  {list&&!picked&&<>
  <label className="wd-search"><Search/><input placeholder="جست‌وجو در نام، کد یا محل" aria-label="جست‌وجوی کالا" value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/></label>
  <div className="wd-filters">{filters.map((name,i)=>preview&&(i===4||i===5)?null:<button type="button" key={name} aria-pressed={i===filter} onClick={()=>{setFilter(i);setPage(0)}}>{name} {i===1?list.catalog.filter(readyHere).length:i===4?pending.size:''}</button>)}</div>
- {filter===1&&<p role="status">{!list.opening?'این انبار برای لیبل آغازین فعال نیست.':!preview&&!list.opening.enabled?'صدور لیبل آغازین فعلاً بسته است.':'کالاهای عکس‌دار با محل ثبت‌شده و بدون بچ آغازین'}</p>}
+ {filter===1&&<p role="status">{!list.opening?'این انبار برای لیبل آغازین فعال نیست.':!preview&&!list.opening.enabled?'صدور لیبل آغازین فعلاً بسته است.':'کالاهای عکس‌دار با حداقل یک محل بدون بچ آغازین'}</p>}
  <small>{rows.length.toLocaleString('fa-IR')} کالا</small>
  {rows.slice(page*20,page*20+20).map(m=><div className="wd-row" key={m.id}>
  <div><strong>{m.name}</strong><small>هم‌نفس <bdi>{m.code}</bdi> · حسابداری <bdi>{m.accountingCode||'ندارد'}</bdi></small></div>
@@ -174,8 +186,8 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  <div className="wd-bar"><h3>{item.name}</h3>
  {!preview&&!editing&&!job&&<button type="button" className="btn" onClick={()=>{setLocation(detail.location);setEditing(true)}}>ویرایش، عکس و جانمایی</button>}</div>
  <p>کد هم‌نفس <bdi>{item.code}</bdi> · کد حسابداری <bdi>{item.accountingCode||'ندارد'}</bdi> · واحد {item.unit}</p>
- <div className="wd-status"><Badge state={labels.length?'issued':status(item)}/>
- {job&&!!labels.length&&<Badge state="waiting"/>}
+ <div className="wd-status"><Badge state={status(item)}/>
+ {!!labels.length&&(job||!!eligible?.locations.length)&&<Badge state="issued"/>}
  {returned.has(item.id)&&<span>آخرین پیشنهاد برای اصلاح برگشت خورد. دلیل در سوابق کار است.</span>}</div>
  <div className="wd-grid">
  <div><h4><Camera/> عکس شناسنامه</h4>
@@ -225,20 +237,33 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  </div>}</div>}
  {!editing&&<div className="wd-card">
  <h4><Printer/> بچ آغازین و چاپ لیبل</h4>
- {!preview&&!labels.length&&list.opening&&!list.opening.enabled&&<p role="status">صدور لیبل آغازین در حال حاضر بسته است.</p>}
+ {!preview&&list.opening&&!list.opening.enabled&&<p role="status">صدور لیبل آغازین در حال حاضر بسته است.</p>}
  {!!labels.length&&<small>محل کنار کد بچ مربوط به زمان صدور لیبل است.</small>}
- {labels.length?labels.map(b=><div key={b.id} className="wd-bar"><bdi>{b.code} · {b.location}</bdi>
- {!preview&&<a target="_blank" rel="noopener noreferrer" className="btn primary" href={'/api/batch-labels?id='+encodeURIComponent(b.id)}>{printed.some(v=>v.id===b.id)?'چاپ لیبل بچ':'چاپ مجدد لیبل'}</a>}</div>):
+ {labels.map(b=><div key={b.id} className="wd-bar"><bdi>{b.code} · {b.location||'محل ثبت نشده'}{b.manufacturerLot&&' · لات '+b.manufacturerLot}</bdi>
+ {!preview&&<a target="_blank" rel="noopener noreferrer" className="btn primary" href={'/api/batch-labels?id='+encodeURIComponent(b.id)}>{printed.some(v=>v.id===b.id)?'چاپ لیبل بچ':'چاپ مجدد لیبل'}</a>}</div>)}
+ {detail.moreLabels&&<button type="button" className="btn" onClick={olderLabels}>لیبل‌های قدیمی‌تر</button>}
+ {item.unlocated?<p role="status">لیبل قدیمی بدون نشانی دارد. فقط چاپ مجدد در دسترس است.</p>:
  job?<p>در انتظار بررسی تغییرات شناسنامه</p>:
  !list.opening?<p>این انبار برای لیبل آغازین فعال نیست.</p>:
  !detail.photos.length?<div role="status">
  {detail.location?<p>محل <bdi>{detail.location}</bdi> ثبت شده است.</p>:!detail.occupied?.length&&<p>برای این کالا در این انبار محلی ثبت نشده است.</p>}
  <p>عکس فعال کالا برای ساخت بچ لازم است. از «ویرایش، عکس و جانمایی» عکس اضافه کنید.</p></div>:
- !eligible?.locations.length?<p role="status">{detail.location||detail.occupied?.length
+ !eligible?.locations.length?labels.length?null:<p role="status">{detail.location||detail.occupied?.length
  ?'محل ثبت شده است، اما کالا در صف صدور نیست. شناسنامه را تازه کنید.'
  :'برای ساخت بچ، محل این کالا را در همین انبار ثبت کنید.'}</p>:
  <OpeningLocationForm chosen={{...item,locations:eligible.locations}} enabled={!preview&&list.opening.enabled}
   issue={locations=>send({mode:'opening_labels',materialId:item.id,locations})} back={()=>select('')}/>}
+ {!preview&&!job&&!item.unlocated&&!!detail.photos.length&&list.opening?.enabled&&Array.from(issuedHere).map(bin=>
+  <details key={bin}><summary>لات دیگر در محل <bdi>{bin}</bdi></summary>
+   <form className="helper-opening-form" onSubmit={e=>{
+    e.preventDefault();
+    const manufacturerLot=String(new FormData(e.currentTarget).get('manufacturerLot')||'').trim();
+    if(manufacturerLot)void send({mode:'opening_labels',materialId:item.id,additionalLot:true,locations:[{location:bin,manufacturerLot}]});
+   }}>
+    <label>لات سازنده<input required name="manufacturerLot" maxLength={200} pattern=".*\S.*"/></label>
+    <button className="btn primary" type="submit">آماده‌سازی لیبل این لات</button>
+   </form>
+  </details>)}
  </div>}
  </>}
  </fieldset>

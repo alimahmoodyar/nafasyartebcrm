@@ -36,6 +36,12 @@ module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,ba
  try{for(const width of [1280,390]){
   const code=width===1280?'907123451280':'907123450390',mid='material:'+code;
   insert(mid,'material',{code,name:'زانویی مسی نمونه '+width,unit:'عدد',kind:'raw',stockCategory:'raw',fields:[]});
+  const receipt='r-'+width;
+  const otherBins=width===1280?['8-6-3-3','8-6-3-4']:['8-6-3-5','8-6-3-6'];
+  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").run(receipt,JSON.stringify({code:receipt,partCode:code,warehouseId:wh.id,part:'زانویی مسی نمونه',unit:'عدد',quantity:'2'}),new Date().toISOString());
+  insert(receipt,'receipt',{batchId:receipt,warehouseId:wh.id,materialId:mid,state:'stored',quantity:2000,accepted:2000});
+  sql.prepare("INSERT INTO inventory_batches(batch_id,part_code,unit,created) VALUES(?,?,?,?)").run(receipt,code,'عدد',new Date().toISOString());
+  for(const bin of otherBins)sql.prepare('INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,1000)').run(wh.id+'|'+bin,receipt);
   let polls=0;
   const open=async(actor)=>{
    const c=await browser.newContext({viewport:{width,height:930},serviceWorkers:'block'});
@@ -95,13 +101,19 @@ module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,ba
   assert(log.includes(plain.name)&&log.includes(a.name)&&!log.includes('نامشخص'));
   assert(!(await h.locator('body').innerText()).includes('ارسال برای تأیید انباردار انجام شد'));
   await capture(h,'helper-ready-'+width);
+  const available=p=>p.locator('.helper-opening-form article bdi').allTextContents();
+  assert.deepEqual(await available(h),['8-6-3-2',...otherBins]);
+  await h.locator('[name=bin0]').check();
+  await h.locator('[name=lot0]').fill('LOT-A');
   await button(h,'ساخت بچ و آماده‌سازی لیبل').click();
   const link=h.getByRole('link',{name:'چاپ لیبل بچ',exact:true});
+  await h.getByText('بعضی محل‌ها بدون بچ‌اند',{exact:true}).waitFor();
   await link.waitFor();
+  assert.deepEqual(await available(h),otherBins);
   await capture(h,'helper-issued-'+width);
   const [label]=await Promise.all([h.waitForEvent('popup'),link.click()]);
   await label.waitForLoadState('domcontentloaded');
-  const batch=sql.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.partCode')=?").all(code);
+  const batch=sql.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.partCode')=?").all(code);
   assert.equal(batch.length,1);
   const data=JSON.parse(batch[0].payload);
   assert.equal(data.openingLocation,'8-6-3-2');
@@ -121,8 +133,44 @@ module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,ba
   const [again]=await Promise.all([k.waitForEvent('popup'),reprint.click()]);
   await again.waitForLoadState('domcontentloaded');
   assert((await again.content()).includes(data.code));
+  assert((await again.content()).includes(data.openingLocation));
+  assert.equal(await reprint.getAttribute('href'),await link.getAttribute('href'));
+  assert.deepEqual(await available(k),otherBins);
   await capture(k,'keeper-reprint-'+width);
-  await button(k,'بازگشت به فهرست').click();
+  await k.locator('[name=bin0]').check();
+  await k.locator('[name=lot0]').fill('LOT-A');
+  await button(k,'ساخت بچ و آماده‌سازی لیبل').click();
+  await k.getByRole('link',{name:'چاپ لیبل بچ',exact:true}).waitFor();
+  await k.getByText(/لات LOT-A/).nth(1).waitFor();
+  assert.deepEqual(await available(k),otherBins.slice(1));
+  await h.reload();
+  await h.locator('.wd-search input').fill(code);
+  await h.getByRole('button',{name:/^بچ آغازین/}).click();
+  await button(h,'انتخاب برای ساخت و چاپ لیبل').click();
+  await h.locator('[name=bin0]').waitFor();
+  assert.deepEqual(await available(h),otherBins.slice(1));
+  await button(h,'ساخت بچ و آماده‌سازی لیبل').click();
+  await h.getByText('بعضی محل‌ها بدون بچ‌اند',{exact:true}).waitFor({state:'hidden'});
+  await link.waitFor();
+  assert.deepEqual(await available(h),[]);
+  const other=h.locator('details').filter({hasText:'8-6-3-2'}).last();
+  await other.locator('summary').click();
+  await other.locator('[name=manufacturerLot]').fill('LOT-B');
+  await button(h,'آماده‌سازی لیبل این لات').click();
+  await h.getByText(/لات LOT-B/).first().waitFor();
+  const records=sql.prepare("SELECT id,payload FROM records WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.partCode')=?").all(code);
+  assert.equal(records.length,4);
+  assert.equal(new Set(records.map(b=>JSON.parse(b.payload).code)).size,4);
+  assert(records.some(b=>b.id===batch[0].id&&b.payload===batch[0].payload));
+  assert.equal(await h.getByRole('link',{name:'چاپ مجدد لیبل'}).count(),3);
+  await capture(h,'helper-complete-'+width);
+  // Keeper still has the old last bin on screen. A stale click must not issue twice.
+  await button(k,'ساخت بچ و آماده‌سازی لیبل').click();
+  await k.getByText(/وضعیت صدور این کالا تغییر کرده است/).waitFor();
+  assert.equal(errors.length,1);
+  assert.match(errors.shift(),/^\/api\/warehouse\/helpers 409 .*وضعیت صدور/);
+  assert.equal(sql.prepare("SELECT count(*) n FROM records WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.partCode')=?").get(code).n,4);
+  await button(k,'بازگشت به فهرست').first().click();
   await k.locator('.wd-search input').fill('Item 15');
   await button(k,'باز کردن شناسنامه').click();
   await k.getByText(/عکس فعال کالا برای ساخت بچ لازم است/).waitFor();
@@ -148,7 +196,7 @@ module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,ba
   assert(await placement.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   if(output)await placement.screenshot({path:path.join(output,'material-'+width+'.png')});
   await k.context().close();await h.context().close();
-  console.log('PASS',width,'two sessions, photo and rack, review, auto-refresh, zero-stock opening, label PDF and reprint',polls);
+  console.log('PASS',width,'two sessions, photo and rack, review, auto-refresh, three bins, two lots, zero-stock opening, label PDF and reprint',polls);
  }
  assert.deepEqual(errors,[]);
  }catch(e){
