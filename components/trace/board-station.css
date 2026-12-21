@@ -12,6 +12,8 @@
 .hn-board-grid .field,.hn-board select,.hn-board input{min-width:0;width:100%;max-width:100%;box-sizing:border-box}
 .hn-board-receipt{padding:14px;background:#eff8f5;border:1px solid #cce5dc;border-radius:12px;justify-content:space-between;font-size:.92rem}
 .hn-board .btn{white-space:normal;min-height:44px}
+.hn-board .hn-station-busy{padding:10px 14px;line-height:1.75;color:#754411;background:#fff7e6;border:1px solid #e8c990;border-radius:12px}
+.hn-board .hn-station-busy small{display:block;color:#64471c}
 .hn-board-grid>select,.hn-board-grid>input{border:1px solid #c9d6e5;background:white;padding:10px 12px;min-height:44px;border-radius:10px;font:inherit;color:inherit}
 .hn-board a.btn{text-decoration:none}
 .hn-board-otp{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;background:#fff;color:#155749;padding:14px;border:1px solid #b4d9cd;border-radius:12px}

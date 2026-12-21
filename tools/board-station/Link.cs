@@ -194,6 +194,22 @@ public sealed class Link:IBoard {
  }
  static uint Word(byte[] b,int offset){return BitConverter.ToUInt32(b,offset);}
  byte[] lastReply;
+ // Called only after the live session's receipt. Never set the factory
+ // request word here, and never retry a reset if the reply is lost.
+ internal void StartApplication(string uid){
+  Check.That(verified && Six && chip==uid && uid!=null,"برد تأیید نشده است.");
+  checking=true; // single attempt, including discovery and reads
+  try{
+   Discover();
+   var box=Read(Box,64);
+   Check.That(Word(box,0)==0 && Word(box,16)==Ready && Word(box,60)!=0x324e4846u &&
+     (retained!=null ? box.Skip(20).All(b=>b==0) :
+       lastReply!=null && Word(box,12)==2 && box.SequenceEqual(lastReply)),
+     "پاسخ ایستگاه تغییر کرده است.");
+   Same();
+   Command("-rst");
+  }finally{checking=false;}
+ }
  void Restart(){
   for(int i=0;i<3;i++){
    Same();

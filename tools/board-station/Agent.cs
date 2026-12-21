@@ -145,6 +145,14 @@ internal sealed class AgentService:ServiceBase {
   return previous==null||(erase&&ticket.lab&&ticket.protocol==Check.Six&&
    ticket.body!=previous.ticket.body&&UnfinishedLab(previous,ticket.origin,uid));
  }
+ // Report only the reason for the lock. Other windows must not receive the
+ // run id, serial, ticket, operator, or the original server response.
+ internal static string BusyReason(bool active,string state,Pending record){
+  if(active&&state=="running")return "programming";
+  if(record==null)return active?"finishing":null;
+  if(record.code!=null)return state=="syncing"?"syncing":"receipt";
+  return record.order.lab?"lab-unverified":"production-unverified";
+ }
  object Handle(Command c,string origin){
   lock(gate){
    if(c.action=="probe"&&!busy&&!probe){
@@ -166,6 +174,7 @@ internal sealed class AgentService:ServiceBase {
    }else if(c.action!="status"&&c.action!="probe")throw new InvalidDataException();
    bool mine=!String.IsNullOrEmpty(run)&&run==c.run;
    return new {labErase=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
+     busyReason=mine?null:BusyReason(busy,phase,pending),
      agent=store.agent,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
      phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};
   }
@@ -195,7 +204,7 @@ internal sealed class AgentService:ServiceBase {
      store.Save(record);phase="syncing";
     }
    });
-   Finish();
+   Finish(session.resetUnconfirmed);
   }catch(Exception e){
    lock(gate){
     if(pending!=null&&pending!=previous){
@@ -211,9 +220,11 @@ internal sealed class AgentService:ServiceBase {
  static string ReceiptMessage(Exception e){
   return "رسید منتظر تأیید هم‌نفس است."+(e is InvalidDataException?" "+e.Message:"");
  }
- void Finish(){
+ void Finish(bool resetUnconfirmed=false){
   lock(gate){
-   store.Clear();pending=null;phase="done";step=6;message="نتیجه در هم‌نفس ثبت شد.";
+   store.Clear();pending=null;step=6;
+   phase=resetUnconfirmed?"uncertain":"done";
+   message=resetUnconfirmed?"رسید در هم‌نفس ثبت شد. ریست نهایی تأیید نشد. بدون پروگرام مجدد، وضعیت برد را بررسی کنید.":"نتیجه در هم‌نفس ثبت شد.";
   }
  }
 #if STATION_TEST

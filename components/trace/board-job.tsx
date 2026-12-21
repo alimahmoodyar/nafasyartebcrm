@@ -22,7 +22,7 @@ async function api<T>(query:Record<string,string>,data?:Record<string,string>):P
  if(!res.ok||!value)throw Error(value?.error||'پاسخ ایستگاه دریافت نشد. دوباره بررسی کنید.');
  return value;
 }
-type LocalState={labErase?:boolean;retryLab?:boolean;agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
+type LocalState={labErase?:boolean;retryLab?:boolean;busyReason?:string|null;agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
 type Sealed={body:string;serial:string;sealed:string;lab?:boolean;protocol:string;fingerprint:string};
 const endpoint='http://127.0.0.1:18746/hn/';
 async function local(action:'status'|'probe'|'start',run='',ticket?:Sealed):Promise<LocalState>{
@@ -41,6 +41,7 @@ async function keyFor(agent:string){
 function useStation(enabled:boolean){
  const [state,set]=useState<LocalState>(),[key,identify]=useState('');
  const [message,tell]=useState(''),[refresh,request]=useState(0),[waiting,wait]=useState(false);
+ const statusOnly=useRef(false);
  const [online,connect]=useState(true);
  useEffect(()=>{
   if(!enabled)return;
@@ -55,18 +56,33 @@ function useStation(enabled:boolean){
   async function poll(first:boolean){
    try{
     const found=await local(first?'probe':'status');
-    if(!live)return;set(found);
-    if(found.probe){timer=setTimeout(()=>void poll(false),900);return}
+    if(!live)return;
+    if(found.probe){wait(true);set(found);timer=setTimeout(()=>void poll(false),900);return}
     const fingerprint=await keyFor(found.agent);
-    if(!live)return;identify(fingerprint);wait(false);
-    }catch{if(live){wait(false);tell('برنامهٔ ویندوز روی این رایانه پاسخ نداد. نصب و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.')}}
+    if(!live)return;
+    set(found);identify(fingerprint);wait(false);
+    // Refresh only the local queue. Never repeat probe, issue or start on a timer.
+    if(found.phase==='busy')timer=setTimeout(()=>void poll(false),5000);
+    }catch{if(live){set(undefined);identify('');wait(false);tell('برنامهٔ ویندوز روی این رایانه پاسخ نداد. نصب و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.')}}
   }
-  void poll(true);
+  void poll(!statusOnly.current);statusOnly.current=false;
   return ()=>{live=false;clearTimeout(timer)};
  },[enabled,refresh]);
- return {state,key,online,waiting,message,check:()=>request(r=>r+1)};
+ return {state,key,online,waiting,message,check:()=>request(r=>r+1),readStatus:()=>{statusOnly.current=true;request(r=>r+1)}};
 }
-function StationStatus({link,lab=false}:{link:ReturnType<typeof useStation>;lab?:boolean}){
+function stationBlock(s:LocalState,lab:boolean){
+ if(s.retryLab&&lab)return 'آزمون قبلی این برد ناتمام است. برای دریافت سریال آزمایشی جدید، «پاک‌کردن کامل» را انتخاب کنید.';
+ switch(s.retryLab?'lab-unverified':s.busyReason){
+  case 'programming':return 'برنامهٔ ویندوز در حال اجرای سفارش دیگری است. تا پایان کار، برد را جدا نکنید.';
+  case 'finishing':return 'برنامهٔ ویندوز در حال بستن سفارش قبلی است.';
+  case 'syncing':return 'نتیجهٔ برد قبلی در حال ارسال به هم‌نفس است. پروگرام را تکرار نکنید.';
+  case 'receipt':return 'برد قبلی تأیید شده ولی رسید آن هنوز در صف ثبت است. واسط هر ۱۵ ثانیه فقط ارسال رسید را تکرار می‌کند.';
+  case 'lab-unverified':return 'نتیجهٔ آزمون قبلی در این ایستگاه نامشخص است. «سوابق آزمایشی» و برد قبلی را بررسی کنید. پاک‌کردن در بخش تولید این وضعیت را رفع نمی‌کند.';
+  case 'production-unverified':return 'نتیجهٔ نوشتن یا تطبیق برد تولیدی قبلی نامشخص است. «سوابق تولید» و برد قبلی را بررسی کنید. پروگرام را تکرار نکنید.';
+  default:return 'واسط ویندوز وضعیت مشغول گزارش کرده و جزئیات نداده است. در «سوابق پروگرام» آخرین سفارش تولید و آزمایش را بررسی کنید.';
+ }
+}
+function StationStatus({link}:{link:ReturnType<typeof useStation>}){
  const {state:s,message,waiting,online}=link;
  return <div className="hn-link" aria-live="polite">
  <div className="hn-devices">{[
@@ -77,7 +93,6 @@ function StationStatus({link,lab=false}:{link:ReturnType<typeof useStation>;lab?
  ].map(([label,txt,ok])=><div key={String(label)}><strong>{label}</strong><span data-ok={!!ok}>{waiting&&!s?'در حال بررسی…':<>{ok?'✓ ':'! '}<bdi>{txt}</bdi></>}</span></div>)}</div>
  {message&&<p className="notice">{message}</p>}
  {s?.advice&&<p>{s.advice}</p>}
- {s?.phase==='busy'&&<p className="notice">{lab&&s.retryLab?'آزمون قبلی این برد ناتمام است. برای دریافت سریال آزمایشی جدید، «پاک‌کردن کامل» را انتخاب کنید.':'ایستگاه سفارش دیگری در دست اجرا یا در انتظار ثبت دارد. سوابق را بررسی کنید.'}</p>}
  <div className="tools">
  <button type="button" className="btn" disabled={waiting} onClick={link.check}>بررسی دوبارهٔ اتصال</button>
  </div>
@@ -109,7 +124,7 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.5-70bf924e" download="HamNafas-Station-1.0.5-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۵ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.6-6bae7496" download="HamNafas-Station-1.0.6-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۶ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
  const requestId=useRef('');
@@ -165,7 +180,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
       notify(localState.phase==='pending'?`پروگرام برد تمام شد. رسید در صف رمزگذاری‌شده است. با اتصال مجدد فقط رسید ارسال می‌شود. ${localState.message||''}`:'پروگرام برد تمام شد. منتظر تأیید هم‌نفس…');delay=3000;return;
      }
      if(localState.phase==='failed'||localState.phase==='uncertain'){
-      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۵ را نصب کنید.':localState.message;
+      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۶ را نصب کنید.':localState.message;
       notify(localState.phase==='failed'&&localState.step<2&&detail?'نوشتن روی برد شروع نشد. '+detail:detail||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
      }
     }
@@ -236,8 +251,12 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
     const chip=link.state.chip;
     if(erase&&confirm!==chip){ask(chip);return}
     const freshState=await local('status');
-    if(freshState.chip!==chip||freshState.agent!==link.state.agent||!available(freshState))throw Error('وضعیت ایستگاه تغییر کرد. اتصال را بررسی کنید.');
     if(id!==epoch.current)return;
+    if(freshState.chip!==chip||freshState.agent!==link.state.agent||freshState.probe||!available(freshState)){
+     ask('');wipe(false);link.readStatus();
+     if(freshState.phase!=='busy')throw Error('وضعیت ایستگاه تغییر کرد. اتصال را بررسی کنید.');
+     return;
+    }
     const device={agent:link.state.agent,chip,memory:erase?'erase':'keep'};
     const ticket=lab&&selected?.trial
       ?await api<Sealed>({role,lab:'1'},{action:'issue',product,trial:selected.trial,...device})
@@ -265,7 +284,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {error&&<p>{error}</p>}
  <div className="tools"><button type="button" className="btn" disabled={busy} onClick={()=>{ask('');wipe(false)}}>انصراف</button>
  <button type="button" className="btn" disabled={busy||!ready} onClick={()=>void submit()}>تأیید پاک‌کردن و پروگرام</button></div></div>;
- return <>{!technical&&!preview&&<StationStatus link={link} lab={lab}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
+ return <>{!technical&&!preview&&<StationStatus link={link}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
  {technical&&role==='admin'&&<p>تأیید با نام حساب مدیر ثبت می‌شود و برای همهٔ سفارش‌های جدید مدل انتخابی اعمال می‌شود.</p>}
  {lab?<p>محصول را از فهرست هم‌نفس انتخاب کنید. سریال و لیبل آزمایشی وارد سوابق تولید نمی‌شوند. بعد از تأیید برد، کد پنج‌رقمی همین‌جا نمایش داده می‌شود.</p>:!technical&&<div className="tools">{[false,true].map(n=><button type="button" key={String(n)} className={'btn '+(fresh===n?'primary':'')} aria-pressed={fresh===n} disabled={busy||preview} onClick={()=>{if(n!==fresh){clear();enter('');pick('');setFresh(n);requestId.current=''}}}>{n?'تولید سریال جدید':'دستگاه دارای سریال'}</button>)}</div>}
  <div className="hn-board-grid">
@@ -284,7 +303,13 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.printedOnly?<><p>این برد قبلاً پروگرام شده است. فقط چاپ مجدد لیبل امکان دارد.</p><Warranty body={order.body}/><Label body={order.body} model={order.model} qr={order.qr}/></>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}
- {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۵ را از تنظیمات ایستگاه نصب کنید.</p>}
+ {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۶ را از تنظیمات ایستگاه نصب کنید.</p>}
+  {!technical&&!fresh&&link.state?.phase==='busy'&&<div className="hn-station-busy" role="status">
+   <strong>{available(link.state)?'آزمون قبلی ناتمام است':'ایستگاه مشغول است'}</strong>
+   <p>{stationBlock(link.state,lab)}</p>
+   <small>وضعیت هر ۵ ثانیه از همین رایانه خوانده می‌شود.</small>
+  </div>}
+  {!technical&&!fresh&&!link.waiting&&link.state?.phase==='idle'&&!link.state.chip&&<p role="status">ایستگاه آزاد است. برای شناسایی برد، «بررسی دوبارهٔ اتصال» را بزنید.</p>}
  <button type="button" className="btn primary" disabled={preview||busy||(technical?!version||version===selected?.active:fresh?!selected:!ready||(lab?!selected?.trial:!order))} onClick={()=>void (fresh?reserve():submit())}>{busy?'در حال بررسی…':technical?'تأیید نسخه برای تولید':lab?'دریافت سریال و پروگرام آزمایشی':fresh?'ثبت یک سریال جدید در تولید':'شروع پروگرام'}</button>
  </>}
  </div>{!technical&&!order?.printedOnly&&<Progress/>}</div></>;

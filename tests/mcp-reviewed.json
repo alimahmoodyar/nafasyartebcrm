@@ -460,6 +460,10 @@
       "memberContact",
       "3ecbc3823250d44c38ca54ac078514b7e9cb6497ea4a0fb7c6822884cf645800"
     ],
+    "online-support": [
+      "attended browser support, per-session consent and single-use native handoff only",
+      "184de8170d25e710c19f99f18e96b3f3a5328bf0fd9f69584d000e9fe296fdc4"
+    ],
     "personnel/attendance-month": [
       "attendanceMonth",
       "51cc7ded63f7da96415a8dfed624eda7767b267a09fbfb50b4ab358bcbd8dca6"

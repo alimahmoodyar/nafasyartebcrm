@@ -6,6 +6,7 @@ const digest=text=>crypto.createHash('sha256').update(text).digest('hex');
 // Browser-only flows, internal transports and duplicated entry points. Never
 // expose credential issuance, biometrics or external signature links to a model.
 const exceptions={
+ 'online-support':'attended browser support, per-session consent and single-use native handoff only',
  'board-station':'interactive physical device authorization, short-lived ticket and device-only firmware exchange',
  'mcp-info':'MCP connection instructions','mcp-tokens':'credential administration',
  'public-warranty':'public challenge and SMS gateway, internal use via get_phone_activation',

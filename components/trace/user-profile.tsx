@@ -33,7 +33,7 @@ function ProfileRecovery({accountId}:{accountId:string}){
 
 import {EventProfileLink} from "./event-directory";
 import {BoothIntakeLink} from './booth-intake-link';
-export function UserProfile({accountId,name,onPersonnel,onAssets}:{accountId:string;name:string;onPersonnel?:()=>void;onAssets?:()=>void}){
+export function UserProfile({accountId,name,onPersonnel,onAssets,support}:{accountId:string;name:string;onPersonnel?:()=>void;onAssets?:()=>void;support?:string}){
  const [open,setOpen]=useState(false);
  const [profile,setProfile]=useState<Profile|null>(null);
  const [editing,setEditing]=useState<ProfilePhotoDraft|null>(null);
@@ -98,6 +98,7 @@ export function UserProfile({accountId,name,onPersonnel,onAssets}:{accountId:str
    <h3>{name}</h3><BoothIntakeLink accountId={accountId}/><EventProfileLink/>
    {onPersonnel&&<button className="btn primary" onClick={()=>{setOpen(false);onPersonnel();}}>پرتال پرسنلی من</button>}
    {onAssets&&<button className="btn primary" onClick={()=>{setOpen(false);onAssets();}}>اموال امانی من</button>}
+   {support&&<button className="btn" type="button" onClick={()=>{setOpen(false);window.dispatchEvent(new Event('hamnafas-support'));}}>{support}</button>}
    <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" aria-label="انتخاب فایل عکس پروفایل" hidden onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void choose(file);}}/>
    <details>
     <summary className="btn"><Camera size={18} aria-hidden="true"/> مدیریت عکس</summary>

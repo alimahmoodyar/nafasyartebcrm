@@ -124,7 +124,7 @@ public sealed class Server:IHost {
    var req=(HttpWebRequest)WebRequest.Create(url);
    req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
    req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.5";
+   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.6";
    req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
    req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
    req.ContentLength=bytes.Length;
@@ -189,6 +189,7 @@ public class Session {
  public readonly Order order;public string uid,code,expectedUid,activation;public bool awaiting,done;
  public Session(IHost h,IBoard b):this(h.Inspect(),h,b){}
  public Session(Order o,IHost h,IBoard b){host=h;board=b;order=o;}
+ internal bool resetUnconfirmed;
  string eraseUid;
  internal void SelectMemoryMode(bool erase,string confirmedUid){
   Check.That(!awaiting&&!done&&confirmedUid!=null&&expectedUid==confirmedUid,"برد تأیید نشده است.");
@@ -200,7 +201,8 @@ public class Session {
  }
  public void Run(Action<int,string> progress,Action checkpoint=null){
   Check.That(!done,"این نوبت به پایان رسیده است.");
-  if(!awaiting){
+  bool liveRun=!awaiting;
+  if(liveRun){
    string eraseOnce=eraseUid;eraseUid=null;
    progress(0,"شناسایی تراشه");var current=board.Identify();
    Check.That((expectedUid==null||expectedUid==current)&&(uid==null||uid==current),"برد تغییر کرده است. اتصال را دوباره بررسی کنید.");uid=current;
@@ -223,7 +225,18 @@ public class Session {
   var r=host.Record(uid,code);Check.That(r!=null&&r.recorded&&r.body==order.body&&r.code==code,"رسید هم‌نفس با برد مطابقت ندارد.");
   Check.That(order.lab==r.lab&&(!r.lab||Regex.IsMatch(r.activation??"",@"\A[0-9]{5}\z")),"رسید آزمایش معتبر نیست.");
   if(order.lab)activation=r.activation;
-  done=true;awaiting=false;progress(6,"ثبت نهایی");
+  done=true;awaiting=false;
+#if !BENCH_READBACK
+  // Offline/retried receipts must never start a board connected later.
+  var link=board as Link;
+  if(liveRun && link!=null && order.protocol==Check.Six &&
+     order.board=="SOSHYA STM32F030C8" &&
+     Regex.IsMatch(order.model??"",@"(?:^|\s)SA10\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)){
+   try{link.StartApplication(uid);}
+   catch(Exception){resetUnconfirmed=true;} // The server already recorded this job.
+  }
+#endif
+  progress(6,"ثبت نهایی");
  }
 }
 }

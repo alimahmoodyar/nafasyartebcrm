@@ -5,6 +5,16 @@ using System.Linq;
 using System.Windows;
 namespace HamNafas{
 class Tests {
+ sealed class ResetHost:IHost {
+  public Order job;
+  public Func<Receipt> receipt;
+  public Order Inspect(){return job;}
+  public byte[] Fetch(string id){return Simulation.Sample;}
+  public Receipt Record(string id,string code){
+   Check.That(id==Simulation.Id&&code==(job.lab?"9900035082":"0000025089"),"unexpected reset fixture identity");
+   return receipt();
+  }
+ }
  static void MemoryCases(){
   var job=new Simulation{six=true}.Inspect();
   var file=Simulation.Sample;Link.TestImage=job.sha256;
@@ -12,7 +22,10 @@ class Tests {
   byte[] flash=null;
   int wipes=0,writes=0;
   bool partial=false,noise=false,swapped=false;
-  bool labMode=false;
+  bool labMode=false,track=false,flag=false,accepted=false,loseAck=false,otherProbe=false;
+  int normal=0,factory=0,markers=0,calls=0;
+  bool badReset=false;
+  string expectedCode="9900035082";
   byte[] box=new byte[64];int assignments=0;
   Action ready=()=>{box=new byte[64];BitConverter.GetBytes(0x32444e48).CopyTo(box,16);};
   ready();
@@ -23,6 +36,21 @@ class Tests {
    return mem;
   };
   Link.Emulator=cmd=>{
+   if(track){
+    calls++;
+    if(cmd=="-l st-link"&&otherProbe)return "ST-LINK SN : ABCDEF0123456789";
+    if(cmd.EndsWith(" -w32 0x20001FFC 0x324E4846")){flag=true;markers++;}
+    if(cmd.EndsWith(" -rst")){
+     if(flag){factory++;flag=false;}
+     else{
+      normal++;
+      if(!accepted||swapped||otherProbe||!cmd.EndsWith("mode=HOTPLUG -rst"))badReset=true;
+      if(loseAck)return "RC1 Error: reset failed";
+      Array.Clear(box,0,box.Length);
+      return "Device ID : 0x440";
+     }
+    }
+   }
    if(cmd=="-l st-link")return "ST-LINK SN : 0123456789ABCDEF";
    if(cmd.Contains(" -u ")){
     byte[] data;
@@ -48,11 +76,11 @@ class Tests {
     var fields=cmd.Substring(cmd.IndexOf("0x20001FC4 ")+11).Split(' ');
     for(int i=0;i<3;i++)BitConverter.GetBytes(Convert.ToUInt32(fields[i],16)).CopyTo(box,4+i*4);
    }else if(labMode&&cmd.EndsWith("-w32 0x20001FC0 0x32514E48")){
-    Check.That(BitConverter.ToUInt32(box,8)==990003,"wrong new serial");
+    Check.That(BitConverter.ToUInt32(box,8)==UInt32.Parse(expectedCode.Substring(0,6)),"wrong new serial");
     var op=BitConverter.ToUInt32(box,12);
     if(op==1){
      Check.That(flash.Skip(0xe000).All(x=>x==255)&&assignments++==0,"assignment before erase or repeated");
-     Encoding.ASCII.GetBytes("HN\u0002\0"+"9900035082OK").CopyTo(flash,0xefe0);
+     Encoding.ASCII.GetBytes("HN\u0002\0"+expectedCode+"OK").CopyTo(flash,0xefe0);
     }else Check.That(op==2&&assignments==1,"readback before programming");
     BitConverter.GetBytes(0x32524e48).CopyTo(box,32);Array.Copy(box,4,box,36,4);box[40]=1;
     Array.Copy(flash,0xefe4,box,42,10);for(int i=0;i<12;i++)box[52+i]=(byte)(i+1);
@@ -99,6 +127,56 @@ class Tests {
   trial.ProgramOrVerify(file,app,uid,uid);
   Check.That(wipes==5&&writes==5&&flash.Skip(0xe000).All(x=>x==255),"lab older serial");
   Console.WriteLine("PASS lab full erase, new serial, persisted code after restart, older generation, no production or keep replacement");
+  track=true;
+  foreach(bool lab in new[]{true,false})
+  foreach(string scenario in new[]{"erase","keep","offline","wrong-code","wrong-mode","lost-ack","chip","probe","reply","other-model","other-board"}){
+   bool keep=scenario!="erase";
+   next.board=scenario=="other-board"?"OTHER":"SOSHYA STM32F030C8";
+   next.model=scenario=="other-model"?"SA6":lab?"سوشیا 10 لیتری sa10":"SA10";
+   next.lab=lab;
+   expectedCode=lab?"9900035082":"0000025089";
+   next.serial=next.body=expectedCode.Substring(0,6);
+   flash=populated();app.CopyTo(flash,0);
+   Encoding.ASCII.GetBytes("HN\u0002\0"+expectedCode+"OK").CopyTo(flash,0xefe0);
+   var saved=flash.ToArray();
+   int priorWipes=wipes,priorWrites=writes;
+   normal=factory=markers=calls=assignments=0;
+   flag=accepted=loseAck=swapped=otherProbe=badReset=false;
+   var host=new ResetHost{job=next};
+   int receipts=0;
+   host.receipt=()=>{
+    receipts++;
+    Check.That(normal==0&&factory==2&&markers==2,"reset before receipt");
+    if(scenario=="offline"&&receipts==1)throw new InvalidDataException("offline");
+    if(scenario=="wrong-code")return new Receipt{recorded=true,lab=lab,body=next.body,code="invalid"};
+    if(scenario=="wrong-mode")return new Receipt{recorded=true,lab=!lab,body=next.body,code=expectedCode,activation="00001"};
+    swapped=scenario=="chip";otherProbe=scenario=="probe";loseAck=scenario=="lost-ack";
+    if(scenario=="reply")box[16]=0;
+    accepted=true;
+    return new Receipt{recorded=true,lab=lab,body=next.body,code=expectedCode,activation=lab?"00001":null};
+   };
+   var session=new Session(next,host,new Link(next)){expectedUid=uid};
+   session.SelectMemoryMode(!keep,uid);
+   Action run=()=>session.Run((i,text)=>{});
+   if(scenario=="offline"||scenario=="wrong-code"||scenario=="wrong-mode"){
+    Reject(run);
+    Check.That(!session.done&&session.awaiting&&normal==0&&!badReset,"reset without valid receipt");
+    if(scenario!="offline"){
+     Console.WriteLine("PASS invalid receipt: "+(lab?"lab ":"production ")+scenario+" ordinary="+normal);
+     continue;
+    }
+    int checkpoint=calls;run();
+    Check.That(calls==checkpoint&&receipts==2&&session.done,"replay touched board");
+   }else run();
+   bool fail=scenario=="chip"||scenario=="probe"||scenario=="reply"||loseAck;
+   bool reset=scenario=="erase"||scenario=="keep"||loseAck;
+   Check.That(session.done&&!session.awaiting&&session.resetUnconfirmed==fail,"receipt state: "+scenario);
+   Check.That(!badReset&&normal==(reset?1:0)&&markers==2&&factory==2&&!flag,"final reset sequence: "+scenario);
+   Check.That(keep?flash.SequenceEqual(saved)&&wipes==priorWipes&&writes==priorWrites:
+     wipes==priorWipes+1&&writes==priorWrites+1&&assignments==1,"memory changed on reset");
+   int count=calls;Reject(run);Check.That(count==calls,"repeated completion touched board");
+   Console.WriteLine("PASS receipt reset: "+(lab?"lab ":"production ")+scenario+" ordinary="+normal+" factory="+factory);
+  }
   Link.Emulator=null;Link.TestImage=null;
   Console.WriteLine("PASS preserve 8 KiB, update, double read, erase once, UID, serial, bad image, incomplete erase and retention failure");
  }
@@ -152,6 +230,11 @@ class Tests {
    store.Save(data);
    var fresh=new Store(tmp);
    Check.That(store.agent==fresh.agent&&fresh.Load().code==null,"interrupted write");
+   Check.That(AgentService.BusyReason(false,"idle",null)==null&&
+     AgentService.BusyReason(true,"running",null)=="programming"&&
+     AgentService.BusyReason(true,"running",fresh.Load())=="programming"&&
+     AgentService.BusyReason(true,"done",null)=="finishing"&&
+     AgentService.BusyReason(false,"uncertain",fresh.Load())=="production-unverified","production queue diagnosis");
    var retry=new Ticket{body="990004",origin=t.origin,protocol=Check.Six,lab=true};
    Check.That(!AgentService.CanStart(fresh.Load(),retry,Simulation.Id,true),"pending production replaced");
    var oldTrial=new Simulation{six=true}.Inspect();
@@ -159,10 +242,14 @@ class Tests {
    var stop=new Pending{order=oldTrial,uid=Simulation.Id,ticket=new Ticket{origin=t.origin,lab=true,protocol=Check.Six,body=oldTrial.body}};
    fresh.Save(stop);
    var prev=fresh.Load();
+   Check.That(AgentService.BusyReason(false,"uncertain",prev)=="lab-unverified","unfinished lab diagnosis");
    Check.That(AgentService.CanStart(prev,retry,Simulation.Id,true)&&!AgentService.CanStart(prev,retry,Simulation.Id,false)
     &&!AgentService.CanStart(prev,t,Simulation.Id,true)&&!AgentService.CanStart(prev,retry,"other",true)
     &&!AgentService.CanStart(prev,prev.ticket,Simulation.Id,true),"lab recovery scope");
    prev.code="9900035082";fresh.Save(prev);
+   Check.That(AgentService.BusyReason(false,"pending",fresh.Load())=="receipt"&&
+     AgentService.BusyReason(true,"syncing",fresh.Load())=="syncing","receipt diagnosis");
+   Console.WriteLine("PASS busy reasons: idle, programming, finishing, lab, production, receipt, syncing");
    Check.That(!AgentService.CanStart(fresh.Load(),retry,Simulation.Id,true),"pending receipt replaced");
    Console.WriteLine("PASS restart with unfinished same-chip lab only, production and receipt queues protected");
    data.code=Simulation.Code;fresh.Save(data);
