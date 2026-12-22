@@ -76,6 +76,10 @@ internal sealed class AgentService:ServiceBase {
  Timer retry;
  Connection status=new Connection();
  Pending pending;
+ // Sensor probes never populate the board order's cached chip or receipt.
+ Connection sensor;
+ string sensorRun;
+ bool sensorProbe;
  internal static bool Trusted(string origin){
   return origin=="https://newcrm.nafasyar.com"||origin=="https://nafasyar-trace.dr-aliebrahimi1368.chatgpt.site";
  }
@@ -155,7 +159,26 @@ internal sealed class AgentService:ServiceBase {
  }
  object Handle(Command c,string origin){
   lock(gate){
+   if(c.action=="oxygen-probe"||c.action=="oxygen-status"){
+    Check.That(Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"شناسهٔ بررسی سنسور معتبر نیست.");
+    if(c.action=="oxygen-probe"&&!busy&&!probe&&!sensorProbe&&pending==null){
+     sensorProbe=true;sensorRun=c.run;sensor=null;
+     ThreadPool.QueueUserWorkItem(_=>{
+      Connection found;
+      try{found=Link.InspectOxygen();}catch{found=new Connection{advice="بررسی سنسور ناموفق بود."};}
+      lock(gate){sensor=found;sensorProbe=false;}
+     });
+    }
+    bool own=sensorRun==c.run&&!busy&&!probe&&pending==null;
+    var result=own?sensor:null;
+    return new {protocol="HN-O2-1",run=c.run,phase=!own?"busy":sensorProbe?"probing":"ready",
+     tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
+     chip=result==null?null:result.uid,advice=result==null?null:result.advice};
+   }
+   if(sensorProbe&&c.action!="status"&&c.action!="probe")throw new InvalidDataException();
+   if(sensorProbe)return new {agent=store.agent,tool=status.toolReady,usb=false,chip=(string)null,probe=false,phase="busy",busyReason="oxygen",step=0};
    if(c.action=="probe"&&!busy&&!probe){
+    sensorRun=null;sensor=null;
     probe=true;chip=null;
     ThreadPool.QueueUserWorkItem(_=>{
      Connection found;
@@ -163,6 +186,7 @@ internal sealed class AgentService:ServiceBase {
      lock(gate){status=found;chip=found.uid;probe=false;}
     });
    }else if(c.action=="start"){
+    sensorRun=null;sensor=null;
     Check.That(!busy&&!probe&&chip!=null&&c.body!=null&&c.body.Length<=100&&
       (c.protocol==Check.Protocol||c.protocol==Check.Six)&&Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"درخواست قابل اجرا نیست.");
     var parts=store.Open(c.envelope);

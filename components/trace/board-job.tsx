@@ -6,6 +6,8 @@ import {latinDigits,formatDate} from '@/lib/persian-date';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 import './board-station.css';
+import {OxygenStation} from './oxygen-station';
+import {Activity} from 'lucide-react';
 
 type Product={productId:string;name:string;model:string;active:string|null;revision:number;trial?:string};
 type Version={id:string;model:string;board:string;version:string};
@@ -15,7 +17,7 @@ type Job={operatorName?:string;issuerName?:string;id:number;serial:string;body:s
 type Report={jobs:Job[];before:number|null};
 const date=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
 const titles:Record<string,string>={technical:'شناسنامه محصولات · نرم‌افزار برد',quality:'کنترل سریالی محصول · نتیجهٔ پروگرام','line-manager':'گزارش‌های تولید · پروگرام برد',admin:'تنظیمات تولید · ایستگاه‌های پروگرام'};
-const modes=[{key:'issue',name:'پروگرام برد',Icon:Cpu},{key:'lab',name:'آزمایشی',Icon:FlaskConical},{key:'history',name:'سوابق پروگرام',Icon:History},{key:'settings',name:'تنظیمات ایستگاه',Icon:Settings}];
+const modes=[{key:'issue',name:'پروگرام برد',Icon:Cpu},{key:'lab',name:'آزمایشی',Icon:FlaskConical},{key:'oxygen',name:'سنسور اکسیژن',Icon:Activity},{key:'history',name:'سوابق پروگرام',Icon:History},{key:'settings',name:'تنظیمات ایستگاه',Icon:Settings}];
 async function api<T>(query:Record<string,string>,data?:Record<string,string>):Promise<T>{
  const res=await fetch('/api/board-station?'+new URLSearchParams(query),{cache:'no-store',...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
  const value=await res.json().catch(()=>null) as (T & {error?:string})|null;
@@ -73,6 +75,7 @@ function useStation(enabled:boolean){
 function stationBlock(s:LocalState,lab:boolean){
  if(s.retryLab&&lab)return 'آزمون قبلی این برد ناتمام است. برای دریافت سریال آزمایشی جدید، «پاک‌کردن کامل» را انتخاب کنید.';
  switch(s.retryLab?'lab-unverified':s.busyReason){
+  case 'oxygen':return 'بررسی اتصال سنسور اکسیژن در جریان است. پس از پایان، اتصال برد را دوباره بررسی کنید.';
   case 'programming':return 'برنامهٔ ویندوز در حال اجرای سفارش دیگری است. تا پایان کار، برد را جدا نکنید.';
   case 'finishing':return 'برنامهٔ ویندوز در حال بستن سفارش قبلی است.';
   case 'syncing':return 'نتیجهٔ برد قبلی در حال ارسال به هم‌نفس است. پروگرام را تکرار نکنید.';
@@ -120,11 +123,11 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
  <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
- page==='history'?<HistoryView role={role} preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
+ page==='history'?<HistoryView role={role} preview={preview}/>:operator&&page==='oxygen'?<OxygenStation preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.6-6bae7496" download="HamNafas-Station-1.0.6-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۶ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.7-0f38e6aa" download="HamNafas-Station-1.0.7-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۷ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
  const requestId=useRef('');
@@ -180,7 +183,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
       notify(localState.phase==='pending'?`پروگرام برد تمام شد. رسید در صف رمزگذاری‌شده است. با اتصال مجدد فقط رسید ارسال می‌شود. ${localState.message||''}`:'پروگرام برد تمام شد. منتظر تأیید هم‌نفس…');delay=3000;return;
      }
      if(localState.phase==='failed'||localState.phase==='uncertain'){
-      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۶ را نصب کنید.':localState.message;
+      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۷ را نصب کنید.':localState.message;
       notify(localState.phase==='failed'&&localState.step<2&&detail?'نوشتن روی برد شروع نشد. '+detail:detail||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
      }
     }
@@ -303,7 +306,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.printedOnly?<><p>این برد قبلاً پروگرام شده است. فقط چاپ مجدد لیبل امکان دارد.</p><Warranty body={order.body}/><Label body={order.body} model={order.model} qr={order.qr}/></>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}
- {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۶ را از تنظیمات ایستگاه نصب کنید.</p>}
+ {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۷ را از تنظیمات ایستگاه نصب کنید.</p>}
   {!technical&&!fresh&&link.state?.phase==='busy'&&<div className="hn-station-busy" role="status">
    <strong>{available(link.state)?'آزمون قبلی ناتمام است':'ایستگاه مشغول است'}</strong>
    <p>{stationBlock(link.state,lab)}</p>

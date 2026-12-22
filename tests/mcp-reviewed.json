@@ -192,6 +192,10 @@
       "batches",
       "4af4e5183f8e6d0b8c8c3b341434610f84840f541659133f893b4a9bf0593289"
     ],
+    "board-station/oxygen": [
+      "sensorStation",
+      "2b5cd045f61ec60aeda112df776bdf30b184cd1be4a0bf961099b656c999e9fe"
+    ],
     "board-station": [
       "interactive physical device authorization, short-lived ticket and device-only firmware exchange",
       "adcf9f87e5aa931f3e72ffeea2aee5cfcff3625e82292e10399f0dce5d6c7c80"
@@ -1913,6 +1917,10 @@
     "get_opening_inventory": [
       "read",
       "7ca11fcc591396f6714374b0d79c9e1a549a4c6d9a3955d7e27ccfe25b136059"
+    ],
+    "get_oxygen_station_status": [
+      "read",
+      "24fe8e8b4b5408afa2c0d17b2883e830ea79017fd32bd892fda0fae83e2bea0a"
     ],
     "get_part_repair_guide": [
       "read",

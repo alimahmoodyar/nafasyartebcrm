@@ -21,8 +21,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  for(const width of [390,1280]){
   const page=await browser.newPage({viewport:{width,height:844},acceptDownloads:true});
   page.setDefaultTimeout(5000);
-  page.on('pageerror',e=>console.error(e.message.slice(0,180)));
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message.slice(0,180)));
   const calls=[],actions=[],queries=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
+  let sensor='normal';
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
   let labErase=true,retryLab=false,failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null;
   page.on('download',()=>{throw Error('unexpected ticket download')});
@@ -31,6 +33,11 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    const url=new URL(route.request().url());
    if(url.port==='18746'){
     const c=route.request().postDataJSON();actions.push(c);
+    if(c.action.startsWith('oxygen-')){
+     assert.ok(['oxygen-probe','oxygen-status'].includes(c.action));
+     if(sensor==='legacy')return route.fulfill({status:409});
+     return route.fulfill({json:{protocol:'HN-O2-1',run:c.run,phase:sensor==='busy'?'busy':c.action==='oxygen-probe'?'probing':'ready',chip,usb:true,tool:true}});
+    }
     if(blocked&&c.action!=='start')return route.fulfill({json:{agent,chip,usb,tool:true,phase:'busy',step:0,labErase,...blocked}});
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase=failure?'failed':'pending'}
     return route.fulfill({json:{labErase,retryLab,agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:retryLab?'busy':'idle',step:phase==='failed'?0:phase==='pending'?5:6,message:failure||(phase==='pending'?'ثبت رسید · HTTP 503 · سرور نتوانست درخواست را انجام دهد.':'')}});
@@ -38,6 +45,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.4'}});
    if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
+   if(url.pathname==='/api/board-station/oxygen'){
+    queries.push(url.searchParams);
+    return route.fulfill({status:sensor==='forbidden'?403:200,json:{protocol:'HN-O2-1',target:'STM32F030K6',release:null}});
+   }
    if(url.pathname==='/api/board-station'){
     const q=url.searchParams;queries.push(q);
     assert.ok(!['agent','stations'].includes(q.get('view')));
@@ -75,12 +86,52 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(await page.locator('.hn-board').count(),0);await shot(role);continue;
    }
    if(role!=='board-operator')await page.locator('.hn-board-open').click();
-   if(role!=='board-operator')assert.equal(await by('آزمایشی').count(),0);
+   if(role!=='board-operator'){
+    assert.equal(await by('آزمایشی').count(),0);
+    assert.equal(await by('سنسور اکسیژن').count(),0);
+   }
    if(role==='board-operator'){
     await page.locator('.hn-devices span[data-ok=true]').nth(3).waitFor();
     assert.equal(await by('درخواست تأیید از مدیر').count(),0);await shot('operator-ready');
     assert.equal(actions.some(c=>c.action==='start'),false);
     assert.equal(await page.locator('a[download]').count(),0);
+    await by('سنسور اکسیژن').click();
+    const oxygen=page.locator('.hn-oxygen');
+    const check=oxygen.getByText('بررسی دوبارهٔ اتصال');
+    await oxygen.getByText('STM32F030K6',{exact:true}).first().waitFor();
+    await oxygen.getByText(/تراشهٔ ۳۲/).waitFor();
+    assert.ok(await by('شروع پروگرام سنسور').isDisabled());
+    await shot('oxygen-live');
+    sensor='legacy';await check.click();await oxygen.getByText(/واسط فعلی/).waitFor();
+    sensor='busy';await check.click();await oxygen.getByText(/ایستگاه مشغول است/).waitFor();
+    const before=actions.length;
+    sensor='forbidden';await check.click();await oxygen.getByText(/دسترسی مسئول پروگرام/).waitFor();
+    assert.equal(actions.length,before);
+    sensor='normal';await check.click();await oxygen.getByText(/تراشهٔ ۳۲/).waitFor();
+    const count=actions.length,requests=queries.length;
+    await by('تمرین بدون برد').click();await by('شروع پروگرام نمایشی').click();
+    const witness=oxygen.getByLabel('عدد شاهد (٪)'),stable=oxygen.getByRole('checkbox'),record=by('ثبت دستی نقطه');
+    await witness.waitFor({timeout:9000});
+    await witness.fill('102');await stable.check();assert.ok(await record.isDisabled());
+    await witness.fill('۲۰٫۹');assert.ok(await record.isDisabled());
+    for(const fault of ['unstable','source','saturated']){
+     await oxygen.locator('select').selectOption(fault);assert.ok(await record.isDisabled());
+    }
+    await oxygen.locator('select').selectOption('normal');
+    for(const [i,v] of ['۲۰٫۹','٧٤٫٩','94.8'].entries()){
+     await witness.fill(v);await stable.check();if(i===1)await shot('oxygen-manual');
+     await record.click();await by(i===2?'بازبینی سه نقطه':'رفتن به نقطهٔ بعدی').click();
+    }
+    await by('اصلاح').nth(1).click();await witness.fill('96');await stable.check();assert.ok(await record.isDisabled());
+    await witness.fill('75.2');await stable.check();await record.click();await by('بازبینی سه نقطه').click();
+    await shot('oxygen-review');
+    if(width===390)await oxygen.locator('select').selectOption('mismatch');
+    await by('شبیه‌سازی اعمال سه نقطه و ریست').click();await by('بازخوانی و تطبیق نمایشی').click();
+    await oxygen.getByText(width===390?/مقادیر بازخوانی‌شده/:/بازخوانی نمایشی مطابق/).waitFor();
+    await by('سوابق تمرین').click();await oxygen.locator('summary').click();await by('۷۵٫۲٪').waitFor();
+    await by('بازگشت').click();await by('سنسور بعدی').click();await by('O2-DEMO-002').waitFor();
+    assert.equal(actions.length,count);assert.equal(queries.length,requests);assert.equal(calls.length,0);
+    console.log('PASS oxygen preflight, old agent, busy, denied, practice, edit, independent readback scenarios, no ticket/USB writes',width);
     await by('آزمایشی').click();assert.equal(await page.locator('a[download]').count(),0);
     const model=page.getByLabel('مدل دستگاه'),labButton=by('دریافت سریال و پروگرام آزمایشی');
     await model.selectOption('q');assert.ok(await labButton.isDisabled());
@@ -189,16 +240,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.6-6bae7496');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.6-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.7-0f38e6aa');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.7-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'6bae74969ee7a1ec617d079ac7ec4ebaced461a986dabbcddfada6726a993edd');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'0f38e6aa97656373ae9d0dd8c80f82dedccb6c1005908c23a49378400c0a686e');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');
     for(const [msg,expected,screen] of [
      ['بررسی سفارش · HTTP 200 · صفحهٔ وب (HTML) دریافت شد.',/نوشتن روی برد شروع نشد.*HTTP 200.*HTML/,'response-error'],
-     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۶/,'old-station']
+     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۷/,'old-station']
     ]){
      failure=msg;
      await by('آزمایشی').click();await model.selectOption('p');
@@ -255,6 +306,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    await by('0000105088').waitFor();await by('00001').waitFor();assert.equal(await by('شروع پروگرام').count(),0);await shot('history-'+role);
   }
   console.log('PASS model, keyboard and QR video, mismatch, approval, role controls, download, lookup, layout',width);
+  assert.deepEqual(errors,[]);
   await page.close();
  }
  }finally{await browser.close()}

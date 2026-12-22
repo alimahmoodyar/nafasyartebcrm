@@ -46,6 +46,12 @@ public sealed class Link:IBoard {
   return Inspect(File.Exists(Cli),UsbHint,update);
  }
  internal static Connection Inspect(bool installed,Func<string> usb,Action<Connection> update){
+  return InspectTarget(installed,usb,update,false);
+ }
+ internal static Connection InspectOxygen(){
+  return InspectTarget(File.Exists(Cli),UsbHint,x=>{},true);
+ }
+ internal static Connection InspectTarget(bool installed,Func<string> usb,Action<Connection> update,bool oxygen){
   var status=new Connection{toolReady=installed,tool=installed?"نصب است":"پیدا نشد"};
   var link=new Link{checking=true};
   if(!installed){
@@ -56,7 +62,10 @@ public sealed class Link:IBoard {
    status.probe="جست‌وجو در USB…";update(status);
    link.Discover();
    status.probeReady=true;status.probe="شناسایی شد";status.board="خواندن تراشه…";update(status);
-   status.uid=link.ReadChip();
+   if(oxygen){
+    Check.That(BitConverter.ToUInt16(link.Read(0x1ffff7cc,2),0)==32,"ظرفیت تراشه با سنسور ۳۲ کیلوبایتی سازگار نیست.");
+    status.uid=link.Identity();
+   }else status.uid=link.ReadChip();
    status.board="تراشه شناسایی شد · "+status.uid.Substring(18);
   }catch(InvalidDataException e){status.advice=e.Message;}
    catch(Exception){

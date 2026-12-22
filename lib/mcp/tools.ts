@@ -1,4 +1,5 @@
 import {clock as systemClock} from '@/lib/internet-clock';
+import * as sensorStation from '@/app/api/board-station/oxygen/route';
 import {reads,recordFailure} from './read-protection';
 import {inboxVoiceMaxDurationMs} from '@/lib/inbox-voice-format';
 import {activityKinds} from '@/lib/staff-activity';
@@ -914,6 +915,7 @@ add({name:'export_payroll_payment_list',description:'Read the authorized monthly
 add({name:'download_payroll_mission_evidence',description:'Read an immutable private mission file linked to a currently authorized payslip. Finance gets approved slips; treasury and unrelated employees are denied. Bounded chunks, actual bytes only.',inputSchema:obj({slipId:id,id,offset:integer(0,10485760),length:integer(1,65536)},['slipId','id']),write:false,run:async(a,o)=>{const r=await payrollEvidenceApi.GET(req(o,'/api/personnel/payroll/files','GET',undefined,{slipId:a.slipId,id:a.id}));if(!r.ok)return result(r);const bytes=new Uint8Array(await r.arrayBuffer()),offset=a.offset||0,end=Math.min(bytes.length,offset+(a.length||65536));if(offset>bytes.length)throw new AccessError('Invalid offset',400);return {base64:btoa(String.fromCharCode(...bytes.slice(offset,end))),offset,nextOffset:end<bytes.length?end:null,totalBytes:bytes.length};}});
 
 api('get_attendance_sounds','HR only. Show configured entry and exit recording filenames.',obj({}),'/api/personnel/stations/audio','GET',stationSounds.GET);
+api('get_oxygen_station_status','Board operator only. Read oxygen sensor target and three-point release availability. No local hardware access.',obj({}),'/api/board-station/oxygen','GET',sensorStation.GET);
 api('remove_attendance_sound','HR only. Remove selected attendance recording.',obj({confirmed,id,kind:enumeration(['in','out','pending'])},['kind','confirmed']),'/api/personnel/stations/audio','DELETE',stationSounds.DELETE);
 api('list_attendance_stations','HR only. List registered attendance stations, or read the status of one station by exact ID.',obj({after:text('',220),stationId:text('',100)},[]),'/api/personnel/stations','GET',stations.GET,{},['after','stationId']);
 api('list_attendance_station_staff','HR only. List active personnel for a linked station.',obj({stationId:text('',100),after:text('',220)},['stationId']),'/api/personnel/stations/roster','GET',stationRoster.GET,{},['stationId','after']);

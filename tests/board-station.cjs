@@ -51,7 +51,8 @@ function unwrap(t,expectedUid=uid,expectedMode='keep'){
 }
 const issue={agent,chip:uid,memory:'keep',action:'issue',body,product:'p',revision:'1'};
 const approve={action:'approve',product:'p',firmware,revision:'0'};
-const get=(view,fields={})=>route.GET(new Request('https://test.local/api/board-station?'+new URLSearchParams({view,role:current,...fields})));
+const oxygenRoute=load('app/api/board-station/oxygen/route.ts',{...common,'@/lib/training-context':ctx});
+const get=(view,fields={})=>view==='oxygen'?oxygenRoute.GET(new Request('https://test.local/api/board-station/oxygen?'+new URLSearchParams(fields))):route.GET(new Request('https://test.local/api/board-station?'+new URLSearchParams({view,role:current,...fields})));
 // Exercise the real SA10 manifests with explicitly supplied local images.
 // No device or network access. The file is never copied to the repository.
 async function testSoshyaLab(filename){
@@ -160,6 +161,18 @@ async function adminApproval(choice){
  }
 }
 async function roleOnly(){
+ current='board-operator';
+ assert.deepEqual(await (await get('oxygen')).json(),{protocol:'HN-O2-1',target:'STM32F030K6',release:null});
+ for(const viewer of ['technical','quality','line-manager','admin']){
+  current=viewer;
+  assert.equal((await get('oxygen')).status,403);
+  assert.equal((await get('oxygen',{role:'board-operator'})).status,403);
+ }
+ current='board-operator';
+ preview=true;assert.equal((await get('oxygen')).status,403);preview=false;
+ training=true;assert.equal((await get('oxygen')).status,403);training=false;
+ profileReview=true;assert.equal((await get('oxygen')).status,403);profileReview=false;
+ console.log('PASS oxygen capability, role isolation, unavailable release, no training / preview access');
  current='admin';
  assert.equal((await get('stations')).status,403);
  assert.equal((await post({action:'enroll',fingerprint})).status,403);

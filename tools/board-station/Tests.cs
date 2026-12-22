@@ -331,6 +331,19 @@ class Tests {
   };
   var ok=Link.Inspect(true,()=>"USB",c=>{});
   Check.That(ok.probeReady&&ok.uid==Simulation.Id&&reads==2,"read-only preflight");
+  Check.That(Link.InspectTarget(true,()=>"USB",c=>{},true).uid==null,"64KB is not an oxygen target");
+  string device="0x440";
+  Link.Emulator=cmd=>{
+   if(cmd=="-l st-link")return probe;
+   Check.That(cmd.Contains("mode=HOTPLUG -u ")&&!cmd.Contains("-rst"),"sensor probe must only read");
+   File.WriteAllBytes(cmd.Split('"')[1],cmd.Contains("0x1FFFF7CC")?new byte[]{32,0}:new byte[]{1,2,3,4,5,6,7,8,9,10,11,12});
+   return "Device ID : "+device;
+  };
+  Check.That(Link.InspectTarget(true,()=>"USB",c=>{},true).uid==Simulation.Id,"sensor probe");
+  Check.That(Link.Inspect(true,()=>"USB",c=>{}).uid==null,"32KB cannot open a board order");
+  device="0x444";
+  Check.That(Link.InspectTarget(true,()=>"USB",c=>{},true).uid==null,"wrong family");
+  Console.WriteLine("PASS isolated sensor probe, wrong family and 32/64 KB cross rejection");
   new App().Shot("start.png",false,ok);new App().Shot("completed.png",true);
   new App().MemoryShot("erase.png",ok,true);new App().MemoryShot("keep.png",ok,false);
   Console.WriteLine("PASS missing tools, USB, duplicate probes, missing target, read-only preflight and swapped chip");
