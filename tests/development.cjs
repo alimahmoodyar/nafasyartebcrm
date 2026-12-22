@@ -23,7 +23,8 @@ async function get(u,q=''){const r=await run(u,()=>api.GET(request('/api/develop
 async function post(u,body,headers={}){const r=await run(u,()=>api.POST(request('/api/development','POST',{id:crypto.randomUUID(),confirmed:true,...body},headers)));return {status:r.status,data:await r.json()}}
 function entity(id){const r=sql.prepare('SELECT * FROM flow_entities WHERE id=?').get(id);return r?{...r,data:JSON.parse(r.data)}:null}
 let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=chain.then(()=>batch(s));chain=p.catch(()=>{});return p};
-(async()=>{
+if(require.main!==module)module.exports={api,request,run,sql,user,admin,fields,post,get,catalog,base};
+else (async()=>{
  assert.equal((await api.GET(request('/api/development'))).status,401);
  const id=crypto.randomUUID(),body={id,mode:'create',...fields};let r=await post(a,body);assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(entity(id).data.owner,'alice');assert.equal(entity(id).data.source,'direct');assert.equal(entity(id).data.unit,'تولید');
  assert.equal((await post(a,body)).data.repeated,true);assert.equal((await post(a,{...body,title:'changed'})).status,409);assert.equal((await post(b,body)).status,409);

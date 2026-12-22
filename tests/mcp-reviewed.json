@@ -246,7 +246,7 @@
     ],
     "development": [
       "development",
-      "121f9baca9eb30f02e781baae573b5a3832bfea78c21454ae2e806688f4c0d98"
+      "1ed4b623dbd391f3bce54a6ad1ebcf8fe62e5339ea30773a2fc81e5909007fbc"
     ],
     "device-analytics": [
       "analytics",
@@ -1716,7 +1716,7 @@
     ],
     "get_development_requests": [
       "read",
-      "d287db4942778673072943464d15ea2f00ff043e379cb8fe2ffc33c0aea07edc"
+      "829030ae883e341ccfa7f4be35873b50c709324b5b6f1c2bb1cdc030dc515f59"
     ],
     "get_device_bom": [
       "read",

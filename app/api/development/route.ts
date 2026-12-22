@@ -13,18 +13,30 @@ async function owner(u:Session){return await memberId(u)||u.userId;}
 function account(request:Request,u:Session){const expected=request.headers.get('x-assistant-account');if(expected&&expected!==u.userId)fail('حساب ورود تغییر کرده است؛ صفحه را تازه کنید.',409);}
 async function access(id:string,u:Session,me:string){const r:any=await storage().prepare("SELECT * FROM flow_entities WHERE type='development_request' AND id=?").bind(id).first();if(!r||!u.isAdmin&&JSON.parse(r.data).owner!==me)fail('درخواست پیدا نشد یا دسترسی ندارید.',404);return decode(r);}
 function keys(b:any,allowed:string[]){if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!allowed.includes(k)))fail('فیلد درخواست معتبر نیست.');}
-async function summary(u:Session,me:string){return await storage().prepare("SELECT COUNT(*) AS total,COALESCE(SUM(json_extract(data,'$.state')='new'),0) AS fresh,COALESCE(SUM(json_extract(data,'$.state')='needs_info'),0) AS needsInfo,COALESCE(SUM(CASE WHEN ?=1 THEN COALESCE(json_extract(data,'$.adminAttention'),json_extract(data,'$.state') IN ('new','changes_requested')) ELSE COALESCE(json_extract(data,'$.requesterAttention'),json_extract(data,'$.state') IN ('needs_info','ready_test','done')) END),0) AS attention FROM flow_entities WHERE type='development_request' AND (?=1 OR json_extract(data,'$.owner')=?)").bind(u.isAdmin?1:0,u.isAdmin?1:0,me).first();}
+const pendingSql="json_extract(data,'$.state') IN ('new','reviewing','planned','in_progress','changes_requested')";
+const waitingSql="json_extract(data,'$.state') IN ('needs_info','ready_test','done')";
+const closedSql="json_extract(data,'$.state')='closed'";
+async function summary(u:Session,me:string,withQueues:boolean){
+ const counts=withQueues?`COUNT(CASE WHEN ${pendingSql} THEN 1 END) AS pending,
+ COUNT(CASE WHEN ${waitingSql} THEN 1 END) AS waiting,
+ COUNT(CASE WHEN ${closedSql} THEN 1 END) AS closed,`:'';
+ return await storage().prepare("SELECT COUNT(*) AS total,"+counts+"COALESCE(SUM(json_extract(data,'$.state')='new'),0) AS fresh,COALESCE(SUM(json_extract(data,'$.state')='needs_info'),0) AS needsInfo,COALESCE(SUM(CASE WHEN ?=1 THEN COALESCE(json_extract(data,'$.adminAttention'),json_extract(data,'$.state') IN ('new','changes_requested')) ELSE COALESCE(json_extract(data,'$.requesterAttention'),json_extract(data,'$.state') IN ('needs_info','ready_test','done')) END),0) AS attention FROM flow_entities WHERE type='development_request' AND (?=1 OR json_extract(data,'$.owner')=?)").bind(u.isAdmin?1:0,u.isAdmin?1:0,me).first();}
 
 export async function GET(request:Request){try{
  const u=await requireAccess();account(request,u);const me=await owner(u),db=storage(),q=new URL(request.url).searchParams;
  if(q.get('view')==='guide')return json({accountId:u.userId,help:developmentHelp,fields:developmentFields,kinds:developmentKinds,states:developmentStates});
- const totals:any=await summary(u,me),base={accountId:u.userId,admin:u.isAdmin,summary:totals,ownerId:me};
+ const totals:any=await summary(u,me,!u.isAdmin&&q.get('view')!=='summary'&&!q.get('requestId')),base={accountId:u.userId,admin:u.isAdmin,summary:totals,ownerId:me};
  if(q.get('view')==='summary')return json(base);
  if(q.get('requestId')){const r=await access(q.get('requestId')!,u,me);return json({...base,request:r,copyText:developmentCopy(r)});}
  const state=q.get('state')||'',query=(q.get('query')||'').trim().slice(0,180),offset=Number(q.get('offset')||0);
  if(state&&!Object.hasOwn(developmentStates,state)||!Number.isInteger(offset)||offset<0||offset>1000000)fail('فیلتر معتبر نیست.');
- const queue=q.get('queue')||'all';if(!['all','inbox','waiting'].includes(queue))fail('کارتابل معتبر نیست.');
- const queueSql=queue==='all'?'':queue==='waiting'?" AND json_extract(data,'$.state') IN ('needs_info','ready_test','done')":u.isAdmin?" AND (json_extract(data,'$.state') IN ('new','reviewing','planned','in_progress','changes_requested') OR (json_extract(data,'$.state') NOT IN ('closed','declined') AND json_extract(data,'$.adminAttention')=1))":" AND json_extract(data,'$.state') NOT IN ('closed','declined')";
+ const queue=q.get('queue')||(u.isAdmin&&q.get('view')==='panel'?'inbox':'all');
+ let queueSql='';
+ if(queue==='waiting')queueSql=' AND '+waitingSql;
+ else if(queue==='inbox')queueSql=u.isAdmin?` AND (${pendingSql} OR (json_extract(data,'$.state') NOT IN ('closed','declined') AND json_extract(data,'$.adminAttention')=1))`:" AND json_extract(data,'$.state') NOT IN ('closed','declined')";
+ else if(!u.isAdmin&&queue==='pending')queueSql=' AND '+pendingSql;
+ else if(!u.isAdmin&&queue==='closed')queueSql=' AND '+closedSql;
+ else if(queue!=='all')fail('کارتابل معتبر نیست.');
  const where="type='development_request' AND (?=1 OR json_extract(data,'$.owner')=?) AND (?='' OR json_extract(data,'$.state')=?) AND (?='' OR instr(lower(json_extract(data,'$.title')||' '||json_extract(data,'$.requester')||' '||json_extract(data,'$.section')),lower(?))>0)"+queueSql,args=[u.isAdmin?1:0,me,state,state,query,query];
  const count:any=await db.prepare('SELECT COUNT(*) AS n FROM flow_entities WHERE '+where).bind(...args).first();
  const rows=(await db.prepare('SELECT * FROM flow_entities WHERE '+where+' ORDER BY updated DESC,id DESC LIMIT 50 OFFSET ?').bind(...args,offset).all()).results.map(decode);
