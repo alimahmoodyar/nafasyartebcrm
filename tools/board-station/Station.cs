@@ -110,12 +110,16 @@ public sealed class Server:IHost {
    default:return "خطای ارتباط با هم‌نفس ("+status+").";
   }
  }
+ internal byte[] FetchOxygen(string uid){
+  Check.That(t.lab&&t.protocol=="HN-O2-1","مجوز سنسور معتبر نیست.");
+  return Send("image",uid,null,61317);
+ }
  byte[] Send(string action,string uid,string code,int limit){
   var origin=t.origin;
 #if STATION_TEST
   if(TestPort>0)origin="http://127.0.0.1:"+TestPort;
 #endif
-  var path="/api/board-station"+(t.lab?"?lab=1":"");
+  var path=t.protocol=="HN-O2-1"?"/api/board-station/oxygen":"/api/board-station"+(t.lab?"?lab=1":"");
   var url=origin+path;
   var expected=action=="image"?"application/octet-stream":"application/json";
   var bytes=Encoding.UTF8.GetBytes(json.Serialize(new {action,body=t.body,uid,code,sha256=order==null?"":order.sha256}));
@@ -124,7 +128,7 @@ public sealed class Server:IHost {
    var req=(HttpWebRequest)WebRequest.Create(url);
    req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
    req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.7";
+   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.8";
    req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
    req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
    req.ContentLength=bytes.Length;

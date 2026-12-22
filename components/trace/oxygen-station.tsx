@@ -1,8 +1,8 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Activity,Check,Cpu,History,Monitor,RefreshCw,Usb,Wifi} from 'lucide-react';
 import {latinDigits} from '@/lib/persian-date';
-import {probeSensor,sensorPolicy,type SensorLink} from './oxygen-connection';
+import {probeSensor,sensorPolicy,programSensor,type SensorLink} from './oxygen-connection';
 import './oxygen-station.css';
 
 const steps=['تطبیق تراشه','دریافت و بررسی فایل سنسور','پروگرام حافظه','تطبیق حافظه با فایل','ریست سنسور','بررسی پاسخ همان سنسور'];
@@ -44,17 +44,39 @@ export function OxygenStation({preview}:{preview:boolean}){
  const [server,setServer]=useState(false);
  const [pending,setPending]=useState(false);
  const [error,setError]=useState('');
+ const [released,setReleased]=useState(false);
+ const [checked,setChecked]=useState(false);
+ const [running,setRunning]=useState(false);
+ const [step,setStep]=useState(0);
+ const [report,setReport]=useState('');
+ const job=useRef<AbortController|null>(null);
+ useEffect(()=>()=>job.current?.abort(),[]);
+ const canStart=server&&released&&!!link?.agent&&checked&&!pending&&!running&&!report&&!error;
+ async function start(){
+  if(!canStart||!link||job.current)return;
+  const ctl=new AbortController();
+  job.current=ctl;setRunning(true);setChecked(false);
+  try{
+   await programSensor(link,ctl.signal,setStep);
+   if(!ctl.signal.aborted)setReport('پروگرام آزمایشی و پاسخ سنسور پس از ریست تأیید شد. دقت سنجش و کالیبراسیون بررسی نشده‌اند.');
+  }catch(e){
+   if(!ctl.signal.aborted)setReport(e instanceof Error&&e.name==='Error'?e.message:'مجوز آزمون دریافت نشد. ارتباط با هم‌نفس را بررسی کنید.');
+  }finally{
+   if(!ctl.signal.aborted)setRunning(false);
+  }
+ }
  useEffect(()=>{
   if(preview||demo)return;
   const ctl=new AbortController(),{signal}=ctl;
+  job.current=null;setChecked(false);setReleased(false);setReport('');setStep(0);
   setPending(true);setServer(false);setLink(undefined);setError('');
-  const offline=()=>{ctl.abort();setServer(false);setPending(false);setError('ارتباط با هم‌نفس قطع شد. اتصال را دوباره بررسی کنید.')};
+  const offline=()=>{ctl.abort();setServer(false);setPending(false);if(!job.current)setError('ارتباط با هم‌نفس قطع شد. اتصال را دوباره بررسی کنید.')};
   window.addEventListener('offline',offline);
   void (async()=>{
    try{
-    await sensorPolicy(signal);
+    const available=await sensorPolicy(signal);
     if(signal.aborted)return;
-    setServer(true);
+    setReleased(available);setServer(true);
     try{
      const result=await probeSensor(signal);
      if(!signal.aborted)setLink(result);
@@ -66,19 +88,24 @@ export function OxygenStation({preview}:{preview:boolean}){
  },[preview,demo,refresh]);
  return <section className="hn-oxygen" aria-label="ایستگاه سنسور اکسیژن">
   <header><h3><Activity size={20}/> پروگرام و کالیبراسیون سنسور اکسیژن</h3>
-   {!preview&&<button type="button" className="btn" onClick={()=>setDemo(v=>!v)}>{demo?'بازگشت به اتصال واقعی':'تمرین بدون برد'}</button>}</header>
+   {!preview&&<button type="button" className="btn" disabled={running} onClick={()=>setDemo(v=>!v)}>{demo?'بازگشت به اتصال واقعی':'تمرین بدون برد'}</button>}</header>
   {demo?<Practice/>:<>
    <Devices link={link} server={server} pending={pending}/>
    <Route stage={0}/>
    <div className="o2-row"><span role="status">{pending?'در حال بررسی اتصال…':error||link?.problem||(link?.chip?'تراشهٔ ۳۲ کیلوبایتی شناسایی شد.':'')}</span>
-    <button type="button" className="btn" disabled={pending} onClick={()=>recheck(x=>x+1)}><RefreshCw size={16}/>بررسی دوبارهٔ اتصال</button>
+    <button type="button" className="btn" disabled={pending||running} onClick={()=>recheck(x=>x+1)}><RefreshCw size={16}/>بررسی دوبارهٔ اتصال</button>
    </div>
    <div className="hn-board-split"><div className="hn-order">
     <h3>سنسور اکسیژن · <bdi>STM32F030K6</bdi></h3>
-    <div className="hn-station-busy">{server?'هنوز فایل سازگار با ذخیرهٔ سه نقطه برای سنسور تعریف نشده است. فایلی روی تراشه نوشته نمی‌شود.':'برای بررسی نسخهٔ سنسور، اتصال هم‌نفس لازم است.'}</div>
-    <div>پس از پروگرام و ریست، سه نقطه را با عدد دستگاه شاهد ثبت می‌کنید.</div>
-    <button type="button" className="btn primary" disabled>شروع پروگرام سنسور</button>
-   </div><Checklist step={0}/></div>
+    {released?<><strong>نسخهٔ آزمایشی <bdi>R2.1</bdi> · فقط برای تست روی میز</strong>
+     <div>۲۴ کیلوبایت اول برای برنامه است. حفظ ۸ کیلوبایت پایانی پیش از ریست بررسی می‌شود. کالیبراسیون سه‌نقطه‌ای فعلاً تمرینی است.</div>
+     {link?.chip&&!link.agent&&<div className="hn-station-busy">برای پروگرام سنسور، واسط ویندوز ۱٫۰٫۸ را از تنظیمات ایستگاه نصب کنید.</div>}
+     {link?.agent&&!running&&!report&&<label className="o2-confirm"><input type="checkbox" checked={checked} disabled={!server} onChange={e=>setChecked(e.target.checked)}/> تأیید می‌کنم سنسور اکسیژن K6 روی میز آزمون و جدا از دستگاه و بیمار است و برنامهٔ فعلی جایگزین شود.</label>}
+    </>:<div className="hn-station-busy">{server?'فایل آزمایشی سازگار در دسترس نیست.':'برای بررسی نسخهٔ سنسور، اتصال هم‌نفس لازم است.'}</div>}
+    {running&&<div role="status">پروگرام در حال انجام است. اتصال و تغذیه را تا اعلام نتیجه حفظ کنید.</div>}
+    {report&&<div role={step===6?'status':'alert'} className={step===6?'notice':'notice error'}>{report}</div>}
+    <button type="button" className="btn primary" disabled={!canStart} onClick={start}>شروع پروگرام سنسور</button>
+   </div><Checklist step={step}/></div>
   </>}
  </section>;
 }

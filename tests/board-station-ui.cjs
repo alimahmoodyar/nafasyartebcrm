@@ -24,7 +24,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message.slice(0,180)));
   const calls=[],actions=[],queries=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
-  let sensor='normal';
+  let sensor='normal',sensorRun='';
+  const supported=()=>['released','error','mismatch'].includes(sensor);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
   let labErase=true,retryLab=false,failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null;
   page.on('download',()=>{throw Error('unexpected ticket download')});
@@ -34,9 +35,20 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(url.port==='18746'){
     const c=route.request().postDataJSON();actions.push(c);
     if(c.action.startsWith('oxygen-')){
+     if(c.action==='oxygen-start'||c.action==='oxygen-progress'){
+      assert.ok(supported());assert.equal(c.run,sensorRun);assert.equal(c.protocol,'HN-O2-1');
+      const result={protocol:c.protocol,run:c.run,chip};
+      if(c.action==='oxygen-start'){
+       assert.equal(c.lab,true);assert.equal(c.envelope,'sealed-oxygen');
+       return route.fulfill({json:{...result,phase:'running',step:2}});
+      }
+      return route.fulfill({json:sensor==='error'?{...result,phase:'failed',step:2,message:'خطای شبیه‌سازی پروگرام'}:
+       {...result,phase:'done',step:6,chip:sensor==='mismatch'?'f'.repeat(24):chip}});
+     }
      assert.ok(['oxygen-probe','oxygen-status'].includes(c.action));
      if(sensor==='legacy')return route.fulfill({status:409});
-     return route.fulfill({json:{protocol:'HN-O2-1',run:c.run,phase:sensor==='busy'?'busy':c.action==='oxygen-probe'?'probing':'ready',chip,usb:true,tool:true}});
+     sensorRun=c.run;
+     return route.fulfill({json:{...(supported()?{release:'R2.1',agent:'a'.repeat(511)+'1'}:{}),protocol:'HN-O2-1',run:c.run,phase:sensor==='busy'?'busy':c.action==='oxygen-probe'?'probing':'ready',chip,usb:true,tool:true}});
     }
     if(blocked&&c.action!=='start')return route.fulfill({json:{agent,chip,usb,tool:true,phase:'busy',step:0,labErase,...blocked}});
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase=failure?'failed':'pending'}
@@ -47,7 +59,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
    if(url.pathname==='/api/board-station/oxygen'){
     queries.push(url.searchParams);
-    return route.fulfill({status:sensor==='forbidden'?403:200,json:{protocol:'HN-O2-1',target:'STM32F030K6',release:null}});
+    if(route.request().method()==='POST'){
+     assert.ok(supported());
+     assert.deepEqual(route.request().postDataJSON(),{action:'issue',release:'R2.1',confirmBench:true,chip,agent:'a'.repeat(511)+'1'});
+     return route.fulfill({json:{envelope:'sealed-oxygen'}});
+    }
+    return route.fulfill({status:sensor==='forbidden'?403:200,json:{protocol:'HN-O2-1',target:'STM32F030K6',release:supported()||sensor==='old'?'R2.1':null}});
    }
    if(url.pathname==='/api/board-station'){
     const q=url.searchParams;queries.push(q);
@@ -107,7 +124,25 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     const before=actions.length;
     sensor='forbidden';await check.click();await oxygen.getByText(/دسترسی مسئول پروگرام/).waitFor();
     assert.equal(actions.length,before);
-    sensor='normal';await check.click();await oxygen.getByText(/تراشهٔ ۳۲/).waitFor();
+    sensor='old';await check.click();await oxygen.getByText(/برای پروگرام سنسور، واسط/).waitFor();
+    const program=by('شروع پروگرام سنسور');
+    assert.ok(await program.isDisabled());
+    for(const mode of ['released','error','mismatch']){
+     sensor=mode;await check.click();
+     const bench=oxygen.getByRole('checkbox');await bench.waitFor();
+     assert.ok(await program.isDisabled());assert.ok(!await bench.isChecked());
+     await bench.check();
+     if(mode==='released')await shot('oxygen-ready');
+     await program.click();await oxygen.getByText(/پروگرام در حال انجام است/).waitFor();
+     assert.ok(await program.isDisabled());assert.ok(await check.isDisabled());
+     await oxygen.getByText(mode==='released'?/پاسخ سنسور پس از ریست/:mode==='error'?/خطای شبیه‌سازی/:/نتیجهٔ پروگرام مشخص نیست/).waitFor();
+     assert.ok(await program.isDisabled());
+     if(mode==='released')await shot('oxygen-done');
+     assert.equal(actions.filter(a=>a.action==='oxygen-start'&&a.run===sensorRun).length,1);
+    }
+    console.log('PASS simulated R2.1 lab confirmation, success, failure and changed chip',width);
+    sensor='normal';await check.click();await oxygen.getByText(/فایل آزمایشی سازگار/).waitFor();
+    await oxygen.getByText(/تراشهٔ ۳۲ کیلوبایتی شناسایی شد/).waitFor();
     const count=actions.length,requests=queries.length;
     await by('تمرین بدون برد').click();await by('شروع پروگرام نمایشی').click();
     const witness=oxygen.getByLabel('عدد شاهد (٪)'),stable=oxygen.getByRole('checkbox'),record=by('ثبت دستی نقطه');
@@ -130,7 +165,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await oxygen.getByText(width===390?/مقادیر بازخوانی‌شده/:/بازخوانی نمایشی مطابق/).waitFor();
     await by('سوابق تمرین').click();await oxygen.locator('summary').click();await by('۷۵٫۲٪').waitFor();
     await by('بازگشت').click();await by('سنسور بعدی').click();await by('O2-DEMO-002').waitFor();
-    assert.equal(actions.length,count);assert.equal(queries.length,requests);assert.equal(calls.length,0);
+    assert.equal(actions.length,count,JSON.stringify(actions.slice(count).map(x=>x.action)));assert.equal(queries.length,requests);assert.equal(calls.length,0);
     console.log('PASS oxygen preflight, old agent, busy, denied, practice, edit, independent readback scenarios, no ticket/USB writes',width);
     await by('آزمایشی').click();assert.equal(await page.locator('a[download]').count(),0);
     const model=page.getByLabel('مدل دستگاه'),labButton=by('دریافت سریال و پروگرام آزمایشی');
@@ -240,16 +275,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.7-0f38e6aa');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.7-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.8-35b6b550');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.8-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'0f38e6aa97656373ae9d0dd8c80f82dedccb6c1005908c23a49378400c0a686e');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'35b6b550eb9916f33114b098a09af79790b2cd532b252494f57c8d167707040b');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');
     for(const [msg,expected,screen] of [
      ['بررسی سفارش · HTTP 200 · صفحهٔ وب (HTML) دریافت شد.',/نوشتن روی برد شروع نشد.*HTTP 200.*HTML/,'response-error'],
-     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۷/,'old-station']
+     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۸/,'old-station']
     ]){
      failure=msg;
      await by('آزمایشی').click();await model.selectOption('p');

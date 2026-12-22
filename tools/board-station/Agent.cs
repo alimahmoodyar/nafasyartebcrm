@@ -39,10 +39,10 @@ internal sealed class Store {
   else rsa=new RSACng(CngKey.Import(Read(key),CngKeyBlobFormat.GenericPrivateBlob));
   agent=Check.Hex(rsa.ExportParameters(false).Modulus);
  }
- internal string[] Open(string envelope){
+ internal string[] Open(string envelope,bool oxygen=false){
   var values=Encoding.ASCII.GetString(rsa.Decrypt(Convert.FromBase64String(envelope),RSAEncryptionPadding.OaepSHA256)).Split('|');
   Check.That(values.Length==3&&Regex.IsMatch(values[0],@"\A[a-f0-9]{64}\z")&&Regex.IsMatch(values[1],@"\A[a-f0-9]{24}\z")
-    &&(values[2]=="keep"||values[2]=="erase"),"مجوز ایستگاه معتبر نیست.");
+    &&(oxygen?values[2]=="oxygen-r21":(values[2]=="keep"||values[2]=="erase")),"مجوز ایستگاه معتبر نیست.");
   return values;
  }
  internal void Save(Pending p){Put(path,Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(p)));}
@@ -78,7 +78,8 @@ internal sealed class AgentService:ServiceBase {
  Pending pending;
  // Sensor probes never populate the board order's cached chip or receipt.
  Connection sensor;
- string sensorRun;
+ string sensorRun,sensorOrigin,sensorPhase,sensorMessage;
+ int sensorStep;
  bool sensorProbe;
  internal static bool Trusted(string origin){
   return origin=="https://newcrm.nafasyar.com"||origin=="https://nafasyar-trace.dr-aliebrahimi1368.chatgpt.site";
@@ -159,20 +160,44 @@ internal sealed class AgentService:ServiceBase {
  }
  object Handle(Command c,string origin){
   lock(gate){
+   if(c.action=="oxygen-start"||c.action=="oxygen-progress"){
+    Check.That(c.run!=null&&sensorRun==c.run&&sensor!=null&&sensor.uid!=null&&sensorOrigin==origin,"سنسور را دوباره بررسی کنید.");
+    if(c.action=="oxygen-start"&&sensorPhase=="ready"){
+     Check.That(!busy&&!probe&&!sensorProbe&&pending==null&&c.lab&&c.protocol=="HN-O2-1","ایستگاه آزاد نیست.");
+     var fields=store.Open(c.envelope,true);
+     Check.That(fields[1]==sensor.uid,"شناسهٔ سنسور تغییر کرده است.");
+     var host=new Server(new Ticket{origin=origin,secret=fields[0],protocol="HN-O2-1",lab=true});
+     sensorPhase="running";sensorStep=0;sensorMessage="";busy=true;chip=null;
+     ThreadPool.QueueUserWorkItem(_=>{
+      try{
+       new Link().ProgramOxygen(fields[1],()=>host.FetchOxygen(fields[1]),i=>{lock(gate)sensorStep=i;});
+       lock(gate){sensorPhase="done";busy=false;}
+      }catch(Exception ex){
+       lock(gate){
+        sensorPhase="failed";busy=false;
+        sensorMessage=ex is InvalidDataException?ex.Message:"ارتباط با سنسور کامل نشد.";
+        if(sensorStep>=2)sensorMessage+=" پیش از تلاش دوباره، وضعیت سنسور را بررسی کنید.";
+       }
+      }
+     });
+    }
+    Check.That(sensorPhase!="ready","آزمونی شروع نشده است.");
+    return new {protocol="HN-O2-1",run=c.run,phase=sensorPhase,chip=sensor.uid,step=sensorStep,message=sensorMessage};
+   }
    if(c.action=="oxygen-probe"||c.action=="oxygen-status"){
     Check.That(Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"شناسهٔ بررسی سنسور معتبر نیست.");
     if(c.action=="oxygen-probe"&&!busy&&!probe&&!sensorProbe&&pending==null){
-     sensorProbe=true;sensorRun=c.run;sensor=null;
+     sensorProbe=true;sensorRun=c.run;sensorOrigin=origin;sensor=null;sensorPhase="ready";
      ThreadPool.QueueUserWorkItem(_=>{
       Connection found;
       try{found=Link.InspectOxygen();}catch{found=new Connection{advice="بررسی سنسور ناموفق بود."};}
       lock(gate){sensor=found;sensorProbe=false;}
      });
     }
-    bool own=sensorRun==c.run&&!busy&&!probe&&pending==null;
+    bool own=sensorRun==c.run&&origin==sensorOrigin&&!busy&&!probe&&pending==null;
     var result=own?sensor:null;
     return new {protocol="HN-O2-1",run=c.run,phase=!own?"busy":sensorProbe?"probing":"ready",
-     tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
+     agent=store.agent,release="R2.1",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
      chip=result==null?null:result.uid,advice=result==null?null:result.advice};
    }
    if(sensorProbe&&c.action!="status"&&c.action!="probe")throw new InvalidDataException();
@@ -186,6 +211,7 @@ internal sealed class AgentService:ServiceBase {
      lock(gate){status=found;chip=found.uid;probe=false;}
     });
    }else if(c.action=="start"){
+    Check.That(!busy,"ایستگاه مشغول است.");
     sensorRun=null;sensor=null;
     Check.That(!busy&&!probe&&chip!=null&&c.body!=null&&c.body.Length<=100&&
       (c.protocol==Check.Protocol||c.protocol==Check.Six)&&Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"درخواست قابل اجرا نیست.");

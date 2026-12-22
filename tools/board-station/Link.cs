@@ -197,6 +197,57 @@ public sealed class Link:IBoard {
   Command("");
   return ReadChip();
  }
+ internal const string OxygenHash="22694124a1c5f0664da7dccce85337a80edaf6246fd07e0b6f2e27d10a0619ca";
+ internal void ProgramOxygen(string uid,Func<byte[]> fetch,Action<int> progress){
+#if STATION_TEST
+  Check.That(Emulator!=null,"No hardware in tests");
+#endif
+  const int limit=0x6000;
+  checking=true; // Never rediscover or retry a write on a different target.
+  Discover();
+  Check.That(BitConverter.ToUInt16(Read(0x1ffff7cc,2),0)==32,"ظرفیت سنسور باید ۳۲ کیلوبایت باشد.");
+  Check.That(uid!=null&&Identity()==uid,"سنسور عوض شده است.");
+  chip=uid;
+  progress(1);
+  var file=fetch();
+  var image=Check.Image(file,OxygenHash,limit).Take(limit).ToArray();
+  Check.That(file.Length==61317&&Word(image,0)<=0x20000f00,"فایل سنسور تأیید نشد.");
+  var before=Read(0x08000000,32768);
+  Same();progress(2);
+  if(!before.Take(limit).SequenceEqual(image)){
+   string fn=Path.Combine(WorkArea(),Guid.NewGuid().ToString("N")+".bin");
+   try{
+    using(var writer=new FileStream(fn,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+     File.SetAttributes(fn,FileAttributes.Temporary|FileAttributes.NotContentIndexed);
+     writer.Write(image,0,image.Length);writer.Flush(true);
+    }
+    using(var hold=new FileStream(fn,FileMode.Open,FileAccess.Read,FileShare.Read)){
+     Check.That(File.ReadAllBytes(fn).SequenceEqual(image),"محتوای فایل سنسور تغییر کرده است.");
+     Same();Command("-w \""+fn+"\" 0x08000000 -v");
+    }
+   }finally{if(File.Exists(fn))File.Delete(fn);}
+  }
+  progress(3);
+  var after=Read(0x08000000,32768);
+  Same();
+  Check.That(after.Take(limit).SequenceEqual(image),"تطبیق حافظهٔ سنسور ناموفق بود.");
+  Check.That(after.Skip(limit).SequenceEqual(before.Skip(limit)),"صفحه‌های تنظیمات سنسور تغییر کرده است.");
+  progress(4);
+  Command("-rst");
+  progress(5);
+  Thread.Sleep(3000);
+  uint previous=0;
+  for(int i=0;i<10;i++){
+   var frame=Read(0x20000f00,36);
+   if(Word(frame,0)==0x32334f32&&Word(frame,4)==2&&Check.Hex(frame.Skip(8).Take(12).ToArray())==uid){
+    uint seq=Word(frame,32);
+    if(seq!=0&&previous!=0&&seq!=previous){Same();progress(6);return;}
+    previous=seq;
+   }
+   Thread.Sleep(350);
+  }
+  throw new InvalidDataException("فایل تطبیق شد، ولی پاسخ زندهٔ همین سنسور پس از ریست تأیید نشد.");
+ }
  string ReadChip(){
   Check.That(BitConverter.ToUInt16(Read(0x1ffff7cc,2),0)==64,"ظرفیت تراشه با مدل برد یکسان نیست.");
   return chip=Identity();

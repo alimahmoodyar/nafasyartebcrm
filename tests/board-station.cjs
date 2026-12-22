@@ -51,7 +51,7 @@ function unwrap(t,expectedUid=uid,expectedMode='keep'){
 }
 const issue={agent,chip:uid,memory:'keep',action:'issue',body,product:'p',revision:'1'};
 const approve={action:'approve',product:'p',firmware,revision:'0'};
-const oxygenRoute=load('app/api/board-station/oxygen/route.ts',{...common,'@/lib/training-context':ctx});
+const oxygenRoute=load('app/api/board-station/oxygen/route.ts',{...common,'@/lib/firmware-storage':files,'@/lib/firmware':fw,'@/lib/training-context':ctx});
 const get=(view,fields={})=>view==='oxygen'?oxygenRoute.GET(new Request('https://test.local/api/board-station/oxygen?'+new URLSearchParams(fields))):route.GET(new Request('https://test.local/api/board-station?'+new URLSearchParams({view,role:current,...fields})));
 // Exercise the real SA10 manifests with explicitly supplied local images.
 // No device or network access. The file is never copied to the repository.
@@ -160,7 +160,46 @@ async function adminApproval(choice){
   db0.exec('ROLLBACK TO approval_fixture; RELEASE approval_fixture');
  }
 }
+async function oxygenLab(){
+ const issueO2={agent,chip:uid,action:'issue',release:'R2.1',confirmBench:true};
+ const call=(data,secret)=>oxygenRoute.POST(new Request('https://test.local/api/board-station/oxygen',{
+  method:'POST',headers:secret?{authorization:'Bearer '+secret}:{origin:'https://test.local'},body:JSON.stringify(data)
+ }));
+ assert.equal((await call(issueO2)).status,409);
+ assert.equal((await call({...issueO2,confirmBench:false})).status,403);
+ training=true;assert.equal((await call(issueO2)).status,403);training=false;
+ preview=true;assert.equal((await call(issueO2)).status,403);preview=false;
+ current='admin';assert.equal((await call(issueO2)).status,403);current='board-operator';
+ if(!process.env.HN_O2_HEX)return;
+ const raw=Uint8Array.from(fs.readFileSync(process.env.HN_O2_HEX));
+ const id='firmware:187689a8b3e2efd4d70f137c6410b61c0b9d28756edc35a75d5580b6e4c6691e';
+ const old=bucket.get;
+ db0.exec('SAVEPOINT sensor_test');
+ try{
+  db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'firmware',?,'now')").run(id,JSON.stringify({name:'Oxygen Sensor LAB',version:'R2.1',board:'STM32F030K6',deviceModel:'O2-K6T6'}));
+  db0.prepare("INSERT INTO firmware_files VALUES(?,'sensor','sensor.hex',?,?,'now','tester')").run(id,raw.length,await fw.sha256(raw));
+  assert.equal((await (await get('oxygen')).json()).release,'R2.1');
+  const ticket=await call(issueO2);assert.equal(ticket.status,200);
+  const sealed=await ticket.json();assert.deepEqual(Object.keys(sealed),['envelope']);
+  const {secret}=unwrap({sealed:sealed.envelope,fingerprint},uid,'oxygen-r21');
+  const fetchImage=()=>call({action:'image',uid},secret);
+  assert.equal((await call({action:'image',uid:'0'.repeat(24)},secret)).status,403);
+  db0.exec("UPDATE app_members SET status='inactive' WHERE id='board-operator'");
+  assert.equal((await fetchImage()).status,403);
+  db0.exec("UPDATE app_members SET status='active' WHERE id='board-operator'");
+  const corrupt=raw.slice();corrupt[2]^=1;
+  bucket.get=async()=>({arrayBuffer:async()=>corrupt.buffer});
+  assert.equal((await fetchImage()).status,403);
+  bucket.get=async key=>{assert.equal(key,'sensor');return {arrayBuffer:async()=>raw.buffer}};
+  const res=await fetchImage();assert.equal(res.status,200);
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()),raw);
+  assert.equal((await fetchImage()).status,403);
+  console.log('PASS oxygen R2.1 real image, consent, role revocation, UID, damaged bytes and replay');
+ }finally{bucket.get=old;db0.exec('ROLLBACK TO sensor_test; RELEASE sensor_test')}
+}
 async function roleOnly(){
+ current='board-operator';
+ await oxygenLab();
  current='board-operator';
  assert.deepEqual(await (await get('oxygen')).json(),{protocol:'HN-O2-1',target:'STM32F030K6',release:null});
  for(const viewer of ['technical','quality','line-manager','admin']){
