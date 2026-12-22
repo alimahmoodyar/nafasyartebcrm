@@ -304,6 +304,10 @@
       "firmware",
       "eada1914597332ec352fb0f74de7bc682882b9ec3c5d5b36ec1930264ae56961"
     ],
+    "fleet/costs": [
+      "fleetCostApi",
+      "fd116d05ce6a5924a84623028479f1c63607515ae14d23de288fd7fa8c144b31"
+    ],
     "fleet": [
       "fleetApi",
       "7f2fce4097e93a54438076d0594cc38482c004fb963e1bcec4081d5f45608a8b"
@@ -662,7 +666,7 @@
     ],
     "reminders": [
       "remindersApi",
-      "16f46626be7b997698b0c6846fdb7befe2673cc2bf958d797c4f76ff9b08f7d8"
+      "424ffef9a2be770409adedf2519bbf6057395918a63ef007a1e8bbbd99966618"
     ],
     "replenishment": [
       "replenishment",
@@ -1024,7 +1028,11 @@
     ],
     "apply_company_fleet": [
       "write",
-      "e24f363e9ad442003d12dbe5bcc367dd468b6ecbafc3b4ef79bb42effea138df"
+      "3691d9c44c7c9a9b449ec453f7356fb7e1879d15f0d1ac2e95560676bf9f86dd"
+    ],
+    "apply_fleet_cost": [
+      "write",
+      "10a1c0c44d4c8cff8ae9d7cbfe130d3d6689f264ef93399cd9f26a1ce64ab34f"
     ],
     "apply_purchase_return": [
       "write",
@@ -1680,7 +1688,7 @@
     ],
     "get_company_fleet": [
       "read",
-      "a0baa27b02286dae411d356ddcbdcf4f097ba52b7338bf4a219f75525f95f196"
+      "3663d5b81685a7d03a230cb8fcd44b59455f00f15bc8f269e475b4a48d54a005"
     ],
     "get_costing": [
       "read",
@@ -1781,6 +1789,10 @@
     "get_finnotech_status": [
       "read",
       "4ecc4285a275a689ab9de463b3741edb17e69a7b36f8baf52a154862fe0a09ca"
+    ],
+    "get_fleet_costs": [
+      "read",
+      "7d7b345c03d39e40baf703828200d2a9d16d9b32898f2501d22b268d998ed9f8"
     ],
     "get_foreign_purchase_guide": [
       "read",
@@ -1948,7 +1960,7 @@
     ],
     "get_personal_reminders": [
       "read",
-      "a9d47d13546dfe33936e956fc9dd627e997e24446dd9fcee48922fafb890904d"
+      "6d1219dfc511df31194adc0fad5228ceaf26eebf6de395add145aeb55a76eb37"
     ],
     "get_personnel": [
       "read",

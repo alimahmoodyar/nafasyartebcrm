@@ -258,6 +258,10 @@ resetHelp.push('نوع رسمی یا غیررسمی، سند متصل و ساب�
 
 // treasury_* entities and treasury_file use flow_entities: 0016 generic freeze, both reset scopes and backup include every request, movement, match and document.
 
+// Fleet costs, receipt photos and linked treasury requests/expenses are operational
+// flow_entities, with the same two reset scopes, generic backup and freeze guards.
+// Fleet renewals reuse fleet_vehicle, fleet_event and fleet_photo in flow_entities.
+// Existing workflow reset, freeze and backup apply. Due alerts are derived, not additional stored rows.
 // personal_reminders: private owner-facing reminders and captured event facts; both reset scopes, backup and 0020 maintenance freeze apply. No new foreign keys.
 
 // Test profile messages use reserved sender/recipient addresses in the existing inbox entities.

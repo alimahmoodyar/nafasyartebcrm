@@ -1,3 +1,5 @@
+import {isIsoDay,localDay} from './persian-date';
+import {kinds, type DocumentKind, type FleetDocument} from './fleet-documents';
 import { storage } from './storage';
 import { AccessError } from './authorization';
 import {
@@ -9,6 +11,7 @@ import {
 import type { Session } from './permissions';
 
 export const fleetModes = [
+  'document',
   'register',
   'assign',
   'cancel',
@@ -98,6 +101,18 @@ export async function fleetRead(user: Session, q: URLSearchParams) {
         .first());
     return { visible: has, manager };
   }
+  if (q.has('documentKind')) {
+    if (!manager) fail('دسترسی ندارید.',403);
+    const kind = q.get('documentKind') as DocumentKind;
+    const page = Number(q.get('page') ?? 0);
+    if(!kinds.includes(kind) || !Number.isSafeInteger(page) || page<0 || page>100000)
+      fail('نوع مدرک یا صفحه معتبر نیست.');
+    const key = missionUuid(vehicle);
+    const rs = await db.prepare(
+      "SELECT id,data,created FROM flow_entities WHERE type='fleet_event' AND json_extract(data,'$.vehicle')=? AND json_extract(data,'$.mode')='document' AND json_extract(data,'$.documentKind')=? ORDER BY json_extract(data,'$.document.end') DESC,id DESC LIMIT 11 OFFSET ?",
+    ).bind(key,kind,page*10).all<any>();
+    return {history:rs.results.slice(0,10).map(r=>({id:r.id,at:r.created,...JSON.parse(r.data)})),more:rs.results.length>10};
+  }
   if (evidence) {
     const event = await missionRow(evidence, 'fleet_event');
     if (!event || (!manager && (!a.id || event.data.driver !== a.id)))
@@ -137,14 +152,14 @@ export async function fleetRead(user: Session, q: URLSearchParams) {
       id: r.id,
       revision: r.revision,
       ...d,
-      ...(!manager ? { repairs: undefined, fines: ownFines } : {}),
+      ...(!manager ? { repairs: undefined, documents: undefined, fines: ownFines } : {}),
     };
   });
   let events: any[] = [];
   if (vehicle && vehicles.some((v) => v.id === vehicle)) {
     const rs = await db
       .prepare(
-        "SELECT id,data,created FROM flow_entities WHERE type='fleet_event' AND json_extract(data,'$.vehicle')=?" +
+        "SELECT id,data,created FROM flow_entities WHERE type='fleet_event' AND json_extract(data,'$.vehicle')=? AND json_extract(data,'$.mode') IS NOT 'document'" +
           (manager ? '' : " AND json_extract(data,'$.driver')=?") +
           ' ORDER BY created DESC LIMIT 100',
       )
@@ -186,7 +201,7 @@ export async function fleetRead(user: Session, q: URLSearchParams) {
         };
       })
     : [];
-  return { vehicles, events, manager, me: a.id, members, missions, parts };
+  return { today:localDay(), vehicles, events, manager, me: a.id, members, missions, parts };
 }
 export async function fleetApply(user: Session, b: any) {
   const { a, manager, binding } = await actor(user),
@@ -288,6 +303,32 @@ export async function fleetApply(user: Session, b: any) {
     const km = number(b.km);
     if (km < d.km) fail('کیلومتر ثبت‌شده از قرائت قبلی کمتر است.');
     event.km = d.km = km;
+  }
+  if (mode === 'document') {
+    const kind:DocumentKind = b.documentKind;
+    if(!kinds.includes(kind)) fail('نوع مدرک معتبر نیست.');
+    const old:FleetDocument | undefined = d.documents?.[kind];
+    if ((old?.id ?? '') !== (b.item ?? '')) fail('مدرک تغییر کرده است. دوباره بررسی کنید.',409);
+    if(!isIsoDay(b.start) || !isIsoDay(b.end) || b.start>=b.end)
+      fail('تاریخ پایان باید بعد از تاریخ شروع باشد.');
+    if (old && (b.end<=old.end || b.start<old.start))
+      fail('دورهٔ جدید باید پس از دورهٔ قبلی به پایان برسد.');
+    const document:FleetDocument = {
+      id:op, issuer:word(b.issuer,160),ref:word(b.ref,80),start:b.start,end:b.end,
+      ...(old ? {priorEnd:old.end,priorStart:old.start} : {}),
+    };
+    if (b.amount != null) {
+      document.amount=number(b.amount);
+      if(document.amount>1e12) fail('مبلغ معتبر نیست.');
+    }
+    if (b.discount != null) {
+      if(kind==='inspection'||typeof b.discount!=='number'||!Number.isFinite(b.discount)||b.discount<0||b.discount>100)
+        fail('درصد تخفیف باید بین صفر و صد باشد.');
+      document.discount=b.discount;
+    }
+    if(b.photo) images.document=photo(b.photo);
+    d.documents={...d.documents,[kind]:document};
+    Object.assign(event,{documentKind:kind,document,previous:old?.id||null,actorId:user.userId});
   }
   if (mode === 'register') {
     d.name = word(b.name);
@@ -540,7 +581,7 @@ export async function fleetApply(user: Session, b: any) {
         user.userId,
         id,
         'fleet_' + mode,
-        JSON.stringify({ vehicle: id, mode }),
+        JSON.stringify({ vehicle: id, mode, ...(mode==='document'?{documentKind:event.documentKind,previous:event.previous,end:event.document.end}:{} ) }),
         now,
       ),
   ]);

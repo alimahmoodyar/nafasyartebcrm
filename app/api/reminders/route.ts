@@ -1,3 +1,4 @@
+import {fleetAlerts} from '@/lib/fleet-alerts';
 import {reminderRecipients,reminderRecipient,delegationSourceSnapshot,delegationSourceGuard} from '@/lib/reminder-delegation';
 import {reminderDelegationKinds} from '@/lib/reminder-contract';
 import {checkOrigin,accessResponse} from '@/lib/authorization';
@@ -13,7 +14,12 @@ function account(r:Request,u:any){const a=r.headers.get('x-assistant-account');i
 export async function GET(request:Request){try{const u=await reminderActor();account(request,u);const q=new URL(request.url).searchParams;
  if(q.get('view')==='recipients')return json({accountId:u.userId,people:await reminderRecipients(u)});
  if(q.get('view')==='links'){const kind=q.get('kind')||'none';if(!Object.hasOwn(reminderLinks,kind))fail('فرایند معتبر نیست.');const query=(q.get('query')||'').trim().toLocaleLowerCase(),links=(await reminderSources(u,kind,undefined,query)).filter(r=>r.title.toLocaleLowerCase().includes(query));return json({accountId:u.userId,links:links.slice(0,200),limited:links.length>200});}
- const raw=(await storage().prepare("SELECT * FROM personal_reminders WHERE owner=? ORDER BY CASE WHEN json_extract(data,'$.state')='active' THEN 0 ELSE 1 END,updated DESC,id DESC LIMIT 500").bind(u.userId).all()).results.map(reminderDecode),targets=new Map(),sources=new Map(),rows=[];for(const r of raw)rows.push(await reminderPublic(r,u,targets,sources));return json({accountId:u.userId,reminders:rows,canDelegate:!u.permissions.hospitalCenterId,limited:rows.length===500});
+ const page=Number(q.get('fleetPage')||0);
+ if(!Number.isSafeInteger(page)||page<0||page>100000)fail('صفحهٔ یادآورها معتبر نیست.');
+ const alerts=await fleetAlerts(u,new Date(),page);
+ const fleet={fleetAlerts:alerts.slice(0,20),fleetMore:alerts.length>20};
+ if(q.has('fleetPage'))return json({accountId:u.userId,...fleet});
+ const raw=(await storage().prepare("SELECT * FROM personal_reminders WHERE owner=? ORDER BY CASE WHEN json_extract(data,'$.state')='active' THEN 0 ELSE 1 END,updated DESC,id DESC LIMIT 500").bind(u.userId).all()).results.map(reminderDecode),targets=new Map(),sources=new Map(),rows=[];for(const r of raw)rows.push(await reminderPublic(r,u,targets,sources));return json({accountId:u.userId,reminders:rows,...fleet,canDelegate:!u.permissions.hospitalCenterId,limited:rows.length===500});
  }catch(e){return accessResponse(e)||Response.json({error:'یادآورها دریافت نشدند؛ نسخه پایگاه داده را بررسی کنید.'},{status:503})}}
 export async function POST(request:Request){try{checkOrigin(request);const u=await reminderActor();account(request,u);const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,16000)));
  if(!b||Array.isArray(b)||Object.keys(b).some(k=>!['id','confirmed','mode','reminderId','revision','title','notes','dueAt','trigger','linkType','linkId','eventField','eventCondition','eventValue','recipientId','delegationKind','completionHours'].includes(k)))fail('فیلد درخواست معتبر نیست.');if(b.confirmed!==true||!Object.hasOwn(reminderModes,b.mode)||typeof b.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.id))fail('نوع عملیات، تأیید و شناسه معتبر لازم است.');

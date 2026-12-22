@@ -1,4 +1,5 @@
 'use client';
+import {FleetCosts} from './fleet-costs';
 import {dailyFormFetch} from '@/lib/daily-form-request';
 import {DailyUsdPanel} from './daily-usd-panel';
 import {RefreshButton} from './refresh-button';
@@ -18,6 +19,7 @@ const cash=(v:any,c='IRR')=>`${Number(v||0).toLocaleString('fa-IR',{maximumFract
 const treasuryTabs={salesbank:'پوز و تطبیق دریافت‌ها',usd:'نرخ روز دلار',requests:'دریافت و پرداخت',obligations:'تعهدات مالی و سررسیدها',loans:'تسهیلات بانکی',accounts:'حساب‌های بانکی و صندوق',bank:'تطبیق بانک',checks:'چک‌ها',expenses:'تنخواه',forecast:'پیش‌بینی نقدینگی'} as const;
 type TreasuryPanelProps={demo?:boolean;targetId?:string;onOpenDestinations?:()=>void};
 export function TreasuryPanel(props:TreasuryPanelProps){
+ if(props.targetId==='fleet-costs')return props.demo?<p>هزینه‌های خودرو در محیط شرکت فعال است.</p>:<FleetCosts view="finance"/>;
  if(treasurerTools.some(tool=>tool.key==='usd'&&tool.target===props.targetId)){
   return props.demo?<p>نرخ روز دلار فقط در محیط شرکت فعال است.</p>:<DailyUsdPanel/>;
  }
@@ -60,6 +62,7 @@ function TreasuryOperations({demo=false,targetId='',onOpenDestinations}:Treasury
  <IconActions scope="treasury-create">{(data.roles.treasury||data.roles.manager)&&onOpenDestinations&&<button type="button" className="btn" onClick={onOpenDestinations}>حساب‌های مقصد فروش</button>}{data.roles.write&&button('request')}{data.roles.treasury&&<>{button('account')}{button('statement')}{button('check')}</>}{data.roles.write&&button('expense')}</IconActions>
  <nav aria-label="بخش‌های خزانه" style={{display:'flex',gap:8,flexWrap:'wrap',margin:'16px 0'}}>{Object.entries({...(data.roles.treasury?{salesbank:treasuryTabs.salesbank,usd:treasuryTabs.usd}:{}),requests:treasuryTabs.requests,...(data.roles.treasury||data.roles.manager||data.roles.accountant?{obligations:treasuryTabs.obligations,loans:treasuryTabs.loans}:{}),accounts:treasuryTabs.accounts,bank:treasuryTabs.bank,checks:treasuryTabs.checks,expenses:treasuryTabs.expenses,forecast:treasuryTabs.forecast}).map(([k,l])=><button data-pair-open="treasury-panel:d975b7fb52a9" data-pair-item={JSON.stringify([k])} key={k} className={'btn '+(tab===k?'primary':'')} onClick={()=>{setTab(k);setSelected('')}}>{l}</button>)}</nav>
  </>}
+ {data.roles.manager&&tab==='expenses'&&<FleetCosts view="finance" onSaved={()=>void load().catch(e=>setError(e.message))}/>}
  {scoped&&!standalone&&<div className="tools">
   {tab==='requests'&&data.roles.write&&button('request')}
   {tab==='accounts'&&data.roles.treasury&&button('account')}

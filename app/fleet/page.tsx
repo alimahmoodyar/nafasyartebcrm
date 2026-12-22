@@ -2,6 +2,12 @@
 import { ArrowRight, CarFront, ChevronLeft } from 'lucide-react';
 import '@/components/trace/line-manager-home.css';
 import './fleet.css';
+import './documents.css';
+import {CostEntry,FleetCosts} from '@/components/trace/fleet-costs';
+import type {CostSource} from '@/lib/fleet-cost-contract';
+import {localDay} from '@/lib/persian-date';
+import {DocumentFields,FleetSummary,VehicleDocs} from './documents';
+import {kinds,type DocumentKind} from '@/lib/fleet-documents';
 import { useEffect, useRef, useState } from 'react';
 const labels: Record<string, string> = {
   register: 'ثبت خودرو',
@@ -81,10 +87,22 @@ export default function Fleet() {
     [images, photos] = useState<string[]>([]),
     [sheet, setSheet] = useState<any[]>([]),
     [fineRow, setFineRow] = useState<any>(null);
+  const [target,focusDoc]=useState<DocumentKind|null>(null);
+  const [ledger,showLedger]=useState(''), [cost,startCost]=useState<{source?:CostSource}|null>(null);
+  const [costMessage,setCostMessage]=useState('');
+  function beginCost(source?:CostSource){open('');showLedger('');startCost({source});}
+  const [savedDoc,saved]=useState('');
+  function focusVehicle(key:string,kind:DocumentKind){
+    select(key);focusDoc(kind);open('');
+    if(key===id)document.getElementById('fleet-'+kind)?.scrollIntoView({block:'center'});
+  }
   const [pendingAssignment, setPendingAssignment] = useState('');
   const [fromOffice, setFromOffice] = useState(false);
   useEffect(() => {
-    setFromOffice(new URLSearchParams(window.location.search).get('from') === 'office-manager');
+    const q=new URLSearchParams(window.location.search);
+    setFromOffice(q.get('from')==='office-manager');
+    const doc=q.get('doc') as DocumentKind;
+    if(q.get('vehicle')&&kinds.includes(doc)){select(q.get('vehicle')!);focusDoc(doc);}
   }, []);
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -103,6 +121,7 @@ export default function Fleet() {
   }
   useEffect(() => {
     setData(undefined);
+    startCost(null);showLedger('');setCostMessage('');
     setMode('');
     photos([]);
     setSheet([]);
@@ -120,7 +139,12 @@ export default function Fleet() {
       setPendingAssignment('');
     }
   }, [id, data, pendingAssignment]);
+  useEffect(()=>{
+    if(v&&manager&&target&&!mode)document.getElementById('fleet-'+target)?.scrollIntoView({block:'center'});
+  },[v,manager,target,mode]);
   function open(action: string, ref = '') {
+    saved('');
+    startCost(null);setCostMessage('');
     setMode(action);
     setItem(ref);
     error('');
@@ -168,7 +192,7 @@ export default function Fleet() {
         if (val instanceof File) {
           if (val.size) body[k] = await picture(val);
         } else if (val !== '') {
-          body[k] = ['km', 'step', 'warning', 'amount'].includes(k)
+          body[k] = ['km', 'step', 'warning', 'amount', 'discount'].includes(k)
             ? Number(val)
             : ['date', 'from', 'to'].includes(k)
               ? new Date(
@@ -177,12 +201,14 @@ export default function Fleet() {
               : val;
         }
       }
-      if (item) body.item = item;
+      if (mode==='document'&&(!body.start||!body.end))throw Error('تاریخ شروع و پایان را به شمسی وارد کنید.');
+      if (item && mode!=='document') body.item = item;
       const key = JSON.stringify(body);
       if (key !== retry.current.key)
         retry.current = { key, id: crypto.randomUUID() };
       const res = await api('', { ...body, id: retry.current.id });
       open('');
+      if (mode==='document') saved(body.item?'تمدید ثبت شد و دورهٔ قبلی در سوابق ماند.':'مدرک ثبت شد و یادآوری سررسید فعال است.');
       if (mode === 'register') select(res.id);
       else await load();
     } catch (e) {
@@ -243,6 +269,13 @@ export default function Fleet() {
       )}
       {data && (
         <>
+          <div className="fc-links">
+            <button type="button" className="btn" aria-expanded={ledger==='mine'} onClick={()=>showLedger(ledger==='mine'?'':'mine')}>هزینه‌ها و مطالبات من</button>
+            {manager&&<button type="button" className="btn" aria-expanded={ledger==='office'} onClick={()=>showLedger(ledger==='office'?'':'office')}>بررسی هزینه‌ها و گزارش خودروها</button>}
+          </div>
+          {ledger==='mine'&&<FleetCosts key="mine" view="mine"/>}
+          {manager&&ledger==='office'&&<FleetCosts key="office" view="office"/>}
+          {manager&&<FleetSummary vehicles={data.vehicles} today={data.today} focus={focusVehicle}/>}
           {manager && data.missions.length > 0 && (
             <section>
               <h2>درخواست‌های خودرو از مأموریت‌ها</h2>
@@ -283,7 +316,7 @@ export default function Fleet() {
             {manager && !data.vehicles.length && <p>هنوز خودرویی ثبت نشده است.</p>}
             <div className="line-warehouse-tools">
             {data.vehicles.map((x: any) => (
-              <button type="button" className="line-manager-tile line-warehouse-tile" aria-pressed={id === x.id} key={x.id} onClick={() => select(x.id)}>
+              <button type="button" className="line-manager-tile line-warehouse-tile" aria-pressed={id === x.id} key={x.id} onClick={() => {focusDoc(null);saved('');select(x.id);}}>
                 <span className="line-manager-icon"><CarFront size={20} aria-hidden="true" /></span>
                 <span className="line-warehouse-tile-copy">
                   <strong>{x.name} · {x.plate}</strong>
@@ -352,8 +385,21 @@ export default function Fleet() {
                     </>
                   )}
                 </div>
+                <div className="fc-links">
+                  {(manager||(v.driver===data.me&&v.stage==='held'))&&<button type="button" className="btn primary" onClick={()=>beginCost()}>ثبت هزینه خودرو</button>}
+                  <button type="button" className="btn" aria-expanded={ledger==='car'} onClick={()=>showLedger(ledger==='car'?'':'car')}>هزینه‌های این خودرو</button>
+                </div>
+                {costMessage&&<p role="status" className="notice">{costMessage}</p>}
+                {cost&&<CostEntry key={cost.source?.id||'manual'} car={v} source={cost.source} manager={manager} today={data.today} picture={picture} close={ok=>{
+                  startCost(null);showLedger('');
+                  if(ok)setCostMessage(manager?'هزینه برای بررسی مدیر مالی ارسال شد.':'هزینه برای بررسی مسئول دفتر ارسال شد.');
+                }}/>}
+                {ledger==='car'&&<FleetCosts key={v.id} view={manager?'office':'mine'} vehicle={v.id}/>}
                 {manager && (
                   <>
+                    {savedDoc&&<p role="status" className="notice">{savedDoc}</p>}
+                    <VehicleDocs fileCost={beginCost} key={v.id} v={v} today={data.today} api={api} selected={target||''}
+                      edit={kind=>{focusDoc(kind);open('document',kind);}}/>
                     <h3>سرویس و نگهداری</h3>
                     {btn('interval')} {btn('service')}
                   </>
@@ -435,6 +481,8 @@ export default function Fleet() {
                       {when(ev.at)} · {labels[ev.mode]} · {ev.actor} {ev.part}{' '}
                       {ev.km != null && fmt(ev.km) + ' کیلومتر'}{' '}
                       {ev.date && when(ev.date)} {ev.note}{' '}
+                      {manager&&['service','resolve','fine'].includes(ev.mode)&&ev.amount!==0&&
+                        <button type="button" className="btn" onClick={()=>beginCost({id:ev.id,category:ev.mode,amount:ev.amount,ref:ev.ref,km:ev.km,day:localDay(ev.date||ev.at),description:ev.part||ev.note})}>ثبت هزینه از این سابقه</button>}
                       {ev.photos && (
                         <button
                           className="btn"
@@ -460,7 +508,9 @@ export default function Fleet() {
           {mode && (
             <form key={mode + item} ref={formRef} className="panel fleet-form" onSubmit={submit}>
               <fieldset className="inside" disabled={busy}>
-                <legend>{labels[mode]}</legend>
+                <legend>{mode==='document'?(v.documents?.[item]?'تمدید مدرک':'ثبت اولیه مدرک'):labels[mode]}</legend>
+                {mode==='document'&&manager&&<DocumentFields kind={item as DocumentKind} v={v}/>}
+                {mode==='document'&&err&&<p className="notice error" role="alert">{err}</p>}
                 {mode === 'register' && (
                   <>
                     {field('name', 'نام و مدل')}

@@ -1,4 +1,6 @@
 "use client";
+import {documentKinds,type FleetAlert} from '@/lib/fleet-documents';
+import {formatDate} from '@/lib/persian-date';
 import {RefreshButton} from './refresh-button';
 import {NumberInput} from '@/components/trace/number-input';
 import {useCallback,useEffect,useRef,useState} from 'react';
@@ -17,10 +19,49 @@ async function request(accountId:string,path:string,body?:any,signal?:AbortSigna
  if(d.accountId!==accountId)throw new ReminderRequestError('حساب تغییر کرده؛ صفحه را تازه کنید.',409,true);
  return d;
 }
+const fleetStorage=(user:string,a:FleetAlert)=>'fleet-seen:'+user+':'+a.vehicle+':'+a.kind;
+function seenFleet(user:string,a:FleetAlert){
+ try{return localStorage.getItem(fleetStorage(user,a))===a.key;}catch{return false;}
+}
+function VehicleReminders({accountId,data}:{accountId:string;data:any}){
+ const [page,set]=useState(0),[list,show]=useState(data),[error,fail]=useState('');
+ const [,redraw]=useState(0);
+ useEffect(()=>{
+   if(!page){show(data);fail('');return;}
+   const c=new AbortController();
+   request(accountId,'/api/reminders?fleetPage='+page,undefined,c.signal)
+    .then(d=>{if(!c.signal.aborted){show(d);fail('');}})
+    .catch(e=>{if(!c.signal.aborted)fail(e.message);});
+   return ()=>c.abort();
+ },[accountId,page,data]);
+ if(!page&&!list?.fleetAlerts?.length)return null;
+ return <section aria-label="سررسید خودروها" style={{marginBlock:'1rem'}}>
+  <style>{'body:has(.fleet-reminders-open):not(:has([hidden] .fleet-reminders-open)) .fleet-notifier{display:none}'}</style>
+  <h3 className="fleet-reminders-open">سررسید خودروها</h3>
+  {error&&<p role="alert">{error}</p>}
+  {list?.fleetAlerts.map((a:FleetAlert)=><div className="notice" key={a.key} style={{display:'flex',flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:10,marginBlock:8,overflowWrap:'anywhere'}}>
+   <div style={{flex:'1 1 240px'}}><strong>{documentKinds[a.kind]} · {a.name} · {a.plate}</strong>
+    <div style={{color:a.gap||a.days<=1?'#a22d36':'#884608'}}>پایان اعتبار {formatDate(a.end)} · {a.label}</div></div>
+   <a className="btn" href={'/fleet?from=office-manager&vehicle='+encodeURIComponent(a.vehicle)+'&doc='+a.kind}>پرونده خودرو</a>
+   {!seenFleet(accountId,a)&&<button type="button" className="btn" onClick={()=>{
+     try{localStorage.setItem(fleetStorage(accountId,a),a.key);redraw(n=>n+1);window.dispatchEvent(new Event('nafasyar-reminders-changed'));}
+     catch{fail('ثبت مشاهده روی این دستگاه ممکن نیست.');}
+   }}>دیدم</button>}
+  </div>)}
+  {page>0&&<button type="button" className="btn" onClick={()=>set(page-1)}>قبلی</button>}
+  {list?.fleetMore&&<button type="button" className="btn" onClick={()=>set(page+1)}>بعدی</button>}
+ </section>;
+}
 export function RemindersPanel({accountId,demo=false,onOpenThread}:{accountId:string;demo?:boolean;onOpenThread?:(id:string)=>void}){
+ const [fleet,showFleet]=useState<any>();
+ useEffect(()=>{
+   const receive=(e:Event)=>{const d=(e as CustomEvent).detail;if(d.accountId===accountId)showFleet(d);};
+   window.addEventListener('fleet-alerts',receive);
+   return ()=>window.removeEventListener('fleet-alerts',receive);
+ },[accountId]);
  const [people,setPeople]=useState<any[]>([]),[canDelegate,setCanDelegate]=useState(false);
  const [rows,setRows]=useState<any[]>([]),[draft,setDraft]=useState(blank),[editing,setEditing]=useState<any>(null),[links,setLinks]=useState<any[]>([]),[query,setQuery]=useState(''),[limited,setLimited]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[showClosed,setShowClosed]=useState(false);const retry=useRef<{key:string;id:string}|null>(null);
- const load=useCallback(async()=>{if(demo)return;setError('');try{const d=await request(accountId,'/api/reminders');setRows(d.reminders);setCanDelegate(d.canDelegate);}catch(e){setError((e as Error).message);}},[accountId,demo]);
+ const load=useCallback(async()=>{if(demo)return;setError('');try{const d=await request(accountId,'/api/reminders');setRows(d.reminders);showFleet(d);setCanDelegate(d.canDelegate);}catch(e){setError((e as Error).message);}},[accountId,demo]);
  async function refresh(){setError('');try{await request(accountId,'/api/reminders/check',{});await load();window.dispatchEvent(new Event('nafasyar-reminders-changed'));}catch(e){setError((e as Error).message)}}
  useEffect(()=>{void load();const f=()=>void load();window.addEventListener('nafasyar-reminders-changed',f);return()=>window.removeEventListener('nafasyar-reminders-changed',f);},[load]);
  useEffect(()=>{setLinks([]);if(demo||draft.linkType==='none')return;const c=new AbortController();const timer=setTimeout(()=>{void request(accountId,'/api/reminders?view=links&kind='+encodeURIComponent(draft.linkType)+'&query='+encodeURIComponent(query),undefined,c.signal).then(d=>{setLinks(d.links);setLimited(d.limited);}).catch(e=>{if(!c.signal.aborted)setError(e.message);});},250);return()=>{clearTimeout(timer);c.abort();};},[accountId,demo,draft.linkType,query]);
@@ -30,7 +71,7 @@ export function RemindersPanel({accountId,demo=false,onOpenThread}:{accountId:st
  async function apply(body:any){if(busy||demo)return;setBusy(true);setError('');setMessage('');const key=JSON.stringify(body);if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()};try{await request(accountId,'/api/reminders',{...body,id:retry.current.id,confirmed:true});retry.current=null;setMessage('یادآور ذخیره شد.');if(body.mode==='save'){setEditing(null);setDraft(blank());}await load();window.dispatchEvent(new Event('nafasyar-reminders-changed'));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  function edit(r:any){const d=r.data;let day='',time='09:00';if(d.dueAt){const local=new Date(Date.parse(d.dueAt)+210*60000).toISOString();day=local.slice(0,10);time=local.slice(11,16);}setEditing(r);setQuery('');setDraft({...blank(),...d,day,time,delivery:d.delegation?'other':'self',recipientId:d.delegation?.recipientId||'',delegationKind:d.delegation?.kind||'request',completionHours:d.delegation?.hours||24});}
  if(demo)return <p className="notice">یادآور شخصی در محیط اطلاعات شرکت در دسترس است.</p>;
- return <section dir="rtl" className="panel"><h2>یادآورهای من</h2><p className="subtle">{reminderHelp}</p>{error&&<p role="alert" className="notice">{error}</p>}{message&&<p role="status">{message}</p>}
+ return <section dir="rtl" className="panel"><h2>یادآورهای من</h2><VehicleReminders key={accountId} accountId={accountId} data={fleet}/><p className="subtle">{reminderHelp}</p>{error&&<p role="alert" className="notice">{error}</p>}{message&&<p role="status">{message}</p>}
  <form onSubmit={e=>{e.preventDefault();void apply({mode:'save',reminderId:editing?.id,revision:editing?.revision||0,title:draft.title,notes:draft.notes,recipientId:draft.delivery==='other'?draft.recipientId:'',delegationKind:draft.delegationKind,completionHours:Number(draft.completionHours),trigger:draft.trigger,linkType:draft.linkType,linkId:draft.linkId,eventField:draft.eventField,eventCondition:draft.eventCondition,eventValue:draft.eventValue,dueAt:draft.day?new Date(draft.day+'T'+draft.time+':00+03:30').toISOString():''});}}>
  <fieldset disabled={busy} style={{border:0,padding:0,display:'grid',gap:14}}><legend>{editing?'ویرایش یادآور':'یادآور جدید'}</legend>
  {canDelegate&&<label className="field">این یادآور برای چه کسی است؟<select value={draft.delivery} onChange={e=>change('delivery',e.target.value)}><option value="self">فقط برای خودم</option><option value="other">ارجاع به همکار پس از زمان یا رویداد</option></select></label>}
@@ -58,7 +99,11 @@ export function ReminderNotifier({accountId,onOpen}:{accountId:string;onOpen:()=
     await request(accountId,'/api/reminders/check',{},c.signal);
     if(!alive)return;
     const d=await request(accountId,'/api/reminders',undefined,c.signal);
-    if(alive)setCount(d.reminders.reduce((n:number,r:any)=>n+(r.data.alerts||[]).filter((a:any)=>!a.readAt).length,0));
+    if(alive){
+        if(d.fleetAlerts)window.dispatchEvent(new CustomEvent('fleet-alerts',{detail:{accountId,fleetAlerts:d.fleetAlerts||[],fleetMore:d.fleetMore}}));
+        const count=(d.fleetAlerts||[]).filter((a:FleetAlert)=>!seenFleet(accountId,a)).length;
+        setCount(d.reminders.reduce((n:number,r:any)=>n+(r.data.alerts||[]).filter((a:any)=>!a.readAt).length,count));
+      }
    }catch(e){
     if(alive&&e instanceof ReminderRequestError&&([401,403].includes(e.status)||e.accountChanged)){blocked=true;setCount(0);}
     // A background failure is not a reminder. The reminder page owns error/retry UI.
@@ -69,5 +114,5 @@ export function ReminderNotifier({accountId,onOpen}:{accountId:string;onOpen:()=
   window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);window.addEventListener('nafasyar-reminders-changed',changed);
   return()=>{alive=false;c.abort();clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check);window.removeEventListener('nafasyar-reminders-changed',changed);};
  },[accountId]);
- return count>0?<button type="button" onClick={onOpen} className="notice" style={{position:'fixed',top:90,left:16,zIndex:40}}>{count.toLocaleString('fa-IR')+' یادآوری برای شما'}</button>:null;
+ return count>0?<button type="button" onClick={onOpen} className="notice fleet-notifier" style={{position:'fixed',top:90,left:16,zIndex:40}}>{count.toLocaleString('fa-IR')+' یادآوری برای شما'}</button>:null;
 }
