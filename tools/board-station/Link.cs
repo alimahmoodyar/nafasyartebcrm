@@ -198,7 +198,7 @@ public sealed class Link:IBoard {
   return ReadChip();
  }
  internal const string OxygenHash="22694124a1c5f0664da7dccce85337a80edaf6246fd07e0b6f2e27d10a0619ca";
- internal void ProgramOxygen(string uid,Func<byte[]> fetch,Action<int> progress){
+ internal OxygenSession ProgramOxygen(string uid,Func<byte[]> fetch,Action<int> progress){
 #if STATION_TEST
   Check.That(Emulator!=null,"No hardware in tests");
 #endif
@@ -241,7 +241,12 @@ public sealed class Link:IBoard {
    var frame=Read(0x20000f00,36);
    if(Word(frame,0)==0x32334f32&&Word(frame,4)==2&&Check.Hex(frame.Skip(8).Take(12).ToArray())==uid){
     uint seq=Word(frame,32);
-    if(seq!=0&&previous!=0&&seq!=previous){Same();progress(6);return;}
+    if(seq!=0&&previous!=0&&seq!=previous){
+     Same();progress(6);
+     return new OxygenSession(uid,Check.Hash(image),()=>{
+      Discover();Same();Command("-rst");Thread.Sleep(3000);Same();
+     },()=>new OxygenPort());
+    }
     previous=seq;
    }
    Thread.Sleep(350);

@@ -46,9 +46,10 @@ export async function salesRows(){
  return (await statement.all()).results.map(salesDecode);
 }
 export async function salesEntity(id:string,type:string){const r:any=await storage().prepare('SELECT * FROM flow_entities WHERE id=? AND type=?').bind(id,type).first();if(!r)salesFail('پرونده پیدا نشد.',404);return salesDecode(r);}
-export async function liveSalesUser(u:Session){if(u.isAdmin||u.profileReview||trainingContext.getStore())return u;const m:any=await storage().prepare("SELECT status,permissions FROM app_members WHERE subject=? OR id=?").bind(u.userId,u.userId.startsWith('local:')?u.userId.slice(6):u.userId).first();if(!m||m.status!=='active')salesFail('دسترسی فعال لازم است.',403);return {...u,permissions:storedAccessPermissions(m.permissions)};}
+export async function liveSalesUser(u:Session){if(u.isAdmin||u.actingRole||u.profileReview||trainingContext.getStore())return u;const m:any=await storage().prepare("SELECT status,permissions FROM app_members WHERE subject=? OR id=?").bind(u.userId,u.userId.startsWith('local:')?u.userId.slice(6):u.userId).first();if(!m||m.status!=='active')salesFail('دسترسی فعال لازم است.',403);return {...u,permissions:storedAccessPermissions(m.permissions)};}
 export async function salesVisible(u:Session,a:any,operation:'read'|'write'='write'){
  if(salesRep(u))return a.id===u.permissions.salesAgentId;
+ if(u.actingRole&&['hospital-sales','home-sales'].includes(u.actingRole.id))return !u.actingRole.buyerId||a.id===u.actingRole.buyerId;
  if(u.profileReview?.buyerId&&['hospital-sales','home-sales'].includes(u.profileReview.id))return a.id===u.profileReview.buyerId;
  if(homeSalesAdminReview(u))return true;
  if(salesManager(u)||salesFinance(u))return true;

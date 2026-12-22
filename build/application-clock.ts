@@ -14,6 +14,10 @@ export function applicationClock():Plugin{
    const date=/\bnew\s+Date\s*\(\s*\)|\bDate\.now\b/.test(code);
    if(!route&&!date)return;
    const changes:[number,string][]=[];
+   // Apply one audit boundary to the same API entry points as the server clock.
+   const audit=(file.startsWith('app/api/')||file.startsWith('lib/'))&&route&&
+    !/^app\/api\/(auth\/|role-profiles\/|session\/)/.test(file);
+   const endpoint=JSON.stringify(file);
    if(route){
     const src=ts.createSourceFile(file,code,ts.ScriptTarget.Latest,true);
     const method=/^(GET|HEAD|POST|DELETE|PUT|PATCH|OPTIONS)$/;
@@ -24,7 +28,8 @@ export function applicationClock():Plugin{
        const keyword=stmt.getChildren(src).find(n=>n.kind===ts.SyntaxKind.FunctionKeyword)!;
        changes.push([keyword.getStart(src),'async ']);
       }
-      changes.push([stmt.body.getStart(src)+1,'await __appClock.ready();']);
+      changes.push([stmt.body.getStart(src)+1,'await __appClock.ready();'+(audit?'return __roleBoundary(arguments[0],async()=>{':'')]);
+      if(audit)changes.push([stmt.body.end-1,'});']);
      }
      if(ts.isVariableStatement(stmt)&&stmt.modifiers?.some(m=>m.kind===ts.SyntaxKind.ExportKeyword)){
       for(const decl of stmt.declarationList.declarations){
@@ -35,9 +40,16 @@ export function applicationClock():Plugin{
     }
    }
    for(const [pos,text] of changes.sort((a,b)=>b[0]-a[0]))code=code.slice(0,pos)+text+code.slice(pos);
+   const boundary=audit&&changes.length?`
+async function __roleBoundary(req:any, dispatch:any){
+ if(!req?.headers?.get||/^(HEAD|OPTIONS)$/.test(req.method)||
+  req.method==='GET'&&${JSON.stringify(!/(batch-labels|\/export|\/download)\//.test(file))}||
+  !(req.headers.get('cookie')||'').includes('__Host-nafasyar-profile-review=op.')&&!req.headers.has('x-hamnafas-role-operation'))return dispatch();
+ return (await import('@/lib/role-operation-audit')).auditedRoleRequest(req,${endpoint},dispatch);
+}`:'';
    const wrap=changes.some(c=>c[1]==='__clocked(')?
-    'function __clocked(fn:any){return async function(...args:any[]){await __appClock.ready();return fn.apply(this,args)}}':'';
+    'function __clocked(fn:any){return async function(...args:any[]){await __appClock.ready();return '+(audit?'__roleBoundary(args[0],()=>fn.apply(this,args))':'fn.apply(this,args)')+'}}':'';
    // Keep framework directives in first position.
-   return {code:code+'\nimport { clock as __appClock'+(date?', applicationDate as Date':'')+' } from "@/lib/internet-clock";\n'+wrap+'\n',map:null};
+   return {code:code+'\nimport { clock as __appClock'+(date?', applicationDate as Date':'')+' } from "@/lib/internet-clock";\n'+wrap+boundary+'\n',map:null};
   }};
 }

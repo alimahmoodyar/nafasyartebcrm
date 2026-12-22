@@ -23,9 +23,9 @@ export async function missionActor(user:Session){
  if(user.profileReview)await requireProfileAdmin();
  const db=storage(),local=user.userId.startsWith('local:')?user.userId.slice(6):user.userId;
  const member:any=await db.prepare("SELECT id,name,status,subject,permissions FROM app_members WHERE subject=? OR id=? ORDER BY CASE WHEN subject=? THEN 0 ELSE 1 END LIMIT 1").bind(user.userId,local,user.userId).first();
- if(!user.isAdmin&&!user.profileReview&&!internalMissionMember(member))missionFail('این بخش فقط برای کارکنان فعال شرکت است.',403);
+ if(!user.isAdmin&&!user.profileReview&&!user.actingRole&&!internalMissionMember(member))missionFail('این بخش فقط برای کارکنان فعال شرکت است.',403);
  // Profile review is constrained by its selected grants; actual actor remains the administrator.
- const p=user.profileReview?user.permissions:member?storedAccessPermissions(member.permissions):user.permissions;
+ const p=user.actingRole||user.profileReview?user.permissions:member?storedAccessPermissions(member.permissions):user.permissions;
  if(p.salesAgentId||p.serviceAgentId||p.hospitalCenterId)missionFail('دسترسی مأموریت کارکنان ندارید.',403);
  const u={...user,permissions:p},admin=user.isAdmin&&!user.profileReview;
  return {id:member?.id||'',member,u:{...u,isAdmin:admin},admin};

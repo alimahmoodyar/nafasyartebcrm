@@ -26,7 +26,7 @@ export async function premisesAccess(user:Session){
 
 export async function premisesReadAccess(user:Session){
  const members=await assetMembers();
- const director=user.profileReview?.id==='finance-director';
+ const director=(user.actingRole||user.profileReview)?.id==='finance-director';
  const isManager=(permissions:Session['permissions'])=>financialWorkflowRole(permissions,'',[],'manager')&&
   !permissions.salesRoles?.includes('agent')&&!permissions.serviceRoles?.includes('agent');
  if(director&&!trainingContext.getStore()&&isManager(user.permissions))return {canEdit:false};

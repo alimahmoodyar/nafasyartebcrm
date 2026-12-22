@@ -23,8 +23,8 @@ const text=(value:unknown,max:number)=>{if(typeof value!=='string'||value.length
 const internal=(m:any)=>{if(m?.status!=='active')return false;const p=storedAccessPermissions(m.permissions);return !p.salesAgentId&&!p.serviceAgentId&&!p.hospitalCenterId};
 export async function deskActor(u:Session){
  if(trainingContext.getStore()||u.rolePreview)fail('دسترسی کارکنان لازم است.',403);
- if(u.profileReview){
-  if(u.profileReview.id!=='sales-manager'||!salesManager(u))fail('دسترسی کارکنان لازم است.',403);
+ if(u.profileReview||u.actingRole?.id==='sales-manager'){
+  if((u.actingRole||u.profileReview)?.id!=='sales-manager'||!salesManager(u))fail('دسترسی کارکنان لازم است.',403);
   return {id:u.userId,name:u.name,manager:true};
  }
  const id=await memberId(u),m=id?await storage().prepare('SELECT * FROM app_members WHERE id=?').bind(id).first<any>():null;

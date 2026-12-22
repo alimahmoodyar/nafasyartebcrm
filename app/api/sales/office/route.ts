@@ -37,7 +37,7 @@ async function workspace(req:Request,write=false){
  const ws=await warehouseDirectory(),offices=ws.filter(w=>active(w)&&(w.data.directOffice||w.data.officeSourceId||w.data.postalSales));
  const mid=await memberId(u),expert=await enrollmentExpert(db,u),manager=salesManager(u),finance=salesFinance(u);
  const binding:any=mid&&await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='member_role_assignment'").bind('member-role-assignment:'+mid).first();
- const assigned=expert&&binding&&!u.profileReview?JSON.parse(binding.data).bindings.find((x:any)=>x.profileId==='home-sales')?.warehouseIds||[]:[];
+ const assigned=expert&&u.actingRole?.id==='home-sales'?u.actingRole.warehouseIds:expert&&binding&&!u.profileReview?JSON.parse(binding.data).bindings.find((x:any)=>x.profileId==='home-sales')?.warehouseIds||[]:[];
  const view=write?(b.mode==='post'?'postal':b.mode==='rule'?'manage':b.mode==='approve'?'finance':b.mode==='ship'?'store':'sell'):new URL(req.url).searchParams.get('view');
  const candidates=offices.map(office=>{
   const source=ws.find(w=>active(w)&&w.id===office.data.officeSourceId);

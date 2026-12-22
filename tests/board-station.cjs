@@ -30,6 +30,7 @@ const registry=load('lib/registered-board.ts',{'./activation-code':activation,'.
 const dates={receiptDay:()=>({display:'test'})};
 const serialTools=load('lib/serials.ts',{'./batch-number':dates,'./board-station':rules});
 const reserve=load('lib/reserve-serials.ts',{'./storage':common['@/lib/storage'],'./authorization':auth,'./model':{productSerialIssue:()=>''},'./batch-number':dates,'./serials':serialTools});
+common['@/lib/station-role-operation']=load('lib/station-role-operation.ts',{'./storage':common['@/lib/storage']});
 const route=load('app/api/board-station/route.ts',{...common,'@/lib/activation-code':activation,'@/lib/registered-board':registry,'@/lib/reserve-serials':reserve,'@/lib/persian-date':calendar,'@/lib/firmware-storage':files,'@/lib/firmware':fw,'@/lib/board-station':rules,'@/lib/training-context':ctx});
 const body='DEMO-14050925-0001',firmware='firmware:test',uid='0102030405060708090a0b0c';
 db0.exec("INSERT INTO records(id,kind,payload,created) VALUES('p','product','{}','now'),('firmware:test','firmware','{\"version\":\"DEMO\",\"board\":\"STM32F030C8\",\"deviceModel\":\"PERSIA\"}','now'); INSERT INTO serial_runs VALUES('r','p','tester','today','{\"operator\":\"issuer\"}','now');");

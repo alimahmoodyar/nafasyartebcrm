@@ -90,7 +90,9 @@ async function get(request?:Request,missions?:Awaited<ReturnType<typeof staffMis
  const scheduler:any=u.isAdmin?await db.prepare("SELECT data FROM flow_entities WHERE id='duty_scheduler'").first():null;
  const activeTaskIds=new Set(allowedTasks.filter(t=>!['completed','cancelled'].includes(t.state)).map(t=>t.id));
  const templateSync=await syncReceiptTemplates(u);if(templateSync.needsTaskSync)await syncMaterialTasks();
- const positionQueue:Awaited<ReturnType<typeof profileWork>>=u.profileReview?await profileWork(u,missions):{work:[],pendingQuality:0};
+ // Load the role queue only when its workspace is requested. Keep personal tasks separate.
+ const roleQueue=u.actingRole&&workspace?.roleId===u.actingRole.id&&!workspace.inventory&&workspace.scope!=='custodian';
+ const positionQueue:Awaited<ReturnType<typeof profileWork>>=u.profileReview||roleQueue?await profileWork(u,missions):{work:[],pendingQuality:0};
  if(!u.profileReview&&!u.isAdmin&&salesManager(u)&&(!workspace||workspace.roleId==='sales-manager')){
   const {pendingSalesEnrollments}=await import('@/lib/sales-representative-enrollment');
   const assigned=new Set(allowedTasks.filter(t=>t.assignee===mid&&!['submitted','completed','cancelled'].includes(t.state)).map(t=>t.template_id));
@@ -124,6 +126,10 @@ async function get(request?:Request,missions?:Awaited<ReturnType<typeof staffMis
    positionQueue.work.push(...inbox.work);
    if(inbox.limited)positionQueue.workHasMore=true;
   }catch(error){if(!(error instanceof AccessError&&error.status===403))console.error('Cartable inbox',error instanceof Error?error.name:'unavailable');}
+ }
+ if(roleQueue){
+  const seen=new Set<string>();
+  positionQueue.work=positionQueue.work.filter(row=>{if(seen.has(row.id))return false;seen.add(row.id);return true});
  }
  return json({workspaceTitle:workspace?.title,profileReview:u.profileReview||null,positionWork:positionQueue.work,positionWorkHasMore:!!positionQueue.workHasMore,pendingQuality:positionQueue.pendingQuality,accountId:u.userId,memberId:mid,isAdmin:u.isAdmin,receiptNotesAvailable:!u.permissions.salesAgentId&&!u.permissions.serviceAgentId&&!u.permissions.hospitalCenterId,canPurchaseServices,tasks:allowedTasks.map(t=>{const g=guidanceOutline(t);return {...t,guidance:{kind:g.kind,steps:g.steps,evidence:g.evidence}};}),limited:!workspace&&tasks.length===300,notifications:notifications.filter((n:any)=>activeTaskIds.has(n.task_id)),managementNotifications:managementNotifications.filter((n:any)=>activeTaskIds.has(n.task_id)),definitions:definitions.filter((p:any)=>!p.data.mergedInto),ownPositions:u.profileReview?[]:ownPositions,starterInstalled,members,scheduler:scheduler?JSON.parse(scheduler.data):null});
  }catch(e){return accessResponse(e)||Response.json({error:'کارتابل در دسترس نیست؛ نصب مهاجرت 0013 را بررسی کنید.'},{status:503})}}

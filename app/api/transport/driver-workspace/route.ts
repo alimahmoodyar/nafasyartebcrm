@@ -14,7 +14,7 @@ async function get(request:Request){try{
  if(!['active','history','work'].includes(view)||search.length>100||!Number.isInteger(page)||page<1||page>500)throw new AccessError('فیلتر معتبر نیست.',400);
  const db=storage();
  if(q.has('code')){const code=normalizeTransportScan(q.get('code')||'');if(!code)throw new AccessError('کد معتبر نیست.',400);const matches=(await db.prepare("SELECT f.id AS saleId,json_extract(p.value,'$.id') AS packageId FROM flow_entities f,json_each(f.data,'$.shippingPackages') p,json_each(p.value,'$.deviceIds') i JOIN records r ON r.id=i.value AND r.kind='device' WHERE f.type='sale' AND json_extract(f.data,'$.state')='in_transit' AND (json_extract(f.data,'$.carrierId')=? OR json_extract(f.data,'$.carrierSubject')=?) AND upper(json_extract(r.payload,'$.code'))=? ORDER BY f.id LIMIT 2").bind(mid,u.userId,code).all()).results as any[];if(matches.length!==1)throw new AccessError(matches.length?'این سریال چند مرجع دارد؛ QR بسته را اسکن کنید.':'کد در بسته‌های مجاز شما پیدا نشد؛ برای دستگاه فاقد برچسب از دریافت بدون کد استفاده کنید.',404);return Response.json({kind:'product',code:shippingQr(matches[0].saleId,matches[0].packageId)},{headers:{'Cache-Control':'private, no-store'}});}
- const preview=u.profileReview?.id==='driver'?u.profileReview.missionId||'':'';
+ const preview=u.actingRole?.missionId||(u.profileReview?.id==='driver'?u.profileReview.missionId||'':'');
  const cte=`WITH owned AS (
  SELECT f.id AS key,f.id AS sourceId,'receipt' AS kind,f.data AS payload,NULL AS part,f.updated AS at,CASE WHEN json_extract(f.data,'$.state')='with_driver' THEN 'active' ELSE 'history' END AS bucket
  FROM flow_entities f WHERE f.type='transport_receipt' AND json_extract(f.data,'$.driverId')=?

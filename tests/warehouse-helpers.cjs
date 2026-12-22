@@ -4,8 +4,9 @@ const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'.
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
+const roleCookie=new Map();
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='@bwip-js/generic')return bwip;if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='next/headers'&&process.env.ROLE_OPERATIONS)return {cookies:async()=>roleCookie};if(n==='@bwip-js/generic')return bwip;if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Headers,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 const auth=load('lib/authorization.ts'),http=load('app/mcp/route.ts'),sse=load('lib/mcp/sse.ts'),tokens=load('app/api/mcp-tokens/route.ts'),configs=load('app/api/llm-config/route.ts'),secrets=load('lib/llm-secrets.ts'),catalog=load('lib/mcp/tools.ts');
 const base='https://test.local';const owner={userId:'owner',email:'owner@example.com',displayName:'Owner',fullName:null};
 const request=(path,method='GET',body,headers={})=>new Request(base+path,{method,headers:{origin:base,...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});
@@ -56,6 +57,10 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  bind('b','a');bind('c','a');
  await get(c,'b',403);
  await get(b,'a&view=assign',403);
+ if(process.env.ROLE_OPERATIONS==='only'){
+  await require('./role-operations.cjs')({load,roleCookie,sql,insert,admin,request,auth,api,context,b,post,get});
+  return;
+ }
  const home=await get(b);assert.equal(home.items.length,1);assert.equal(home.staff,undefined);
  assert.ok(home.warehouses.some(w=>w.id==='a'&&w.helper&&!w.keeper));
  assert.equal((await read(b)).stock.length,0);
@@ -357,7 +362,9 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  await get(plain,'a&view=dossier&desk=1',403);
  console.log('PASS scoped central desk read, unchanged catalog, pending jobs and label queue');
  if(process.env.DOSSIER_BROWSER==='1')await require('./warehouse-dossier-browser.cjs')({
-  sql,insert,wh,context,api,plain,a,stockReport,labelsApi:load('app/api/batch-labels/route.ts'),base
+  sql,insert,wh,context,api,plain,admin,load,
+  a:process.env.ROLE_OPERATIONS==='browser'?await load('lib/profile-review.ts').operationSession(admin,'central-store',wh.id,crypto.randomUUID()):a,
+  stockReport,labelsApi:load('app/api/batch-labels/route.ts'),base
  });
  }
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.bindings',json('[]')),revision=revision+1 WHERE id='member-role-assignment:c'").run();

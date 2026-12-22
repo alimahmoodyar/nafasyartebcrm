@@ -42,6 +42,7 @@ async function transferActions(u:Session,itemId:string,kind:string,scope?:Awaite
  });
 }
 async function assignedWorkspace(u:Session,workspace:string){
+ if(u.actingRole)return u.actingRole.id===workspace?{warehouseIds:u.actingRole.warehouseIds}:undefined;
  if(u.profileReview)return u.profileReview.id===workspace?{warehouseIds:u.profileReview.warehouseIds}:undefined;
  const member=await memberId(u);
  const assignment=member?await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='member_role_assignment'").bind('member-role-assignment:'+member).first<{data:string}>():null;
@@ -189,7 +190,7 @@ async function resolveHelperScan(u:Session,label:ReturnType<typeof parseWorkflow
  if(label.kind!=='batch')throw missing();
  const db=storage();
  const stores=(await materialWarehouses()).filter(w=>w.data.active&&!w.data.deletedAt);
- const binding=preview?null:await centralHelper(db,await memberId(u),stores);
+ const binding=u.actingRole?(u.actingRole.id===helperScanWorkspace?u.actingRole:null):preview?null:await centralHelper(db,await memberId(u),stores);
  const store=preview?centralKeeperRoot(stores):binding&&stores.find(w=>w.id===binding.warehouseId);
  if(!store)throw denied();
  const warehouseId=store.id;

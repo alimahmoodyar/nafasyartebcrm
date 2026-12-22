@@ -1,6 +1,7 @@
 import {parseCalendarDay} from '@/lib/persian-date';
 import {reserveSerials} from '@/lib/reserve-serials';
 import {deviceLabels,resolveBoardLink} from '@/lib/registered-board';
+import {bindAdminTicket,adminTicketCheck} from '@/lib/station-role-operation';
 import {requireAccess,checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {firmwareBucket,firmwareFile,firmwareRecord,boundedBody} from '@/lib/firmware-storage';
@@ -33,23 +34,28 @@ async function seal(data:Record<string,string>,secret:string){
  const sealed=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.encrypt({name:'RSA-OAEP'},key,new TextEncoder().encode([secret,chip,memory].join('|'))))));
  return {sealed,fingerprint};
 }
-function roleCheck(userId:string,role:string){
+function roleCheck(userId:string,role:string,ticket?:string){
  const member=userId.startsWith('local:');
  const sql=`SELECT 1 FROM app_members m
  JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment'
  WHERE m.status='active' AND ${member?'m.id':'m.subject'}=? AND json_extract(a.data,'$.memberId')=m.id
  AND EXISTS(SELECT 1 FROM json_each(a.data,'$.bindings') b WHERE json_extract(b.value,'$.profileId')=?)`;
- return {sql,args:[member?userId.slice(6):userId,role]};
+ const args=[member?userId.slice(6):userId,role];
+ if(ticket&&role==='board-operator'){
+  const grant=adminTicketCheck(userId,ticket);
+  return {sql:sql+' UNION ALL '+grant.sql,args:args.concat(grant.args)};
+ }
+ return {sql,args};
 }
-async function hasRole(userId:string,role:string){
- const check=roleCheck(userId,role);
+async function hasRole(userId:string,role:string,ticket?:string){
+ const check=roleCheck(userId,role,ticket);
  const found=await storage().prepare(check.sql).bind(...check.args).first();
  return !!found;
 }
 async function actorFor(role:string){
  const actor=await requireAccess();
  requireThat(!actor.profileReview&&!actor.rolePreview&&!trainingContext.getStore(),'این عملیات فقط در حساب واقعی نقش مجاز است.',403);
- requireThat(role==='admin'?actor.isAdmin:await hasRole(actor.userId,role),'نقش لازم برای این عملیات به حساب شما واگذار نشده است.',403);
+ requireThat(role==='admin'?actor.isAdmin:actor.actingRole?actor.actingRole.id===role:await hasRole(actor.userId,role),'نقش لازم برای این عملیات به حساب شما واگذار نشده است.',403);
  return actor;
 }
 // 0046 already has a unique ticket_hash on each order. Without the 0047
@@ -299,6 +305,7 @@ export async function POST(request:Request){
    :await db.prepare(`INSERT OR IGNORE INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,protocol,ticket_hash${delivery.columns})
      VALUES(?,?,?,?,?,?,?,?${delivery.value}) RETURNING id`).bind(body,version,file.sha256,actor.userId,now,expires,protocol,...delivery.issue(hash,wrapped.fingerprint)).first<{id:number}>();
   requireThat(row,'این بدنه قبلاً ثبت شده یا مجوز فعال دارد.');
+  await bindAdminTicket(actor,hash);
   return reply({origin:new URL(request.url).origin,protocol,body,serial:boardSerial(row.id,body,protocol),...wrapped});
  }
  requireThat(!('serial' in data),'سریال برد فقط در هم‌نفس تعیین می‌شود.',400);
@@ -306,7 +313,7 @@ export async function POST(request:Request){
  const delivery=await deliveryFor('board_station_jobs'),token=await digest(auth.slice(7));
  const job=await db.prepare(`SELECT id,protocol,operator,body,firmware_id,file_hash,uid,code,expires,ticket_hash FROM board_station_jobs WHERE ${delivery.lookup} AND (expires>? OR (?=1 AND ${delivery.sent()}))`).bind(...delivery.keys(token),now,data.action==='complete'?1:0).first<Job>();
  requireThat(job&&job.body===data.body,'مجوز پیدا نشد یا مهلت آن تمام شده است.',403);
- requireThat(await hasRole(job.operator,'board-operator'),'دسترسی مسئول پروگرام لغو شده است.',403);
+ requireThat(await hasRole(job.operator,'board-operator',token),'دسترسی مسئول پروگرام لغو شده است.',403);
  const key=job.ticket_hash;
  if(data.action==='failed'&&!job.code){
   const failed=await db.prepare("UPDATE board_station_jobs SET failure='verification' WHERE id=? AND ticket_hash=? AND code IS NULL RETURNING id").bind(job.id,key).first();
@@ -329,7 +336,7 @@ export async function POST(request:Request){
  requireThat(/^[a-f0-9]{24}$/.test(uid)&&!/^([0]{24}|[f]{24})$/.test(uid)&&(!job.uid||job.uid===uid),'شناسه برد تطبیق ندارد.');
  if(data.action==='image'){
   const bytes=await imageBytes(file);
-  const check=roleCheck(job.operator,'board-operator');
+  const check=roleCheck(job.operator,'board-operator',token);
   const bound=await db.prepare(`UPDATE OR IGNORE board_station_jobs SET uid=?,${delivery.mark},failure=NULL WHERE id=? AND NOT ${delivery.sent()} AND (uid IS NULL OR uid=?) AND code IS NULL AND ticket_hash=? AND expires>?
    AND EXISTS(SELECT 1 FROM serial_reservations s JOIN board_station_policy p ON p.product_id=s.product_id
    WHERE s.serial=? AND p.firmware_id=? AND p.file_hash=?) AND EXISTS(${check.sql}) RETURNING id`)
@@ -387,12 +394,13 @@ async function labRequest(data:Record<string,string>,auth:string|null,now:number
     AND NOT EXISTS(SELECT 1 FROM service_activations WHERE serial=CAST(n AS TEXT))
     RETURNING body`).bind(meta.version,data.trial,file.sha256,actor.userId,now,now+1800000,...delivery.issue(hash,wrapped.fingerprint),...(erase?[data.chip]:[]),data.product).first<{body:string}>();
   requireThat(ticket,'محصول یا سریال آزمایشی در دسترس نیست.');
+  await bindAdminTicket(actor,hash);
   return reply({lab:true,protocol:stationProtocol,body:ticket.body,serial:ticket.body,...wrapped});
  }
  requireThat(/^Bearer [a-f0-9]{64}$/.test(auth)&&!('serial' in data),'مجوز آزمایشی معتبر نیست.',401);
  const delivery=await deliveryFor('board_station_lab'),token=await digest(auth.slice(7));
  const job=await db.prepare(`SELECT body,operator,product_id,model,version,firmware_id,file_hash,uid,code,failure,ticket_hash FROM board_station_lab WHERE ${delivery.lookup} AND (expires>? OR (?=1 AND ${delivery.sent()}))`).bind(...delivery.keys(token),now,data.action==='complete'?1:0).first<Trial>();
- requireThat(job&&job.body===data.body&&await hasRole(job.operator,'board-operator'),'مجوز آزمایشی در دسترس نیست.',403);
+ requireThat(job&&job.body===data.body&&await hasRole(job.operator,'board-operator',token),'مجوز آزمایشی در دسترس نیست.',403);
  const hash=job.ticket_hash;
  const {action,uid,code}=data;
  if(action==='failed'){
@@ -406,7 +414,7 @@ async function labRequest(data:Record<string,string>,auth:string|null,now:number
  requireThat(/^[a-f0-9]{24}$/.test(uid)&&!/^0+$|^f+$/.test(uid)&&(!job.uid||job.uid===uid)&&data.sha256===job.file_hash,'برد یا فایل آزمایشی مطابقت ندارد.');
  if(action==='image'){
   const bytes=await imageBytes(file);
-  const check=roleCheck(job.operator,'board-operator');
+  const check=roleCheck(job.operator,'board-operator',token);
   const bound=await db.prepare(`UPDATE OR IGNORE board_station_lab SET uid=?,${delivery.mark} WHERE ticket_hash=? AND expires>? AND NOT ${delivery.sent()}
    AND (uid IS NULL OR uid=?) AND code IS NULL AND failure IS NULL
    AND NOT EXISTS(SELECT 1 FROM board_station_jobs WHERE uid=?)

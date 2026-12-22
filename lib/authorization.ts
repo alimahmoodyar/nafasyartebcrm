@@ -1,5 +1,5 @@
 import {isUnscopedRepresentative} from './permissions';
-import {profileReviewCookie,profileSession,validProfileScope,profileReviewSelection} from './profile-review';
+import {profileReviewCookie,profileSession,operationSession,validProfileScope,profileReviewSelection} from './profile-review';
 import {financialAccess} from './financial-access';
 import {localSession} from "@/lib/password-auth";
 import {mcpActor} from "@/lib/mcp/context";
@@ -24,6 +24,18 @@ export async function realSession(): Promise<Session> {
 async function currentSession():Promise<Session>{
  const user=await realSession();if(!user.isAdmin)return user;
  let token:string|undefined;let profile:string|undefined;try{const jar=await cookies();token=jar.get(rolePreviewCookie)?.value;profile=jar.get(profileReviewCookie)?.value;}catch{return user;}
+ if(profile?.startsWith('op.')){
+  try{
+   const selection=profile.slice(3);
+   if(token||!/^[a-f0-9-]{36}$/i.test(selection))throw Error();
+   const row=await storage().prepare("SELECT target,after FROM access_audit WHERE id=? AND actor=? AND action='select_profile' AND at>? AND NOT EXISTS(SELECT 1 FROM access_audit WHERE id=?)")
+    .bind(selection,user.userId,new Date(Date.now()-14400000).toISOString(),'role-exit:'+selection).first<{target:string;after:string}>();
+   if(!row)throw Error();
+   const choice=JSON.parse(row.after);
+   if(choice.operate!==true||row.target!==choice.profileId)throw Error();
+   return await operationSession(user,row.target,choice.buyerId||'',selection);
+  }catch{throw new AccessError('مجوز عملیات نقش معتبر نیست. از نقش خارج شوید و دوباره وارد شوید.',403)}
+ }
  if(profile){try{const {profileId,buyerId}=profileReviewSelection(profile);if(!await validProfileScope(profileId,buyerId,true))throw Error('invalid buyer');const ws=(await storage().prepare("SELECT id,data FROM flow_entities WHERE type='material_warehouse'").all()).results.map((w:any)=>({...w,data:JSON.parse(w.data)}));return profileSession(user,profileId,ws,buyerId);}catch{throw new AccessError('پروفایل آزمایشی معتبر نیست؛ از انتخاب پروفایل خارج شوید.',403);}}
  if(!token||!/^[a-f0-9]{64}$/.test(token))return user;
  const row:any=await storage().prepare("SELECT m.*,r.admin_name FROM role_preview_sessions r JOIN app_members m ON m.id=r.member_id WHERE r.token_hash=? AND r.expires>? AND m.status='active'").bind(await digest(token),new Date().toISOString()).first();

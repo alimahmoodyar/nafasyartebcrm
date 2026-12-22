@@ -70,8 +70,8 @@ async function actor(user: Session) {
   );
   const manager =
     a.admin ||
-    (user.profileReview
-      ? user.profileReview.id === officeRole
+    (user.actingRole || user.profileReview
+      ? (user.actingRole || user.profileReview)?.id === officeRole
       : binding?.data.bindings?.some((x: any) => x.profileId === officeRole));
   return { a, manager: !!manager, binding };
 }
@@ -261,7 +261,7 @@ export async function fleetApply(user: Session, b: any) {
       'active',
       a.member.permissions,
     );
-  if (manager && !a.admin && !user.profileReview)
+  if (manager && !a.admin && !user.profileReview && !user.actingRole)
     guard(
       'EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',
       binding.id,

@@ -63,6 +63,13 @@ internal class Command {
  public string envelope {get;set;}
  public string run {get;set;}
  public bool lab {get;set;}
+ public int index {get;set;}
+ public int reference {get;set;}
+ public int source {get;set;}
+ public bool stable {get;set;}
+ public bool confirm {get;set;}
+ public uint? generation {get;set;}
+ public uint? checksum {get;set;}
 }
 internal sealed class AgentService:ServiceBase {
  const string url="http://127.0.0.1:18746/hn/";
@@ -80,6 +87,7 @@ internal sealed class AgentService:ServiceBase {
  Connection sensor;
  string sensorRun,sensorOrigin,sensorPhase,sensorMessage;
  int sensorStep;
+ OxygenSession calibration;
  bool sensorProbe;
  internal static bool Trusted(string origin){
   return origin=="https://newcrm.nafasyar.com"||origin=="https://nafasyar-trace.dr-aliebrahimi1368.chatgpt.site";
@@ -158,7 +166,42 @@ internal sealed class AgentService:ServiceBase {
   if(record.code!=null)return state=="syncing"?"syncing":"receipt";
   return record.order.lab?"lab-unverified":"production-unverified";
  }
+#if STATION_TEST
+ internal static void TestCalibration(string image){
+  var json=new JavaScriptSerializer();
+  var bytes=Check.Image(File.ReadAllBytes(image),Link.OxygenHash,0x6000).Take(0x6000).ToArray();
+  var a=new AgentService{sensorRun="fixture",sensorOrigin="https://test.local",sensorPhase="done",
+   sensor=new Connection{uid=Console.ReadLine()}};
+  a.calibration=new OxygenSession(a.sensor.uid,Check.Hash(bytes),()=>{
+   Console.WriteLine("RESET");Check.That(Console.ReadLine()=="OK","reset");
+  },()=>new OxygenPort(true));
+  string line;
+  while((line=Console.ReadLine())!=null){
+   try{
+    var cmd=json.Deserialize<Command>(line);
+    Check.That(cmd.action=="oxygen-live"||cmd.action=="oxygen-capture"||cmd.action=="oxygen-commit","test commands");
+    Console.WriteLine("RESULT "+json.Serialize(a.Handle(cmd,a.sensorOrigin)));
+   }catch(InvalidDataException){Console.WriteLine("DENIED");}
+  }
+ }
+#endif
+ object Calibration(Command c,string origin){
+  OxygenSession session;
+  lock(gate){
+   Check.That(c.protocol=="HN-O2-1"&&c.lab&&c.run!=null&&c.run==sensorRun&&origin==sensorOrigin&&
+    sensorPhase=="done"&&calibration!=null&&sensor!=null&&!busy&&!probe&&!sensorProbe&&pending==null,"جلسهٔ کالیبراسیون فعال نیست.");
+   session=calibration;busy=true;
+  }
+  try{
+   var result=session.Execute(c);
+   return new {protocol=c.protocol,run=c.run,chip=sensor.uid,action=c.action,result};
+  }catch(Exception e){
+   string error=e is InvalidDataException?e.Message:"ارتباط با سنسور قطع شد.";
+   return new {protocol=c.protocol,run=c.run,chip=sensor.uid,action=c.action,error,uncertain=session.Uncertain};
+  }finally{lock(gate){busy=false;}}
+ }
  object Handle(Command c,string origin){
+  if(c.action=="oxygen-live"||c.action=="oxygen-capture"||c.action=="oxygen-commit")return Calibration(c,origin);
   lock(gate){
    if(c.action=="oxygen-start"||c.action=="oxygen-progress"){
     Check.That(c.run!=null&&sensorRun==c.run&&sensor!=null&&sensor.uid!=null&&sensorOrigin==origin,"سنسور را دوباره بررسی کنید.");
@@ -170,8 +213,8 @@ internal sealed class AgentService:ServiceBase {
      sensorPhase="running";sensorStep=0;sensorMessage="";busy=true;chip=null;
      ThreadPool.QueueUserWorkItem(_=>{
       try{
-       new Link().ProgramOxygen(fields[1],()=>host.FetchOxygen(fields[1]),i=>{lock(gate)sensorStep=i;});
-       lock(gate){sensorPhase="done";busy=false;}
+       var ready=new Link().ProgramOxygen(fields[1],()=>host.FetchOxygen(fields[1]),i=>{lock(gate)sensorStep=i;});
+       lock(gate){calibration=ready;sensorPhase="done";busy=false;}
       }catch(Exception ex){
        lock(gate){
         sensorPhase="failed";busy=false;
@@ -187,7 +230,7 @@ internal sealed class AgentService:ServiceBase {
    if(c.action=="oxygen-probe"||c.action=="oxygen-status"){
     Check.That(Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"شناسهٔ بررسی سنسور معتبر نیست.");
     if(c.action=="oxygen-probe"&&!busy&&!probe&&!sensorProbe&&pending==null){
-     sensorProbe=true;sensorRun=c.run;sensorOrigin=origin;sensor=null;sensorPhase="ready";
+     sensorProbe=true;sensorRun=c.run;sensorOrigin=origin;sensor=null;calibration=null;sensorPhase="ready";
      ThreadPool.QueueUserWorkItem(_=>{
       Connection found;
       try{found=Link.InspectOxygen();}catch{found=new Connection{advice="بررسی سنسور ناموفق بود."};}
@@ -197,7 +240,7 @@ internal sealed class AgentService:ServiceBase {
     bool own=sensorRun==c.run&&origin==sensorOrigin&&!busy&&!probe&&pending==null;
     var result=own?sensor:null;
     return new {protocol="HN-O2-1",run=c.run,phase=!own?"busy":sensorProbe?"probing":"ready",
-     agent=store.agent,release="R2.1",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
+     agent=store.agent,release="R2.1",calibration="R2-3PT",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
      chip=result==null?null:result.uid,advice=result==null?null:result.advice};
    }
    if(sensorProbe&&c.action!="status"&&c.action!="probe")throw new InvalidDataException();

@@ -25,7 +25,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>errors.push(e.message.slice(0,180)));
   const calls=[],actions=[],queries=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   let sensor='normal',sensorRun='';
-  const supported=()=>['released','error','mismatch'].includes(sensor);
+  const calibrating=()=>['cal','badRead'].includes(sensor);
+  let entries=[],seq=0,calibrationRun='',liveIndex=0;
+  const supported=()=>calibrating()||['released','error','mismatch'].includes(sensor);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
   let labErase=true,retryLab=false,failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null;
   page.on('download',()=>{throw Error('unexpected ticket download')});
@@ -35,10 +37,30 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(url.port==='18746'){
     const c=route.request().postDataJSON();actions.push(c);
     if(c.action.startsWith('oxygen-')){
+     if(['oxygen-live','oxygen-capture','oxygen-commit'].includes(c.action)){
+      assert.ok(calibrating());assert.equal(c.lab,true);assert.equal(c.protocol,'HN-O2-1');
+      assert.equal(c.run,calibrationRun);
+      const commit=c.action==='oxygen-commit',i=c.index??liveIndex;
+      const wire=[207,744,943][i],normal=[46000,134000,219000][i];
+      if(c.action==='oxygen-capture'){
+       assert.equal(c.source,i?2:1);assert.equal(c.stable,true);
+       entries[i]={temp:226,normal,reference:c.reference,source:c.source};
+      }
+      if(commit){
+       assert.equal(c.confirm,true);assert.equal(c.generation,3);assert.equal(c.checksum,3456789012);
+       assert.deepEqual(entries.map(p=>p.reference),[209,753,948]);
+       if(sensor==='badRead')entries[2].reference++;
+      }
+      return route.fulfill({json:{action:c.action,chip,run:c.run,protocol:c.protocol,
+       result:{seq:++seq,flags:0,temp:226,raw:wire*10+3,normal,wire,verified:commit,
+        mask:(1<<entries.length)-1,points:[0,1,2].map(j=>entries[j]??null),
+        generation:commit?4:3,checksum:entries.length===3?3456789012:0}}});
+     }
      if(c.action==='oxygen-start'||c.action==='oxygen-progress'){
       assert.ok(supported());assert.equal(c.run,sensorRun);assert.equal(c.protocol,'HN-O2-1');
       const result={protocol:c.protocol,run:c.run,chip};
       if(c.action==='oxygen-start'){
+       if(calibrating()){calibrationRun=c.run;entries=[];seq=0}
        assert.equal(c.lab,true);assert.equal(c.envelope,'sealed-oxygen');
        return route.fulfill({json:{...result,phase:'running',step:2}});
       }
@@ -48,7 +70,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      assert.ok(['oxygen-probe','oxygen-status'].includes(c.action));
      if(sensor==='legacy')return route.fulfill({status:409});
      sensorRun=c.run;
-     return route.fulfill({json:{...(supported()?{release:'R2.1',agent:'a'.repeat(511)+'1'}:{}),protocol:'HN-O2-1',run:c.run,phase:sensor==='busy'?'busy':c.action==='oxygen-probe'?'probing':'ready',chip,usb:true,tool:true}});
+     return route.fulfill({json:{calibration:calibrating()?'R2-3PT':null,...(supported()?{release:'R2.1',agent:'a'.repeat(511)+'1'}:{}),protocol:'HN-O2-1',run:c.run,phase:sensor==='busy'?'busy':c.action==='oxygen-probe'?'probing':'ready',chip,usb:true,tool:true}});
     }
     if(blocked&&c.action!=='start')return route.fulfill({json:{agent,chip,usb,tool:true,phase:'busy',step:0,labErase,...blocked}});
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase=failure?'failed':'pending'}
@@ -141,6 +163,44 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      assert.equal(actions.filter(a=>a.action==='oxygen-start'&&a.run===sensorRun).length,1);
     }
     console.log('PASS simulated R2.1 lab confirmation, success, failure and changed chip',width);
+    for(const mode of ['cal','badRead']){
+     sensor=mode;liveIndex=0;await check.click();await oxygen.getByRole('checkbox').check();
+     await program.click();await oxygen.getByText('پایش زندهٔ سنسور',{exact:true}).waitFor();
+     const input=oxygen.getByLabel('عدد شاهد (٪)'),recordLive=by('ثبت دستی نقطه');
+     const capture=async (i,v)=>{
+      await oxygen.getByText(/شماره نمونه/).waitFor();
+      await input.fill('۱۰۱');assert.ok(await recordLive.isDisabled());
+      await oxygen.locator('select').selectOption('other');await input.fill(v);
+      assert.ok(await recordLive.isDisabled());
+      await oxygen.locator('select').selectOption(i?'psa':'air');
+      assert.ok(await recordLive.isDisabled());
+      await oxygen.getByRole('checkbox').check();
+      if(mode==='cal'&&i===1)await shot('calibration-live');
+      await recordLive.click();await oxygen.getByText(/موقتاً ثبت شد/).waitFor();
+     };
+     for(const [i,v] of ['۲۰٫۹','٧٥٫١','94.8'].entries()){
+      liveIndex=i;await capture(i,v);
+      await by(i===2?'بازبینی سه نقطه':'رفتن به نقطهٔ بعدی').click();
+     }
+     liveIndex=1;await by('اصلاح').nth(1).click();await capture(1,'۷۵٫۳');await by('بازبینی سه نقطه').click();
+     const save=by('ذخیره، ریست و بازخوانی');assert.ok(await save.isDisabled());
+     await oxygen.getByRole('checkbox').check();
+     if(mode==='cal')await shot('calibration-review');
+     await save.click();
+     if(mode==='cal'){
+      await oxygen.getByText(/سه نقطه پس از ریست/).waitFor();await shot('calibration-verified');
+      assert.ok((await oxygen.getByRole('status').last().innerText()).includes('۷۵٫۳'));
+      await by('سنسور بعدی').click();
+     }else{
+      await oxygen.getByText(/تطبیق نهایی تأیید نشده/).waitFor();
+      assert.equal(await save.count(),0);await shot('calibration-uncertain');
+      page.once('dialog',d=>d.accept());await by('خروج از کالیبراسیون').click();
+     }
+     assert.equal(actions.filter(a=>a.action==='oxygen-commit'&&a.run===calibrationRun).length,1);
+     await oxygen.getByText(/تراشهٔ ۳۲ کیلوبایتی شناسایی شد/).waitFor();
+     await oxygen.getByRole('checkbox').waitFor();
+    }
+    console.log('PASS real calibration UI on simulated V2, three points, source, edit, consent and post-reset mismatch',width);
     sensor='normal';await check.click();await oxygen.getByText(/فایل آزمایشی سازگار/).waitFor();
     await oxygen.getByText(/تراشهٔ ۳۲ کیلوبایتی شناسایی شد/).waitFor();
     const count=actions.length,requests=queries.length;
@@ -275,16 +335,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.8-35b6b550');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.8-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.9-abac8c63');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.9-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'35b6b550eb9916f33114b098a09af79790b2cd532b252494f57c8d167707040b');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'abac8c63f7f2f52a8527a06202db2a17437dc6b030f724e91ed0fdcf7dac0e57');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');
     for(const [msg,expected,screen] of [
      ['بررسی سفارش · HTTP 200 · صفحهٔ وب (HTML) دریافت شد.',/نوشتن روی برد شروع نشد.*HTTP 200.*HTML/,'response-error'],
-     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۸/,'old-station']
+     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۹/,'old-station']
     ]){
      failure=msg;
      await by('آزمایشی').click();await model.selectOption('p');

@@ -128,7 +128,7 @@ public sealed class Server:IHost {
    var req=(HttpWebRequest)WebRequest.Create(url);
    req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
    req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.8";
+   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.9";
    req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
    req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
    req.ContentLength=bytes.Length;

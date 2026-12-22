@@ -186,7 +186,7 @@
     ],
     "batch-labels": [
       "batchLabels",
-      "9b8c8424d9a6549bb0234a3eb72daabc123877c14f4aacfe36b282d394f56306"
+      "46e0186d5f60b6fee67b2f869b57c253e72fc0229be4ae3c83324ea634c05461"
     ],
     "batch-suggestion": [
       "batches",
@@ -194,11 +194,11 @@
     ],
     "board-station/oxygen": [
       "sensorStation",
-      "48ee10afedc74bafc3f4c34bb7df5ead163c94959cf36123e2bff2637d12af31"
+      "3757f65a511cc506d2d75b3901d033c775c52a8c8f553f05eca1072aa4f66938"
     ],
     "board-station": [
       "interactive physical device authorization, short-lived ticket and device-only firmware exchange",
-      "adcf9f87e5aa931f3e72ffeea2aee5cfcff3625e82292e10399f0dce5d6c7c80"
+      "13794e3f5b9bbe49ebe27390849fa7a11907ea477c586cb5c39dfeab452c5f92"
     ],
     "bom-effectivity": [
       "bomEffectivity",
@@ -682,7 +682,7 @@
     ],
     "role-profiles": [
       "roleProfilesApi",
-      "76c2f02bd0f4d43120b892c6542bdf0b42105940fef639124d87f54d1fce8d0b"
+      "e21f1274540d5e6c7c97b58bbfffcc697a7fcc591b17b6589f23f91c69ee97d4"
     ],
     "role-profiles/warehouse-setup": [
       "retired HTTP 410",
@@ -730,7 +730,7 @@
     ],
     "sales/office": [
       "officeSalesApi",
-      "adbc6087169fff8836d938ddcf85869ca89425211e0d4a8e475d1948f3484583"
+      "31b0da57995522b652cff926c9caecda3f746a45af120b5d63c498aea83b9101"
     ],
     "sales/quote": [
       "salesQuoteApi",
@@ -862,7 +862,7 @@
     ],
     "tasks": [
       "duties",
-      "466adbfeac3d0114d87df2a5841b6e55ca10ea53b93808b1709705b576a193f9"
+      "bcfc6af9655acf75778cf80a19641c0ef54bfade22c82b87bdef3b0b461d273a"
     ],
     "tasks/tick": [
       "dutyTick",
@@ -878,7 +878,7 @@
     ],
     "transport/driver-workspace": [
       "driverWorkspaceApi",
-      "2c9a10a869980a1f3403dd84d8cd1bbdbd9f7e6d20d26e8ad5daf86518078ac0"
+      "d219ce0fed02cb69e13b0b34a30ff3c578da3c69a8bf35a6e547192df2801439"
     ],
     "transport/external-link": [
       "transportExternalLink",
@@ -902,7 +902,7 @@
     ],
     "transport": [
       "transport",
-      "7f158b14866d30539a51d1cbdb6811d29ee5eb0a40dda11c7a7fca3446f5ca23"
+      "cd3c4f90c252ff3719a395505eb7a065cf21fd3e5abcabb7e4c0084b47fe00f1"
     ],
     "treasury/files": [
       "treasuryFiles",
@@ -938,7 +938,7 @@
     ],
     "warehouse/helpers": [
       "warehouseHelpersApi",
-      "a9012e13971b07b7803de405cbff51dc65f821b99b97d7fb9f75ced35d66cc74"
+      "5a9d11551dad01f5b7e638a4e4119a07062f1ce1b6f1ba3accb8e8a9a2b86080"
     ],
     "warehouse/history": [
       "warehouseHistoryApi",

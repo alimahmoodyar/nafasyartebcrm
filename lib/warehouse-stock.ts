@@ -48,7 +48,9 @@ export function groupWarehouseStock(entries:any[]){
 }
 // Material visibility follows the existing flow snapshot and physical slot custody.
 export function materialStockEntries(data:any,user:Session){
- const warehouses=(data.warehouses||[]).filter((w:any)=>user.isAdmin||(w.inventoryMembers||[]).some((m:any)=>[m.id,'local:'+m.id,m.subject].filter(Boolean).includes(user.userId))),receipts=(data.entities||[]).filter((e:any)=>e.type==='receipt'),materials=(data.entities||[]).filter((e:any)=>e.type==='material'),rows=data.rows||[];
+ const warehouses=(data.warehouses||[]).filter((w:any)=>user.actingRole?
+   user.actingRole.warehouseIds.includes(w.id)&&user.permissions.warehouseResponsibilities?.some(g=>g.warehouseId===w.id&&g.role==='inventory'):
+   user.isAdmin||(w.inventoryMembers||[]).some((m:any)=>[m.id,'local:'+m.id,m.subject].filter(Boolean).includes(user.userId))),receipts=(data.entities||[]).filter((e:any)=>e.type==='receipt'),materials=(data.entities||[]).filter((e:any)=>e.type==='material'),rows=data.rows||[];
  return (data.balances||[]).filter((b:any)=>b.quantity>0&&!String(b.warehouse).startsWith('service:')&&(user.isAdmin||(data.warehouseIds||[]).includes(b.warehouse))).flatMap((b:any)=>{
   const row=rows.find((r:any)=>r.id===b.item_id);if(!row||row.kind!=='batch')return [];
   const receipt=receipts.find((r:any)=>r.id===row.id),material=receipt?.data.materialId?materials.find((m:any)=>m.id===receipt.data.materialId):materials.find((m:any)=>m.data.code===row.data.partCode);

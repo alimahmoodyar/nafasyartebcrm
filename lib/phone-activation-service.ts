@@ -44,7 +44,7 @@ async function actor(request:Request){
  if(trainingContext.getStore()||user.rolePreview)failure('از حساب فعال خود در اطلاعات شرکت وارد شوید.',403);
  const expected=request.headers.get('x-assistant-account');
  if(expected&&expected!==user.userId)failure('حساب ورود تغییر کرده است.',409);
- if(user.profileReview){
+ if(user.profileReview||user.actingRole){
   const original=await realSession();
   if(!original.isAdmin||original.userId!==user.userId||!canOpenPhoneActivation(user))failure('مجوز فعال‌سازی تلفنی ندارید.',403);
   return {user,db,member:null};

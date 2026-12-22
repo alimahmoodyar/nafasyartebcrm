@@ -51,7 +51,8 @@ export async function warehouseRoleWork(inventory:{profileId?:string;ids:Readonl
 
 /** Position queue from real domain stages, never fabricated assignees. */
 export async function profileWork(user:Session,missions?:Awaited<ReturnType<typeof staffMissionProfileWork>>):Promise<{work:ProfileWork[];pendingQuality:number;workHasMore?:boolean}>{
- const profile=roleProfiles.find(p=>p.id===user.profileReview?.id);if(!profile?.operational)return {work:[],pendingQuality:0};
+ const selected=user.actingRole||user.profileReview;
+ const profile=roleProfiles.find(p=>p.id===selected?.id);if(!profile?.operational)return {work:[],pendingQuality:0};
  if(profile.id==='personnel-hr'){const actor=await hrActor(user);if(!actor.has('hr'))return {work:[],pendingQuality:0};return {work:contractAlerts(await hrRows()).map(a=>({id:a.id,title:'پیگیری قرارداد · '+a.name,section:'personnel',target:a.id,sourceId:a.id,state:a.stage})),pendingQuality:0};}
  if(profile.id==='custodian')return custodianProfileWork(user);
  const db=storage(),missionWork=missions??await staffMissionProfileWork(user);
@@ -89,13 +90,14 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
   }
  }
  const competing=new Set<string>(),liveBankReviews=new Set<string>();
- if(profile.id==='finance-director'){
+ if(profile.id==='finance-director'&&!user.actingRole){
   const accounts=await treasuryProfileTest(user,treasuryRows);
   for(const account of accounts.filter(row=>row.data.state==='review'))work.push({id:account.id+':treasury-test',title:'تأیید حساب آزمایشی · '+account.data.title,section:'treasury',target:treasuryTestTarget+account.id,sourceId:account.id,state:'review'});
  }
  if(profile.id==='treasurer'){
-  const live=await bankEntities(),test=await runBankProfileTest(user,()=>bankEntities());
+  const live=await bankEntities(),test=user.actingRole?[]:await runBankProfileTest(user,()=>bankEntities());
   for(const [records,prefix] of [[live,bankGapTarget],[test,bankTestGapTarget]] as const){
+   if(user.actingRole&&prefix===bankTestGapTarget)continue;
    for(const gap of missingBankDays(bankCoverage(records,dayAt()))){
     const target=prefix+gap.accountId+':'+gap.day+':'+gap.source;
     const kind=gap.source==='pos'?'پوز':'گردش حساب';
@@ -104,8 +106,9 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
   }
  }
  if(profile.id==='sales-finance'){
-  const live=await bankEntities(),test=await runBankProfileTest(user,()=>bankEntities());
+  const live=await bankEntities(),test=user.actingRole?[]:await runBankProfileTest(user,()=>bankEntities());
   for(const [records,target] of [[live,salesBankRowTarget],[test,salesBankTestTarget]] as const){
+   if(user.actingRole&&target===salesBankTestTarget)continue;
    const testMode=target===salesBankTestTarget,today=dayAt(),periods=coveredBankPeriods(records);
    const review=records.filter(row=>row.type==='sales_payment'&&row.data.method==='bank'&&row.data.state==='pending'&&bankPaymentReviewDue(row,periods,today)&&!readyBankRowForPayment(row,records));
    const reviewIds=new Set(review.map(row=>row.id));
@@ -148,8 +151,8 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
    }
   }
  }
- if(profile.id==='driver'&&user.profileReview?.missionId){
-  const mission=rows.find(row=>row.type==='transport'&&row.id===user.profileReview?.missionId);
+ if(profile.id==='driver'&&selected?.missionId){
+  const mission=rows.find(row=>row.type==='transport'&&row.id===selected?.missionId);
   const d=mission?.data;
   const title=d?.blocker?.state==='open'?'پیگیری مانع حمل':d?.state==='assigned'?'چک‌لیست و تحویل‌گیری بار':d?.state==='collected'?'ثبت تحویل یا ارسال بار':d?.missingDocuments?'تکمیل مدارک حمل':'';
   if(mission&&title)work.push({id:mission.id+':driver',title:title+' · '+d.code,section:'transport',target:mission.id,sourceId:mission.id,state:d.state});
@@ -235,6 +238,6 @@ export async function profileWork(user:Session,missions?:Awaited<ReturnType<type
    }
   }
  }
- const allowed=work.filter(w=>!w.warehouseId||!['central-store','line-store','quality'].includes(profile.id)||user.profileReview!.warehouseIds.includes(w.warehouseId));
- return {work:allowed,workHasMore,pendingQuality:profile.id==='central-store'?rows.filter(r=>r.type==='receipt'&&['pending_qc','awaiting_qc_template'].includes(r.data.state)&&user.profileReview!.warehouseIds.includes(r.data.warehouseId)).length:0};
+ const allowed=work.filter(w=>!w.warehouseId||!['central-store','line-store','quality'].includes(profile.id)||selected!.warehouseIds.includes(w.warehouseId));
+ return {work:allowed,workHasMore,pendingQuality:profile.id==='central-store'?rows.filter(r=>r.type==='receipt'&&['pending_qc','awaiting_qc_template'].includes(r.data.state)&&selected!.warehouseIds.includes(r.data.warehouseId)).length:0};
 }

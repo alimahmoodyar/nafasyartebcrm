@@ -10,7 +10,7 @@ import {homeSalesTitle,legacyHomeSalesTitle} from './home-sales-title';
 import {AsyncLocalStorage} from 'node:async_hooks';
 export const inboxAssistantExecution=new AsyncLocalStorage<boolean>();
 export const inboxDecode=(r:any)=>r?({...r,data:JSON.parse(r.data)}):null;
-export async function inboxIdentity(u:Session){const id=await memberId(u);if(id)return id;if(u.isAdmin||u.profileReview)return '@owner';throw new AccessError('حساب فعال برای مکاتبه یافت نشد.',403);}
+export async function inboxIdentity(u:Session){const id=await memberId(u);if(id)return id;if(u.isAdmin||u.profileReview||u.actingRole)return '@owner';throw new AccessError('حساب فعال برای مکاتبه یافت نشد.',403);}
 // Operational notices still use the authenticated account. Interactive previews use a separate mailbox.
 const profileAddress=(id:string)=>'@profile:'+id;
 type InboxSession=Session & {inboxChannel?:'direct'|'history';directAccountFromPreview?:boolean};

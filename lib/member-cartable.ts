@@ -15,6 +15,7 @@ import {canOpenSection} from './navigation-access';
 type MemberBinding={profileId:string;warehouseIds?:string[]};
 export async function memberBindings(user:Session):Promise<MemberBinding[]>{
  if(user.isAdmin||user.profileReview||user.mustChangePassword)return [];
+ if(user.actingRole)return [{profileId:user.actingRole.id,warehouseIds:user.actingRole.warehouseIds}];
  const mid=await memberId(user);
  const assignment=await storage().prepare("SELECT data FROM flow_entities WHERE type='member_role_assignment' AND id=?").bind('member-role-assignment:'+mid).first<{data:string}>();
  const bindings:MemberBinding[]=assignment?JSON.parse(assignment.data).bindings:[];

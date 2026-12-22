@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Activity,Check,Cpu,History,Monitor,RefreshCw,Usb,Wifi} from 'lucide-react';
 import {latinDigits} from '@/lib/persian-date';
 import {probeSensor,sensorPolicy,programSensor,type SensorLink} from './oxygen-connection';
+import {exchange,Unconfirmed,type Frame} from './oxygen-calibration';
 import './oxygen-station.css';
 
 const steps=['تطبیق تراشه','دریافت و بررسی فایل سنسور','پروگرام حافظه','تطبیق حافظه با فایل','ریست سنسور','بررسی پاسخ همان سنسور'];
@@ -10,7 +11,7 @@ const stages=['پروگرام سنسور','کالیبراسیون دستی','ب�
 const targets=[['هوای مرجع',20.9],['خلوص میانی',75],['خلوص بالا',95]] as const;
 const fa=(n:number)=>n.toLocaleString('fa-IR',{maximumFractionDigits:1});
 const pct=(n:number)=>fa(n)+'٪';
-type Pair={reference:number;reading:number;temp:number;flow:number};
+type Pair={reference:number;reading:number;temp:number;flow?:number};
 type Receipt={id:string;points:Pair[];matched:boolean};
 type Phase='setup'|'running'|'capture'|'saved'|'review'|'sent'|'end';
 const samples=[20.4,73.3,92.4];
@@ -86,11 +87,13 @@ export function OxygenStation({preview}:{preview:boolean}){
   })();
   return ()=>{ctl.abort();window.removeEventListener('offline',offline)};
  },[preview,demo,refresh]);
+ const calibrate=!preview&&!demo&&link?.calibration&&step===6&&!running;
  return <section className="hn-oxygen" aria-label="ایستگاه سنسور اکسیژن">
   <header><h3><Activity size={20}/> پروگرام و کالیبراسیون سنسور اکسیژن</h3>
-   {!preview&&<button type="button" className="btn" disabled={running} onClick={()=>setDemo(v=>!v)}>{demo?'بازگشت به اتصال واقعی':'تمرین بدون برد'}</button>}</header>
+   {!preview&&!calibrate&&<button type="button" className="btn" disabled={running} onClick={()=>setDemo(v=>!v)}>{demo?'بازگشت به اتصال واقعی':'تمرین بدون برد'}</button>}</header>
   {demo?<Practice/>:<>
    <Devices link={link} server={server} pending={pending}/>
+   {calibrate?<Calibration link={link} finish={()=>{setStep(0);recheck(n=>n+1)}}/>:<>
    <Route stage={0}/>
    <div className="o2-row"><span role="status">{pending?'در حال بررسی اتصال…':error||link?.problem||(link?.chip?'تراشهٔ ۳۲ کیلوبایتی شناسایی شد.':'')}</span>
     <button type="button" className="btn" disabled={pending||running} onClick={()=>recheck(x=>x+1)}><RefreshCw size={16}/>بررسی دوبارهٔ اتصال</button>
@@ -98,16 +101,153 @@ export function OxygenStation({preview}:{preview:boolean}){
    <div className="hn-board-split"><div className="hn-order">
     <h3>سنسور اکسیژن · <bdi>STM32F030K6</bdi></h3>
     {released?<><strong>نسخهٔ آزمایشی <bdi>R2.1</bdi> · فقط برای تست روی میز</strong>
-     <div>۲۴ کیلوبایت اول برای برنامه است. حفظ ۸ کیلوبایت پایانی پیش از ریست بررسی می‌شود. کالیبراسیون سه‌نقطه‌ای فعلاً تمرینی است.</div>
-     {link?.chip&&!link.agent&&<div className="hn-station-busy">برای پروگرام سنسور، واسط ویندوز ۱٫۰٫۸ را از تنظیمات ایستگاه نصب کنید.</div>}
+     <div>۲۴ کیلوبایت اول برای برنامه است. حفظ ۸ کیلوبایت پایانی پیش از ریست بررسی می‌شود. {link?.calibration?'پس از پروگرام، کالیبراسیون دستی سه‌نقطه‌ای باز می‌شود.':'برای کالیبراسیون روی سنسور، واسط ۱٫۰٫۹ را از تنظیمات ایستگاه نصب کنید.'}</div>
+     {link?.chip&&!link.agent&&<div className="hn-station-busy">برای پروگرام سنسور، واسط ویندوز ۱٫۰٫۹ را از تنظیمات ایستگاه نصب کنید.</div>}
      {link?.agent&&!running&&!report&&<label className="o2-confirm"><input type="checkbox" checked={checked} disabled={!server} onChange={e=>setChecked(e.target.checked)}/> تأیید می‌کنم سنسور اکسیژن K6 روی میز آزمون و جدا از دستگاه و بیمار است و برنامهٔ فعلی جایگزین شود.</label>}
     </>:<div className="hn-station-busy">{server?'فایل آزمایشی سازگار در دسترس نیست.':'برای بررسی نسخهٔ سنسور، اتصال هم‌نفس لازم است.'}</div>}
     {running&&<div role="status">پروگرام در حال انجام است. اتصال و تغذیه را تا اعلام نتیجه حفظ کنید.</div>}
     {report&&<div role={step===6?'status':'alert'} className={step===6?'notice':'notice error'}>{report}</div>}
     <button type="button" className="btn primary" disabled={!canStart} onClick={start}>شروع پروگرام سنسور</button>
    </div><Checklist step={step}/></div>
+   </>}
   </>}
  </section>;
+}
+
+function Calibration({link,finish}:{link:SensorLink;finish:()=>void}){
+ const [frame,setFrame]=useState<Frame>();
+ const [points,setPoints]=useState<Pair[]>([]);
+ const [index,select]=useState(0);
+ const [phase,setPhase]=useState<'capture'|'saved'|'review'|'commit'|'end'|'unknown'>('capture');
+ const [draft,enter]=useState(''),[stable,accept]=useState(false);
+ const [error,warn]=useState(''),[busy,wait]=useState(false);
+ const [chart,plot]=useState<number[]>([]);
+ const [confirm,approve]=useState(false),[retry,reconnect]=useState(0);
+ const invalid=useRef(false);
+ const current=useRef<Frame|undefined>(undefined),pending=useRef<Promise<void>|null>(null);
+ const lock=useRef(false),life=useRef<AbortController|null>(null);
+ const [source,choose]=useState('');
+ const value=latinDigits(draft.trim()).replace(/[٫,]/g,'.');
+ const ref=/^[0-9]{1,3}(\.[0-9])?$/.test(value)?Math.round(Number(value)*10):0;
+ const ordered=ref>0&&ref<=1000&&points.every((p,i)=>i===index||(i<index?p.reference*10<ref:p.reference*10>ref));
+ const blocked=!frame||!!(frame.flags&35);
+ const correct=source===(index?'psa':'air');
+ const ready=ordered&&stable&&correct&&!blocked&&!busy&&!error;
+ const stored=phase==='saved',done=phase==='end',unknown=phase==='unknown';
+ const stage=done||unknown?3:phase==='commit'||phase==='review'?2:1;
+ const message=(e:unknown)=>e instanceof Error?e.message:'پاسخ سنسور دریافت نشد.';
+ useEffect(()=>{
+  const ctl=new AbortController();life.current=ctl;
+  return ()=>ctl.abort();
+ },[]);
+ useEffect(()=>{
+  if(phase!=='capture'||error)return;
+  let active=true,timer:ReturnType<typeof setTimeout>;
+  const signal=life.current!.signal;
+  async function poll(){
+   try{
+    const b=await exchange(link,{action:'oxygen-live'},signal,current.current);
+    if(!active||signal.aborted)return;
+    if(current.current?.seq===b.seq)throw Error('نمونهٔ سنسور تکراری است. اتصال را بررسی کنید.');
+    invalid.current=false;current.current=b;setFrame(b);
+    if(b.flags&35)accept(false);
+    plot(prev=>[...prev.slice(-29),b.wire/10]);
+    timer=setTimeout(()=>{if(active&&!lock.current)pending.current=poll()},1000);
+   }catch(e){
+    if(!active||signal.aborted)return;
+    invalid.current=true;accept(false);warn(message(e));setFrame(undefined);
+    if(e instanceof Unconfirmed)setPhase('unknown');
+   }
+  }
+  pending.current=poll();
+  return ()=>{active=false;clearTimeout(timer)};
+ },[phase,link,retry,error,index]);
+ function edit(i:number){
+  select(i);enter(points[i]?.reference.toFixed(1)??'');accept(false);choose('');approve(false);
+  plot([]);warn('');setFrame(undefined);setPhase('capture');reconnect(x=>x+1);
+ }
+ async function submit(save:boolean){
+  if(lock.current||!life.current||!frame||(!save&&(!ready||phase!=='capture'))||
+    (save&&(phase!=='review'||!confirm||points.length!==3||frame.mask!==7)))return;
+  const signal=life.current.signal;
+  lock.current=true;wait(true);warn('');
+  if(save)setPhase('commit');
+  try{
+   await pending.current;
+   if(signal.aborted)return;
+   const prev=current.current;
+   if(!prev||invalid.current||(prev.flags&35))throw Error('نمونهٔ معتبر لازم است.');
+   const result=await exchange(link,save?{action:'oxygen-commit',generation:prev.generation,checksum:prev.checksum,confirm:true}:
+    {action:'oxygen-capture',index,reference:ref,source:index?2:1,stable:true},signal,prev);
+   if(signal.aborted)return;
+   current.current=result;setFrame(result);
+   if(save){setPhase('end');return}
+   const updated=points.slice();
+   updated[index]={reference:ref/10,temp:result.temp/10,reading:result.wire/10};
+   setPoints(updated);setPhase('saved');
+  }catch(e){
+   if(signal.aborted)return;
+   accept(false);approve(false);warn(message(e));
+   if(e instanceof Unconfirmed)setPhase('unknown');
+   else if(save)setPhase('review');
+  }finally{lock.current=false;if(!signal.aborted)wait(false)}
+ }
+ const witness=ref>0&&ref<=1000?ref/10:undefined;
+ const low=Math.min(...chart,witness??chart[0]??0)-0.3,high=Math.max(...chart,witness??chart[0]??0)+0.3;
+ const y=(v:number)=>110*(high-v)/(high-low)+5;
+ return <>
+  <Route stage={stage}/>
+  <div className="o2-row"><strong>آزمون روی میز · <bdi>R2.1</bdi></strong><bdi>{link.chip}</bdi>
+   <span role="status">پروگرام و پاسخ سنسور پس از ریست تأیید شد.</span></div>
+  {error&&<div className="hn-station-busy" role="alert">{error}</div>}
+  {stage===1&&<>
+   <div className="o2-points">{targets.map(([title,goal],i)=><div key={title} aria-current={index===i?'step':undefined}>
+    {title}<strong>{pct(points[i]?.reference??goal)}</strong><small>{index===i&&!stored?'در حال ثبت':points[i]?'✓ موقت':'هدف تقریبی'}</small>
+   </div>)}</div>
+   <div className="hn-board-split"><section className="o2-box">
+    <h3>نقطهٔ {fa(index+1)} · {targets[index][0]}</h3>
+    {stored?<><p>شاهد {pct(points[index].reference)} روی همین سنسور موقتاً ثبت شد. ذخیرهٔ دائمی پس از تأیید هر سه نقطه انجام می‌شود.</p>
+     <button type="button" className="btn primary" onClick={()=>points.length===3?setPhase('review'):edit(points.length)}>{points.length===3?'بازبینی سه نقطه':'رفتن به نقطهٔ بعدی'}</button>
+     <button type="button" className="btn" onClick={()=>edit(index)}>اصلاح این نقطه</button></>:<>
+    <label className="field">منبع نمونه<select disabled={busy} value={source} onChange={e=>{choose(e.target.value);accept(false)}}>
+     <option value="">انتخاب منبع</option><option value="air">هوای مرجع</option><option value="psa">اکسیژن‌ساز PSA</option><option value="other">مخزن مایع یا منبع دیگر</option>
+    </select></label>
+    {source&&!correct&&<small role="alert">برای این نقطه {index?'گاز اکسیژن‌ساز PSA':'هوای مرجع'} لازم است.</small>}
+    <label className="field">عدد شاهد (٪)<input disabled={busy} dir="ltr" inputMode="decimal" maxLength={6} autoComplete="off" value={draft} onChange={e=>{enter(e.target.value);accept(false)}}/></label>
+    {draft&&!ordered&&<small role="alert">عدد مثبت تا ۱۰۰، با حداکثر یک رقم اعشار و ترتیب صعودی وارد کنید.</small>}
+    <label className="o2-confirm"><input type="checkbox" disabled={blocked||busy||!correct||!!error||!ordered} checked={stable} onChange={e=>accept(e.target.checked)}/>پایداری شاهد و سنسور را بررسی کردم.</label>
+    {error?<button type="button" className="btn" disabled={busy} onClick={()=>{warn('');accept(false);setFrame(undefined);reconnect(n=>n+1)}}>اتصال دوباره به همین سنسور</button>:
+     <button type="button" className="btn primary" disabled={!ready} onClick={()=>submit(false)}>{busy?'در حال ثبت…':'ثبت دستی نقطه'}</button>}
+    {points[index]&&!busy&&!error&&<button type="button" className="btn" onClick={()=>{setFrame(current.current);enter(String(points[index].reference));setPhase('review')}}>انصراف از اصلاح</button>}
+    </>}
+    </section>
+    <section className="o2-box"><h3><Activity size={18}/>{stored?'لحظهٔ ثبت':'پایش زندهٔ سنسور'}</h3>
+    {!frame?<p>{error?'خوانش زنده متوقف شد.':'در انتظار نمونهٔ تازه…'}</p>:<>
+     <div className="o2-numbers"><div>خروجی سنسور<b>{pct(frame.wire/10)}</b></div><div>شاهد<b>{witness?pct(witness):'—'}</b></div>
+      <div>اختلاف<b dir="ltr">{witness?fa(frame.wire/10-witness):'—'}</b></div></div>
+     {!stored&&<svg className="o2-chart" viewBox="0 0 300 120" preserveAspectRatio="none" role="img" aria-label="خروجی واقعی سنسور و شاهد">
+      {[20,60,100].map(v=><path key={v} d={'M0 '+v+' H300'} stroke="#dce4ee"/>)}
+      <polyline stroke="#435eb4" fill="none" strokeWidth="2" points={chart.map((v,i)=>i*10+','+y(v)).join(' ')}/>
+      {chart.length>0&&<circle cx={(chart.length-1)*10+2} cy={y(chart[chart.length-1])} r={3} fill="#435eb4"/>}
+      {witness&&<path d={'M0 '+y(witness)+' H300'} stroke="#107b54" strokeDasharray="6 3"/>}
+     </svg>}
+     <div className="o2-row"><span>پیش از محدودسازی <bdi>{(frame.raw/100).toLocaleString('fa-IR')}٪</bdi></span><span>دما <bdi>{fa(frame.temp/10)} °C</bdi></span></div>
+     <small>شماره نمونه {fa(frame.seq)} · مقدار جبران‌شده {fa(frame.normal/256)}</small>
+     {frame.flags!==0&&<div className="hn-station-busy">{frame.flags&1?'سنسور در حال گرم شدن است.':frame.flags&2?'دما معتبر نیست.':frame.flags&32?'ورودی سنسور معتبر نیست.':frame.flags&12?'خروجی محدود شده است. مقدار پیش از محدودسازی را با شاهد بررسی کنید.':'خارج از بازهٔ کالیبراسیون قبلی'}</div>}
+    </>}
+    </section></div>
+  </>}
+  {stage>=2&&<><Summary points={points} edit={phase==='review'?i=>edit(i):undefined}/>
+   {phase==='review'&&<>
+    <label className="o2-confirm"><input type="checkbox" checked={confirm} onChange={e=>approve(e.target.checked)}/>هر سه شاهد را بررسی کردم و ذخیرهٔ دائمی روی همین سنسور و ریست را تأیید می‌کنم.</label>
+    <button className="btn primary" type="button" disabled={!confirm||busy} onClick={()=>submit(true)}>ذخیره، ریست و بازخوانی</button>
+   </>}
+   {phase==='commit'&&<p role="status">در حال ذخیره و بازخوانی از سنسور. اتصال و تغذیه را حفظ کنید.</p>}
+   {done&&frame&&<div className="hn-board-receipt" role="status">سه نقطه پس از ریست با حافظهٔ سنسور تطبیق داشت. نسل {fa(frame.generation)} · شاهدها {frame.points.map(p=>pct(p!.reference/10)).join('، ')}. دقت اندازه‌گیری باید جداگانه با شاهد بررسی شود.</div>}
+   {unknown&&<p>تطبیق نهایی تأیید نشده است. وضعیت را پیش از تکرار آزمون بررسی کنید.</p>}
+  </>}
+  {!busy&&<button className="btn" type="button" onClick={()=>{if(done||window.confirm('از این نوبت خارج شوید؟ ادامهٔ ثبت موقت از این صفحه ممکن نخواهد بود.'))finish()}}>{done?'سنسور بعدی':'خروج از کالیبراسیون'}</button>}
+ </>;
 }
 
 function Summary({points,edit}:{points:Pair[];edit?:(i:number)=>void}){

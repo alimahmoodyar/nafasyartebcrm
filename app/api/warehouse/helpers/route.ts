@@ -31,9 +31,9 @@ async function context(){
  const db=storage(),now=new Date().toISOString();
  const members=(await db.prepare("SELECT id,name,permissions,subject,revision FROM app_members WHERE status='active'").all()).results as any[];
  const me=members.find(m=>'local:'+m.id===u.userId||m.subject&&m.subject===u.userId||m.id===u.userId);
- if(!u.isAdmin&&!me)fail();
+ if(!u.isAdmin&&!u.actingRole&&!me)fail();
  const ws=(await warehouseDirectory(undefined,members)).filter(w=>w.data.active&&!w.data.deletedAt);
- const helper=me?await centralHelper(db,me.id,ws):null;
+ const helper=u.actingRole?u.actingRole.id==='central-store-helper'&&u.actingRole.warehouseId===centralKeeperRoot(ws)?.id?{warehouseId:u.actingRole.warehouseId,binding:null}:null:me?await centralHelper(db,me.id,ws):null;
  const list=ws.map(w=>({
   id:w.id,name:w.id===helper?.warehouseId?'انبار مرکزی':w.data.name,
   keeper:warehouseMember(u,w,'inventory'),helper:w.id===helper?.warehouseId
@@ -244,7 +244,7 @@ async function writeHelpers(request:Request){try{
  const check=(r:any)=>guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type=? AND revision=?)',r.id,r.type,r.revision);
  check(w);
  const activeMember=(m:any)=>guard("EXISTS(SELECT 1 FROM app_members WHERE id=? AND status='active' AND revision=?)",m.id,m.revision);
- if(!u.isAdmin)activeMember(me);
+ if(!u.isAdmin&&!u.actingRole)activeMember(me);
  const save=(key:string,type:string,data:any,old?:any)=>{
   if(old){check(old);commit.push(db.prepare('UPDATE flow_entities SET data=?,revision=revision+1,updated=? WHERE id=? AND type=? AND revision=?').bind(JSON.stringify(data),now,key,type,old.revision))}
   else commit.push(db.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').bind(key,type,JSON.stringify(data),now,now));
@@ -255,7 +255,7 @@ async function writeHelpers(request:Request){try{
  if(b.mode==='assign'||review&&!role.keeper)fail();
  if(!role.keeper){
   if(!c.helper||c.helper.warehouseId!==wid)fail();
-  check(c.helper.binding);
+  if(c.helper.binding)check(c.helper.binding);
  }
  const actor={by:u.userId,memberId:me?.id||'',byName:u.name,at:now,warehouseId:wid};
  async function applyDossier(change:any,jobId?:string){
@@ -336,7 +336,7 @@ async function writeHelpers(request:Request){try{
   if(d.warehouseId!==wid||d.by===u.userId||d.memberId&&d.memberId===me?.id)fail();
   if(d.state!=='pending'||job.revision!==b.revision)conflict();
   const back=b.mode==='return';
-  save(job.id,job.type,{...d,state:back?'returned':'approved',reviewer:u.userId,reviewerName:u.name,acting:false,reviewedAt:now,feedback:back?str(b.feedback,500):'',operationId:id},job);
+  save(job.id,job.type,{...d,state:back?'returned':'approved',reviewer:u.userId,reviewerName:u.name,acting:!!u.actingRole,...(u.actingRole?{reviewerRole:u.actingRole.id,reviewerAdmin:true}:{}),reviewedAt:now,feedback:back?str(b.feedback,500):'',operationId:id},job);
   if(back||['count','discrepancy'].includes(d.kind))return finish();
   if(d.kind==='dossier'){await applyDossier(d,job.id);return finish()}
   action=d.action;

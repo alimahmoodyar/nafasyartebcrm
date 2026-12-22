@@ -23,7 +23,7 @@ export async function GET(request:Request){try{
  let helper=false;
  if(checkHelper&&data.openingLabel){
   const member=await db.prepare("SELECT id FROM app_members WHERE status='active' AND ('local:'||id=? OR subject=? OR id=?)").bind(u.userId,u.userId,u.userId).first<{id:string}>();
-  const access=member&&await centralHelper(db,member.id,await warehouseDirectory());
+  const access=u.actingRole?(u.actingRole.id==='central-store-helper'?u.actingRole:null):member&&await centralHelper(db,member.id,await warehouseDirectory());
   helper=!!access&&access.warehouseId===data.warehouseId;
  }
  if(!ordinary&&!helper)throw new AccessError('دسترسی چاپ لیبل بچ ندارید.',403);

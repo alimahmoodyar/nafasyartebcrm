@@ -160,7 +160,7 @@ export async function writeSalesCall(session:Session,b:any){
    referral={state:'open',managerId,request:sreq(b.managerRequest,1000),day:today};
    sreq(notes,2000);
   }
-  const segment=u.profileReview?.id==='hospital-sales'||u.permissions.roleAssignment?.roles.includes('hospital_sales')?'hospital':'home';
+  const segment=(u.actingRole||u.profileReview)?.id==='hospital-sales'||u.permissions.roleAssignment?.roles.includes('hospital_sales')?'hospital':'home';
   const due=a&&isPartner(a)?partnerFollowup(a,rows,today):null;
   const priorDue=due?.last?.data.nextDue||(due?.reasons.length?due.due:'')||lead?.data.nextDue||'';
   if(!a&&!lead&&member){

@@ -223,6 +223,7 @@ class Tests {
   Console.WriteLine("PASS R2.1 real HEX, mock SWD, rejection, boundary, retention, reset, heartbeat, cleanup");
  }
  [STAThread] public static void Main(string[] args){
+  if(args.Length==2&&args[0]=="--oxygen-session"){AgentService.TestCalibration(args[1]);return;}
   if(args.Length==2&&args[0]=="--oxygen-lab"){OxygenBench(args[1]);return;}
   if(args.Length==2&&args[0]=="--check-lab-image"){
    var bytes=File.ReadAllBytes(args[1]);

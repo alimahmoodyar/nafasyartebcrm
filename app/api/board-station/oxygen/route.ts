@@ -1,3 +1,4 @@
+import {bindAdminTicket,adminTicketCheck} from '@/lib/station-role-operation';
 import {requireAccess,accessResponse,AccessError,checkOrigin} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {trainingContext} from '@/lib/training-context';
@@ -13,7 +14,8 @@ const denied=()=>new AccessError('مجوز آزمون سنسور تأیید نش
 function failure(e:unknown){
  return accessResponse(e)??Response.json({error:'وضعیت سنسور دریافت نشد.'},{status:503,headers});
 }
-async function operator(userId:string){
+async function operator(userId:string,ticket?:string){
+ if(ticket){const check=adminTicketCheck(userId,ticket);if(await storage().prepare(check.sql).bind(...check.args).first())return;}
  const local=userId.startsWith('local:');
  const found=await storage().prepare(`SELECT 1 FROM app_members m
     JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment'
@@ -25,8 +27,8 @@ async function operator(userId:string){
 async function access(){
  const actor=await requireAccess();
  if(actor.profileReview||actor.rolePreview||trainingContext.getStore())throw denied();
- await operator(actor.userId);
- return actor.userId;
+ if(actor.actingRole){if(actor.actingRole.id!=='board-operator')throw denied()}else await operator(actor.userId);
+ return actor;
 }
 async function available(){
  const file=await firmwareFile(version);
@@ -58,7 +60,7 @@ export async function POST(request:Request){
    if(!issued)throw denied();
    const grant=JSON.parse(issued.after);
    if(grant.uid!==data.uid||grant.hash!==hash||grant.expires<=Date.now())throw denied();
-   await operator(issued.actor);
+   await operator(issued.actor,key);
    const file=await available();
    if(!file)throw denied();
    const object=await firmwareBucket().get(file.object_key);
@@ -66,7 +68,7 @@ export async function POST(request:Request){
    const bytes=await object.arrayBuffer();
    if(bytes.byteLength!==file.byte_size||await sha256(bytes)!==hash)throw denied();
    validateIntelHex(new Uint8Array(bytes),file.filename);
-   await operator(issued.actor);
+   await operator(issued.actor,key);
    if(grant.expires<=Date.now())throw denied();
    const used=await storage().prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'oxygen_lab_download',?,?) ON CONFLICT(id) DO NOTHING RETURNING id")
     .bind('o2-sent:'+key,issued.actor,version,issued.after,new Date().toISOString()).first();
@@ -74,7 +76,7 @@ export async function POST(request:Request){
    return new Response(bytes,{headers:{...headers,'Content-Type':'application/octet-stream'}});
   }
   checkOrigin(request);
-  const actor=await access();
+  const account=await access(),actor=account.userId;
   const {agent,chip}=data??{};
   if(data?.action!=='issue'||data.release!==release||data.confirmBench!==true||
     typeof agent!=='string'||!/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(agent)||
@@ -84,6 +86,7 @@ export async function POST(request:Request){
   const pub=await crypto.subtle.importKey('jwk',{kty:'RSA',n:btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''),e:'AQAB'},{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
   const secret=await digest(crypto.randomUUID()+crypto.randomUUID());
   const envelope=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,new TextEncoder().encode([secret,chip,'oxygen-r21'].join('|'))))));
+  await bindAdminTicket(account,await digest(secret));
   const meta=JSON.stringify({uid:chip,hash,expires:Date.now()+90000,station:await digest(agent)});
   await storage().prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,'oxygen_lab_issue',?,?)")
     .bind('o2-issue:'+await digest(secret),actor,version,meta,new Date().toISOString()).run();
