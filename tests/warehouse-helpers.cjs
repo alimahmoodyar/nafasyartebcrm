@@ -344,6 +344,18 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  assert.equal(sample.defaultLocation,'A-2-2-2');
  assert.notEqual(sample.defaultLocation,sample.locations);
  assert(!JSON.stringify(physical).includes('B-8-8-8'));
+ const deskData=await get(a,'a&view=dossier&desk=1');
+ const withoutDesk=await get(a,'a&view=dossier');
+ const slotItem=deskData.catalog.find(m=>m.id==='material:11');
+ assert(slotItem.occupied.includes('A-1-1-1'));
+ assert(!JSON.stringify(deskData).includes('B-8-8-8'));
+ assert.deepEqual(deskData.catalog.map(({occupied,...m})=>m),withoutDesk.catalog);
+ assert.deepEqual(deskData.pending,withoutDesk.pending);
+ assert.deepEqual(deskData.opening,withoutDesk.opening);
+ const helperDesk=await get(plain,wh.id+'&view=dossier&desk=1');
+ assert(!helperDesk.keeper&&!helperDesk.catalog.some(m=>'occupied' in m));
+ await get(plain,'a&view=dossier&desk=1',403);
+ console.log('PASS scoped central desk read, unchanged catalog, pending jobs and label queue');
  if(process.env.DOSSIER_BROWSER==='1')await require('./warehouse-dossier-browser.cjs')({
   sql,insert,wh,context,api,plain,a,stockReport,labelsApi:load('app/api/batch-labels/route.ts'),base
  });

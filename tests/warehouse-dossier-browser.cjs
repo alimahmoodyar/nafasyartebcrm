@@ -8,10 +8,23 @@ module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,ba
  import React from 'react';
  import {createRoot} from 'react-dom/client';
  import {WarehouseDossier} from './components/trace/warehouse-dossier';
+ import {EmployeeHome} from './components/trace/employee-home';
+ import {employeeWorkspaces} from './lib/employee-workspaces';
+ import {centralWarehouseMenus} from './lib/central-warehouse-menu';
  import {MaterialFlow} from './components/trace/material-flow';
  import {WarehouseStockPanel} from './components/trace/warehouse-stock-panel';
  const params=new URLSearchParams(location.search);
- createRoot(document.querySelector('main')).render(params.has('material')
+ const actor=${JSON.stringify(a)};
+ const store={id:'${wh.id}',name:'پرند',central:!params.has('other'),profileId:'central-store'};
+ // Even a similarly named noncentral assignment must not select the new desk.
+ if(params.has('other'))store.name='انبار مرکزی';
+ const assignedWorkspaces=employeeWorkspaces(actor,['central-store'],[store]);
+ window.expected=centralWarehouseMenus(actor).flatMap(menu=>menu.links);
+ window.opened=[];
+ window.addEventListener('nafasyar-workflow-scan',()=>window.scan=true);
+ createRoot(document.querySelector('main')).render(params.has('desk')
+  ?<EmployeeHome user={{...actor,assignedWorkspaces}} apps={[]} onNavigate={(section,target)=>window.opened.push({section,target})}/>
+  :params.has('material')
   ?<MaterialFlow embedded demo={false} initialTab="materials" onSaved={()=>{}} onOpen={()=>{}}/>
   :params.has('stock')
   ?<WarehouseStockPanel demo={false} user={{isAdmin:false,permissions:{}}} onOpen={()=>{}}/>
@@ -52,6 +65,9 @@ module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,ba
     if(p==='/')return route.fulfill({contentType:'text/html',body:html});
     if(p==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:js});
     if(p==='/fonts/Vazirmatn.woff2')return route.fulfill({path:path.join(root,'public',p)});
+    if(p==='/api/tasks')return route.fulfill({json:{rows:[],tasks:[],positionWork:[]}});
+    if(p==='/api/inbox')return route.fulfill({json:{summary:{unread:0}}});
+    if(p==='/api/sales/office')return route.fulfill({json:{enabled:false}});
     const handler=p==='/api/warehouse/helpers'?api:p==='/api/batch-labels'?labelsApi:p==='/api/warehouse/stock'?stockReport:null;
     if(p==='/api/flow'&&req.method()==='GET'){
      return route.fulfill({json:{roles:['inventory'],canEditMaterials:true,warehouseIds:['raw'],
@@ -195,6 +211,7 @@ module.exports=async({sql,insert,wh,context,api,plain,a,stockReport,labelsApi,ba
   assert((await placement.innerText()).includes('F-01-01'));
   assert(await placement.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   if(output)await placement.screenshot({path:path.join(output,'material-'+width+'.png')});
+  await require('./central-keeper-desk.cjs')({k,h,width,base,sql,insert,wh,capture,button,output});
   await k.context().close();await h.context().close();
   console.log('PASS',width,'two sessions, photo and rack, review, auto-refresh, three bins, two lots, zero-stock opening, label PDF and reprint',polls);
  }

@@ -11,6 +11,7 @@ import {RoleTestingPanel} from './role-testing-panel';
 import {ForeignCommerceHome} from './foreign-commerce-home';
 import {ServiceOfficeWorkspace} from './service-office-workspace';
 import {CentralWarehouseMenu} from './central-warehouse-menu';
+import {CentralKeeperDesk} from './central-keeper-desk';
 import {PersonalHome} from './personal-home';
 import {BoothIntakeLink} from './booth-intake-link';
 import {RoleTaskTools} from './role-task-tools';
@@ -28,7 +29,12 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  const active=selectedEmployeeWorkspace(user,selection);
  const [localMenu,setLocalMenu]=useState('');
  const warehouseMenus=active?.menus;
- const warehouseTools=warehouseMenus?.length?<CentralWarehouseMenu assigned={!!active?.warehouse} menus={warehouseMenus} activeId={onWarehouseMenuChange?warehouseMenu:localMenu} onSelect={onWarehouseMenuChange||setLocalMenu} onNavigate={onNavigate}/>:null;
+ const menuProps={activeId:onWarehouseMenuChange?warehouseMenu:localMenu,onSelect:onWarehouseMenuChange||setLocalMenu,onNavigate};
+ const central=active?.profileId==='central-store'&&active.centralDesk&&
+  !user.isAdmin&&!user.profileReview&&!user.rolePreview&&warehouseMenus?.some(m=>m.links.some(l=>l.entryKey==='materials'));
+ const warehouseTools=!warehouseMenus?.length?null:central&&active?.warehouse?
+  <CentralKeeperDesk key={JSON.stringify([user.userId,active.id,warehouseMenus])} {...menuProps} menus={warehouseMenus} user={user} warehouse={active.warehouse}/>:
+  <CentralWarehouseMenu assigned={!!active?.warehouse} menus={warehouseMenus} {...menuProps}/>;
  const scope=active?.id||'personal';
  const query=workspaces.length?'?workspace='+encodeURIComponent(scope):'';
  const covered=new Set(workspaces.flatMap(w=>w.programs));

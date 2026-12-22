@@ -6,6 +6,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
  import {RoleTestingPanel} from './components/trace/role-testing-panel';
  import {CentralWarehouseMenu} from './components/trace/central-warehouse-menu';
+ import {CentralKeeperDesk} from './components/trace/central-keeper-desk';
  import {centralWarehouseMenus} from './lib/central-warehouse-menu';
  import {OfficePickup} from './components/trace/office-pickup';
  import {WarehouseHub} from './components/trace/warehouse-hub';
@@ -17,6 +18,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const permissions={...grants,warehouseResponsibilities:[{warehouseId:'central',role:'inventory'}],manualPrograms:['flow','routine-production','after-sales','inventory','fulfillment','sourcing','build-projects']};
  const user={userId:'keeper',isAdmin:false,assignedProfileIds:['central-store'],permissions};
  const profile={...roleProfiles.find(p=>p.id==='central-store'),title:'مسئول انبار مرکزی'},menus=centralWarehouseMenus(user);
+ window.previousMenus=menus;
  const target='office-supply:req:delivery',part={id:'m',name:'فیلتر ورودی',code:'01',unit:'عدد',accountingCode:'01234567',revision:1,location:'A-1-2-3',photos:1};
  const order={id:'office-repair:office-supply:req',source:'office-repair',sourceId:'office-supply:req',category:'home',reference:'12345678',created:'2026-12-15',destination:'تأمین انبار خدمات خانگی',state:'منتظر تحویل قطعه',lines:[{...part,quantity:2}]};
  const work=[{id:'one',title:'تأمین انبار خدمات خانگی',context:'فیلتر ورودی',section:'warehouse',target:'warehouse:'+JSON.stringify({view:'dispatch',source:'fulfillment',target:order.id})}];
@@ -66,6 +68,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const navigate=(s,t)=>go([s,t]);
   window.home=()=>{set('');go(['','']);window.calls=[]};
   if(location.hash==='#pickup')return <OfficePickup target={target} onBack={()=>{}}/>;
+  if(!section&&location.hash==='#desk')return <CentralKeeperDesk user={user} menus={menus} warehouse={{id:'central',name:'انبار مرکزی'}} activeId={active} onSelect={set} onNavigate={navigate}/>;
   if(!section)return <RoleTestingPanel user={{...user,profileReview:{id:profile.id,warehouseId:'central',title:profile.title}}} targetId={profile.id}
     onProfile={()=>{}} onNavigate={navigate} centralWarehouseTools={<CentralWarehouseMenu menus={menus} activeId={active} onSelect={set} assigned onNavigate={navigate}/>}/>;
   if(section==="after-sales")return <AfterSalesHub target={id} user={user} demo={false} onNavigate={navigate}/>;
@@ -205,6 +208,23 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.waitForFunction(()=>window.sent.some(r=>r.mode==='issue'));
   const line=await page.evaluate(()=>window.sent.find(r=>r.mode==='issue'));
   assert.equal(line.requestId,'line-req');assert.equal(line.allocations[0].scannedCode,'01-14050914-0002');assert.equal(Number(line.allocations[0].quantity),2);
+  await page.goto('https://local.test/?new#desk');
+  const original=await page.evaluate(()=>window.previousMenus.flatMap(g=>g.links));
+  for(const link of original){
+   await page.evaluate(()=>window.home());
+   await page.locator('.ck-body').getByRole('button',{name:'همهٔ ابزارها',exact:true}).click();
+   const name=link.entryKey==='requests'?'تحویل مواد به خط':link.title;
+   await page.locator('.ck-directory').getByRole('button',{name,exact:true}).click();
+   await page.locator('.ck-desk').waitFor({state:'hidden'});
+   await page.waitForFunction(()=>window.calls.some(p=>p!=='/api/warehouse/helpers')||window.calls.filter(p=>p==='/api/warehouse/helpers').length>1);
+   await check('desk-'+name);
+  }
+  await page.evaluate(()=>window.home());
+  await page.locator('.ck-body').getByRole('button',{name:'همهٔ ابزارها',exact:true}).click();
+  await button('فروش پستی و تحویل فروشگاه').click();
+  await page.getByLabel('کد رهگیری پست').waitFor();
+  await check('desk-office');
+  console.log('PASS original tools opened from central desk',original.length,width);
   assert.deepEqual(errors,[]);await page.close();
   console.log('PASS central menu, dispatch, pickup, opening and line routing',width);
  }}finally{await browser.close()}

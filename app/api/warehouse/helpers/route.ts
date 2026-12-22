@@ -53,7 +53,7 @@ async function stock(c:Context,wid:string,request:Request){
  const aliases=await materialCodes(c.db);
  return {items,incoming,catalog:catalog.map((m:any)=>aliases.project(m)),pending};
 }
-async function dossierCatalog(db:D1Database,w:any){
+async function dossierCatalog(db:D1Database,w:any,desk=false){
  const rows=await db.prepare(`WITH pictures AS (
  SELECT json_extract(data,'$.materialId') mid,count(*) n FROM flow_entities
  WHERE type='material_photo' AND json_extract(data,'$.active')=1 GROUP BY 1),
@@ -69,7 +69,22 @@ async function dossierCatalog(db:D1Database,w:any){
  WHERE m.type='material' AND coalesce(json_extract(m.data,'$.deletedAt'),'')='' ORDER BY code LIMIT 20001`).bind(w.id,w.id).all<any>();
  if(rows.results.length>20000)fail('فهرست بزرگ است. نمایش ناقص انجام نشد.',409);
  const aliases=await materialCodes(db);
- return rows.results.filter(r=>acceptsStock(w.data,materialCategory(r))).map(r=>aliases.project(r));
+ const catalog=rows.results.filter(r=>acceptsStock(w.data,materialCategory(r))).map(r=>aliases.project(r));
+ if(!desk)return catalog;
+ // Same positive, warehouse-scoped slots as the passport. No per-item fetches
+ // or inference of a current address from a previously issued label.
+ const slots=await db.prepare(`SELECT DISTINCT json_extract(r.data,'$.materialId') mid,
+  CASE WHEN instr(s.location,'|') THEN substr(s.location,instr(s.location,'|')+1) ELSE s.location END bin
+  FROM flow_slots s JOIN flow_entities r ON r.id=s.batch_id AND r.type='receipt'
+  WHERE s.quantity>0 AND CASE WHEN instr(s.location,'|') THEN substr(s.location,1,instr(s.location,'|')-1)
+   ELSE json_extract(r.data,'$.warehouseId') END=? ORDER BY mid,bin`).bind(w.id).all<{mid:string;bin:string}>();
+ const occupied=new Map<string,string[]>();
+ for(const {mid,bin} of slots.results){
+  if(!bin)continue;
+  if(!occupied.has(mid))occupied.set(mid,[]);
+  occupied.get(mid)!.push(bin);
+ }
+ return catalog.map(m=>occupied.has(m.id)?{...m,occupied:occupied.get(m.id)}:m);
 }
 async function dossierMaterial(db:D1Database,w:any,id:string){
  const row=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='material'").bind(id).first();
@@ -183,7 +198,8 @@ async function readHelpers(request:Request){try{
    AND json_extract(data,'$.kind')='dossier' AND (?=1 OR json_extract(data,'$.by')=?))
    SELECT materialId FROM ranked WHERE n=1 AND state='returned'`)
    .bind(wid,role.keeper?1:0,c.u.userId).all<{materialId:string}>()).results.map(r=>r.materialId);
-  return json({returned,catalog:await dossierCatalog(c.db,w),opening:await helperOpening(c.db,w),pending,locations:w.data.locations||[],keeper:!!role.keeper});
+  const desk=params.get('desk')==='1'&&!!role.keeper;
+  return json({returned,catalog:await dossierCatalog(c.db,w,desk),opening:await helperOpening(c.db,w),pending,locations:w.data.locations||[],keeper:!!role.keeper});
  }
  const team={...summary,keepers:w.inventoryMembers.map((m:any)=>m.name)};
  const work=(await c.db.prepare("SELECT * FROM flow_entities WHERE type='warehouse_helper_job' AND json_extract(data,'$.warehouseId')=? ORDER BY updated DESC").bind(wid).all()).results.map(decode)

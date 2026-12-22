@@ -8,7 +8,7 @@ import {validWarehouseLocation} from '@/lib/warehouse-floor';
 import {prepareMaterialPhoto} from '@/lib/prepare-material-photo';
 
 const api='/api/warehouse/helpers';
-type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;issued?:number;unlocated?:number};
+type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;issued?:number;unlocated?:number;occupied?:string[]};
 type Job={id:string;revision:number;materialId:string;materialRevision:number;byName?:string;description?:string;note?:string;location?:string;photoId?:string;canReview:boolean};
 type Place={id:string;locations:string[]};
 type List={returned?:string[];keeper:boolean;catalog:Item[];locations:string[];pending:Job[];opening:null|{enabled:boolean;items:Place[]}};
@@ -54,7 +54,12 @@ export function KeeperDossier(){
  {warehouses.length>1&&<label>انبار<select value={wid} onChange={e=>setWid(e.target.value)}><option value="" disabled>انتخاب انبار</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
  {wid&&<WarehouseDossier key={wid} wid={wid} warehouse={warehouses.find(w=>w.id===wid)!.name}/>}</>;
 }
-export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialItem=''}:{initialItem?:string;wid:string;warehouse:string;preview?:boolean;onSaved?:()=>void}){
+export type DeskCatalog={
+ list?:List;error:string;reload:()=>void;select:(id:string)=>void;
+ pending:Map<string,Job>;ready:Map<string,Place>;returned:Set<string>;
+ readyHere:(item:Item)=>boolean;badge:(item:Item)=>React.ReactNode;
+};
+export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialItem='',desk}:{desk?:(props:DeskCatalog)=>React.ReactNode;initialItem?:string;wid:string;warehouse:string;preview?:boolean;onSaved?:()=>void}){
  const [list,setList]=useState<List>(),[detail,setDetail]=useState<Detail>(),[picked,setPicked]=useState(initialItem);
  const [filter,setFilter]=useState(0),[search,setSearch]=useState(''),[page,setPage]=useState(0);
  const [refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -64,6 +69,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  const scope=()=>preview?new URLSearchParams({previewOpening:'1'}):new URLSearchParams({warehouseId:wid});
  useEffect(()=>{
   const c=new AbortController(),q=scope();q.set('view','dossier');
+  if(desk)q.set('desk','1');
   setPage(0);setList(undefined);setError('');setDetail(undefined);
   void get<List>(q,c.signal).then(d=>{if(!c.signal.aborted)setList({...d,pending:d.pending||[],locations:d.locations||[]})}).catch(e=>{if(!c.signal.aborted)setError(e.message)});
   return ()=>c.abort();
@@ -95,7 +101,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
   return preview?'preview':list.opening.enabled?'ready':'closed';
  }
  const query=materialNameKey(search);
- const rows=list?.catalog.filter(m=>[true,readyHere(m),!m.photos,!m.location,pending.has(m.id),returned.has(m.id),!!m.issued][filter]&&
+ const rows=desk?[]:list?.catalog.filter(m=>[true,readyHere(m),!m.photos,!m.location,pending.has(m.id),returned.has(m.id),!!m.issued][filter]&&
   [m.code,m.legacyCode,m.name,m.accountingCode,m.location,...(ready.get(m.id)?.locations||[])].some(v=>materialNameKey(v).includes(query)))||[];
  const job=pending.get(picked),eligible=ready.get(picked);
  // Refresh the selected proposal after review on another computer.
@@ -138,7 +144,9 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  async function send(change:Record<string,unknown>,image?:File){
   if(preview||lock.current||!item||!detail||!list)return;
   const action=change.additionalLot?'بررسی لات و ساخت بچ فقط برای لات جدید':change.mode==='approve'?'تأیید پیشنهاد':change.mode==='return'?'برگشت برای اصلاح':change.mode==='opening_labels'?'ساخت بچ آغازین بدون تغییر موجودی':list.keeper?'ذخیره در شناسنامه':'ارسال برای تأیید انباردار';
-  if(!window.confirm(action+' · '+item.name+' · '+item.code+' · '+warehouse+'؟'))return;
+ const summary=desk&&change.mode==='opening_labels'&&Array.isArray(change.locations)?
+  change.locations.map(l=>l.location+(l.manufacturerLot?' · لات '+l.manufacturerLot:'')).join('، '):'';
+ if(!window.confirm(action+' · '+item.name+' · '+item.code+' · '+warehouse+(summary?' · '+summary:'')+'؟'))return;
   lock.current=true;setBusy(true);setError('');setNotice('');
   try{
    const body=JSON.stringify({...change,warehouseId:wid,id:crypto.randomUUID(),confirmed:true});
@@ -158,6 +166,9 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  const labels=[...new Map([...printed,...(detail?.labels||[])].map(b=>[b.id,b])).values()];
  const registered=new Set([detail?.location,...(detail?.occupied||[])].filter(Boolean));
  const issuedHere=new Set(labels.map(b=>b.location).filter((loc):loc is string=>!!loc&&registered.has(loc)));
+ if(desk&&!picked)return <><style>{styles}</style>{desk({list,error,reload:()=>setRefresh(n=>n+1),select,pending,ready,returned,readyHere,badge:m=><Badge state={status(m)}/>})}</>;
+ const canChoose=!job&&!item?.unlocated&&!!detail?.photos.length&&!!eligible?.locations.length&&!!list?.opening?.enabled;
+ const step=job?0:printed.length?2:canChoose?1:labels.length?2:0;
  return <fieldset className="wh-dossier" dir="rtl" disabled={busy}>
  <style>{styles}</style>
  <div className="wd-bar"><strong><ClipboardList/> شناسنامهٔ کالا · {warehouse}</strong>
@@ -182,6 +193,13 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  </>}
  {list&&picked&&!item&&<p>کالا دیگر در این انبار در دسترس نیست.</p>}
  {list&&item&&detail&&<>
+ {desk&&!editing&&<div className="ck-steps" aria-label="مراحل جانمایی و لیبل">
+  {['بررسی جانمایی','انتخاب محل و ساخت بچ','چاپ لیبل'].map((name,i)=><button key={name} type="button" aria-current={i===step?'step':undefined}
+    disabled={i===1?!canChoose:i===2&&!labels.length} onClick={e=>{
+     const target=i===0?(job?'.ck-review':'.wd-grid'):i===1?'.helper-opening-form':'.wd-bar a';
+     e.currentTarget.closest('fieldset')?.querySelector(target)?.scrollIntoView({block:'center'});
+    }}>{(i+1).toLocaleString('fa-IR')} · {name}</button>)}
+ </div>}
  <div className="wd-card">
  <div className="wd-bar"><h3>{item.name}</h3>
  {!preview&&!editing&&!job&&<button type="button" className="btn" onClick={()=>{setLocation(detail.location);setEditing(true)}}>ویرایش، عکس و جانمایی</button>}</div>
@@ -224,7 +242,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  <div className="wd-filters"><button type="submit" className="btn primary">{list.keeper?'ذخیره در شناسنامه':'ارسال برای تأیید مسئول انبار'}</button>
  <button type="button" onClick={()=>{setEditing(false);setError('')}}>انصراف</button></div>
  </form>}
- {job&&<div className="wd-card"><h4>پیشنهاد در انتظار تأیید مسئول انبار</h4>
+ {job&&<div className={desk?'wd-card ck-review':'wd-card'}><h4>پیشنهاد در انتظار تأیید مسئول انبار</h4>
  {job.byName&&<small>ثبت‌کنندهٔ پیشنهاد · {job.byName}</small>}
  {!job.location&&<p>این پیشنهاد تغییری در محل پیش‌فرض نمی‌دهد.</p>}
  {job.description!==undefined&&<p>توضیحات پیشنهادی · {job.description||'حذف توضیحات'}</p>}
@@ -232,7 +250,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  {job.photoId&&<img alt="عکس پیشنهادی" src={thumb(job.photoId)}/>}
  {job.materialRevision!==detail.revision&&<p role="alert">شناسنامه تغییر کرده است. پیشنهاد باید برای اصلاح برگردد.</p>}
  {job.canReview&&!preview&&<div className="wd-filters">
- <button className="btn primary" type="button" disabled={job.materialRevision!==detail.revision} onClick={()=>send({mode:'approve',jobId:job.id,revision:job.revision})}>تأیید و ثبت تغییرات</button>
+ <button className="btn primary" type="button" disabled={job.materialRevision!==detail.revision} onClick={()=>send({mode:'approve',jobId:job.id,revision:job.revision})}>{desk&&job.location?'تأیید جانمایی و ثبت تغییرات':'تأیید و ثبت تغییرات'}</button>
  <button className="btn" type="button" onClick={()=>{const feedback=window.prompt('علت برگشت برای اصلاح');if(feedback?.trim())void send({mode:'return',feedback,jobId:job.id,revision:job.revision})}}>برگشت برای اصلاح</button>
  </div>}</div>}
  {!editing&&<div className="wd-card">

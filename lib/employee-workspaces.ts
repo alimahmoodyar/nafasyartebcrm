@@ -46,6 +46,7 @@ export type EmployeeWorkspace={
  links:RoleLink[];
  menus?:WarehouseMenu[];
  warehouse?:AssignedWarehouse;
+ centralDesk?:true;
 };
 
 /** Navigation only. Every form continues to enforce the account's current grants. */
@@ -75,6 +76,7 @@ export function employeeWorkspaces(user:Session,assignedIds:string[],warehouses?
    const {central:isCentral,...scope}=warehouse;
    return {...base,id:warehouseRoleWorkspace(warehouse.id),profileId:profile.id,
     warehouse:{...scope,name:isCentral?centralWarehouseTitle:warehouse.name},
+    ...(isCentral?{centralDesk:true as const}:{}),
     title:warehouseKeeperTitle([warehouse]),
    };
   });
