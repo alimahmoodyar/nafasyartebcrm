@@ -46,7 +46,7 @@ export function profileSession(admin:Session,id:string,warehouses:any[],buyerId=
  // Entry points follow the agreed profile; operation grants still come from the job policy.
  const {roleAssignment,...grants}=permissions;
  permissions={...grants,...(['central-store','line-store','quality'].includes(id)?{warehouseResponsibilities:responsibilities}:{}),manualPrograms:[...new Set(profile.links.filter(l=>!['phone-activation','activation-history'].includes(l.section)).map(l=>l.section==='warehouse'?'flow':l.section).concat(['central-store','line-store'].includes(id)?['routine-production','flow','inventory','fulfillment','sourcing','build-projects']:[]))]};
- return {...admin,isAdmin:false,permissions,profileReview:{id,title:root?warehouseKeeperTitle([{name:keeperNameForRoot(root),central:isCentralWarehouseRoot(root)}]):profile.title,...(root?{warehouseId:root.id}:{}),warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
+ return {...admin,isAdmin:false,permissions,profileReview:{id,title:root?warehouseKeeperTitle([{name:keeperNameForRoot(root),central:isCentralWarehouseRoot(root)}]):profile.title,...(root?{warehouseId:root.id,...(id==='central-store'&&isCentralWarehouseRoot(root)?{centralDesk:true as const}:{})}:{}),warehouseIds:responsibilities.map(r=>r.warehouseId),...(buyerId?(profile.missionScope?{missionId:buyerId}:{buyerId}):{})},productionParticipant:false};
 }
 
 export async function profileScopeChoices(profileId:string){

@@ -6,7 +6,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
  import {RoleTestingPanel} from './components/trace/role-testing-panel';
  import {CentralWarehouseMenu} from './components/trace/central-warehouse-menu';
- import {CentralKeeperDesk} from './components/trace/central-keeper-desk';
+ import {CentralKeeperDesk,CentralWarehousePreview} from './components/trace/central-keeper-desk';
  import {centralWarehouseMenus} from './lib/central-warehouse-menu';
  import {OfficePickup} from './components/trace/office-pickup';
  import {WarehouseHub} from './components/trace/warehouse-hub';
@@ -68,6 +68,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const navigate=(s,t)=>go([s,t]);
   window.home=()=>{set('');go(['','']);window.calls=[]};
   if(location.hash==='#pickup')return <OfficePickup target={target} onBack={()=>{}}/>;
+  if(location.hash==='#preview'){
+   const params=new URLSearchParams(location.search),other=params.has('other');
+   const review={...user,userId:'admin',assignedProfileIds:[],profileReview:{id:profile.id,title:profile.title,
+    warehouseId:other?'other':'central',warehouseIds:[other?'other':'central'],centralDesk:other?undefined:true}};
+   const links=centralWarehouseMenus(review).map(m=>({...m,links:m.links.filter(l=>!params.has('limited')||l.entryKey!=='materials')}));
+   const select=(section,target)=>{window.picked={section,target}};
+   window.reviewLinks=links.flatMap(m=>m.links);
+   return <RoleTestingPanel user={review} targetId={profile.id} onProfile={()=>{}} onNavigate={select}
+     centralWarehouseTools={<CentralWarehousePreview user={review} menus={links} activeId={active} onSelect={set} onNavigate={select}/>}/>;
+  }
   if(!section&&location.hash==='#desk')return <CentralKeeperDesk user={user} menus={menus} warehouse={{id:'central',name:'انبار مرکزی'}} activeId={active} onSelect={set} onNavigate={navigate}/>;
   if(!section)return <RoleTestingPanel user={{...user,profileReview:{id:profile.id,warehouseId:'central',title:profile.title}}} targetId={profile.id}
     onProfile={()=>{}} onNavigate={navigate} centralWarehouseTools={<CentralWarehouseMenu menus={menus} activeId={active} onSelect={set} assigned onNavigate={navigate}/>}/>;
@@ -225,6 +235,42 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.getByLabel('کد رهگیری پست').waitFor();
   await check('desk-office');
   console.log('PASS original tools opened from central desk',original.length,width);
+  await page.goto('https://local.test/?admin#preview');
+  const desk=page.locator('.ck-desk'),board=desk.locator('.ck-board');
+  await board.getByText(/در پیش‌نمایش/).waitFor();
+  assert.equal(await page.locator('.cw-main').count(),0);
+  assert.equal(await desk.locator('.ck-row').count(),0);
+  assert.deepEqual(await board.locator('.ck-stages strong').allTextContents(),['—','—','—','—']);
+  await check('preview-home');
+  for(const [i,name] of ['در انتظار تأیید','آمادهٔ ساخت بچ','بچ صادرشده','نیاز به تکمیل'].entries()){
+   const stage=board.locator('.ck-stages button').nth(i);
+   await stage.click();
+   assert.equal(await stage.getAttribute('aria-pressed'),'true');
+   assert.equal(await board.locator('[aria-live]').innerText(),name);
+  }
+  await board.getByRole('button',{name:'جانمایی‌شده‌ها'}).click();
+  assert.equal(await board.locator('[aria-live]').innerText(),'جانمایی‌شده‌ها');
+  await desk.getByLabel('جست‌وجوی ابزار').fill('چاپ مجدد');
+  await desk.locator('.ck-matches button').first().click();
+  assert.equal(await board.locator('[aria-live]').innerText(),'بچ صادرشده');
+  await desk.locator('.ck-body').getByRole('button',{name:'همهٔ ابزارها',exact:true}).click();
+  await check('preview-tools');
+  const reviewLinks=await page.evaluate(()=>window.reviewLinks);
+  assert.equal(reviewLinks.length,22);
+  for(const link of reviewLinks){
+   const name=link.entryKey==='requests'?'تحویل مواد به خط':link.title;
+   await desk.locator('.ck-directory').getByRole('button',{name,exact:true}).click();
+   assert.deepEqual(await page.evaluate(()=>window.picked),{section:link.section,target:link.target});
+  }
+  assert.deepEqual(await page.evaluate(()=>window.calls),['/api/role-profiles']);
+  assert.deepEqual(await page.evaluate(()=>window.sent),[]);
+  for(const scope of ['other','limited']){
+   await page.goto('https://local.test/?'+scope+'#preview');
+   await page.locator('.cw-main').waitFor();
+   assert.equal(await desk.count(),0);
+   assert.ok(!await page.evaluate(()=>window.calls.includes('/api/warehouse/helpers')));
+  }
+  console.log('PASS central admin preview: queues, search, 22 approved targets, no keeper reads/writes, other/limited fallback',width);
   assert.deepEqual(errors,[]);await page.close();
   console.log('PASS central menu, dispatch, pickup, opening and line routing',width);
  }}finally{await browser.close()}

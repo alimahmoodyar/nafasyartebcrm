@@ -13,12 +13,21 @@ import {materialNameKey} from '@/lib/material-identity';
 import {WarehouseDossier,type DeskCatalog} from './warehouse-dossier';
 import {openWorkflowScan} from './workflow-scan-button';
 import {OfficeSales} from './office-sales';
+import {CentralWarehouseMenu} from './central-warehouse-menu';
 import './central-keeper-desk.css';
 
 type Props={
  user:Session;warehouse:{id:string;name:string};menus:WarehouseMenu[];activeId:string;
  onSelect:(id:string)=>void;onNavigate:(section:string,target?:string)=>void;
 };
+export function CentralWarehousePreview({user,...props}:Omit<Props,'warehouse'>){
+ const review=user.profileReview;
+ if(review?.id==='central-store'&&review.centralDesk&&review.warehouseId&&!user.rolePreview&&
+    props.menus.some(menu=>menu.links.some(link=>link.entryKey==='materials'))){
+  return <CentralKeeperDesk key={review.warehouseId} user={user} warehouse={{id:review.warehouseId,name:review.title}} {...props}/>;
+ }
+ return <CentralWarehouseMenu assigned={!!review?.warehouseId} {...props}/>;
+}
 type Material=NonNullable<DeskCatalog['list']>['catalog'][number];
 type Tool={name:string;run:()=>void;link?:WarehouseMenuLink};
 type Group={id:string;title:string;icon:LucideIcon;tools:Tool[]};
@@ -87,8 +96,6 @@ export function CentralKeeperDesk({user,warehouse,menus,activeId,onSelect,onNavi
   </section>;
  }
  function catalog({list,pending,ready,returned,readyHere,badge,select,error,reload}:DeskCatalog){
-  const input=<label className="ck-search"><Search/><input aria-label="جست‌وجوی کالا و ابزار" type="search" value={query}
-   placeholder="نام، کد، محل کالا یا ابزار…" onChange={e=>{setQuery(e.target.value);setPage(0);if(activeId)onSelect('')}}/></label>;
   const data=list?.keeper?list:undefined;
   const enabled=!!data?.opening?.enabled;
   const needs=(m:Material)=>!pending.has(m.id)&&!readyHere(m)&&
@@ -121,6 +128,48 @@ export function CentralKeeperDesk({user,warehouse,menus,activeId,onSelect,onNavi
     <button type="button" className={'btn'+(current===2||canIssue||job?.canReview?' primary':'')} onClick={()=>select(m.id)}>{action}</button>
    </div>;
   };
+  return layout(
+    <section className="ck-board">
+     <div className="ck-bar"><h3>جانمایی و بچ آغازین</h3>
+      <button type="button" onClick={()=>choose(4)}>جانمایی‌شده‌ها {data&&'('+fa(items.filter(predicates[4]).length)+')'}</button>
+      <button type="button" onClick={reload}><RefreshCw/>تازه‌سازی</button>
+     </div>
+     {error?<p role="alert" className="notice error">{error}</p>:!list?<p role="status">در حال دریافت جانمایی‌ها…</p>:!data?<p role="alert">مسئولیت انبار را دوباره بررسی کنید.</p>:<>
+      {!enabled&&<p className="notice" role="status">{data.opening?'صدور بچ آغازین بسته است.':'این انبار برای صدور فعال نیست.'} سوابق و چاپ مجدد در دسترس است.</p>}
+      {stageButtons(current,enabled,i=>fa(items.filter(predicates[i]).length))}
+      <div className="ck-bar"><strong aria-live="polite">{term?'نتایج جست‌وجو':current===1&&!enabled?'در صف صدور':titles[current]} · {fa(rows.length)} کالا{current===1&&' · '+fa(readyBins)+' محل بدون بچ'}</strong>
+       <button type="button" onClick={()=>choose(5)}>همهٔ کالاها <ChevronLeft/></button>
+      </div>
+      {current===2&&<small>محل زمان صدور را کنار کد هر لیبل در شناسنامه ببینید.</small>}
+      {current===4&&<small>محل پیش‌فرض ثبت‌شده یا محل موجودی فیزیکی در این انبار</small>}
+      {current===0&&<small>پیشنهادهای تغییر محل، عکس و مشخصات شناسنامه</small>}
+      {rows.length?<><div className="ck-row ck-cols"><span>کالا و کد هم‌نفس</span><span>{current===0?'محل پیشنهادی':'محل نگهداری'}</span><span>{current===0?'ثبت‌کننده':'وضعیت'}</span><span>اقدام</span></div>
+       {rows.slice(index*size,(index+1)*size).map(openRow)}</>:<p className="ck-empty">موردی در این فهرست نیست.</p>}
+      {pages>1&&<div className="ck-bar"><button type="button" className="btn" disabled={!index} onClick={()=>setPage(index-1)}>قبلی</button>
+       {fa(index+1)} از {fa(pages)}<button type="button" className="btn" disabled={index+1===pages} onClick={()=>setPage(index+1)}>بعدی</button></div>}
+     </>}
+    </section>,!!error);
+ }
+ function stageButtons(current:number,enabled:boolean,count?:(i:number)=>string){
+  return <div className="ck-stages">{stages.map((Icon,i)=><button type="button" key={i} aria-pressed={current===i} onClick={()=>choose(i)}>
+       <span><Icon/><strong>{count?count(i):'—'}</strong></span>
+       {i===1&&!enabled?'صف صدور بسته':titles[i]}</button>)}</div>;
+ }
+ function previewBoard(){
+  return <section className="ck-board">
+   <div className="ck-bar"><h3>جانمایی و بچ آغازین</h3>
+    <button type="button" onClick={()=>choose(4)}>جانمایی‌شده‌ها</button>
+   </div>
+   {stageButtons(filter,true)}
+   <div className="ck-bar"><strong aria-live="polite">{titles[filter]}</strong>
+    <button type="button" onClick={()=>choose(5)}>همهٔ کالاها <ChevronLeft/></button>
+   </div>
+   <p className="notice">در پیش‌نمایش، چیدمان صف‌ها را می‌بینید. تعداد و جزئیات کالاها فقط در حساب مسئول انبار نمایش داده می‌شود.</p>
+  </section>;
+ }
+ function layout(board:React.ReactNode,error=false){
+  const input=<label className="ck-search"><Search/><input aria-label={user.profileReview?'جست‌وجوی ابزار':'جست‌وجوی کالا و ابزار'} type="search" value={query}
+   placeholder={user.profileReview?'نام ابزار…':'نام، کد، محل کالا یا ابزار…'} onChange={e=>{setQuery(e.target.value);setPage(0);if(activeId)onSelect('')}}/></label>;
   return <div className="ck-layout">
    <nav aria-label="ابزارهای انبار مرکزی" className="ck-side">
     <button type="button" aria-current={!active&&!all?'page':undefined} onClick={()=>choose(0)}><House/>میز کار</button>
@@ -144,28 +193,7 @@ export function CentralKeeperDesk({user,warehouse,menus,activeId,onSelect,onNavi
      {shortcut(byKey('floor-map'),MapPin,'نقشهٔ انبار')}{shortcut(byKey('materials'),ClipboardList)}
     </div>
     {!!found.length&&<section className="ck-matches"><h3>ابزارهای پیدا شده</h3>{found.map(t=><button type="button" className="btn" key={t.name} onClick={t.run}>{t.name}</button>)}</section>}
-    <section className="ck-board">
-     <div className="ck-bar"><h3>جانمایی و بچ آغازین</h3>
-      <button type="button" onClick={()=>choose(4)}>جانمایی‌شده‌ها {data&&'('+fa(items.filter(predicates[4]).length)+')'}</button>
-      <button type="button" onClick={reload}><RefreshCw/>تازه‌سازی</button>
-     </div>
-     {error?<p role="alert" className="notice error">{error}</p>:!list?<p role="status">در حال دریافت جانمایی‌ها…</p>:!data?<p role="alert">مسئولیت انبار را دوباره بررسی کنید.</p>:<>
-      {!enabled&&<p className="notice" role="status">{data.opening?'صدور بچ آغازین بسته است.':'این انبار برای صدور فعال نیست.'} سوابق و چاپ مجدد در دسترس است.</p>}
-      <div className="ck-stages">{stages.map((Icon,i)=><button type="button" key={i} aria-pressed={current===i} onClick={()=>choose(i)}>
-       <span><Icon/><strong>{fa(items.filter(predicates[i]).length)}</strong></span>
-       {i===1&&!enabled?'صف صدور بسته':titles[i]}</button>)}</div>
-      <div className="ck-bar"><strong aria-live="polite">{term?'نتایج جست‌وجو':current===1&&!enabled?'در صف صدور':titles[current]} · {fa(rows.length)} کالا{current===1&&' · '+fa(readyBins)+' محل بدون بچ'}</strong>
-       <button type="button" onClick={()=>choose(5)}>همهٔ کالاها <ChevronLeft/></button>
-      </div>
-      {current===2&&<small>محل زمان صدور را کنار کد هر لیبل در شناسنامه ببینید.</small>}
-      {current===4&&<small>محل پیش‌فرض ثبت‌شده یا محل موجودی فیزیکی در این انبار</small>}
-      {current===0&&<small>پیشنهادهای تغییر محل، عکس و مشخصات شناسنامه</small>}
-      {rows.length?<><div className="ck-row ck-cols"><span>کالا و کد هم‌نفس</span><span>{current===0?'محل پیشنهادی':'محل نگهداری'}</span><span>{current===0?'ثبت‌کننده':'وضعیت'}</span><span>اقدام</span></div>
-       {rows.slice(index*size,(index+1)*size).map(openRow)}</>:<p className="ck-empty">موردی در این فهرست نیست.</p>}
-      {pages>1&&<div className="ck-bar"><button type="button" className="btn" disabled={!index} onClick={()=>setPage(index-1)}>قبلی</button>
-       {fa(index+1)} از {fa(pages)}<button type="button" className="btn" disabled={index+1===pages} onClick={()=>setPage(index+1)}>بعدی</button></div>}
-     </>}
-    </section>
+    {board}
     <div className="ck-quick">
      {shortcut(byKey('receipts'),PackageOpen,'دریافت کالا')}{shortcut(byKey('requests'),Factory)}
      {shortcut(byKey('dispatch'),Truck)}{shortcut(byKey('warehouse-supply'),ShoppingCart,'درخواست تأمین')}
@@ -176,7 +204,8 @@ export function CentralKeeperDesk({user,warehouse,menus,activeId,onSelect,onNavi
   </div>;
  }
  return <section className="ck-desk" dir="rtl">
-  <WarehouseDossier wid={warehouse.id} warehouse={warehouse.name} desk={catalog}/>
+  {/* A role preview has no keeper queue and must never mount its data loader. */}
+  {user.profileReview?layout(previewBoard()):<WarehouseDossier wid={warehouse.id} warehouse={warehouse.name} desk={catalog}/>}
   {!dispatch&&office}
  </section>;
 }

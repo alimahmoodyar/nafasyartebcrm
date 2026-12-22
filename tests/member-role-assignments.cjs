@@ -215,11 +215,14 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.equal(await scopePolicy.validProfileScope('central-store','separate-child'),false);
  const centralPreview=scopePolicy.profileSession(admin,'central-store',directory,profileList.centralWarehouseId);
  assert.equal(centralPreview.profileReview.title,'مسئول انبار مرکزی');
+ assert.equal(centralPreview.profileReview.centralDesk,true);
+ assert.equal(centralPreview.isAdmin,false);
  assert.deepEqual(Array.from(centralPreview.profileReview.warehouseIds),['central-parand']);
  const menus=load('lib/central-warehouse-menu.ts').centralWarehouseMenus(centralPreview);
  assert.deepEqual(Array.from(menus,m=>[m.id,m.links.length]),[['stock',3],['operations',6],['supply',3],['dispatch',2],['returns',4],['counts',2],['locations',2]]);
  const named=scopePolicy.profileSession(admin,'central-store',directory,'separate');
  assert.equal(named.profileReview.title,'مسئول انبار قطعات یدکی');
+ assert.equal(named.profileReview.centralDesk,undefined);
  assert.deepEqual(Array.from(named.profileReview.warehouseIds).sort(),['separate','separate-child','separate-q']);
  const warehouseSession=await (await sessionRoute.GET()).json();
  assert.equal(warehouseSession.assignedWorkspaces.find(w=>w.id==='warehouse-role:separate').title,'مسئول انبار قطعات یدکی');
