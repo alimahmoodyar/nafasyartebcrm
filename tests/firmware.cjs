@@ -47,9 +47,55 @@ const metadata={name:'کنترل اکسیژن‌ساز',version:'۱.۰',deviceMo
  throwAfterCommit=true;assert.equal((await files.POST(upload(second.id))).status,201);assert.equal(objects.size,2,'Committed object is retained after response loss');
  const third=await create('3.0');const concurrent=await Promise.all([files.POST(upload(third.id)),files.POST(upload(third.id,hex,'other.hex'))]);assert.deepEqual(concurrent.map(r=>r.status).sort(),[201,409]);assert.equal(objects.size,3,'Concurrent loser cannot overwrite or delete winner');
  const firstFile=await filesStorage.firmwareFile(first.id);const original=objects.get(firstFile.object_key);objects.set(firstFile.object_key,new TextEncoder().encode('corrupt').buffer);assert.equal((await files.GET(new Request(url(first.id)))).status,503);objects.set(firstFile.object_key,original);
+ const patch=(data,origin='https://test.local')=>api.PATCH(new Request(json(data,origin),{method:'PATCH'}));
+ const change={id:first.id,previousNotes:metadata.notes,notes:'توضیح جدید\nآزمون'};
+ const audit=()=>sql.prepare("SELECT * FROM access_audit WHERE action='edit_firmware_notes' AND target=?").all(first.id);
+ assert.equal((await (await api.GET()).json()).canEditNotes,true);
+ assert.equal((await patch(change,'https://foreign.local')).status,403);
+ for(const extra of [{name:'x'},{fileHash:'x'},{version:'x'},{board:'x'},{deviceModel:'x'},{notes:'  '},{notes:'A'.repeat(4001)},{notes:5},{previousNotes:null},{id:'product:x'}])
+  assert.equal((await patch({...change,...extra})).status,400);
+ assert.equal((await patch({...change,id:'firmware:'+'b'.repeat(64)})).status,404);
+ failNextBatch=true;assert.equal((await patch(change)).status,503);
+ assert.equal((await filesStorage.firmwareRecord(first.id)).data.notes,metadata.notes);
+ assert.equal(audit().length,0);
+ const updates=await Promise.all([patch(change),patch({...change,notes:'متن دیگر'})]);
+ assert.deepEqual(updates.map(r=>r.status).sort(),[200,409]);
+ const revised=(await updates.find(r=>r.ok).json()).record;
+ assert.deepEqual(revised,{...withFile,data:{...withFile.data,notes:revised.data.notes}});
+ assert.equal(audit().length,1);assert.equal(audit()[0].actor,'owner');
+ assert.equal(JSON.parse(audit()[0].before).notes,metadata.notes);
+ assert.equal(JSON.parse(audit()[0].after).notes,revised.data.notes);
+ assert.equal((await patch(change)).status,409);
+ assert.equal(await (await files.GET(new Request(url(first.id)))).text(),hex);
+ assert.deepEqual(await filesStorage.firmwareFile(first.id),firstFile);
+ const qc=require('../lib/board-station-lab.json').find(v=>v.label?.startsWith('QC Reset R1'));
+ const migration=fs.readFileSync(path.join(root,'drizzle/0050_sa10_qc_reset_r1_notes.sql'),'utf8');
+ const qcData={name:'SOSHYA LAB',version:'qc-reset-r1-26f9726c',board:qc.board,deviceModel:qc.deviceModel,notes:''};
+ const qcRow=(await (await api.POST(json(qcData))).json()).record;
+ assert.equal(qcRow.id,qc.versionId);
+ sql.prepare('INSERT INTO firmware_files VALUES(?,?,?,?,?,?,?)').run(qcRow.id,'test-key','qc.hex',158252,'a'.repeat(64),'now','test');
+ const readQC=async()=>(await filesStorage.firmwareRecord(qcRow.id)).data;
+ sql.exec(migration);assert.equal((await readQC()).notes,'');
+ sql.prepare('UPDATE firmware_files SET sha256=? WHERE version_id=?').run(qc.sha256,qcRow.id);
+ const setQC=(note)=>sql.prepare("UPDATE records SET payload=json_set(payload,'$.notes',?) WHERE id=?").run(note,qcRow.id);
+ setQC('حفظ شود');sql.exec(migration);assert.equal((await readQC()).notes,'حفظ شود');
+ setQC('');sql.exec(migration);sql.exec(migration);
+ const applied=await readQC();assert.deepEqual({...applied,notes:''},{...qcRow.data});
+ for(const token of ['۱۰۰ ساعت','۳ ثانیه','rSt-1','rSt-3','FULL','F-ACS','F-Err','آزمایشی'])assert.ok(applied.notes.includes(token));
+ assert.equal(sql.prepare("SELECT count(*) n FROM access_audit WHERE target=? AND action='edit_firmware_notes'").get(qcRow.id).n,1);
+ assert.equal((await patch({id:qcRow.id,previousNotes:applied.notes,notes:'ویرایش مدیر'})).status,200);
+ sql.exec(migration);assert.equal((await readQC()).notes,'ویرایش مدیر');
  // Existing accounts. New employee onboarding requires a personnel dossier and is tested separately.
  const seed=(id,grants)=>sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,created,updated) VALUES(?,?,?,'unit','active',?,?, 'now','now')").run(id,id+'@example.com',id,id,JSON.stringify(grants));
  seed('reader',{read:['firmware'],write:[],eventStages:[]});
+ seed('engineer',{read:['firmware'],write:['firmware'],eventStages:[]});
+ for(const account of ['reader','engineer']){
+  identity=user(account,account+'@example.com');
+  assert.equal((await (await api.GET()).json()).canEditNotes,false);
+  assert.equal((await patch({...change,previousNotes:revised.data.notes,notes:'غیرمجاز'})).status,403);
+ }
+ identity=null;assert.equal((await patch(change)).status,401);assert.equal(audit().length,1);
+ console.log('Admin notes, audit, race, permissions, file preservation and scoped QC notes migration passed.');
  seed('stock',permissions.presets['انبار']);
  identity=user('reader','reader@example.com');assert.equal((await api.GET()).status,200);assert.equal((await files.GET(new Request(url(first.id)))).status,200);assert.equal((await files.POST(upload(second.id))).status,403);assert.equal((await api.POST(json({...metadata,version:'4.0'}))).status,403);
  identity=user('stock','stock@example.com');assert.equal((await api.GET()).status,403);assert.equal((await files.GET(new Request(url(first.id)))).status,403);assert.equal((await files.POST(upload(first.id))).status,403);

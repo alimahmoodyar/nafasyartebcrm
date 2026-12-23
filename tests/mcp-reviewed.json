@@ -302,7 +302,7 @@
     ],
     "firmware": [
       "firmware",
-      "eada1914597332ec352fb0f74de7bc682882b9ec3c5d5b36ec1930264ae56961"
+      "4159560974acb8679b3770aa24a74a3783f4c7737b50de24ac5337656f312695"
     ],
     "fleet/costs": [
       "fleetCostApi",
@@ -1521,6 +1521,10 @@
     "driver_receipt_apply": [
       "write",
       "2d140c9d96f3e0ed94e5c92baf0deab91f8025804c6829e976c0e7b663ce66a5"
+    ],
+    "edit_firmware_notes": [
+      "write",
+      "c714a2008b64ec9815639d88ebbb4da0473d6166c75e645305445d9b547f225c"
     ],
     "edit_incoming_receipt": [
       "write",
