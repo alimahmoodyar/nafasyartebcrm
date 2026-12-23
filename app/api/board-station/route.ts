@@ -1,6 +1,7 @@
 import {parseCalendarDay} from '@/lib/persian-date';
 import {reserveSerials} from '@/lib/reserve-serials';
 import {deviceLabels,resolveBoardLink} from '@/lib/registered-board';
+import {boardActivationOrigin} from '@/lib/service-device-contract';
 import {bindAdminTicket,adminTicketCheck} from '@/lib/station-role-operation';
 import {requireAccess,checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
@@ -430,7 +431,7 @@ export async function GET(request:Request){
     WHERE j.body=? AND j.recorded_at IS NOT NULL AND j.code IS NOT NULL AND j.failure IS NULL`)
     .bind(body).first<{model:string;version:string;board:string;code:string}>();
   if(done){
-   const qr=(await deviceLabels(db,new URL(request.url).origin,[body])).get(body);
+   const qr=(await deviceLabels(db,boardActivationOrigin,[body])).get(body);
    const exchange=await activeSwap(body,Date.now());
    return reply({product,body,...done,printedOnly:true,qr,swap:exchange?publicSwap(exchange):null,
     ownSwap:exchange?.requester===actor.userId});

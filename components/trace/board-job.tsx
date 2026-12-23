@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {Cpu,History,Settings,ChevronLeft,Download,FlaskConical,Printer} from 'lucide-react';
-import {serviceDeviceQr,boardLinkKey} from '@/lib/service-device-contract';
+import {serviceDeviceQr,boardLinkKey,boardActivationOrigin} from '@/lib/service-device-contract';
 import {latinDigits,formatDate} from '@/lib/persian-date';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {normalizeTransportScan} from '@/lib/transport-scan-contract';
@@ -543,7 +543,7 @@ function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;la
     if(!lab&&checked.body===body&&checked.printedOnly)text=checked.qr;
    }
    if(!text||(lab?!(/^99\d{4}$/.test(body)&&text.startsWith('HN:TEST:'+body+':')&&/^\d{10}$/.test(text.split(':')[3])):
-     !boardLinkKey(text,location.origin)&&text!==serviceDeviceQr(body)))throw Error('لیبل این برد آماده نیست.');
+     !boardLinkKey(text,boardActivationOrigin)&&text!==serviceDeviceQr(body)))throw Error('لیبل این برد آماده نیست.');
    const {qrcode,drawingSVG}=await import('@bwip-js/generic');
    const svg=qrcode({bcid:'qrcode',text,scale:2,padding:8,backgroundcolor:'FFFFFF'},drawingSVG());
    if(direct){await sendLabel(svg,direct,body,model,lab);tell('یک لیبل به صف '+direct.name+' ارسال شد.');return}

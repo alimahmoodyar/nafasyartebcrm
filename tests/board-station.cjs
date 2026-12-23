@@ -26,7 +26,8 @@ assert.throws(()=>releaseRules([],[{protocol:'unknown'}]),/Unsupported productio
 assert.deepEqual(releaseRules([],[{},{protocol:'HN-SWD-1'},{protocol:'HN-SWD-2'}]).testedReleases.map(v=>v.protocol),[undefined,'HN-SWD-1','HN-SWD-2']);
 const rules=process.env.HN_SA10_HEX?releaseRules(require('../lib/board-station-lab.json'),require('../lib/board-station-approved.json')):releaseRules();
 const calendar=load('lib/persian-date.ts'),activation=load('lib/activation-code.ts',{'./activation-input':load('lib/activation-input.ts')});
-const registry=load('lib/registered-board.ts',{'./activation-code':activation,'./board-match':rules,'./authorization':auth,'./service-device-contract':{serviceDeviceQr:s=>s}});
+common['@/lib/service-device-contract']=load('lib/service-device-contract.ts');
+const registry=load('lib/registered-board.ts',{'./activation-code':activation,'./board-match':rules,'./authorization':auth,'./service-device-contract':common['@/lib/service-device-contract']});
 const dates={receiptDay:()=>({display:'test'})};
 const serialTools=load('lib/serials.ts',{'./batch-number':dates,'./board-station':rules});
 const reserve=load('lib/reserve-serials.ts',{'./storage':common['@/lib/storage'],'./authorization':auth,'./model':{productSerialIssue:()=>''},'./batch-number':dates,'./serials':serialTools});
@@ -434,7 +435,20 @@ async function run(){
  console.log('PASS six-digit reservation, firmware version fence, readback, stable opaque QR key, history');
  if(!process.argv[2]){
  const completed=await (await get('resolve',{body:'123987'})).json();
- assert.equal(completed.printedOnly,true);assert.ok(completed.qr.includes(firstKey));
+ assert.equal(completed.printedOnly,true);assert.equal(completed.qr,'https://newcrm.nafasyar.com/warranty/activate?q='+firstKey);
+ const proxied=await route.GET(new Request('http://127.0.0.1:8787/api/board-station?view=resolve&body=123987&role=board-operator',{
+  headers:{'x-forwarded-host':'wrong.invalid','x-forwarded-proto':'http'}
+ }));
+ assert.equal(proxied.status,200);
+ const reprinted=await proxied.json();
+ assert.equal(reprinted.qr,completed.qr);assert.equal(key(),firstKey);
+ const form=load('app/warranty/activate/route.ts',{...common,'@/lib/registered-board':registry,'@/lib/release-number':{releaseNumber:268}});
+ const response=await form.GET(new Request(reprinted.qr));
+ assert.equal(response.status,200);
+ const page=await response.text();
+ assert.ok(page.includes('name="serial" readonly value="123987"'));
+ assert.ok(page.includes('name="deviceCode" readonly value="'+correct+'"'));
+ console.log('PASS production reprint via internal proxy preserves the public activation link and locked device fields');
  assert.equal((await (await get('resolve',{qr:firstKey})).json()).body,'123987');
  assert.equal((await post(sixIssue)).status,409);
  const prefix='phone-activation-event:'+require('node:crypto').createHash('sha256').update('123987').digest('hex')+':';

@@ -3,6 +3,9 @@ export function serviceDeviceSerial(raw:string){return raw.replace(/[۰-۹]/g,c=
 export const serviceDeviceQr=(serial:string)=>'NAFASYAR-DEVICE/1:'+encodeURIComponent(serviceDeviceSerial(serial));
 export function parseServiceDeviceQr(raw:string){try{if(!raw.trim().startsWith('NAFASYAR-DEVICE/1:'))return null;const serial=serviceDeviceSerial(decodeURIComponent(raw.trim().slice('NAFASYAR-DEVICE/1:'.length)));return serial&&serial.length<=160&&!/[\x00-\x1f]/.test(serial)?serial:null}catch{return null}}
 
+// The printed label must open the public form even when the station uses an internal proxy.
+export const boardActivationOrigin='https://newcrm.nafasyar.com';
+
 // Only resolve locally issued links. Never follow a scanned URL.
 export function boardLinkKey(raw:string,origin:string){
  if(!origin||!raw.includes('/warranty/activate?'))return null;
