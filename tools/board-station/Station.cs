@@ -12,9 +12,9 @@ using System.Threading;
 namespace HamNafas {
 public class Ticket {public string secret,body,origin,protocol;public bool lab;}
 public class Order {
- [ScriptIgnore] internal string stationApproval;
+ [ScriptIgnore] internal string stationApproval,eraseCheckedUid;
  public string target;
- public bool durableFetch;[ScriptIgnore] public string interruptedSerial;public string body,model,board,serial,version,sha256,protocol;public bool lab;}
+ public bool durableFetch;public string body,model,board,serial,version,sha256,protocol;public bool lab;}
 public class Receipt {public string code,body,activation; public bool recorded,lab;}
 public static class Check {
  public const string Protocol="HN-SWD-1", Six="HN-SWD-2";
@@ -131,7 +131,7 @@ public sealed class Server:IHost {
    var req=(HttpWebRequest)WebRequest.Create(url);
    req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
    req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.10";
+   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.11";
    req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
    req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
    req.ContentLength=bytes.Length;
@@ -160,6 +160,9 @@ public sealed class Server:IHost {
       byte[] part=new byte[8192];int count;
       while((count=s.Read(part,0,part.Length))>0){Check.That(m.Length+count<=limit,large);m.Write(part,0,count);}
       Check.That(m.Length>0,context+"پاسخ خالی است.");
+      // Only trust the UID confirmed in the same authenticated download as this image.
+      if(action=="image"&&order!=null&&!order.lab&&order.protocol==Check.Six&&AgentService.Trusted(t.origin))
+       order.eraseCheckedUid=resp.Headers["X-HN-Unregistered-Uid"];
       return m.ToArray();
      }
     }

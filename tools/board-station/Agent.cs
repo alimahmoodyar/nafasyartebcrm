@@ -294,7 +294,7 @@ internal sealed class AgentService:ServiceBase {
     if(parts[2].StartsWith("retry:",StringComparison.Ordinal))Check.That(!ticket.lab&&ticket.protocol==Check.Six&&pending==null,"مجوز تکرار تولید معتبر نیست.");
     Check.That(CanStart(pending,ticket,chip,parts[2]=="erase"),"آزمون قبلی یا رسید ایستگاه هنوز باز است.");
     busy=true;run=c.run;step=0;message="";phase="running";
-    ThreadPool.QueueUserWorkItem(_=>Program(ticket,parts[1],parts[2]=="erase"||parts[2].StartsWith("retry:",StringComparison.Ordinal),parts[2]));
+    ThreadPool.QueueUserWorkItem(_=>Program(ticket,parts[1],parts[2]=="erase"||parts[2].StartsWith("retry:",StringComparison.Ordinal)));
    }else if(c.action!="status"&&c.action!="probe")throw new InvalidDataException();
    bool mine=!String.IsNullOrEmpty(run)&&run==c.run;
    return new {retryCapable=true,autoQueue=true,beforeSerial=pending!=null&&pending.beforeSerial,interruptedRef=!busy&&!probe?InterruptedReference(pending,origin):null,
@@ -304,13 +304,12 @@ internal sealed class AgentService:ServiceBase {
      phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};
   }
  }
- void Program(Ticket t,string expected,bool erase,string mode){
+ void Program(Ticket t,string expected,bool erase){
   Session session=null;
   var previous=pending;
   try{
    var server=new Server(t,null);
    var order=server.Inspect();
-   if(mode.StartsWith("retry:",StringComparison.Ordinal)&&mode!="retry:000000")order.interruptedSerial=mode.Substring(6);
 #if STATION_TEST
    session=new Session(order,server,testBoard){expectedUid=expected};
 #else
@@ -339,14 +338,20 @@ internal sealed class AgentService:ServiceBase {
    lock(gate){
     if(pending!=null&&pending!=previous){
      phase=pending.code!=null?"pending":"uncertain";
-     message=pending.code==null?"تطبیق برد کامل نشد. به انتخاب دستگاه برگردید.":ReceiptMessage(e);
+     message=pending.code!=null?ReceiptMessage(e):t.lab?"تطبیق برد کامل نشد. به انتخاب دستگاه برگردید.":ProductionError(step,e);
     }else{
      phase="failed";message=e is InvalidDataException?e.Message:"پروگرام شروع نشد. اتصال را بررسی کنید.";
     }
    }
    if(session!=null&&pending==previous)try{session.ReportFailure();}catch{}
-   if(pending!=null&&pending.fetching)ReportDownload(pending);
+   if(pending!=null&&pending.fetching)ReportDownload(pending,ProductionError(step,e));
   }finally{lock(gate){busy=false;chip=null;}}
+ }
+ internal static string ProductionError(int step,Exception e){
+  string stage=step==1?"دریافت و بررسی فایل":step==2?"پروگرام و تطبیق حافظه":step==3?"ثبت سریال":step==4?"بازخوانی کد برد":"بررسی سفارش";
+  string reason=e is InvalidDataException?e.Message:e is UnauthorizedAccessException?"دسترسی به فایل ایستگاه برقرار نشد.":
+   e is IOException?"خواندن یا نوشتن اطلاعات کامل نشد.":"این مرحله کامل نشد.";
+  return stage+" · "+reason;
  }
  static string ReceiptMessage(Exception e){
   return "رسید منتظر تأیید هم‌نفس است."+(e is InvalidDataException?" "+e.Message:"");
@@ -380,14 +385,14 @@ internal sealed class AgentService:ServiceBase {
   }finally{foreach(var f in Directory.GetFiles(tmp))File.Delete(f);Directory.Delete(tmp);}
  }
 #endif
- void ReportDownload(Pending p){
+ void ReportDownload(Pending p,string detail=""){
   try{
    new Server(p.ticket,p.order).FetchFailed();
    lock(gate){
     store.Clear();pending=null;phase="failed";step=1;
-    message="دریافت فایل کامل نشد. سفارش قبلی بسته شد.";
+    message=(detail==""?"دریافت فایل کامل نشد.":detail)+" سفارش قبلی بسته شد.";
    }
-  }catch{lock(gate){phase="failed";message="گزارش دریافت ناموفق در صف ارسال است.";}}
+  }catch{lock(gate){phase="failed";message=detail+" گزارش دریافت ناموفق در صف ارسال است.";}}
  }
  void Replay(object _){
   Pending p;

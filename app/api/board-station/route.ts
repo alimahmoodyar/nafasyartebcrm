@@ -164,7 +164,7 @@ async function returnToQueue(data:Record<string,string>,user:string,now:number){
 
 // Serial assignment is a short lease. Its opaque id is checked again at issue.
 // A sent job never ages into this queue. Only a verified failure/return does.
-async function pickRetry(product:string,requestId:string,user:string,agent:string,now:number){
+async function pickRetry(product:string,requestId:string,user:string,agent:string,now:number,active:Awaited<ReturnType<typeof policy>>,resume:boolean){
  const db=storage();
  requireThat(/^[a-f0-9-]{36}$/.test(requestId),'شناسهٔ درخواست معتبر نیست.',400);
  if(!await hasColumns('board_station_jobs'))return null;
@@ -172,36 +172,67 @@ async function pickRetry(product:string,requestId:string,user:string,agent:strin
  const eligible=`j.protocol='HN-SWD-2' AND j.code IS NULL AND j.recorded_at IS NULL
   AND (j.failure IN ('returned','verification') OR (j.expires<=? AND j.delivered_at IS NULL AND j.uid IS NULL
    AND j.ticket_hash NOT GLOB 'sent:*' AND (j.failure IS NULL OR j.failure='queued')))`;
+ // Old runs have no source. Only consider aged single reservations with no job,
+ // no device and no activation. Keep explicit serial batches out of the station.
+ const unused=`json_extract(r.payload,'$.count')=1
+  AND coalesce(json_extract(r.payload,'$.source'),'board-station')='board-station'
+  AND (r.created<=? OR (r.actor=? AND json_extract(r.payload,'$.stationKey')=? AND ?!=''))
+  AND NOT EXISTS(SELECT 1 FROM records WHERE kind='device' AND (id='device:'||s.serial OR json_extract(payload,'$.code')=s.serial))
+  AND NOT EXISTS(SELECT 1 FROM service_activations WHERE serial=s.serial)
+  AND NOT EXISTS(SELECT 1 FROM board_station_lab WHERE body=s.serial)
+  AND NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='legacy_activation_event' AND json_extract(data,'$.event.deviceSetSerial')=s.serial
+   UNION ALL SELECT 1 FROM flow_entities WHERE type='legacy_activation_event' AND json_extract(data,'$.event.setSerial')=s.serial
+   UNION ALL SELECT 1 FROM flow_entities WHERE type='legacy_activation_event' AND json_extract(data,'$.event.serial')=s.serial)`;
+ const idleArgs=[new Date(now-600000).toISOString(),user,station,station];
+ const selection=`FROM serial_reservations s JOIN serial_runs r ON r.id=s.run_id LEFT JOIN board_station_jobs j ON j.body=s.serial
+   WHERE s.product_id=? AND r.product_id=s.product_id AND json_extract(r.payload,'$.serialGeneration')='HN-SWD-2'
+   AND s.serial GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]' AND s.serial!='000000'`;
  for(let attempt=0;attempt<5;attempt++){
   const prior=await db.prepare("SELECT actor,payload FROM inventory_operations WHERE id=? AND kind='board_pick'").bind(id).first<{actor:string;payload:string}>();
   if(prior){
    const saved=JSON.parse(prior.payload);
    requireThat(prior.actor===user&&saved.station===station&&saved.product===product&&await db.prepare(
     "SELECT 1 FROM board_station_jobs WHERE body=? AND ticket_hash=? AND expires>?").bind(saved.body,lease,now).first(),'رزرو قبلی معتبر نیست. درخواست تازه بزنید.');
-   return saved.body as string;
+   return {body:saved.body as string,claim:requestId,unused:!!saved.unused};
   }
   if(await db.prepare("SELECT 1 FROM serial_runs WHERE id=?").bind(requestId).first())return null;
-  const j=await db.prepare(`SELECT j.body,j.uid,j.operator,j.failure,j.file_hash,j.firmware_id,j.issued_at,j.delivered_at,j.ticket_hash
-   FROM board_station_jobs j JOIN serial_reservations s ON s.serial=j.body JOIN serial_runs r ON r.id=s.run_id
-   WHERE s.product_id=? AND json_extract(r.payload,'$.serialGeneration')='HN-SWD-2' AND ${eligible}
-   AND j.body GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]' AND j.body!='000000'
-   ORDER BY j.issued_at,j.id LIMIT 1`).bind(product,now).first<Job&{issued_at:number;delivered_at:number|null;failure:string|null}>();
+  if(resume&&station){
+   // A closed form must not leave the operator skipping their own live lease.
+   const open=await db.prepare(`SELECT substr(i.id,12) claim,j.body,json_extract(i.payload,'$.unused') unused
+    FROM board_station_jobs j JOIN serial_reservations s ON s.serial=j.body
+    JOIN inventory_operations i ON i.kind='board_pick' AND i.id>='board-pick:' AND i.id<'board-pick;'
+      AND json_extract(i.payload,'$.body')=j.body AND json_extract(i.payload,'$.lease')=j.ticket_hash
+    WHERE j.station_key=? AND j.failure='queued' AND j.expires>? AND s.product_id=? AND i.actor=?
+     AND j.code IS NULL AND j.uid IS NULL AND j.delivered_at IS NULL
+    ORDER BY j.issued_at,j.id LIMIT 1`).bind(station,now,product,user).first<{claim:string;body:string;unused:number}>();
+   if(open)return {...open,unused:!!open.unused};
+  }
+  const j=await db.prepare(`SELECT s.serial body,j.uid,j.operator,j.failure,j.file_hash,j.firmware_id,j.issued_at,j.delivered_at,j.ticket_hash
+   ${selection} AND ((j.id IS NULL AND ${unused}) OR (${eligible}))
+   ORDER BY coalesce(j.issued_at,CAST((julianday(r.created)-2440587.5)*86400000 AS INTEGER)),s.serial LIMIT 1`)
+   .bind(product,...idleArgs,now).first<{body:string;uid:string|null;ticket_hash:string|null}>();
   if(!j)return null;
   requireThat(/^[a-f0-9]{512}$/.test(agent),'برای دریافت سریال برگشتی، اتصال واسط ویندوز را بررسی کنید.');
   const {ticket_hash,...snapshot}=j,at=new Date(now).toISOString();
+  const orphan=ticket_hash===null;
+  const guard=orphan?`SELECT 1 ${selection} AND s.serial=? AND j.id IS NULL AND ${unused}`:
+   `SELECT 1 FROM board_station_jobs j WHERE j.body=? AND j.ticket_hash=? AND ${eligible}`;
+  const args=orphan?[product,j.body,...idleArgs]:[j.body,ticket_hash,now];
   try{
    await db.batch([
     db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'board_pick',?,?,?,
-     EXISTS(SELECT 1 FROM board_station_jobs j WHERE j.body=? AND j.ticket_hash=? AND ${eligible})
-     AND NOT EXISTS(SELECT 1 FROM serial_runs WHERE id=?))`)
-     .bind(id,JSON.stringify({...snapshot,product,station}),user,at,j.body,ticket_hash,now,requestId),
+     EXISTS(${guard}) AND NOT EXISTS(SELECT 1 FROM serial_runs WHERE id=?))`)
+     .bind(id,JSON.stringify({...snapshot,product,station,lease,unused:orphan}),user,at,...args,requestId),
+    orphan?db.prepare(`INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,protocol,ticket_hash,station_key,failure)
+      VALUES(?,?,?,?,?,?,'HN-SWD-2',?,?,'queued')`)
+     .bind(j.body,active.version,active.file.sha256,user,now,now+600000,lease,station):
     db.prepare(`UPDATE board_station_jobs SET ticket_hash=?,expires=?,failure='queued',station_key=?,uid=NULL,delivered_at=NULL
      WHERE body=? AND ticket_hash=?`).bind(lease,now+600000,station,j.body,ticket_hash),
     ...[serialHold(j.body),...(j.uid?[chipHold(j.uid)]:[])].map(key=>db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
      VALUES(?,'board_erase_hold',?,?,?,1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,actor=excluded.actor,created=excluded.created`)
      .bind(key,JSON.stringify({body:j.body}),user,at))
    ]);
-   return j.body;
+   return {body:j.body,claim:requestId,unused:orphan};
   }catch(e){if(!/constraint|inventory_operation_guard/i.test(String(e)))throw e}
  }
  throw new AccessError('سریال در حال تخصیص است. دوباره درخواست کنید.',409);
@@ -263,10 +294,20 @@ async function requestSwap(data:Record<string,string>,actor:{userId:string;name:
  requireThat(row,'این سریال درخواست باز دارد یا برد جدید در اختیار سفارش دیگری است.');
  return reply({swap:publicSwap(s)});
 }
+// Replaced boards retain their successful registration in the archive.
+// Recheck in the atomic image grant, before the station can erase anything.
+const unregisteredChip=`NOT EXISTS(SELECT 1 FROM board_station_jobs WHERE uid=? AND (code IS NOT NULL OR recorded_at IS NOT NULL))
+ AND NOT EXISTS(SELECT 1 FROM inventory_operations WHERE id>='board-previous:' AND id<'board-previous;'
+   AND kind='board_previous' AND json_extract(payload,'$.uid')=?)`;
+async function checkEraseTarget(uid:string){
+ requireThat(await storage().prepare('SELECT 1 WHERE '+unregisteredChip).bind(uid,uid).first(),
+  'این تراشه سابقهٔ موفق تولید دارد. پاک‌کردن انجام نشد. برای تعویض برد از مسیر تأیید مدیر سیستم استفاده کنید.');
+}
 async function issueSwap(data:Record<string,string>,actor:Awaited<ReturnType<typeof actorFor>>,now:number,origin:string){
  const db=storage(),s=await readSwap(data.swap);
  requireThat(s.state==='approved'&&s.requester===actor.userId&&s.body===data.body&&s.uid===data.chip&&s.product===data.product&&
   s.station===await digest(data.agent)&&data.memory==='erase'&&data.retryCapable==='1','مجوز یک‌بارمصرف با این درخواست، برد یا ایستگاه تطبیق ندارد.');
+ await checkEraseTarget(s.uid);
  const p=await release(s.firmware,s.body);
  requireThat(p.revision===s.revision&&p.file.sha256===s.sha256,'نسخهٔ تولید تغییر کرده است. درخواست تعویض را بازبینی کنید.');
  const held=await db.prepare("SELECT json_extract(payload,'$.body') body FROM inventory_operations WHERE id=? AND kind='board_erase_hold'").bind(chipHold(s.uid)).first<{body:string}>();
@@ -323,10 +364,11 @@ async function swapAgent(id:string,token:string,data:Record<string,string>,now:n
   db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'board_exchange_lock',?,?,?,1)")
     .bind(swapLock(uid),s.id,s.requester,new Date(now).toISOString())
  ],`EXISTS(SELECT 1 FROM board_station_jobs WHERE body=? AND uid=? AND code=?) AND NOT EXISTS(SELECT 1 FROM board_station_jobs WHERE uid=?)
+ AND ${unregisteredChip}
  AND NOT EXISTS(SELECT 1 FROM board_station_lab WHERE uid=? AND code IS NULL AND failure IS NULL)
  AND EXISTS(SELECT 1 FROM board_station_policy WHERE product_id=? AND firmware_id=? AND revision=?) AND EXISTS(${check.sql}) AND ?>?`,
- [s.body,s.oldUid,s.oldCode,uid,uid,s.product,s.firmware,s.revision,...check.args,s.expires!,Date.now()]);
- return new Response(bytes,{headers:{...headers,'Content-Type':'application/octet-stream','X-Content-SHA256':s.sha256}});
+ [s.body,s.oldUid,s.oldCode,uid,uid,uid,uid,s.product,s.firmware,s.revision,...check.args,s.expires!,Date.now()]);
+ return new Response(bytes,{headers:{...headers,'Content-Type':'application/octet-stream','X-Content-SHA256':s.sha256,'X-HN-Unregistered-Uid':uid}});
 }
 
 async function reservation(body:string){
@@ -564,13 +606,13 @@ export async function POST(request:Request){
   if(data.action==='issue-exchange')return await issueSwap(data,actor,now,new URL(request.url).origin);
   if(data.action==='return-interrupted')return await returnToQueue(data,actor.userId,now);
   if(data.action==='reserve'){
-   requireThat(!!data.product&&!!data.requestId&&Object.keys(data).every(k=>['requestId','product','action','agent'].includes(k)),'محصول را انتخاب کنید.',400);
+   requireThat(!!data.product&&!!data.requestId&&Object.keys(data).every(k=>['requestId','product','action','agent','resume'].includes(k)),'محصول را انتخاب کنید.',400);
    const active=await policy(data.product);
    protocolFor({generation:stationProtocol},active.version);
-   const recycled=await pickRetry(data.product,data.requestId,actor.userId,data.agent,now);
-   if(recycled)return reply({product:data.product,body:recycled,claim:data.requestId,requiresErase:true,revision:active.revision,
+   const recycled=await pickRetry(data.product,data.requestId,actor.userId,data.agent,now,active,data.resume==='1');
+   if(recycled)return reply({product:data.product,...recycled,requiresErase:true,revision:active.revision,
     model:active.meta.deviceModel,version:active.meta.version,board:active.meta.board});
-   await reserveSerials(actor,data.requestId,data.product,1,true);
+   await reserveSerials(actor,data.requestId,data.product,1,true,data.agent?await digest(data.agent):'');
    const row=await db.prepare(`SELECT s.serial FROM serial_reservations s JOIN serial_runs r ON r.id=s.run_id
     WHERE s.run_id=? AND s.product_id=? AND r.actor=? AND json_extract(r.payload,'$.serialGeneration')=?`)
     .bind(data.requestId,data.product,actor.userId,stationProtocol).first<{serial:string}>();
@@ -588,11 +630,11 @@ export async function POST(request:Request){
   const secret=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const holds=protocol===stationProtocol?(await db.prepare("SELECT id,json_extract(payload,'$.body') body FROM inventory_operations WHERE id IN (?,?) AND kind='board_erase_hold'")
    .bind(chipHold(data.chip),serialHold(body)).all<{id:string;body:string}>()).results:[];
+  if(protocol===stationProtocol&&data.memory==='erase'&&data.chip)await checkEraseTarget(data.chip);
   const retry=holds.length>0;
   const prior=holds.find(r=>r.id===chipHold(data.chip))?.body;
   if(retry){
    requireThat(data.retryCapable==='1'&&data.memory==='erase'&&await hasColumns('board_station_jobs'),'برای سفارش برگشتی یا برد قبلی، واسط جدید و «پاک‌کردن کامل» لازم است.');
-   requireThat(!await db.prepare('SELECT 1 FROM board_station_jobs WHERE uid=? AND code IS NOT NULL').bind(data.chip).first(),'این تراشه قبلاً با موفقیت ثبت شده است.');
   }
   const wrapped=await seal(data,secret,retry?prior||'000000':undefined);
   const hash=await digest(secret),expires=now+1800000;
@@ -672,12 +714,14 @@ export async function POST(request:Request){
   const check=roleCheck(job.operator,'board-operator',token);
   const bound=await db.prepare(`UPDATE OR IGNORE board_station_jobs SET uid=?,${delivery.mark},failure=NULL WHERE id=? AND NOT ${delivery.sent()} AND (uid IS NULL OR uid=?) AND code IS NULL AND ticket_hash=? AND expires>?
    AND NOT EXISTS(SELECT 1 FROM inventory_operations WHERE id=?)
+   ${job.protocol===stationProtocol?'AND '+unregisteredChip:''}
    AND (ticket_hash GLOB 'retry:*' OR NOT EXISTS(SELECT 1 FROM inventory_operations WHERE id IN (?,?) AND kind='board_erase_hold'))
    AND EXISTS(SELECT 1 FROM serial_reservations s JOIN board_station_policy p ON p.product_id=s.product_id
    WHERE s.serial=? AND p.firmware_id=? AND p.file_hash=?) AND EXISTS(${check.sql}) RETURNING id`)
-   .bind(uid,delivery.delivered(token,now),job.id,uid,key,Date.now(),swapLock(uid),chipHold(uid),serialHold(job.body),job.body,job.firmware_id,job.file_hash,...check.args).first();
+   .bind(uid,delivery.delivered(token,now),job.id,uid,key,Date.now(),swapLock(uid),...(job.protocol===stationProtocol?[uid,uid]:[]),chipHold(uid),serialHold(job.body),job.body,job.firmware_id,job.file_hash,...check.args).first();
   requireThat(bound,'اتصال برد به سفارش تأیید نشد. مجوز و نسخهٔ مصوب را بررسی کنید.');
-  return new Response(bytes,{headers:{...headers,'Content-Type':'application/octet-stream','X-Content-SHA256':file.sha256}});
+  return new Response(bytes,{headers:{...headers,'Content-Type':'application/octet-stream','X-Content-SHA256':file.sha256,
+   ...(job.protocol===stationProtocol?{'X-HN-Unregistered-Uid':uid}:{})}});
  }
  requireThat(data.action==='complete'&&job.uid===uid&&data.sha256===job.file_hash&&matchesBoard(serial,uid,data.code),'کد برگشتی با تراشه و سریال سفارش مطابقت ندارد.');
  const saved=await db.prepare(`UPDATE OR IGNORE board_station_jobs SET failure=NULL,code=?,recorded_at=?,activation_key=? WHERE id=? AND uid=? AND code IS NULL AND ticket_hash=? AND failure IS NULL AND ${delivery.sent()} RETURNING id`).bind(data.code,now,job.protocol===stationProtocol?crypto.randomUUID().replace(/-/g,""):null,job.id,uid,key).first();

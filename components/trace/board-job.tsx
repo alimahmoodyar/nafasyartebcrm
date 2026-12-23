@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {Cpu,History,Settings,ChevronLeft,Download,FlaskConical,Printer,Minus,Plus} from 'lucide-react';
 import {serviceDeviceQr,boardLinkKey,boardActivationOrigin} from '@/lib/service-device-contract';
 import {latinDigits,formatDate} from '@/lib/persian-date';
@@ -13,7 +13,7 @@ type TrialChoice={id:string;name:string;requiresUpdate?:boolean};
 type Selection={revision:number;items:(TrialChoice&{selected:boolean;available:boolean;hash:string})[]};
 type Product={trials?:TrialChoice[];productId:string;name:string;model:string;active:string|null;revision:number;trial?:string};
 type Version={id:string;model:string;board:string;version:string};
-type Preview={claim?:string;protocol?:string;swap?:Exchange;ownSwap?:boolean;completedSwap?:string;requiresErase?:boolean;product:string;body:string;revision:number;model:string;version:string;board:string;printedOnly?:boolean;qr?:string};
+type Preview={claim?:string;unused?:boolean;protocol?:string;swap?:Exchange;ownSwap?:boolean;completedSwap?:string;requiresErase?:boolean;product:string;body:string;revision:number;model:string;version:string;board:string;printedOnly?:boolean;qr?:string};
 const states={retired:'برد قبلی · تعویض شده',returned:'آمادهٔ تکرار',done:'موفق',failed:'ناموفق',expired:'مهلت تمام شده',pending:'در انتظار نتیجه'};
 type Job={operatorName?:string;issuerName?:string;id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
 type Report={jobs:Job[];before:number|null};
@@ -165,12 +165,12 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
  {page==='exchange'&&role==='admin'&&!preview?<ExchangeDesk/>:page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
- <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر. تعداد لیبل را در ایستگاه انتخاب کنید. در پنجرهٔ چاپ مرورگر تعداد کپی را روی ۱ بگذارید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
+ <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر. تعداد لیبل را در ایستگاه انتخاب کنید. در پنجرهٔ چاپ مرورگر تعداد کپی را روی ۱ بگذارید.</p>{!preview&&<><PrinterChoice settings/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
  page==='history'?<HistoryView role={role} preview={preview}/>:operator&&page==='oxygen'?<OxygenStation preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.10-eba11ea6" download="HamNafas-Station-1.0.10-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۱۰ · ۶۴ بیتی</a>}
+function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.11-e2301a74" download="HamNafas-Station-1.0.11-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۱۱ · ۶۴ بیتی</a>}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [reason,setReason]=useState(''),swapRun=useRef('');
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
@@ -271,9 +271,10 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
      if(localState.phase==='failed'||localState.phase==='uncertain'){
       if(!lab&&(localState.phase==='failed'||localState.interruptedRef)){
        delay=0;exit();show(null);enter('');setFresh(true);link.check();
-       notify((localState.message||'پروگرام کامل نشد.')+' برای ادامه درخواست سریال بزنید.');return;
+       notify('سریال '+waiting+' · '+(localState.message||'پروگرام کامل نشد.')+
+        (localState.phase==='uncertain'&&!localState.beforeSerial?' وضعیت برد قبلی را بررسی کنید.':' برای ادامه درخواست سریال بزنید.'));return;
       }
-      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۱۰ را نصب کنید.':localState.message;
+      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۱۱ را نصب کنید.':localState.message;
       notify(localState.phase==='failed'&&localState.step<2&&detail?'نوشتن روی برد شروع نشد. '+detail:detail||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
      }
     }
@@ -335,10 +336,10 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
     await returnStopped();
    }
    requestId.current||=crypto.randomUUID();
-   const info=await api<Preview>({role},{action:'reserve',product,requestId:requestId.current,...(link.state?.agent?{agent:link.state.agent}:{})});
+   const info=await api<Preview>({role},{action:'reserve',resume:'1',product,requestId:requestId.current,...(link.state?.agent?{agent:link.state.agent}:{})});
    if(id!==epoch.current)return;
    enter(info.body);show(info);requestId.current='';setFresh(false);wipe(!!info.requiresErase);
-   notify(info.claim?'سریال ناموفق قبلی انتخاب شد. برای شروع، پاک‌کردن کامل را تأیید کنید.':'');
+   notify(info.unused?'سریال رزروشدهٔ بدون سفارش انتخاب شد. برای شروع، پاک‌کردن کامل را تأیید کنید.':info.claim?'سریال ناموفق قبلی انتخاب شد. برای شروع، پاک‌کردن کامل را تأیید کنید.':'');
   }catch(e){fail((e as Error).message)}finally{lock(false)}
  }
  async function submit(){
@@ -394,7 +395,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  <p>{link.state?.beforeSerial?'با درخواست سریال، سفارش قبلی خودکار به صف برمی‌گردد.':'برد قبلی را تا پاک‌کردن و بررسی کامل جدا نگه دارید. اگر تعویض ناتمام مانده باشد، برد اصلی در سامانه فعال می‌ماند.'}</p>
  <button className="btn" type="button" disabled={busy||!link.online||link.waiting} onClick={()=>void recover()}>{link.state?.beforeSerial?'آزاد کردن ایستگاه':'برد قبلی را جدا نگه داشتم، ادامه'}</button>
  </div>}
- {fresh&&<p className="subtle">اول قدیمی‌ترین سریال ناموفق همین مدل انتخاب می‌شود. اگر موردی نباشد، سریال تازه می‌گیرید.</p>}
+ {fresh&&<p className="subtle">اول رزرو باز همین ایستگاه و بعد قدیمی‌ترین سریال آزاد همین مدل از رزروهای بدون سفارش و پروگرام‌های ناموفق انتخاب می‌شود.</p>}
  {lab?<p>محصول را از فهرست هم‌نفس انتخاب کنید. سریال و لیبل آزمایشی وارد سوابق تولید نمی‌شوند. بعد از تأیید برد، کد پنج‌رقمی همین‌جا نمایش داده می‌شود.</p>:!technical&&<div className="tools">{[false,true].map(n=><button type="button" key={String(n)} className={'btn '+(fresh===n?'primary':'')} aria-pressed={fresh===n} disabled={busy||preview} onClick={()=>{if(n!==fresh){clear();enter('');pick('');setFresh(n);requestId.current=''}}}>{n?'تولید سریال جدید':'دستگاه دارای سریال'}</button>)}</div>}
  <div className="hn-board-grid">
  <label className="field"><span>مدل دستگاه</span><select value={product||order?.product||''} disabled={busy||preview} onChange={e=>{requestId.current='';void select(e.target.value)}}>
@@ -441,7 +442,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  </>}</div>}</>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy||(!n&&!!order?.requiresErase)} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}
- {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۱۰ را از تنظیمات ایستگاه نصب کنید.</p>}
+ {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۱۱ را از تنظیمات ایستگاه نصب کنید.</p>}
   {!recovery&&!technical&&link.state?.phase==='busy'&&<div className="hn-station-busy" role="status">
    <strong>{available(link.state)?'آزمون قبلی ناتمام است':'ایستگاه مشغول است'}</strong>
    <p>{stationBlock(link.state,lab)}</p>
@@ -474,33 +475,83 @@ function Warranty({body}:{body:string}){
 }
 const preferred='hamnafas.board.printer';
 type Printer={name:string;port:number;model:string};
-function PrinterChoice({onPick}:{onPick?:(v:Printer|null)=>void}){
- const [choices,set]=useState<Printer[]>([]),[busy,lock]=useState(false),[selected,pick]=useState('');
- const [status,tell]=useState('');
- async function find(){
-  lock(true);tell('');pick('');set([]);onPick?.(null);
-  try{
-   for(const port of [18743,18742]){
-    try{
-     const res=await fetch('http://127.0.0.1:'+port+'/printers',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(2500)});
-     const directory=await res.json() as {version:string;printers:unknown;labels?:Printer[]};
-     if(!res.ok||!['1.0.0','1.1.0','1.2.2','1.2.3','1.2.4'].includes(directory.version)||!Array.isArray(directory.printers))continue;
-     const list:Printer[]=['1.2.2','1.2.3','1.2.4'].includes(directory.version)?(directory.labels||[]).filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)).map(p=>({...p,port})):directory.printers.filter((v:unknown)=>typeof v==='string'&&v).map((name:string)=>({name,port,model:'g500'}));
-     const current=list.find(v=>v.name===localStorage.getItem(preferred));
-     if(!list.length)continue;
-     set(list);pick(current?.name||'');onPick?.(current||null);return;
-    }catch{}
-   }
-   tell('رابط چاپ در دسترس نیست. چاپ از پنجرهٔ مرورگر امکان دارد.');
-  }finally{lock(false)}
+type Directory={choices:Printer[];name:string;busy:boolean;status:string};
+const emptyDirectory:Directory={choices:[],name:'',busy:false,status:''};
+// Production, trial and history share one local lookup, even for long lists.
+let directory=emptyDirectory,checkedAt=0,retries=0;
+let retryTimer:ReturnType<typeof setTimeout>|undefined;
+const listeners=new Set<()=>void>();
+function publishDirectory(change:Partial<Directory>){
+ directory={...directory,...change};
+ listeners.forEach(notify=>notify());
+}
+function storedPrinter(){
+ try{return localStorage.getItem(preferred)||''}catch{return directory.name}
+}
+function selectPrinter(name:string){
+ try{localStorage.setItem(preferred,name)}catch{/* Keep the selection for this session. */}
+ clearTimeout(retryTimer);retries=0;
+ publishDirectory({name,status:''});
+}
+async function lookupPrinters(){
+ if(directory.busy)return;
+ clearTimeout(retryTimer);
+ publishDirectory({busy:true});
+ let available:Printer[]=[];
+ try{
+  for(const port of [18743,18742]){
+   try{
+    const res=await fetch('http://127.0.0.1:'+port+'/printers',{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(2500)});
+    const data=await res.json() as {version:string;printers:unknown;labels?:Printer[]};
+    if(!res.ok||!['1.0.0','1.1.0','1.2.2','1.2.3','1.2.4'].includes(data.version)||!Array.isArray(data.printers))continue;
+    const list:Printer[]=['1.2.2','1.2.3','1.2.4'].includes(data.version)?(data.labels||[]).filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)).map(p=>({...p,port})):data.printers.filter((v:unknown)=>typeof v==='string'&&v).map((name:string)=>({name,port,model:'g500'}));
+    if(!list.length)continue;
+    if(!available.length)available=list;
+    if(!directory.name||list.some(p=>p.name===directory.name)){available=list;break}
+   }catch{/* Try the other supported local bridge. */}
+  }
+ }finally{
+  const missing=directory.name&&!available.some(p=>p.name===directory.name);
+  checkedAt=available.length&&!missing?Date.now():0;
+  if(!missing)retries=0;
+  const status=missing?(retries?'چاپگر انتخاب‌شده در دسترس نیست. اتصال خودکار دوباره بررسی می‌شود.':'در حال اتصال دوباره به چاپگر…'):
+   available.length?'':'رابط چاپ در دسترس نیست. چاپ از پنجرهٔ مرورگر امکان دارد.';
+  publishDirectory({choices:available,busy:false,status});
+  // Only retry discovery. A missing acknowledgment may mean a job already printed.
+  if(missing&&listeners.size)retryTimer=setTimeout(lookupPrinters,[1000,3000,15000][Math.min(retries++,2)]);
  }
- useEffect(()=>{if(!onPick||localStorage.getItem(preferred))void find()},[]);
+}
+function syncPrinter(){
+ const name=storedPrinter();
+ if(name!==directory.name){
+  clearTimeout(retryTimer);retries=0;
+  publishDirectory({name,status:''});
+ }
+ if(name&&(!directory.choices.some(p=>p.name===name)||Date.now()-checkedAt>60000))void lookupPrinters();
+}
+function subscribePrinter(notify:()=>void){
+ listeners.add(notify);
+ if(listeners.size===1){
+  window.addEventListener('storage',syncPrinter);
+  syncPrinter();
+ }
+ return ()=>{
+  listeners.delete(notify);
+  if(!listeners.size){clearTimeout(retryTimer);window.removeEventListener('storage',syncPrinter)}
+ };
+}
+const usePrinters=()=>useSyncExternalStore(subscribePrinter,()=>directory,()=>emptyDirectory);
+function PrinterChoice({settings=false,disabled=false}:{settings?:boolean;disabled?:boolean}){
+ const {choices,busy,name,status}=usePrinters();
+ useEffect(()=>{if(settings)void lookupPrinters()},[settings]);
+ const missing=name&&!choices.some(p=>p.name===name);
  return <div className="tools hn-print-choice">
- {choices.length>0&&<label className="field"><span>چاپگر لیبل</span>
- <select value={selected} onChange={e=>{pick(e.target.value);localStorage.setItem(preferred,e.target.value);onPick?.(choices.find(v=>v.name===e.target.value)||null)}}>
+ {(choices.length>0||name)&&<label className="field"><span>چاپگر لیبل</span>
+ <select disabled={disabled} value={name} onChange={e=>selectPrinter(e.target.value)}>
+ {missing&&<option disabled value={name}>{name}</option>}
  <option value="">پنجرهٔ چاپ مرورگر</option>{choices.map(p=><option key={p.name} value={p.name}>{p.model==='2120t'?'Delta 2120T · '+p.name:p.name}</option>)}</select></label>}
- <button type="button" className="btn" disabled={busy} onClick={()=>void find()}>{busy?'در حال بررسی…':'شناسایی چاپگر'}</button>
- {status&&<span>{status}</span>}</div>;
+ <button type="button" className="btn" disabled={busy||disabled} onClick={()=>void lookupPrinters()}>{busy?'در حال بررسی…':'شناسایی چاپگر'}</button>
+ {status&&<small role="status">{status}</small>}</div>;
 }
 // The Windows bridge accepts 500 pages and 12 MiB per job. A GX430t page
 // uses 48,960 hex characters. 256 fit in one request including JSON overhead.
@@ -530,11 +581,17 @@ async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab
   if(res.status===412)throw Error('وضعیت چاپگر دلتا را بررسی کنید. چاپ انجام نشد. اتصال USB، صف چاپ و دسترسی تغییر پورت را بررسی کنید.');
   if(res.status===409)throw Error('وضعیت زبرا، درِ چاپگر، رول و صف را بررسی کنید.');
   if(!res.ok||(await res.json() as {queued?:unknown}).queued!==true)throw Error();
- }catch(e){if(e instanceof Error&&(e.message.startsWith('وضعیت زبرا')||e.message.startsWith('وضعیت چاپگر دلتا')))throw e;throw Error('ارسال تأیید نشد. قبل از چاپ مجدد، صف چاپگر را بررسی کنید.')}
+ }catch(e){if(e instanceof Error&&(e.message.startsWith('وضعیت زبرا')||e.message.startsWith('وضعیت چاپگر دلتا')))throw e;
+  checkedAt=0;void lookupPrinters();
+  throw Error('ارسال تأیید نشد. قبل از چاپ مجدد، صف چاپگر را بررسی کنید.')}
 }
 function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;lab?:boolean}){
  const [error,fail]=useState(''),[busy,lock]=useState(false);
- const [direct,setPrinter]=useState<Printer|null>(null),[sent,tell]=useState('');
+ const [sent,tell]=useState('');
+ const {name,choices,busy:checking}=usePrinters();
+ const direct=choices.find(p=>p.name===name)||null;
+ const waiting=!!name&&(!direct||checking);
+ useEffect(()=>{tell('');fail('')},[name]);
  const [quantity,setQuantity]=useState('1');
  const limit=maxLabelCopies(direct);
  const copies=/^\d+$/.test(quantity)?Number(quantity):0;
@@ -544,7 +601,7 @@ function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;la
   setQuantity(latinDigits(value).trim());tell('');fail('');
  }
  async function print(){
-  if(busy||!valid)return;
+  if(busy||waiting||!valid)return;
   tell('');lock(true);fail('');
   try{
    let text=qr;
@@ -579,7 +636,7 @@ function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;la
   }catch(e){fail((e as Error).message)}finally{lock(false)}
  }
  return <div className="hn-label-print">
-  <PrinterChoice onPick={printer=>{setPrinter(printer);tell('');fail('')}}/>
+  <PrinterChoice disabled={busy}/>
   <div className="hn-label-actions">
    <div className="hn-label-quantity">
     <span>تعداد لیبل</span>
@@ -590,10 +647,10 @@ function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;la
      <button type="button" className="btn" aria-label="افزایش تعداد لیبل" disabled={busy||!valid||copies===limit} onClick={()=>changeQuantity(String(copies+1))}><Plus size={17}/></button>
     </div>
    </div>
-   <button type="button" className="btn" disabled={busy||!valid} onClick={()=>void print()}><Printer size={17}/>{lab?'چاپ '+count+'لیبل آزمایشی':'چاپ مجدد '+count+'لیبل'} · ۴۵ × ۳۰</button>
+   <button type="button" className="btn" disabled={busy||waiting||!valid} onClick={()=>void print()}><Printer size={17}/>{lab?'چاپ '+count+'لیبل آزمایشی':'چاپ مجدد '+count+'لیبل'} · ۴۵ × ۳۰</button>
   </div>
   {!valid?<span role="alert">تعداد لیبل را به‌صورت عدد صحیح از ۱ تا {limit.toLocaleString('fa-IR')} وارد کنید.</span>:
-   !direct&&copies>1&&<small>در پنجرهٔ چاپ مرورگر، تعداد کپی را روی ۱ بگذارید. هر لیبل یک صفحه است.</small>}
+   !name&&copies>1&&<small>در پنجرهٔ چاپ مرورگر، تعداد کپی را روی ۱ بگذارید. هر لیبل یک صفحه است.</small>}
   {sent&&<span role="status">{sent}</span>}
   {error&&<span role="alert">{error}</span>}
  </div>;

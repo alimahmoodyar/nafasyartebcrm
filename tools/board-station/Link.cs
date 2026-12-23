@@ -144,6 +144,7 @@ public sealed class Link:IBoard {
   // A fast MCU can consume a RAM command before the CLI compares it.
   // Never infer success from a CLI diagnostic. Require independent readback.
   if(args.Contains(" -w32 ")||args.EndsWith(" -rst"))throw new Uncertain();
+  if(args.EndsWith(" -e all",StringComparison.Ordinal))throw new InvalidDataException("پاک‌کردن کامل فلش ناموفق بود. نوشتن برنامه شروع نشد.");
   throw new InvalidDataException("نوشتن یا تأیید فایل ناموفق بود. سفارش را بررسی کنید.");
  }
  static bool CorrectModel(string s){return Regex.IsMatch(s,@"(?i)device\s+ID\s*:\s*0x0*440\b");}
@@ -304,8 +305,7 @@ public sealed class Link:IBoard {
   Check.Match(order,chip,code);return code;
  }
  byte[] retained;
- // Validate the previous record against its own serial and the same chip.
- // A production replacement additionally needs the interrupted serial bound to this UID.
+ // Lab replacement still validates the prior record against this chip.
  void ValidatePrevious(byte[] record,bool six){
   Check.That(LooksSerialized(record,0,(byte)(six?2:1))&&record[14]=='O'&&record[15]=='K',"سابقهٔ سریال روی برد ناقص است.");
   string code=Encoding.ASCII.GetString(record,4,10),serial=code.Substring(0,six?6:5);
@@ -326,20 +326,26 @@ public sealed class Link:IBoard {
 #endif
   int offset=(int)(Record-0x08000000),limit=Six?0xe000:0xf000;
   Check.That(Check.Image(file,order.sha256,limit).SequenceEqual(image),"فایل سفارش تغییر کرده است.");
-  Same();var before=Read(0x08000000,65536);
-  byte[] record=before.Skip(offset).Take(16).ToArray();
-  existing=record.Any(x=>x!=255);
+  Same();
   bool erase=eraseOnce!=null;
-  if(erase&&order.lab&&Six&&order.serial.StartsWith("99",StringComparison.Ordinal)){
-   if(LooksSerialized(before,0xffe0,1))ValidatePrevious(before.Skip(0xffe0).Take(16).ToArray(),false);
-   else if(existing)ValidatePrevious(record,true);
+  byte[] before=null;
+  existing=false;
+  if(erase&&Six&&!order.lab){
+   // A previous image can contain any bytes, including incomplete or older
+   // serial records. The server authorized this exact chip before delivery.
+   Check.That(order.eraseCheckedUid==uid&&uid!=null,"مجوز پاک‌کردن این تراشه از هم‌نفس دریافت نشد. حافظه تغییر نکرد.");
   }else{
-   if(existing&&erase&&Six&&!order.lab&&!String.IsNullOrEmpty(order.interruptedSerial)){
-    ValidatePrevious(record,true);
-    Check.That(Encoding.ASCII.GetString(record,4,6)==order.interruptedSerial,"سریال قبلی با سابقهٔ ناتمام همین تراشه تطبیق ندارد.");
-   }else if(existing)ValidateRecord(record);
-   if(Six)Check.That(!LooksSerialized(before,0xffe0,1),"برد از نسل قبلی است. سریال حفظ شد.");
-   else Check.That(!LooksSerialized(before,0xefe0,2),"نسل سریال با سفارش سازگار نیست.");
+   before=Read(0x08000000,65536);
+   byte[] record=before.Skip(offset).Take(16).ToArray();
+   existing=record.Any(x=>x!=255);
+   if(erase&&order.lab&&Six&&order.serial.StartsWith("99",StringComparison.Ordinal)){
+    if(LooksSerialized(before,0xffe0,1))ValidatePrevious(before.Skip(0xffe0).Take(16).ToArray(),false);
+    else if(existing)ValidatePrevious(record,true);
+   }else{
+    if(existing)ValidateRecord(record);
+    if(Six)Check.That(!LooksSerialized(before,0xffe0,1),"برد از نسل قبلی است. سریال حفظ شد.");
+    else Check.That(!LooksSerialized(before,0xefe0,2),"نسل سریال با سفارش سازگار نیست.");
+   }
   }
   var target=image.Take(limit).ToArray();
   if(!erase){

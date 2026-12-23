@@ -32,6 +32,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   let entries=[],seq=0,calibrationRun='',liveIndex=0;
   const supported=()=>calibrating()||['released','error','mismatch'].includes(sensor);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
+  let lookups=0,printerMode="ok",loseJobReply=false;
   let labErase=true,retryLab=false,failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null;
   page.on('download',()=>{throw Error('unexpected ticket download')});
   await page.addInitScript(()=>{window.print=()=>{
@@ -83,12 +84,22 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      assert.equal(c.run,blocked.interruptedRef);blocked=null;
      return route.fulfill({json:{agent,phase:'idle',returned:true}});
     }
+    if(c.action==='status'&&c.run&&c.run===lastRun&&phase==='failed'&&failure.startsWith('پروگرام و تطبیق حافظه')){
+     blocked={busyReason:'production-unverified',beforeSerial:true,interruptedRef:'b'.repeat(64),retryCapable:true,autoQueue:true};
+     return route.fulfill({json:{agent,chip,usb,tool:true,phase:'uncertain',message:failure,step:2,...blocked}});
+    }
     if(blocked&&c.action!=='start')return route.fulfill({json:{agent,chip,usb,tool:true,phase:'busy',step:0,labErase,...blocked}});
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase=failure?'failed':'pending'}
     return route.fulfill({json:{autoQueue:upgrade,retryCapable:upgrade,labErase,retryLab,agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:retryLab?'busy':'idle',step:phase==='failed'?0:phase==='pending'?5:6,message:failure||(phase==='pending'?'ثبت رسید · HTTP 503 · سرور نتوانست درخواست را انجام دهد.':'')}});
    }
-   if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.4'}});
-   if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());return route.fulfill({json:{queued:true}})}
+   if(url.port==='18742'&&url.pathname==='/printers')return route.abort();
+   if(url.port==='18743'&&url.pathname==='/printers'){
+    lookups++;
+    if(printerMode==='offline')return route.abort();
+    if(printerMode==='other')return route.fulfill({json:{printers:['Other'],labels:[{name:'Other',model:'g500'}],version:'1.2.4'}});
+    return route.fulfill({json:{printers:['GoDEX G500','Zebra GX430t (USB007)','2120T(Label)'],labels:[{model:'g500',name:'GoDEX G500'},{model:'gx430t',name:'Zebra GX430t (USB007)'},{model:'2120t',name:'2120T(Label)'}],version:'1.2.4'}});
+   }
+   if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());if(loseJobReply)return route.abort();return route.fulfill({json:{queued:true}})}
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
    if(url.pathname==='/api/board-station/oxygen'){
     queries.push(url.searchParams);
@@ -122,11 +133,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
       exchange=null;return route.fulfill({json:{decided:true}});
      }
      if(payload.action==='reserve'&&recycle){
-      assert.equal(payload.agent,agent);
+      assert.equal(payload.agent,agent);assert.equal(payload.resume,'1');
+      if(recycle==='unused')return route.fulfill({json:{body:'000009',unused:true,claim:payload.requestId,requiresErase:true,model:'SA10',product:'q',revision:2,version:'fixed-5600-500-889db2e4',board:'SOSHYA STM32F030C8'}});
       return route.fulfill({json:{body:'123987',claim:payload.requestId,requiresErase:true,model:'SA5',product:'p',revision:1,version:'۲.۴',board:'B1'}});
      }
      assert.ok(['issue','reserve','approve'].includes(payload.action));
      if(q.has('lab'))return route.fulfill({json:{lab:true,protocol:'HN-SWD-2',body:'990002',serial:'990002',sealed:'sealed',fingerprint}});
+     if(payload.action==='issue'&&payload.body==='000009'){
+      assert.ok(payload.claim);assert.equal(payload.memory,'erase');assert.equal(payload.product,'q');
+      return route.fulfill({json:{body:'000009',protocol:'HN-SWD-2',serial:'000009',sealed:'sealed',fingerprint}});
+     }
      if(payload.action==='reserve')return route.fulfill({json:{body:'123988',model:'SA5',product:'p',revision:1,version:'۲.۴',board:'B1'}});
      return route.fulfill({json:payload.action==='approve'?{revision:2}:{body:'123987',protocol:'HN-SWD-2',serial:'123987',sealed:'sealed',fingerprint}});
     }
@@ -425,31 +441,68 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(new zx.QRCodeReader().decode(new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(lum,540,360)))).getText(),'https://newcrm.nafasyar.com/warranty/activate?q='+'a'.repeat(32));
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Delta 2120T · 2120T(Label)'});
     await copies.fill('4');await reprint.click();await page.getByText(/۴ لیبل به صف/).waitFor();
+    const lastLookup=lookups;
     assert.equal(prints[2].model,'2120t');assert.equal(prints[2].pages.length,4);
     assert.ok(prints[2].pages.every(p=>p===prints[0].pages[0]));
     await by('سوابق پروگرام').click();await by('سوابق تولید').waitFor();
     await page.getByLabel('جست‌وجوی برد').fill('123987');await by('جست‌وجو و تازه‌سازی').click();
     await copies.waitFor();assert.equal(await copies.inputValue(),'1');
-    await page.getByLabel('چاپگر لیبل').selectOption({label:'GoDEX G500'});
+    const printer=page.getByLabel('چاپگر لیبل');
+    assert.equal(await printer.inputValue(),'2120T(Label)');
+    assert.equal(lookups,lastLookup);
+    await printer.selectOption({label:'GoDEX G500'});
     await copies.fill('۳');await reprint.click();await page.getByText(/۳ لیبل به صف GoDEX/).waitFor();
     assert.equal(prints.length,4);assert.equal(prints[3].pages.length,3);
     assert.ok(prints[3].pages.every(p=>p===prints[0].pages[0]));
     await shot('copies-history');
+    // Disconnect after accepting a job. Only the directory may be retried.
+    printerMode='offline';loseJobReply=true;
+    await reprint.click();await page.getByText(/ارسال تأیید نشد/).waitFor();
+    await page.getByText(/چاپگر انتخاب‌شده در دسترس نیست/).waitFor();
+    assert.ok(await reprint.isDisabled());assert.equal(prints.length,5);
+    assert.equal(await printer.inputValue(),'GoDEX G500');
+    await shot('printer-disconnected');
+    printerMode='ok';loseJobReply=false;
+    await reprint.click({trial:true,timeout:6500});
+    assert.equal(await copies.inputValue(),'3');
+    assert.equal(await printer.inputValue(),'GoDEX G500');
+    assert.equal(prints.length,5);assert.ok(lookups>=lastLookup+3);
+    await page.getByText(/ارسال تأیید نشد/).waitFor();
+    await by('سوابق آزمایشی').click();await by('00431').waitFor();
+    assert.equal(await printer.inputValue(),'GoDEX G500');
+    await page.getByText('چاپ لیبل آزمایشی').click();
+    await page.getByText(/یک لیبل به صف GoDEX/).waitFor();
+    assert.equal(prints.length,6);assert.equal(prints[5].printer,'GoDEX G500');
+    assert.equal(prints[5].pages.length,1);
+    console.log('PASS printer reused across history and trial, outage, auto reconnect, no job replay',width);
     console.log('PASS production, history, trial, copy limits, browser PDF and identical direct labels',width);
     assert.equal(actions.filter(a=>a.action==='start').length,2);
+    upgrade=true;recycle='unused';failure='پروگرام و تطبیق حافظه · پاک‌شدن کامل فلش تأیید نشد.';
+    await by('پروگرام برد').click();await by('تولید سریال جدید').click();await select.selectOption('q');
+    await by('دریافت سریال تولید').click();await page.getByText(/سریال رزروشدهٔ بدون سفارش/).waitFor();
+    assert.equal(await serial.inputValue(),'000009');assert.ok(await by('حفظ اطلاعات').isDisabled());
+    await shot('unused');await btn.click();await by('انصراف').click();
+    assert.equal(actions.filter(a=>a.action==='start').length,2);
+    await by('پاک‌کردن کامل').click();await btn.click();await by('تأیید پاک‌کردن و پروگرام').click();
+    await page.getByText(/سریال 000009.*پاک‌شدن کامل فلش تأیید نشد/).waitFor();
+    await by('آزاد کردن ایستگاه').waitFor();await shot('erase-failure');
+    await by('آزاد کردن ایستگاه').click();await page.getByText(/هیچ بردی پاک نشد/).waitFor();
+    assert.equal(actions.filter(a=>a.action==='start').length,3);
+    upgrade=false;recycle=false;failure='';phase='idle';
+    console.log('PASS SA10 unused reservation, consent, failure reason, recovery without another write',width);
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.10-eba11ea6');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.10-Full-x64.exe');
+    assert.equal(await installer.getAttribute('href'),'/board-station/HamNafasStationSetup.exe?v=1.0.11-e2301a74');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.11-Full-x64.exe');
     const packageFile=fs.readFileSync('public/board-station/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'eba11ea65abaf1df87af54c077a2c3c6bd4651ab55e2ad1e57aac1463d113913');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'e2301a743a6ce90c29ae573fa2fec8c6183aa5bb379e982856b74519fc99d833');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');
     for(const [msg,expected,screen] of [
      ['بررسی سفارش · HTTP 200 · صفحهٔ وب (HTML) دریافت شد.',/نوشتن روی برد شروع نشد.*HTTP 200.*HTML/,'response-error'],
-     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۱۰/,'old-station']
+     ['پاسخ ایستگاه معتبر نیست.',/واسط قدیمی.*۱٫۰٫۱۱/,'old-station']
     ]){
      failure=msg;
      await by('آزمایشی').click();await model.selectOption('p');
@@ -475,7 +528,24 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(calls.at(-1).memory,'erase');assert.equal(actions.filter(a=>a.action==='start').length,starts+1);
     assert.equal(actions.filter(a=>a.action==='start').at(-1).lab,true);
     retryLab=false;phase='done';await by('00431').waitFor();
+    assert.equal(await printer.inputValue(),'Zebra GX430t (USB007)');
+    // A cold start with another printer online must not silently reroute a label.
+    printerMode='other';
+    await page.reload();await page.addScriptTag({content:js});
     await by('سوابق پروگرام').click();
+    await page.getByText(/در حال اتصال دوباره به چاپگر/).waitFor();
+    assert.equal(await printer.inputValue(),'Zebra GX430t (USB007)');
+    assert.ok(await reprint.isDisabled());
+    printerMode='ok';
+    await reprint.click({trial:true,timeout:6500});
+    assert.equal(await printer.inputValue(),'Zebra GX430t (USB007)');
+    await shot('printer-restored');
+    await printer.selectOption({value:''});
+    await by('سوابق آزمایشی').click();await by('00431').waitFor();
+    assert.equal(await printer.inputValue(),'');
+    assert.equal(prints.length,6);
+    await by('سوابق تولید').click();
+    console.log('PASS cold start, exact preferred printer, explicit browser choice',width);
    }else if(role==='technical'){
     await page.getByLabel('مدل دستگاه').selectOption('p');
     await page.locator('select').nth(1).selectOption('v');

@@ -47,7 +47,30 @@ async function test(mode,sequence,pattern){
   console.log('PASS',mode,actions.join(','));
  }finally{server.close()}
 }
+async function eraseGrant(grant,expected){
+ const uid='0102030405060708090a0b0c';
+ const server=http.createServer(async(req,res)=>{
+  assert.equal(req.url,'/api/board-station');
+  const chunks=[];for await(const b of req)chunks.push(b);
+  const data=JSON.parse(Buffer.concat(chunks));
+  if(data.action==='inspect'){
+   res.writeHead(200,{'Content-Type':'application/json'});
+   res.end(JSON.stringify({...job,serial:'000009',body:'000009',lab:false,eraseCheckedUid:uid}));return;
+  }
+  assert.equal(data.action,'image');assert.equal(data.uid,uid);
+  res.writeHead(200,{'Content-Type':'application/octet-stream',...(grant?{'X-HN-Unregistered-Uid':grant}:{})});res.end(image);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+  const {stdout}=await exec(process.argv[2],['--erase-http',String(server.address().port)],{timeout:10000,windowsHide:true});
+  assert.equal(stdout.trim(),expected);
+  console.log('PASS production UID download grant',expected);
+ }finally{server.close()}
+}
 (async()=>{
+ await eraseGrant('0102030405060708090a0b0c','MATCH');
+ await eraseGrant('0102030405060708090a0b0d','DENY');
+ await eraseGrant('','DENY');
  await test('session','inspect,inspect,image,complete',/^OK$/);
  await test('gzip','inspect,image,complete',/^OK$/);
  await test('receipt','inspect,image,complete,complete',/^OK$/);

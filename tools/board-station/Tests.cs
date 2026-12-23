@@ -98,6 +98,7 @@ class Tests {
   flash[0xefe4]=(byte)'9';Reject(()=>link.ProgramOrVerify(file,app,uid,uid));
   flash=populated();Reject(()=>link.ProgramOrVerify(new byte[0],app,uid,uid));
   Check.That(wipes==0&&writes==1,"unsafe erase");
+  job.eraseCheckedUid=uid;
   noise=true;Reject(()=>link.ProgramOrVerify(file,app,uid));noise=false;
   flash=populated();partial=true;Reject(()=>link.ProgramOrVerify(file,app,uid,uid));partial=false;
   Check.That(wipes==1&&writes==2,"partial erase continued");
@@ -128,16 +129,20 @@ class Tests {
   Check.That(wipes==5&&writes==5&&flash.Skip(0xe000).All(x=>x==255),"lab older serial");
   Console.WriteLine("PASS lab full erase, new serial, persisted code after restart, older generation, no production or keep replacement");
   next.lab=false;next.body=next.serial="000002";labMode=false;flash=populated();
-  next.interruptedSerial="123988";Reject(()=>trial.ProgramOrVerify(file,app,uid,uid));
-  next.interruptedSerial="123987";Reject(()=>trial.ProgramOrVerify(file,app,uid));
+  next.eraseCheckedUid="other";Reject(()=>trial.ProgramOrVerify(file,app,uid,uid));
+  next.eraseCheckedUid=uid;Reject(()=>trial.ProgramOrVerify(file,app,uid));
+  Check.That(wipes==5,"unapproved erase or keep modified flash");
   trial.ProgramOrVerify(file,app,uid,uid);
   Check.That(wipes==6&&flash.Skip(0xe000).All(x=>x==255),"returned production chip not erased");
-  next.interruptedSerial=null;labMode=true;
-  Console.WriteLine("PASS production UID reuse, prior serial mismatch and keep rejected, authorized complete erase");
+  labMode=true;
+  Check.That(AgentService.ProductionError(2,new InvalidDataException("پاک‌شدن کامل فلش تأیید نشد.")).Contains("پاک‌شدن کامل فلش"),"lost erase diagnostic");
+  Check.That(!AgentService.ProductionError(2,new IOException("private path")).Contains("private"),"unsafe native error");
+  Console.WriteLine("PASS production approval matches exact UID, keep rejected, authorized complete erase, safe diagnostic");
   track=true;
   foreach(bool lab in new[]{true,false})
-  foreach(string scenario in new[]{"erase","keep","offline","wrong-code","wrong-mode","lost-ack","chip","probe","reply","other-model","other-board"}){
-   bool keep=scenario!="erase";
+  foreach(string scenario in new[]{"erase","blank","previous","partial-record","older","keep","offline","wrong-code","wrong-mode","lost-ack","chip","probe","reply","other-model","other-board"}){
+   if(lab&&(scenario=="blank"||scenario=="previous"||scenario=="partial-record"||scenario=="older"))continue;
+   bool keep=!(scenario=="erase"||scenario=="blank"||scenario=="previous"||scenario=="partial-record"||scenario=="older");
    next.board=scenario=="other-board"?"OTHER":"SOSHYA STM32F030C8";
    next.model=scenario=="other-model"?"SA6":lab?"سوشیا 10 لیتری sa10":"SA10";
    next.lab=lab;
@@ -145,6 +150,10 @@ class Tests {
    next.serial=next.body=expectedCode.Substring(0,6);
    flash=populated();app.CopyTo(flash,0);
    Encoding.ASCII.GetBytes("HN\u0002\0"+expectedCode+"OK").CopyTo(flash,0xefe0);
+   if(scenario=="blank")flash=Enumerable.Repeat((byte)255,65536).ToArray();
+   if(scenario=="previous")flash=populated();
+   if(scenario=="partial-record")Array.Clear(flash,0xefe0,16);
+   if(scenario=="older")Encoding.ASCII.GetBytes("HN\u0001\0"+"0000105088OK").CopyTo(flash,0xffe0);
    var saved=flash.ToArray();
    int priorWipes=wipes,priorWrites=writes;
    normal=factory=markers=calls=assignments=0;
@@ -176,7 +185,7 @@ class Tests {
     Check.That(calls==checkpoint&&receipts==2&&session.done,"replay touched board");
    }else run();
    bool fail=scenario=="chip"||scenario=="probe"||scenario=="reply"||loseAck;
-   bool reset=scenario=="erase"||scenario=="keep"||loseAck;
+   bool reset=!keep||scenario=="keep"||loseAck;
    Check.That(session.done&&!session.awaiting&&session.resetUnconfirmed==fail,"receipt state: "+scenario);
    Check.That(!badReset&&normal==(reset?1:0)&&markers==2&&factory==2&&!flag,"final reset sequence: "+scenario);
    Check.That(keep?flash.SequenceEqual(saved)&&wipes==priorWipes&&writes==priorWrites:
@@ -267,6 +276,18 @@ class Tests {
    Check.That(grant.lab&&Link.Allowed(grant)&&!Link.Approved("lab:"+grant.sha256),"missing managed approval");
    Check.Image(connection.Fetch(new string('a',24)),grant.sha256,0xe000);
    Console.WriteLine("PASS managed ticket and QC HEX over local HTTP, no embedded approval or USB");return;
+  }
+  if(args.Length==2&&args[0]=="--erase-http"){
+   // The test transport replaces the network origin with loopback before every request.
+   Server.TestPort=Int32.Parse(args[1]);
+   Check.That(Server.TestPort>0&&Server.TestPort<=65535,"invalid loopback port");
+   var test=new Ticket{body="000009",origin="https://newcrm.nafasyar.com",protocol=Check.Six,secret=new string('a',64)};
+   var server=new Server(test);
+   var order=server.Inspect();
+   Check.That(order.eraseCheckedUid==null,"inspection granted erase");
+   Check.Image(server.Fetch(Simulation.Id),order.sha256,0xe000);
+   Console.WriteLine(order.eraseCheckedUid==Simulation.Id?"MATCH":"DENY");
+   return;
   }
   if(args.Length==2&&args[0]=="--lab-http"){
    Console.OutputEncoding=new UTF8Encoding(false);

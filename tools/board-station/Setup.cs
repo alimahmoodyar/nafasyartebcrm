@@ -12,8 +12,8 @@ using System.Windows.Forms;
 using HamNafas;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-[assembly: AssemblyVersion("1.0.10.0")]
-[assembly: AssemblyFileVersion("1.0.10.0")]
+[assembly: AssemblyVersion("1.0.11.0")]
+[assembly: AssemblyFileVersion("1.0.11.0")]
 
 class Setup {
  static readonly bool offline=Assembly.GetExecutingAssembly().GetManifestResourceNames().Contains("st.zip");
@@ -109,7 +109,7 @@ class Setup {
     var prompt=new ProcessStartInfo(Application.ExecutablePath){UseShellExecute=true,Verb="runas"};
     using(var p=Process.Start(prompt)){p.WaitForExit();return p.ExitCode;}
    }
-   if(MessageBox.Show("سرویس پس‌زمینهٔ پروگرام هم‌نفس و درایور ST-LINK نصب شوند؟\nپروگرام در حال انجام نباشد. برنامهٔ قدیمی را ببندید و پروگرامر را از USB جدا کنید.","نصب ایستگاه برد ۱٫۰٫۱۰",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
+   if(MessageBox.Show("سرویس پس‌زمینهٔ پروگرام هم‌نفس و درایور ST-LINK نصب شوند؟\nپروگرام در حال انجام نباشد. برنامهٔ قدیمی را ببندید و پروگرامر را از USB جدا کنید.","نصب ایستگاه برد ۱٫۰٫۱۱",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
    var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"HamNafasBoard");
    var exists=ServiceController.GetServices().Any(x=>x.ServiceName==Service);
    if(exists){

@@ -492,6 +492,60 @@ async function run(){
   db0.exec('ROLLBACK TO automatic_reuse;RELEASE automatic_reuse');
   console.log('PASS oldest failed first, simultaneous stations, claim binding, expiry, no delivered/verified reuse and fresh fallback');
 
+  db0.exec('SAVEPOINT unused_test');
+  const reserveIdle=(serial,overrides={},age=1200000)=>{
+   const data={count:1,serialGeneration:'HN-SWD-2',...overrides};
+   db0.prepare("INSERT INTO serial_runs VALUES(?,'p','tester','today',?,?)").run('run-'+serial,JSON.stringify(data),new Date(Date.now()-age).toISOString());
+   db0.prepare("INSERT INTO serial_reservations VALUES(?,?,'p')").run(serial,'run-'+serial);
+  };
+  reserveIdle('000002',{count:2},2400000);
+  reserveIdle('000003',{source:'serials'},2400000);
+  reserveIdle('000004',{},2000000);
+  db0.exec("INSERT INTO records(id,kind,payload,created) VALUES('device:000004','device','{}','now')");
+  reserveIdle('000005',{},30000);
+  reserveIdle('000008',{},2400000);
+  db0.prepare("INSERT INTO flow_entities(id,type,data,created,updated,revision) VALUES('legacy-test','legacy_activation_event',?,'now','now',1)").run(JSON.stringify({event:{setSerial:'000008'}}));
+  reserveIdle('000006',{},1500000);
+  reserveIdle('000007');
+  const runHistory=()=>db0.prepare("SELECT * FROM serial_runs ORDER BY id").all(),snapshot=runHistory();
+  const grab=(key=agent)=>({...pick(key),resume:'1'});
+  const request=grab(),earliest=await read(post(request));
+  assert.equal(earliest.body,'000006');assert.ok(earliest.unused&&earliest.requiresErase);
+  assert.deepEqual(await read(post(request)),earliest);
+  assert.deepEqual(await read(post(grab())),earliest,'same operator and station resume the open lease');
+  const otherStation=await read(post(grab(second.agent)));assert.equal(otherStation.body,'000007');
+  const reclaim={...sixIssue,body:earliest.body,claim:earliest.claim,retryCapable:'1',chip,memory:'erase'};
+  for(const change of [{agent:second.agent},{claim:otherStation.claim},{memory:'keep'},{chip:uid6}]){
+   assert.equal((await post({...reclaim,...change})).status,409);
+  }
+  const reuse=unwrap(await read(post(reclaim)),chip,'retry:000000');
+  const download=await post({body:reclaim.body,action:'image',uid:chip},reuse.secret);
+  assert.equal(download.status,200);assert.equal(download.headers.get('X-HN-Unregistered-Uid'),chip);
+  assert.deepEqual(runHistory(),snapshot);assert.deepEqual(old(),original);
+  db0.exec("UPDATE board_station_jobs SET expires=0 WHERE body='000007'");
+  assert.equal((await read(post(grab()))).body,'000007');
+  db0.exec('ROLLBACK TO unused_test; RELEASE unused_test');
+  db0.exec('SAVEPOINT race_test');
+  reserveIdle('000002');reserveIdle('000003');
+  const races=await Promise.all([read(post(grab())),read(post(grab(second.agent)))]);
+  assert.deepEqual(races.map(x=>x.body).sort(),['000002','000003']);
+  const freshStation='e'.repeat(512);
+  const fresh=await read(post(grab(freshStation)));
+  assert.equal(fresh.body,'123989');
+  assert.equal((await read(post(grab(freshStation)))).body,fresh.body);
+  assert.equal((await read(post(grab('b'.repeat(512))))).body,'123990');
+  db0.exec('ROLLBACK TO race_test; RELEASE race_test');
+  db0.exec('SAVEPOINT success_guard');
+  const normalErase={...sixIssue,body:'123988',chip,memory:'erase'};
+  assert.equal((await post({...normalErase,chip:uid6})).status,409);
+  const grant=unwrap(await read(post(normalErase)),chip,'erase');
+  onFetch=()=>db0.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES('board-previous:test','board_previous',?,'tester','now',1)").run(JSON.stringify({uid:chip}));
+  const denied=await post({body:grant.body,action:'image',uid:chip},grant.secret);onFetch=null;
+  assert.equal(denied.status,409);assert.equal(denied.headers.get('X-HN-Unregistered-Uid'),null);
+  assert.deepEqual(old(),original);
+  db0.exec('ROLLBACK TO success_guard; RELEASE success_guard');
+  console.log('PASS orphaned single reservations, oldest first, station lease, concurrent picks, archive race, successful UID and immutable history');
+
   db0.exec('SAVEPOINT exchange_test');
   const proposal={action:'request-exchange',agent,chip,body,reason:'آزمون خرابی برد'};
   const start={...sixIssue,action:'issue-exchange',chip,memory:'erase',retryCapable:'1'};
@@ -554,6 +608,7 @@ async function run(){
   assert.deepEqual(previousResult.jobs.map(x=>x.state),['done','retired']);
   current='quality';assert.equal((await read(get('history',{code:correct}))).jobs[0].state,'retired');current='board-operator';
   const archive=JSON.parse(db0.prepare("SELECT payload FROM inventory_operations WHERE id=?").get('board-previous:'+approved.swap).payload);
+  assert.equal((await post({...sixIssue,body:'123988',memory:'erase',retryCapable:'1',chip:uid6})).status,409,'retired successful UID is protected');
   assert.equal(archive.code,correct);assert.equal(archive.uid,uid6);assert.equal(archive.recorded,original.recorded_at);
   current='admin';const history=await read(get('exchanges',{all:'1'}));current='board-operator';
   assert.equal(history.items.length,4);assert.ok(history.items.every(row=>!row.ticket&&row.decisionBy==='local:admin'));
