@@ -298,7 +298,7 @@ internal sealed class AgentService:ServiceBase {
    }else if(c.action!="status"&&c.action!="probe")throw new InvalidDataException();
    bool mine=!String.IsNullOrEmpty(run)&&run==c.run;
    return new {retryCapable=true,autoQueue=true,beforeSerial=pending!=null&&pending.beforeSerial,interruptedRef=!busy&&!probe?InterruptedReference(pending,origin):null,
-     labErase=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
+     labErase=true,managedModels=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
      busyReason=mine?null:BusyReason(busy,phase,pending),
      agent=store.agent,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
      phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};

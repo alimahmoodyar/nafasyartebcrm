@@ -24,7 +24,7 @@ const releaseRules=(lab=[],approved=[])=>load('lib/board-station.ts',{'./board-m
 assert.throws(()=>releaseRules([{protocol:'HN-SWD-1'}]),/Unsupported lab firmware protocol/);
 assert.throws(()=>releaseRules([],[{protocol:'unknown'}]),/Unsupported production firmware protocol/);
 assert.deepEqual(releaseRules([],[{},{protocol:'HN-SWD-1'},{protocol:'HN-SWD-2'}]).testedReleases.map(v=>v.protocol),[undefined,'HN-SWD-1','HN-SWD-2']);
-const rules=process.env.HN_SA10_HEX?releaseRules(require('../lib/board-station-lab.json'),require('../lib/board-station-approved.json')):releaseRules();
+const rules=(process.env.HN_SA10_HEX||process.env.HN_SA5_HEX)?releaseRules(require('../lib/board-station-lab.json'),require('../lib/board-station-approved.json')):releaseRules();
 const calendar=load('lib/persian-date.ts'),activation=load('lib/activation-code.ts',{'./activation-input':load('lib/activation-input.ts')});
 common['@/lib/service-device-contract']=load('lib/service-device-contract.ts');
 const registry=load('lib/registered-board.ts',{'./activation-code':activation,'./board-match':rules,'./authorization':auth,'./service-device-contract':common['@/lib/service-device-contract']});
@@ -55,6 +55,159 @@ const issue={agent,chip:uid,memory:'keep',action:'issue',body,product:'p',revisi
 const approve={action:'approve',product:'p',firmware,revision:'0'};
 const oxygenRoute=load('app/api/board-station/oxygen/route.ts',{...common,'@/lib/firmware-storage':files,'@/lib/firmware':fw,'@/lib/training-context':ctx});
 const get=(view,fields={})=>view==='oxygen'?oxygenRoute.GET(new Request('https://test.local/api/board-station/oxygen?'+new URLSearchParams(fields))):route.GET(new Request('https://test.local/api/board-station?'+new URLSearchParams({view,role:current,...fields})));
+async function managedDownload(issued,lab){
+ const http=require('node:http').createServer(async(req,res)=>{
+  const chunks=[];for await(const part of req)chunks.push(part);
+  const query=lab?'?lab=1':'';
+  assert.equal(req.url,'/api/board-station'+query);
+  const r=await post(JSON.parse(Buffer.concat(chunks)),req.headers.authorization.slice(7),query);
+  res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));
+ });
+ await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
+ try{
+  const child=require('node:child_process').spawn(process.env.HN_MANAGED_TEST,['--managed-session',String(http.address().port)],{stdio:['pipe','inherit','inherit'],windowsHide:true});
+  const result=new Promise((resolve,reject)=>{child.on('close',resolve);child.on('error',reject)});
+  child.stdin.end(JSON.stringify(issued));assert.equal(await result,0);
+ }finally{http.close()}
+}
+async function testManagedModels(){
+ db0.exec('SAVEPOINT newModel');
+ const product='product:new',chip='aa'.repeat(12),body='123987';
+ const meta={name:'Fixture',version:'release-1',deviceModel:'TEST-8',board:'SOSHYA STM32F030C8'};
+ const trial='firmware:'+await fw.sha256(new TextEncoder().encode(fw.firmwareIdentity(meta)));
+ const admin=payload=>post(payload,null,'?role=admin');
+ const choose={action:'set-trials',product,ids:trial,labHashes:sha,revision:'0'};
+ const production={...approve,product,firmware:trial,productionHash:sha};
+ const prod={...issue,product,body,chip,memory:'erase',catalog:'models'};
+ const lab={action:'issue',product,trial,chip,memory:'erase',agent,catalog:'models'};
+ const visible=async()=> (await (await get('models',{lab:'1'})).json()).models.find(m=>m.productId===product).trials;
+ const policy=()=>db0.prepare('SELECT * FROM board_station_policy WHERE product_id=?').get(product);
+ try{
+  for(const [id,kind,data] of [[product,'product',{model:'TEST-8',name:'Fixture'}],[trial,'firmware',meta]])
+   db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,'now')").run(id,kind,JSON.stringify(data));
+  db0.prepare("INSERT INTO firmware_files VALUES(?,'test8','trial.hex',?,?,'now','test')").run(trial,image.length,sha);
+  db0.prepare("INSERT INTO serial_runs VALUES('new6',?,'tester','today',?,'now')").run(product,JSON.stringify({serialGeneration:'HN-SWD-2'}));
+  db0.prepare("INSERT INTO serial_reservations VALUES(?,'new6',?)").run(body,product);
+  assert.deepEqual(await visible(),[]);
+  assert.equal((await post(lab,null,'?lab=1')).status,409);
+  assert.equal((await admin(choose)).status,403);
+  assert.equal((await admin(production)).status,403);
+  current='technical';assert.equal((await post(production)).status,403);
+  current='admin';
+  const versions=async()=> (await(await get('versions',{product})).json()).candidates.map(c=>c.id);
+  assert.deepEqual(await versions(),[trial]);
+  for(const data of [{...meta,board:'OTHER'},{...meta,deviceModel:'OTHER'},meta]){
+   db0.prepare('UPDATE records SET payload=? WHERE id=?').run(JSON.stringify(data),trial);
+   assert.deepEqual(await versions(),data===meta?[trial]:[]);
+  }
+  assert.equal((await admin({...production,productionHash:'0'.repeat(64)})).status,403);
+  assert.equal((await admin({...choose,labHashes:'0'.repeat(64)})).status,409);
+  assert.equal((await admin(choose)).status,200);
+  assert.equal((await admin(choose)).status,409);
+  assert.equal(policy(),undefined);
+  current='board-operator';
+  assert.equal((await visible())[0].id,trial);
+  assert.equal((await post(prod)).status,409);
+  assert.equal((await post({...lab,catalog:'1'},null,'?lab=1')).status,409);
+  for(const test of [true,false]){
+   const query=test?'?lab=1':'';
+   if(!test){
+    current='admin';
+    assert.equal((await admin(production)).status,200);
+    assert.equal((await admin(production)).status,409);
+    const active=policy();assert.equal(active.approved_by,'local:admin');
+    assert.equal((await admin({...choose,ids:'',labHashes:'',revision:'1'})).status,200);
+    assert.deepEqual(policy(),active);
+    current='board-operator';assert.deepEqual(await visible(),[]);
+    assert.equal((await post(lab,null,'?lab=1')).status,409);
+    assert.equal((await post({...prod,catalog:'1'})).status,409);
+    assert.equal((await post({action:'reserve',product,requestId:'test8',agent})).status,409);
+   }
+   const result=await post(test?lab:prod,null,query);
+   assert.equal(result.status,200);
+   const t=unwrap(await result.json(),chip,'erase');
+   const act=(action,extra={})=>post({action,uid:chip,body:t.body,sha256:sha,...extra},t.secret,query);
+   assert.equal((await(await act('inspect')).json()).target,'TEST-8');
+   if(process.env.HN_MANAGED_TEST)await managedDownload(t,test);
+   else assert.equal(await fw.sha256(await(await act('image')).arrayBuffer()),sha);
+   assert.equal((await act('image')).status,409);
+   const suffix=String(BigInt('0x'+chip)%1000n).padStart(3,'0');
+   const code=Array.from({length:10},(_,i)=>t.body+suffix+i).find(c=>rules.matchesBoard(t.body,chip,c));
+   const receipt=await(await act('complete',{code})).json();
+   assert.ok(receipt.recorded);assert.equal(!!receipt.lab,test);
+  }
+  console.log('PASS new compatible model, admin only, file binding, independent channels, revoke, old bridge, single download and separate receipts');
+ }finally{current='board-operator';db0.exec('ROLLBACK TO newModel; RELEASE newModel')}
+}
+async function testFive(filename){
+ const product='product:30100012',chip='aa'.repeat(12),raw=Uint8Array.from(fs.readFileSync(filename));
+ const meta={name:'SOSHYA LAB',version:'qc-reset-r1-5200-500-7cf71b8a',deviceModel:'SA5',board:'SOSHYA STM32F030C8'};
+ const trial='firmware:'+await fw.sha256(new TextEncoder().encode(fw.firmwareIdentity(meta)));
+ const sha256=await fw.sha256(raw);
+ fw.validateIntelHex(raw,path.basename(filename));
+ assert.ok(rules.labReleases.some(v=>v.productId===product&&v.adminOnly&&v.versionId===trial&&v.sha256===sha256));
+ assert.ok(!rules.testedReleases.some(v=>v.sha256===sha256||v.versionId===trial));
+ const prod=()=>['board_station_jobs','board_station_policy','serial_reservations','service_activations'].map(table=>db0.prepare('SELECT * FROM '+table).all());
+ const before=prod();
+ for(const [id,kind,data] of [[product,'product',{model:'SA5',name:'سوشیا 5 لیتری',code:'30100012',status:'فعال'}],[trial,'firmware',meta]])
+  db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,'now')").run(id,kind,JSON.stringify(data));
+ const select=(ids,revision='0')=>post({action:'set-trials',product,ids,revision},null,'?role=admin');
+ const visible=async()=> (await (await get('models',{lab:'1'})).json()).models.find(m=>m.productId===product).trials;
+ const lab=(data,key)=>post(data,key,'?lab=1');
+ const spec={agent,chip,memory:'erase',action:'issue',product,trial,catalog:'models'};
+ current='admin';assert.equal((await select(trial)).status,409);
+ db0.prepare("INSERT INTO firmware_files VALUES(?,'five','trial.hex',?,?,'now','test')").run(trial,raw.length,sha256);
+ bucket.get=async()=>({arrayBuffer:async()=>raw.buffer});
+ assert.equal((await post({...approve,product,firmware:trial},null,'?role=admin')).status,403);
+ const catalog=await(await get('versions',{product})).json();
+ assert.deepEqual(catalog.versions,[]);assert.ok(catalog.trials.items[0].available&&!catalog.trials.items[0].selected);
+ current='board-operator';assert.deepEqual(await visible(),[]);
+ assert.equal((await lab(spec)).status,409);assert.equal((await select(trial)).status,403);
+ current='admin';assert.equal((await select(trial)).status,200);
+ current='board-operator';assert.ok((await visible())[0].managed);
+ assert.equal((await lab({...spec,catalog:'1'})).status,409);
+ assert.equal((await lab({...spec,product:'product:PRD-1001'})).status,409);
+ const issued=unwrap(await(await lab(spec)).json(),chip,'erase');
+ const act=(action,extra={})=>lab({action,uid:chip,body:issued.body,sha256,...extra},issued.secret);
+ assert.equal((await(await act('inspect')).json()).target,'SA5');
+ assert.equal((await act('image',{uid:'bb'.repeat(12)})).status,409);
+ if(process.env.HN_MANAGED_TEST){
+  await managedDownload(issued,true);
+ }else{
+  const img=await act('image');assert.equal(img.headers.get('X-HN-Lab-Erase-Uid'),chip);
+  assert.equal(await fw.sha256(await img.arrayBuffer()),sha256);
+ }
+ assert.equal((await act('image')).status,409);
+ const suffix=String(BigInt('0x'+chip)%1000n).padStart(3,'0');
+ const code=Array.from({length:10},(_,i)=>issued.body+suffix+i).find(c=>rules.matchesBoard(issued.body,chip,c));
+ assert.ok(code);
+ const receipt=await(await act('complete',{code})).json();
+ assert.ok(receipt.recorded&&receipt.lab&&receipt.activation===activation.activationFromValidatedDigits(code));
+ current='admin';assert.equal((await select('','1')).status,200);
+ current='board-operator';assert.deepEqual(await visible(),[]);assert.deepEqual(prod(),before);
+ console.log('PASS actual SA5 HEX, lab consent, agent capability, delivery, receipt, revocation and unchanged production');
+ // Exercise a separate production approval entirely inside this in-memory fixture.
+ db0.exec('SAVEPOINT fiveProduction');
+ try{
+  current='admin';
+  assert.equal((await post({...approve,product,firmware:trial,productionHash:sha256},null,'?role=admin')).status,200);
+  current='board-operator';assert.deepEqual(await visible(),[]);
+  const reserve={action:'reserve',product,requestId:crypto.randomUUID(),agent,resume:'1'};
+  assert.equal((await post(reserve)).status,409);
+  assert.deepEqual(prod()[2],before[2]);
+  const order=await(await post({...reserve,catalog:'models'})).json();
+  assert.match(order.body,/^[0-9]{6}$/);assert.equal(order.model,'SA5');
+  const t=unwrap(await(await post({...issue,product,chip,body:order.body,catalog:'models',memory:'erase'})).json(),chip,'erase');
+  const send=(action,extra={})=>post({action,uid:chip,body:t.body,sha256,...extra},t.secret);
+  assert.equal((await(await send('inspect')).json()).target,'SA5');
+  if(process.env.HN_MANAGED_TEST)await managedDownload(t,false);
+  else assert.equal(await fw.sha256(await(await send('image')).arrayBuffer()),sha256);
+  const verified=Array.from({length:10},(_,i)=>t.body+suffix+i).find(c=>rules.matchesBoard(t.body,chip,c));
+  assert.ok((await(await send('complete',{code:verified})).json()).recorded);
+ }finally{db0.exec('ROLLBACK TO fiveProduction; RELEASE fiveProduction')}
+ assert.deepEqual(prod(),before);
+ console.log('PASS SA5 isolated production approval, old station before allocation, auto serial, exact HEX, receipt and rollback');
+}
 // Exercise the real SA10 manifests with explicitly supplied local images.
 // No device or network access. The file is never copied to the repository.
 async function testSoshyaLab(filename){
@@ -289,7 +442,9 @@ async function roleOnly(){
  console.log('PASS role-only access, preview denied, retired enrollment, missing history error, schema',legacy?'0046':'current');
 }
 async function run(){
+ if(process.env.HN_SA5_HEX)return testFive(process.env.HN_SA5_HEX);
  if(process.env.HN_SA10_HEX)return testSoshyaLab(process.env.HN_SA10_HEX);
+ if(!legacy&&!sixBridge)await testManagedModels();
  await roleOnly();
  assert.equal((await post(approve)).status,403);
  current='technical';
@@ -678,19 +833,60 @@ async function run(){
   console.log('PASS schema upgrade with pending trial and offline receipts');
  }
  // Multiple serials for one lab UID require erase in the sealed order.
- const repeat=async(chip,memory='erase')=>{
-  const t=unwrap(await(await lab({...spec,chip,memory})).json(),chip,memory);
+ const repeat=async(chip,memory='erase',extra={})=>{
+  const issued=await lab({...spec,chip,memory,...extra});
+  assert.equal(issued.status,200,await issued.clone().text());
+  const t=unwrap(await issued.json(),chip,memory);
   return {body:t.body,act:(action,extra={})=>lab({body:t.body,action,uid:chip,sha256:sha,...extra},t.secret)};
  };
  const prodBefore=db0.prepare('SELECT * FROM board_station_jobs ORDER BY id').all();
  const serialCount=db0.prepare('SELECT count(*) n FROM serial_reservations').get().n;
- const production=await repeat(uid6);assert.equal((await production.act('image')).status,409);
+ const blockedErase=async(chip,reason,body,extra={})=>{
+  const count=()=>db0.prepare('SELECT count(*) n FROM board_station_lab').get().n;
+  const before=count(),r=await lab({...spec,chip,memory:'erase',...extra});
+  assert.equal(r.status,409);assert.equal(r.headers.get('X-HN-Lab-Stop'),reason);
+  const {error}=await r.json();assert.ok(error.includes(body),error);
+  assert.equal(error.includes('مدیر سیستم'),reason==='registered');assert.equal(count(),before);
+ };
+ await blockedErase(uid6,'registered','123987');
+ await blockedErase(uid,'registered',body);
+ const registered=prodBefore.find(row=>row.body==='123987');
+ await blockedErase(registered.uid,'registered','123987',{retryLab:'1'});
+ db0.exec('SAVEPOINT lab_guard');
+ const chip='ababcdcd0102030405060708';
+ const late=await repeat(chip);
+ db0.prepare("UPDATE board_station_jobs SET uid=? WHERE body='123987'").run(chip);
+ const collision=await late.act('image');
+ assert.equal(collision.status,409);assert.equal(collision.headers.get('X-HN-Lab-Serial'),'123987');
+ assert.equal(collision.headers.get('X-HN-Lab-Erase-Uid'),null);
+ db0.prepare("UPDATE board_station_jobs SET activation_key=NULL,recorded_at=NULL,code=NULL,failure=NULL,delivered_at=?,expires=0 WHERE body='123987'").run(Date.now());
+ await blockedErase(chip,'active','123987');
+ db0.prepare("UPDATE board_station_jobs SET delivered_at=NULL,expires=? WHERE body='123987'").run(Date.now()+60000);
+ await blockedErase(chip,'active','123987');
+ db0.exec("UPDATE board_station_jobs SET failure='verification',expires=0 WHERE body='123987'");
+ const insertOp=db0.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,'tester','now',1)");
+ insertOp.run('board-erase:'+chip,'board_erase_hold',JSON.stringify({body:'123987'}));
+ const refused=await repeat(chip,'keep');
+ assert.equal((await refused.act('image',{memory:'erase'})).status,409);
+ insertOp.run('board-swap:fixture','board_exchange',JSON.stringify({body:'123987',uid:chip,state:'approved'}));
+ await blockedErase(chip,'active','123987');
+ assert.equal((await late.act('image')).status,409);
+ db0.exec("DELETE FROM inventory_operations WHERE id='board-swap:fixture'");
+ const snapshot=()=>['board_station_jobs','inventory_operations'].map(table=>db0.prepare('SELECT * FROM '+table+' ORDER BY id').all());
+ const intact=snapshot();
+ const download=await late.act('image');
+ assert.equal(download.status,200);assert.equal(download.headers.get('X-HN-Lab-Erase-Uid'),chip);
+ assert.deepEqual(snapshot(),intact);
+ db0.exec('ROLLBACK TO lab_guard; RELEASE lab_guard');
+ console.log('PASS lab-only erase after failure, retained hold, archived and current production, active operations and final grant race');
  const keep=await repeat(labUid,'keep');
  assert.equal((await keep.act('image',{memory:'erase'})).status,409);
  const interrupted=await repeat(labUid);
  assert.equal((await interrupted.act('image',{uid:'ab'.repeat(12)})).status,409);
  assert.equal((await interrupted.act('image')).status,200);
- const next=await repeat(labUid);
+ await blockedErase(labUid,'active',interrupted.body);
+ await blockedErase(labUid,'active',interrupted.body,{agent:'d'.repeat(512),retryLab:'1'});
+ const next=await repeat(labUid,'erase',{retryLab:'1'});
  assert.equal((await next.act('image')).status,200);
  assert.equal((await next.act('image')).status,409);
  assert.notEqual(next.body,test.body);

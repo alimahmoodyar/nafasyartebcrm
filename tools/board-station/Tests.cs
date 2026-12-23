@@ -135,17 +135,33 @@ class Tests {
   trial.ProgramOrVerify(file,app,uid,uid);
   Check.That(wipes==6&&flash.Skip(0xe000).All(x=>x==255),"returned production chip not erased");
   labMode=true;
+  next.lab=true;next.body=next.serial="990004";flash=populated();Array.Clear(flash,0xefe0,16);
+  Reject(()=>trial.ProgramOrVerify(file,app,uid,uid));
+  next.labEraseCheckedUid="other";Reject(()=>trial.ProgramOrVerify(file,app,uid,uid));
+  next.labEraseCheckedUid=uid;Reject(()=>trial.ProgramOrVerify(file,app,uid));
+  Check.That(wipes==6,"invalid trial erasure");
+  trial.ProgramOrVerify(file,app,uid,uid);
+  Check.That(wipes==7&&flash.Skip(0xe000).All(x=>x==255),"lab partial serial not erased");
+  Check.That(Server.LabStop("registered","000001").Contains("000001")&&Server.LabStop("registered","000001").Contains("مدیر سیستم")&&
+   !Server.LabStop("active","private").Contains("private"),"lab diagnostics");
+  Console.WriteLine("PASS lab partial record, trusted UID, keep and serial diagnostics");
   Check.That(AgentService.ProductionError(2,new InvalidDataException("پاک‌شدن کامل فلش تأیید نشد.")).Contains("پاک‌شدن کامل فلش"),"lost erase diagnostic");
   Check.That(!AgentService.ProductionError(2,new IOException("private path")).Contains("private"),"unsafe native error");
   Console.WriteLine("PASS production approval matches exact UID, keep rejected, authorized complete erase, safe diagnostic");
   track=true;
   foreach(bool lab in new[]{true,false})
-  foreach(string scenario in new[]{"erase","blank","previous","partial-record","older","keep","offline","wrong-code","wrong-mode","lost-ack","chip","probe","reply","other-model","other-board"}){
+  foreach(string scenario in new[]{"erase","blank","previous","partial-record","older","keep","offline","wrong-code","wrong-mode","lost-ack","chip","probe","reply","other-model","other-board","sa5-lab","new-model"}){
+   if(scenario=="sa5-lab"&&!lab)continue;
    if(lab&&(scenario=="blank"||scenario=="previous"||scenario=="partial-record"||scenario=="older"))continue;
    bool keep=!(scenario=="erase"||scenario=="blank"||scenario=="previous"||scenario=="partial-record"||scenario=="older");
    next.board=scenario=="other-board"?"OTHER":"SOSHYA STM32F030C8";
    next.model=scenario=="other-model"?"SA6":lab?"سوشیا 10 لیتری sa10":"SA10";
+   next.target=scenario=="sa5-lab"?"SA5":"SA10";
+   next.stationApproval=null;
    next.lab=lab;
+   if(scenario=="sa5-lab")next.model="سوشیا 5 لیتری SA5";
+   if(scenario=="new-model"){next.target="TEST-8";next.model=lab?"Fixture test-8":"TEST-8";}
+   next.stationApproval=Link.ModelGrant(next);
    expectedCode=lab?"9900035082":"0000025089";
    next.serial=next.body=expectedCode.Substring(0,6);
    flash=populated();app.CopyTo(flash,0);
@@ -185,7 +201,7 @@ class Tests {
     Check.That(calls==checkpoint&&receipts==2&&session.done,"replay touched board");
    }else run();
    bool fail=scenario=="chip"||scenario=="probe"||scenario=="reply"||loseAck;
-   bool reset=!keep||scenario=="keep"||loseAck;
+   bool reset=!keep||scenario=="keep"||loseAck||scenario=="sa5-lab"||scenario=="new-model";
    Check.That(session.done&&!session.awaiting&&session.resetUnconfirmed==fail,"receipt state: "+scenario);
    Check.That(!badReset&&normal==(reset?1:0)&&markers==2&&factory==2&&!flag,"final reset sequence: "+scenario);
    Check.That(keep?flash.SequenceEqual(saved)&&wipes==priorWipes&&writes==priorWrites:
@@ -241,12 +257,30 @@ class Tests {
  [STAThread] public static void Main(string[] args){
   if(args.Length==2&&args[0]=="--oxygen-session"){AgentService.TestCalibration(args[1]);return;}
   if(args.Length==2&&args[0]=="--oxygen-lab"){OxygenBench(args[1]);return;}
+  if(args.Length==2&&args[0]=="--check-sa5-image"){
+   var bytes=File.ReadAllBytes(args[1]);string hash=Check.Hash(bytes);
+   Check.Image(bytes,hash,0xe000);
+   var sample=new Order{sha256=hash,board="SOSHYA STM32F030C8",model="سوشیا 5 لیتری SA5",target="SA5",protocol=Check.Six,lab=true};
+   Check.That(!Link.Allowed(sample),"unselected SA5");
+   sample.stationApproval="lab:SA10:"+hash;Check.That(!Link.Allowed(sample),"SA10 grant on SA5");
+   sample.stationApproval=Link.ModelGrant(sample);Check.That(Link.Allowed(sample),"SA5 lab denied");
+   sample.lab=false;Check.That(!Link.Allowed(sample),"SA5 lab in production");
+   sample.model="SA5";sample.stationApproval=Link.ModelGrant(sample);
+   Check.That(Link.Allowed(sample),"explicit SA5 production grant denied");
+   sample.lab=true;Check.That(!Link.Allowed(sample),"production as trial");
+   sample.stationApproval=Link.ModelGrant(sample);
+   sample.lab=true;sample.target="SA10";Check.That(!Link.Allowed(sample),"SA5 on SA10");
+   sample.target="SA5";sample.model="SA50";Check.That(!Link.Allowed(sample),"wrong model");
+   sample.model="SA5";sample.board="other";Check.That(!Link.Allowed(sample),"wrong board");
+   sample.board="SOSHYA STM32F030C8";sample.sha256=new string('a',64);Check.That(!Link.Allowed(sample),"wrong hash");
+   Console.WriteLine("PASS SA5 separate channel grants, exact target, hardware, digest and HEX bounds");return;
+  }
   if(args.Length==2&&args[0]=="--check-managed-image"){
    var image=File.ReadAllBytes(args[1]);string hash=Check.Hash(image);
    Check.Image(image,hash,0xe000);
-   var sample=new Order{sha256=hash,board="SOSHYA STM32F030C8",target="SA10",protocol=Check.Six,lab=true};
+   var sample=new Order{sha256=hash,board="SOSHYA STM32F030C8",target="SA10",model="SA10",protocol=Check.Six,lab=true};
    Check.That(!Link.Allowed(sample),"unexpected pinned grant");
-   sample.stationApproval="lab:"+hash;Check.That(Link.Allowed(sample),"valid managed lab rejected");
+   sample.stationApproval=Link.ModelGrant(sample);Check.That(Link.Allowed(sample),"valid managed lab rejected");
    sample.lab=false;Check.That(!Link.Allowed(sample),"lab as production");
    sample.lab=true;sample.target="SA5";Check.That(!Link.Allowed(sample),"wrong model");
    sample.target="SA10";sample.sha256=new string('a',64);Check.That(!Link.Allowed(sample),"changed file");
@@ -273,8 +307,10 @@ class Tests {
    var ticket=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Ticket>(Console.ReadLine());
    ticket.origin="https://newcrm.nafasyar.com";
    var connection=new Server(ticket,null);var grant=connection.Inspect();
-   Check.That(grant.lab&&Link.Allowed(grant)&&!Link.Approved("lab:"+grant.sha256),"missing managed approval");
+   Check.That(grant.lab==ticket.lab&&grant.stationApproval!=null&&Link.Allowed(grant)&&!Link.Approved((grant.lab?"lab:":"")+grant.sha256),"missing managed approval");
    Check.Image(connection.Fetch(new string('a',24)),grant.sha256,0xe000);
+   if(grant.lab&&grant.target=="SA5")Check.That(grant.labEraseCheckedUid==new string('a',24)&&grant.eraseCheckedUid==null,"wrong lab erase grant");
+   if(!grant.lab)Check.That(grant.eraseCheckedUid==new string('a',24)&&grant.labEraseCheckedUid==null,"wrong production grant");
    Console.WriteLine("PASS managed ticket and QC HEX over local HTTP, no embedded approval or USB");return;
   }
   if(args.Length==2&&args[0]=="--erase-http"){

@@ -12,7 +12,7 @@ using System.Threading;
 namespace HamNafas {
 public class Ticket {public string secret,body,origin,protocol;public bool lab;}
 public class Order {
- [ScriptIgnore] internal string stationApproval,eraseCheckedUid;
+ [ScriptIgnore] internal string stationApproval,eraseCheckedUid,labEraseCheckedUid;
  public string target;
  public bool durableFetch;public string body,model,board,serial,version,sha256,protocol;public bool lab;}
 public class Receipt {public string code,body,activation; public bool recorded,lab;}
@@ -95,6 +95,12 @@ public sealed class Server:IHost {
  static string Stage(string action){
   return action=="inspect"?"بررسی سفارش":action=="image"?"دریافت فایل برد":action=="complete"?"ثبت رسید":action=="returned"?"بررسی بازگشت سفارش":"گزارش خطا";
  }
+ internal static string LabStop(string reason,string serial){
+  string detail=serial!=null&&Regex.IsMatch(serial,@"\A(?:[0-9]{1,20}|[A-Za-z0-9._-]{1,60}-[0-9]{8}-[0-9]{4,8})\z")?" برای سریال "+serial:"";
+  if(reason=="registered")return "این برد"+detail+" ثبت موفق تولید دارد. حافظه پاک نشد. پاک‌کردن این برد به تأیید مدیر سیستم نیاز دارد.";
+  if(reason=="active")return "عملیات این برد"+detail+" هنوز باز است. حافظه پاک نشد. ابتدا نتیجهٔ عملیات قبلی را مشخص کنید.";
+  return HttpError(409);
+ }
  static string HttpError(int status){
   switch(status){
    case 401:case 403:return "مجوز سفارش یا دسترسی ایستگاه تأیید نشد.";
@@ -131,7 +137,7 @@ public sealed class Server:IHost {
    var req=(HttpWebRequest)WebRequest.Create(url);
    req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
    req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.11";
+   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.12";
    req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
    req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
    req.ContentLength=bytes.Length;
@@ -163,6 +169,8 @@ public sealed class Server:IHost {
       // Only trust the UID confirmed in the same authenticated download as this image.
       if(action=="image"&&order!=null&&!order.lab&&order.protocol==Check.Six&&AgentService.Trusted(t.origin))
        order.eraseCheckedUid=resp.Headers["X-HN-Unregistered-Uid"];
+      if(action=="image"&&t.lab&&order!=null&&order.lab&&order.protocol==Check.Six&&AgentService.Trusted(t.origin))
+       order.labEraseCheckedUid=resp.Headers["X-HN-Lab-Erase-Uid"];
       return m.ToArray();
      }
     }
@@ -170,6 +178,8 @@ public sealed class Server:IHost {
     using(var resp=e.Response as HttpWebResponse){
      if(resp!=null){
       int status=(int)resp.StatusCode;
+      if(status==409&&action=="image"&&t.lab&&AgentService.Trusted(t.origin))
+       throw new InvalidDataException(stage+LabStop(resp.Headers["X-HN-Lab-Stop"],resp.Headers["X-HN-Lab-Serial"]));
       throw new InvalidDataException(stage+"HTTP "+status+" · "+HttpError(status));
      }
     }
@@ -195,8 +205,7 @@ public sealed class Server:IHost {
   Check.That(order.lab==t.lab&&(!t.lab||(order.protocol==Check.Six&&order.serial.StartsWith("99"))),"نوع مجوز آزمایش و تولید مطابقت ندارد.");
   // The target comes from a successful ticket inspection at the trusted site,
   // never from the browser, a file, or the user's model selection.
-  if(AgentService.Trusted(t.origin)&&order.protocol==Check.Six&&order.target=="SA10"&&order.board=="SOSHYA STM32F030C8")
-   order.stationApproval=(order.lab?"lab:":"production:")+order.sha256;
+  if(AgentService.Trusted(t.origin))order.stationApproval=Link.ModelGrant(order);
   return order;
  }
  internal sealed class FailedDownload { public bool reported {get;set;} public string body {get;set;} }
@@ -255,7 +264,8 @@ public class Session {
   var link=board as Link;
   if(liveRun && link!=null && order.protocol==Check.Six &&
      order.board=="SOSHYA STM32F030C8" &&
-     Regex.IsMatch(order.model??"",@"(?:^|\s)SA10\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)){
+     ((order.stationApproval!=null&&Link.Allowed(order))||
+      Regex.IsMatch(order.model??"",@"(?:^|\s)SA10\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))){
    try{link.StartApplication(uid);}
    catch(Exception){resetUnconfirmed=true;} // The server already recorded this job.
   }

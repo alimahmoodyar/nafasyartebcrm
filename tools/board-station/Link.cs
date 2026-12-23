@@ -27,10 +27,19 @@ public sealed class Link:IBoard {
    return r.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
  }
  public static bool Approved(string hash){return approvedHashes.Contains(hash);}
+ // Only issued by Server.Inspect after the trusted site validates the ticket.
+ // Production orders carry the model alone. Trials include the product name.
+ internal static string ModelGrant(Order o){
+  if(o==null||o.protocol!=Check.Six||o.board!="SOSHYA STM32F030C8"||
+     String.IsNullOrWhiteSpace(o.target)||o.target.Length>160||o.target.Trim()!=o.target||
+     o.target.Any(Char.IsControl)||String.IsNullOrWhiteSpace(o.model))return null;
+  if(!String.Equals(o.model,o.target,StringComparison.OrdinalIgnoreCase)&&
+     !(o.lab&&o.model.EndsWith(" "+o.target,StringComparison.OrdinalIgnoreCase)))return null;
+  return (o.lab?"lab:":"production:")+o.target+":"+o.sha256;
+ }
  public static bool Allowed(Order o){
   if(o==null||!Regex.IsMatch(o.sha256??"",@"\A[a-f0-9]{64}\z"))return false;
-  if(o.stationApproval!=null)return o.protocol==Check.Six&&o.target=="SA10"&&o.board=="SOSHYA STM32F030C8"&&
-    o.stationApproval==(o.lab?"lab:":"production:")+o.sha256;
+  if(o.stationApproval!=null)return o.stationApproval==ModelGrant(o);
   return Approved((o.lab?"lab:":"")+o.sha256);
  }
  public static bool HasReleases{get{return approvedHashes.Length>0;}}
@@ -334,6 +343,9 @@ public sealed class Link:IBoard {
    // A previous image can contain any bytes, including incomplete or older
    // serial records. The server authorized this exact chip before delivery.
    Check.That(order.eraseCheckedUid==uid&&uid!=null,"مجوز پاک‌کردن این تراشه از هم‌نفس دریافت نشد. حافظه تغییر نکرد.");
+  }else if(erase&&Six&&order.lab&&order.serial.StartsWith("99",StringComparison.Ordinal)&&order.labEraseCheckedUid!=null){
+   // A partial record is disposable only for the exact chip cleared by the lab server.
+   Check.That(order.labEraseCheckedUid==uid&&uid!=null,"تراشه با مجوز پاک‌کردن آزمایشی مطابقت ندارد. حافظه تغییر نکرد.");
   }else{
    before=Read(0x08000000,65536);
    byte[] record=before.Skip(offset).Take(16).ToArray();
