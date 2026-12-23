@@ -96,8 +96,13 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  assert.equal((await passport()).photos.length,0);
  const photoResponse=await context.run(a,()=>api.GET(request('/api/warehouse/helpers?warehouseId=a&view=passport&materialId=material:9808&thumb='+reviewPhoto.photoId)));
  assert.equal(photoResponse.status,200);
+ const full=(user,mid)=>context.run(user,()=>api.GET(request('/api/warehouse/helpers?warehouseId=a&view=passport&materialId='+mid+'&thumb='+reviewPhoto.photoId+'&full=1')));
+ assert.equal((await full(a,'material:9808')).status,200);
+ assert.notEqual((await full(b,'material:9808')).status,200);
+ assert.notEqual((await full(a,'material:11')).status,200);
  await post(a,{mode:'approve',jobId:reviewPhoto.id,revision:1});
  assert.equal((await passport()).photos.length,1);
+ assert.equal((await get(a,'a&view=dossier&desk=1')).catalog.find(x=>x.id==='material:9808').deskPhoto,reviewPhoto.photoId);
  await uploadDossier(a,4);
  assert.equal((await passport()).photos.length,2);
  assert.equal(stock('batch','raw'),5000);
@@ -226,6 +231,11 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const waitingBins=async actor=>(await get(actor,wh.id+'&view=dossier')).opening.items.find(m=>m.id===multi.id)?.locations;
  assert.deepEqual(await waitingBins(plain),multi.locations.slice(1));
  assert.deepEqual(await waitingBins(a),multi.locations.slice(1));
+ const keeperDesk=async()=>get(a,wh.id+'&view=dossier&desk=1');
+ const partialDesk=await keeperDesk();
+ assert.deepEqual(partialDesk.catalog.find(m=>m.id===multi.id).issuedBins,[multi.locations[0]]);
+ assert.deepEqual(partialDesk.opening.items.find(m=>m.id===multi.id).locations,multi.locations.slice(1));
+ assert.deepEqual(partialDesk.catalog.find(m=>m.id==='material:17').issuedBins,[]);
  const byBin=await get(a,wh.id+'&view=passport&materialId='+multi.id);
  assert.equal(byBin.labels[0].manufacturerLot,'LOT-A');
  assert.equal(byBin.labels[0].id,first.batches[0].id);
@@ -335,6 +345,11 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const rest=await get(plain,wh.id+'&view=passport&materialId=material:17&labelOffset=20');
  assert.equal(rest.moreLabels,false);
  const ids=new Set([...archive.labels,...rest.labels].map(l=>l.id));
+ const finalDesk=await keeperDesk();
+ assert.deepEqual(finalDesk.catalog.find(m=>m.id===multi.id).issuedBins,[...multi.locations].sort());
+ const legacyRow=finalDesk.catalog.find(m=>m.id==='material:17');
+ assert.deepEqual(legacyRow.issuedBins,[location]);
+ assert.equal(legacyRow.unlocated,1);
  assert.equal(ids.size,23);
  assert(ids.has('already'));
  await get(plain,wh.id+'&view=passport&materialId=material:17&labelOffset=-1',400);
@@ -352,13 +367,14 @@ const body=(mode,args={})=>({id:crypto.randomUUID(),confirmed:true,mode,...args}
  const deskData=await get(a,'a&view=dossier&desk=1');
  const withoutDesk=await get(a,'a&view=dossier');
  const slotItem=deskData.catalog.find(m=>m.id==='material:11');
+ assert(!slotItem.issuedBins,'no addresses from a different warehouse');
  assert(slotItem.occupied.includes('A-1-1-1'));
  assert(!JSON.stringify(deskData).includes('B-8-8-8'));
- assert.deepEqual(deskData.catalog.map(({occupied,...m})=>m),withoutDesk.catalog);
+ assert.deepEqual(deskData.catalog.map(({occupied,deskPhoto,issuedBins,...m})=>m),withoutDesk.catalog);
  assert.deepEqual(deskData.pending,withoutDesk.pending);
  assert.deepEqual(deskData.opening,withoutDesk.opening);
  const helperDesk=await get(plain,wh.id+'&view=dossier&desk=1');
- assert(!helperDesk.keeper&&!helperDesk.catalog.some(m=>'occupied' in m));
+ assert(!helperDesk.keeper&&!helperDesk.catalog.some(m=>'occupied' in m||'deskPhoto' in m||'issuedBins' in m));
  await get(plain,'a&view=dossier&desk=1',403);
  console.log('PASS scoped central desk read, unchanged catalog, pending jobs and label queue');
  if(process.env.DOSSIER_BROWSER==='1')await require('./warehouse-dossier-browser.cjs')({

@@ -20,8 +20,40 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  await k.goto(base+'/?desk');
  const desk=k.locator('.ck-desk');
  const row=k.locator('.ck-row').filter({hasText:code});
+ let originals=0;
+ k.on('request',req=>{if(new URL(req.url()).searchParams.get('full')==='1')originals++;});
+ async function photoCheck(pending){
+  const button=row.locator('.ck-thumbnail');
+  const label=await button.getAttribute('aria-label');
+  assert.equal(label.includes('پیشنهادی'),pending);
+  const loaded=async loc=>{await loc.evaluate(img=>img.decode());assert(await loc.evaluate(img=>img.naturalWidth>0));};
+  await loaded(button.locator('img'));
+  const thumb=new URL(await button.locator('img').evaluate(img=>img.currentSrc));
+  assert.equal(thumb.searchParams.get('materialId'),mid);
+  assert(!thumb.searchParams.has('full'));
+  assert.equal(await k.locator('.ck-viewer').count(),0);
+  const viewer=k.locator('dialog.ck-viewer');
+  await button.click();await viewer.waitFor();await loaded(viewer.locator('img'));
+  // The pending and approved photo can share a URL. Check the actual decoded
+  // image on every open, including when Chromium reuses an in-memory image.
+  const full=new URL(await viewer.locator('img').evaluate(img=>img.currentSrc));
+  thumb.searchParams.set('full','1');
+  assert.equal(full.href,thumb.href);
+  await viewer.getByRole('button',{name:'بزرگ‌تر'}).click();
+  assert.equal(await viewer.locator('img').evaluate(img=>img.style.width),'200%');
+  if(output)await k.screenshot({path:path.join(output,'zoom-'+width+'.png')});
+  await viewer.locator('img').click();
+  assert.equal(await viewer.locator('img').evaluate(img=>img.style.width),'100%');
+  if(pending)await k.keyboard.press('Escape');
+  else await viewer.getByRole('button',{name:'بستن عکس'}).click();
+  await viewer.waitFor({state:'detached'});
+  assert(await row.isVisible());
+ }
  await row.waitFor();
  assert((await row.innerText()).includes(bin));
+ assert.equal(originals,0);
+ await photoCheck(true);
+ assert.equal(originals,1);
  await capture(k,'desk-home-'+width);
  await desk.locator('.ck-bar').getByRole('button',{name:'همهٔ ابزارها'}).click();
  await capture(k,'desk-tools-'+width);
@@ -56,6 +88,11 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  await row.waitFor();
  await desk.locator('.ck-stages button').nth(1).click();
  assert((await row.innerText()).includes(bin));
+ await row.getByText('اولین بچ این کالا',{exact:true}).waitFor();
+ assert.equal(await row.locator('.ck-previous-bins').count(),0);
+ await photoCheck(false);
+ assert(originals===1||originals===2);
+ if(output)await row.screenshot({path:path.join(output,'approved-photo-'+width+'.png')});
  await row.getByRole('button',{name:'ساخت بچ',exact:true}).click();
  await k.locator('[name=lot0]').fill('CENTRAL-1');
  await button(k,'ساخت بچ و آماده‌سازی لیبل').click();
@@ -80,6 +117,7 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  await popup.close();
  await back();await row.waitFor({state:'hidden'});
  await desk.locator('.ck-stages button').nth(2).click();
+ assert.equal(await row.locator('.ck-previous-bins .ck-bin').innerText(),bin);
  await row.getByText('مشاهده و چاپ').click();
  const link=k.getByRole('link',{name:'چاپ مجدد لیبل',exact:true});
  assert.equal(await link.getAttribute('href'),href);
@@ -94,6 +132,27 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  await row.waitFor();
  await desk.getByLabel('جست‌وجوی کالا و ابزار').fill(bin);
  await row.waitFor();
+ // A new default address must not move the label just printed or offer its bin again.
+ const nextBin=width===1280?'8-7-3-4':'8-7-3-5';
+ const recordsBeforeMove=old();
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.defaultLocations',json(?)),revision=revision+1 WHERE id=?")
+   .run(JSON.stringify({[wh.id]:nextBin}),mid);
+ await k.goto(base+'/?desk');
+ await desk.locator('.ck-stages button').nth(1).click();
+ await row.getByText('بچ قبلی دارد · ۱ محل باقی‌مانده',{exact:true}).waitFor();
+ assert.equal((await row.locator('.wd-badge').evaluate(el=>el.parentElement.textContent)).trim(),'بچ قبلی دارد · ۱ محل باقی‌مانده');
+ assert.deepEqual(await row.locator('.ck-previous-bins .ck-bin').allTextContents(),[bin]);
+ assert.deepEqual(await row.locator(':scope > div:nth-child(2) > .ck-bin').allTextContents(),[nextBin]);
+ assert(await row.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ if(output)await row.screenshot({path:path.join(output,'previous-bin-'+width+'.png')});
+ await photoCheck(false);
+ await row.getByRole('button',{name:'ساخت بچ',exact:true}).click();
+ await k.locator('[name=bin0]').waitFor();
+ assert.equal(await k.locator('[name^=bin]').count(),1);
+ assert((await k.locator('.helper-opening-form').first().innerText()).includes(nextBin));
+ assert.equal(await k.getByRole('link',{name:'چاپ مجدد لیبل',exact:true}).getAttribute('href'),href);
+ assert.deepEqual(old(),recordsBeforeMove);
+ assert.deepEqual(balances(),quantities);
  await k.goto(base+'/?desk&other');
  await k.locator('.central-warehouse-menu').waitFor();
  assert.equal(await desk.count(),0);

@@ -15,6 +15,7 @@ import {openWorkflowScan} from './workflow-scan-button';
 import {OfficeSales} from './office-sales';
 import {CentralWarehouseMenu} from './central-warehouse-menu';
 import './central-keeper-desk.css';
+import {DeskPhoto} from './central-keeper-photo';
 
 type Props={
  user:Session;warehouse:{id:string;name:string};menus:WarehouseMenu[];activeId:string;
@@ -114,16 +115,26 @@ export function CentralKeeperDesk({user,warehouse,menus,activeId,onSelect,onNavi
    const job=pending.get(m.id),canIssue=readyHere(m)&&enabled;
    const loc=job?.location&&current===0?[job.location]:current===1?ready.get(m.id)?.locations:places(m);
    const action=current===2?'مشاهده و چاپ':job?.canReview?'بررسی و تأیید':canIssue?'ساخت بچ':'باز کردن شناسنامه';
+   const proposal=current===0?job?.photoId:undefined;
+   const photo=proposal||m.deskPhoto;
    return <div key={m.id} className="ck-row">
+    <div className="ck-material">
+    {photo&&<DeskPhoto key={photo} wid={warehouse.id} mid={m.id} photo={photo} name={m.name} proposal={!!proposal}/>}
     <button type="button" className="ck-name" onClick={()=>select(m.id)}>
-     <Package/><span>{m.name}<small><bdi>{m.code}</bdi></small></span>
+     {!photo&&<Package/>}<span>{m.name}<small><bdi>{m.code}</bdi></small></span>
     </button>
+    </div>
     <div>{loc?.length?loc.map(l=><bdi className="ck-bin" key={l}>{l}</bdi>):'—'}
-     <small>{current===0?job?.location?'پیشنهادی':'بدون تغییر محل':current===1?'بدون بچ آغازین':m.location?'محل ثبت‌شده':m.occupied?.length?'موجودی فیزیکی':'بدون محل ثبت‌شده'}</small></div>
+     <small>{current===0?job?.location?'پیشنهادی':'بدون تغییر محل':current===1?'بدون بچ آغازین':m.location?'محل ثبت‌شده':m.occupied?.length?'موجودی فیزیکی':'بدون محل ثبت‌شده'}</small>
+     {!!m.issuedBins?.length&&<div className="ck-previous-bins">
+      <small>محل‌های دارای بچ قبلی</small>
+      {m.issuedBins.map(bin=><bdi className="ck-bin" key={bin}>{bin}</bdi>)}
+     </div>}
+    </div>
     <div>{current===0&&job?<><strong>{job.byName||'نامشخص'}</strong><small>{job.canReview?'منتظر بررسی':'فقط مشاهدهٔ پیشنهاد'}</small></>:<>
      {badge(m)}
      {returned.has(m.id)&&!!m.issued&&<small>برگشت برای اصلاح</small>}
-     {m.unlocated?<small>لیبل قدیمی بدون نشانی</small>:readyHere(m)&&!!m.issued&&<small>{fa(ready.get(m.id)!.locations.length)} محل بدون بچ</small>}
+     {!!m.unlocated&&<small>لیبل قدیمی بدون نشانی</small>}
     </>}</div>
     <button type="button" className={'btn'+(current===2||canIssue||job?.canReview?' primary':'')} onClick={()=>select(m.id)}>{action}</button>
    </div>;

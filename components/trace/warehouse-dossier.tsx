@@ -8,7 +8,7 @@ import {validWarehouseLocation} from '@/lib/warehouse-floor';
 import {prepareMaterialPhoto} from '@/lib/prepare-material-photo';
 
 const api='/api/warehouse/helpers';
-type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;issued?:number;unlocated?:number;occupied?:string[]};
+type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;deskPhoto?:string|null;issuedBins?:string[];issued?:number;unlocated?:number;occupied?:string[]};
 type Job={id:string;revision:number;materialId:string;materialRevision:number;byName?:string;description?:string;note?:string;location?:string;photoId?:string;canReview:boolean};
 type Place={id:string;locations:string[]};
 type List={returned?:string[];keeper:boolean;catalog:Item[];locations:string[];pending:Job[];opening:null|{enabled:boolean;items:Place[]}};
@@ -28,9 +28,11 @@ const states={
  ready:[CheckCircle2,'آمادهٔ ساخت بچ','green'],check:[Info,'نیاز به بررسی صف','gray'],
  preview:[Info,'پیش‌نمایش','gray']
 } as const;
-function Badge({state}:{state:keyof typeof states}){
+function Badge({state,remaining}:{state:keyof typeof states;remaining?:number}){
  const [Icon,label,color]=states[state];
- return <span className={'wd-badge wd-'+color}><Icon aria-hidden="true"/>{label}</span>;
+ const text=remaining!==undefined&&state==='partial'?'بچ قبلی دارد · '+remaining.toLocaleString('fa-IR')+' محل باقی‌مانده':
+  remaining!==undefined&&state==='ready'?'اولین بچ این کالا':label;
+ return <span className={'wd-badge wd-'+color}><Icon aria-hidden="true"/>{text}</span>;
 }
 const filters=['همهٔ کالاها','بچ آغازین','بدون عکس','بدون محل پیش‌فرض','در انتظار بررسی','برگشت برای اصلاح','بچ صادر شده'];
 async function get<T>(params:URLSearchParams,signal:AbortSignal){
@@ -166,7 +168,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  const labels=[...new Map([...printed,...(detail?.labels||[])].map(b=>[b.id,b])).values()];
  const registered=new Set([detail?.location,...(detail?.occupied||[])].filter(Boolean));
  const issuedHere=new Set(labels.map(b=>b.location).filter((loc):loc is string=>!!loc&&registered.has(loc)));
- if(desk&&!picked)return <><style>{styles}</style>{desk({list,error,reload:()=>setRefresh(n=>n+1),select,pending,ready,returned,readyHere,badge:m=><Badge state={status(m)}/>})}</>;
+ if(desk&&!picked)return <><style>{styles}</style>{desk({list,error,reload:()=>setRefresh(n=>n+1),select,pending,ready,returned,readyHere,badge:m=><Badge state={status(m)} remaining={ready.get(m.id)?.locations.length}/>})}</>;
  const canChoose=!job&&!item?.unlocated&&!!detail?.photos.length&&!!eligible?.locations.length&&!!list?.opening?.enabled;
  const step=job?0:printed.length?2:canChoose?1:labels.length?2:0;
  return <fieldset className="wh-dossier" dir="rtl" disabled={busy}>
@@ -204,7 +206,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  <div className="wd-bar"><h3>{item.name}</h3>
  {!preview&&!editing&&!job&&<button type="button" className="btn" onClick={()=>{setLocation(detail.location);setEditing(true)}}>ویرایش، عکس و جانمایی</button>}</div>
  <p>کد هم‌نفس <bdi>{item.code}</bdi> · کد حسابداری <bdi>{item.accountingCode||'ندارد'}</bdi> · واحد {item.unit}</p>
- <div className="wd-status"><Badge state={status(item)}/>
+ <div className="wd-status"><Badge state={status(item)} remaining={desk?eligible?.locations.length:undefined}/>
  {!!labels.length&&(job||!!eligible?.locations.length)&&<Badge state="issued"/>}
  {returned.has(item.id)&&<span>آخرین پیشنهاد برای اصلاح برگشت خورد. دلیل در سوابق کار است.</span>}</div>
  <div className="wd-grid">

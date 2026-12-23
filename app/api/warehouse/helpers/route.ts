@@ -54,17 +54,20 @@ async function stock(c:Context,wid:string,request:Request){
  return {items,incoming,catalog:catalog.map((m:any)=>aliases.project(m)),pending};
 }
 async function dossierCatalog(db:D1Database,w:any,desk=false){
+ // Historical addresses belong to the label. Never use them to populate eligible bins.
+ const deskHistory=desk?`,json_group_array(DISTINCT json_extract(payload,'$.openingLocation'))
+   FILTER (WHERE json_type(payload,'$.openingLocation')='text' AND trim(json_extract(payload,'$.openingLocation'))<>'') bins`:'';
  const rows=await db.prepare(`WITH pictures AS (
- SELECT json_extract(data,'$.materialId') mid,count(*) n FROM flow_entities
+ SELECT json_extract(data,'$.materialId') mid,count(*) n ${desk?",max(CASE WHEN json_extract(data,'$.thumbObjectKey') IS NOT NULL THEN created||'|'||id END) latest":""} FROM flow_entities
  WHERE type='material_photo' AND json_extract(data,'$.active')=1 GROUP BY 1),
  issued AS (SELECT json_extract(payload,'$.partCode') code,
- max(coalesce(json_extract(payload,'$.openingLocation'),'')='') unlocated FROM records
+ max(coalesce(json_extract(payload,'$.openingLocation'),'')='') unlocated${deskHistory} FROM records
  WHERE kind='batch' AND json_extract(payload,'$.openingLabel')=1 AND json_extract(payload,'$.warehouseId')=? GROUP BY 1)
  SELECT m.id,m.revision,json_extract(m.data,'$.code') code,json_extract(m.data,'$.name') name,
  json_extract(m.data,'$.unit') unit,json_extract(m.data,'$.accountingCode') accountingCode,
  json_extract(m.data,'$.kind') kind,json_extract(m.data,'$.stockCategory') stockCategory,
  (SELECT value FROM json_each(m.data,'$.defaultLocations') WHERE key=?) location,
- coalesce(p.n,0) photos,issued.code IS NOT NULL issued, issued.unlocated FROM flow_entities m LEFT JOIN pictures p ON m.id=p.mid
+ coalesce(p.n,0) photos,${desk?"substr(p.latest,instr(p.latest,'|')+1) deskPhoto,issued.bins issuedBins,": ""}issued.code IS NOT NULL issued, issued.unlocated FROM flow_entities m LEFT JOIN pictures p ON m.id=p.mid
  LEFT JOIN issued ON issued.code=json_extract(m.data,'$.code')
  WHERE m.type='material' AND coalesce(json_extract(m.data,'$.deletedAt'),'')='' ORDER BY code LIMIT 20001`).bind(w.id,w.id).all<any>();
  if(rows.results.length>20000)fail('فهرست بزرگ است. نمایش ناقص انجام نشد.',409);
@@ -84,7 +87,11 @@ async function dossierCatalog(db:D1Database,w:any,desk=false){
   if(!occupied.has(mid))occupied.set(mid,[]);
   occupied.get(mid)!.push(bin);
  }
- return catalog.map(m=>occupied.has(m.id)?{...m,occupied:occupied.get(m.id)}:m);
+ return catalog.map(({issuedBins,...m})=>({
+  ...m,
+  ...(occupied.has(m.id)?{occupied:occupied.get(m.id)}:{}),
+  ...(issuedBins?{issuedBins:JSON.parse(issuedBins).sort()}:{}),
+ }));
 }
 async function dossierMaterial(db:D1Database,w:any,id:string){
  const row=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='material'").bind(id).first();
@@ -104,7 +111,9 @@ async function dossierDetails(db:D1Database,w:any,params:URLSearchParams,keeper:
    const d=job&&JSON.parse(job.data);
    if(!d||d.state!=='pending'||d.warehouseId!==w.id||d.photoId!==img.id||(!keeper&&d.by!==actor))fail();
   }
-  return new Response(new Uint8Array(await materialPhotoBytes(img,true)),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store'}});
+  const full=params.get('full')==='1';
+  if(full&&(!keeper||!actor))fail();
+  return new Response(new Uint8Array(await materialPhotoBytes(img,!full)),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, no-store'}});
  }
  const photos=(await db.prepare("SELECT id FROM flow_entities WHERE type='material_photo' AND json_extract(data,'$.materialId')=? AND json_extract(data,'$.active')=1 ORDER BY created DESC LIMIT 20").bind(m.id).all()).results;
  const offset=Number(params.get('labelOffset')||0);

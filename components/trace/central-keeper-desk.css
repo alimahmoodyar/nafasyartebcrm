@@ -61,6 +61,8 @@
 .ck-row :is(.wd-amber,.wd-red){color:#864811;background:#fff1d8}
 .ck-row .wd-blue{color:#235995;background:#e8f2ff}
 .ck-row .wd-badge svg{width:15px;height:15px}
+.ck-previous-bins{margin-top:7px;padding-top:5px;border-top:1px dashed #c9d8e2;color:#435b70}
+.ck-previous-bins .ck-bin{font-size:13px;font-weight:500}
 .ck-desk .wh-dossier{background:#fff;border-radius:14px;border:1px solid #dce5eb}
 @container keeper (max-width:980px){
  .ck-side{display:none}
