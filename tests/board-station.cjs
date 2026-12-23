@@ -434,6 +434,16 @@ async function run(){
  assert.equal((await(await get('history',{body:'123987'})).json()).jobs[0].serial,'123987');
  console.log('PASS six-digit reservation, firmware version fence, readback, stable opaque QR key, history');
  if(!process.argv[2]){
+ db0.exec('SAVEPOINT label_snapshot');
+ db0.prepare("UPDATE records SET payload=? WHERE id='p'").run(JSON.stringify({name:'نام فعلی',model:'NEW'}));
+ const oldLabel=await(await get('resolve',{body:'123987'})).json();
+ assert.equal(oldLabel.labelName,'نام فعلی');assert.equal(oldLabel.labelModel,oldLabel.model);
+ db0.prepare("UPDATE serial_runs SET payload=? WHERE id='r6'").run(JSON.stringify({serialGeneration:'HN-SWD-2',name:'نام زمان صدور',model:'SA10'}));
+ const original=await(await get('resolve',{body:'123987'})).json();
+ assert.equal(original.labelName,'نام زمان صدور');assert.equal(original.labelModel,'SA10');
+ assert.equal(original.qr,oldLabel.qr);assert.equal(original.model,oldLabel.model);
+ db0.exec('ROLLBACK TO label_snapshot; RELEASE label_snapshot');
+ console.log('PASS production label identity, historical name, fallback and stable QR');
  const completed=await (await get('resolve',{body:'123987'})).json();
  assert.equal(completed.printedOnly,true);assert.equal(completed.qr,'https://newcrm.nafasyar.com/warranty/activate?q='+firstKey);
  const proxied=await route.GET(new Request('http://127.0.0.1:8787/api/board-station?view=resolve&body=123987&role=board-operator',{
@@ -644,7 +654,7 @@ async function run(){
  assert.equal((await(await get('history',{body:test.body})).json()).jobs.length,0);
  const day=calendar.solarDateText(calendar.localDay());
  const trialHistory=await(await get('history',{lab:'1',day:calendar.persianDigits(day),model:'persia'})).json();
- assert.equal(trialHistory.jobs[0].activation,ack.activation);assert.equal(trialHistory.jobs[0].uid,undefined);
+ assert.equal(trialHistory.jobs[0].labelModel,'PERSIA');assert.equal(trialHistory.jobs[0].activation,ack.activation);assert.equal(trialHistory.jobs[0].uid,undefined);
  assert.equal((await get('history',{day:'1405/13/30'})).status,400);
  assert.equal((await(await get('history',{day:'1402/01/01'})).json()).jobs.length,0);
  assert.equal((await get('resolve',{body:test.body})).status,404);

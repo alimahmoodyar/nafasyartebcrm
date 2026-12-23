@@ -6,6 +6,7 @@ import {latinDigits,formatDate} from '@/lib/persian-date';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 import './board-station.css';
+import {boardLabel} from './board-label';
 import {OxygenStation} from './oxygen-station';
 import {Activity} from 'lucide-react';
 
@@ -13,9 +14,9 @@ type TrialChoice={id:string;name:string;requiresUpdate?:boolean};
 type Selection={revision:number;items:(TrialChoice&{selected:boolean;available:boolean;hash:string})[]};
 type Product={trials?:TrialChoice[];productId:string;name:string;model:string;active:string|null;revision:number;trial?:string};
 type Version={id:string;model:string;board:string;version:string};
-type Preview={claim?:string;unused?:boolean;protocol?:string;swap?:Exchange;ownSwap?:boolean;completedSwap?:string;requiresErase?:boolean;product:string;body:string;revision:number;model:string;version:string;board:string;printedOnly?:boolean;qr?:string};
+type Preview={labelName?:string|null;labelModel?:string|null;claim?:string;unused?:boolean;protocol?:string;swap?:Exchange;ownSwap?:boolean;completedSwap?:string;requiresErase?:boolean;product:string;body:string;revision:number;model:string;version:string;board:string;printedOnly?:boolean;qr?:string};
 const states={retired:'برد قبلی · تعویض شده',returned:'آمادهٔ تکرار',done:'موفق',failed:'ناموفق',expired:'مهلت تمام شده',pending:'در انتظار نتیجه'};
-type Job={operatorName?:string;issuerName?:string;id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
+type Job={labelModel?:string|null;operatorName?:string;issuerName?:string;id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
 type Report={jobs:Job[];before:number|null};
 const date=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
 const titles:Record<string,string>={technical:'شناسنامه محصولات · نرم‌افزار برد',quality:'کنترل سریالی محصول · نتیجهٔ پروگرام','line-manager':'گزارش‌های تولید · پروگرام برد',admin:'تنظیمات تولید · ایستگاه‌های پروگرام'};
@@ -428,7 +429,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.swap&&!order.printedOnly&&<p className="notice">تعویض برد با مجوز یک‌بارمصرف · برد جایگزین <bdi>{order.swap.uid}</bdi></p>}
  {order?.claim&&!link.state?.autoQueue&&<p role="alert" className="notice">برای این سریال باید واسط جدید ایستگاه نصب باشد.</p>}
  {order?.requiresErase&&!order.swap&&!note&&<p className="notice">سفارش برگشتی است. برای شروع، «پاک‌کردن کامل» را انتخاب کنید.</p>}
- {order?.printedOnly?<><p>پروگرام این سریال ثبت شده است. چاپ مجدد لیبل آزاد است.</p><Warranty key={order.body} body={order.body}/><Label key={'label-'+order.body} body={order.body} model={order.model} qr={order.qr}/>
+ {order?.printedOnly?<><p>پروگرام این سریال ثبت شده است. چاپ مجدد لیبل آزاد است.</p><Warranty key={order.body} body={order.body}/><Label key={'label-'+order.body} body={order.body} model={order.labelModel||order.model} productName={order.labelName||selected?.name} qr={order.qr}/>
  {order.protocol==='HN-SWD-2'&&<div className="hn-exchange">
  <strong>تعویض برد با تأیید مدیر سیستم</strong>
  {order.swap?<><p>{swapLabels[order.swap.state]} · برد جایگزین <bdi>{order.swap.uid}</bdi></p>
@@ -556,7 +557,8 @@ function PrinterChoice({settings=false,disabled=false}:{settings?:boolean;disabl
 // The Windows bridge accepts 500 pages and 12 MiB per job. A GX430t page
 // uses 48,960 hex characters. 256 fit in one request including JSON overhead.
 const maxLabelCopies=(printer:Printer|null)=>printer?.model==='gx430t'?256:500;
-async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab:boolean,copies:number){
+async function sendLabel(label:SVGElement,printer:Printer,copies:number){
+ const svg=new XMLSerializer().serializeToString(label);
  const img=new Image();
  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
  await img.decode();await document.fonts.ready;
@@ -564,14 +566,7 @@ async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab
  const canvas=document.createElement('canvas'),width=canvas.width=360*scale,height=canvas.height=240*scale;
  const ctx=canvas.getContext('2d')!;
  ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);ctx.imageSmoothingEnabled=false;
- const size=Math.min(192,Number(svg.match(/viewBox="0 0 (\d+) /)?.[1])||0);
- if(size<50)throw Error('تصویر QR آماده نیست.');
- ctx.scale(scale,scale);
- ctx.drawImage(img,8+(192-size)/2,(240-size)/2,size,size);
- ctx.textAlign='center';ctx.fillStyle='#000';ctx.font='bold 22px Tahoma';
- ctx.fillText(lab?'آزمایشی':'هم‌نفس',276,70,146);
- ctx.font='18px Tahoma';ctx.fillText(model.slice(0,30),276,121,150);
- ctx.font='bold 26px monospace';ctx.fillText(body,276,175,148);
+ ctx.drawImage(img,0,0,width,height);
  const pixels=ctx.getImageData(0,0,width,height).data,stride=Math.ceil(width/8),packed=new Uint8Array(stride*height);
  for(let i=0;i<width*height;i++)if(pixels[i*4]<155)packed[Math.floor(i/width)*stride+((i%width)>>3)]|=128>>((i%width)%8);
  const page=Array.from(packed,v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
@@ -585,7 +580,7 @@ async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab
   checkedAt=0;void lookupPrinters();
   throw Error('ارسال تأیید نشد. قبل از چاپ مجدد، صف چاپگر را بررسی کنید.')}
 }
-function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;lab?:boolean}){
+function Label({body,model,productName,qr,lab=false}:{body:string;model:string;productName?:string;qr?:string;lab?:boolean}){
  const [error,fail]=useState(''),[busy,lock]=useState(false);
  const [sent,tell]=useState('');
  const {name,choices,busy:checking}=usePrinters();
@@ -604,32 +599,29 @@ function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;la
   if(busy||waiting||!valid)return;
   tell('');lock(true);fail('');
   try{
-   let text=qr;
+   let text=qr,labelName=productName||'',labelModel=model;
    if(!text){
     const checked=await api<Preview>({role:'board-operator',view:'resolve',body});
-    if(!lab&&checked.body===body&&checked.printedOnly)text=checked.qr;
+    if(!lab&&checked.body===body&&checked.printedOnly){
+     text=checked.qr;labelName=checked.labelName||'';labelModel=checked.labelModel||checked.model||model;
+    }
    }
    if(!text||(lab?!(/^99\d{4}$/.test(body)&&text.startsWith('HN:TEST:'+body+':')&&/^\d{10}$/.test(text.split(':')[3])):
      !boardLinkKey(text,boardActivationOrigin)&&text!==serviceDeviceQr(body)))throw Error('لیبل این برد آماده نیست.');
    const {qrcode,drawingSVG}=await import('@bwip-js/generic');
    const svg=qrcode({bcid:'qrcode',text,scale:2,padding:8,backgroundcolor:'FFFFFF'},drawingSVG());
-   if(direct){await sendLabel(svg,direct,body,model,lab,copies);tell((count||'یک ')+'لیبل به صف '+direct.name+' ارسال شد.');return}
+   const artwork=boardLabel(svg,body,labelName,labelModel,lab?'trial':boardLinkKey(text,boardActivationOrigin)?'activation':'legacy');
+   if(direct){await sendLabel(artwork,direct,copies);tell((count||'یک ')+'لیبل به صف '+direct.name+' ارسال شد.');return}
    const frame=document.createElement('iframe');frame.setAttribute('aria-hidden','true');
    frame.style.cssText='position:fixed;left:-1000px;width:45mm;height:30mm;border:0';
    document.body.appendChild(frame);
    const doc=frame.contentDocument!,w=frame.contentWindow!;
    const clear=()=>frame.remove();
    setTimeout(clear,120000);
-   const style=doc.createElement('style');style.textContent='@page{size:45mm 30mm;margin:0}body{margin:0}section{width:45mm;height:30mm;box-sizing:border-box;display:flex;align-items:center;padding:1.5mm;gap:1mm;font: bold 8pt/1.6 Tahoma;text-align:center;break-inside:avoid}section+section{break-before:page}svg{width:20mm;height:20mm;flex:none}div{width:21mm;overflow-wrap:anywhere}b{font: bold 10pt monospace;display:block}';
+   const style=doc.createElement('style');style.textContent='@page{size:45mm 30mm;margin:0}body{margin:0}section{width:45mm;height:30mm;break-inside:avoid}section+section{break-before:page}section>svg{display:block;width:100%;height:100%}';
    doc.head.appendChild(style);
-   const content=doc.createElement('div');content.dir='rtl';
-   const title=doc.createElement('span');title.textContent=lab?'آزمایشی':'هم‌نفس';
-   const description=doc.createElement('div');description.textContent=model.slice(0,30);
-   const serial=doc.createElement('b');serial.dir='ltr';serial.textContent=body;
-   for(const part of [title,description,serial])content.appendChild(part);
    const label=doc.createElement('section');
-   label.appendChild(content);
-   label.appendChild(doc.importNode(new DOMParser().parseFromString(svg,'image/svg+xml').documentElement,true));
+   label.appendChild(artwork);
    doc.body.appendChild(label);
    for(let i=1;i<copies;i++)doc.body.appendChild(label.cloneNode(true));
    w.addEventListener('afterprint',clear,{once:true});w.focus();w.print();
@@ -664,7 +656,7 @@ function BoardResult({row,lab,operator=true}:{row:Job;lab:boolean;operator?:bool
  <span>{states[row.state]}</span><span>کد برد <bdi>{row.code||'—'}</bdi></span><time dateTime={new Date(at).toISOString()}>{date.format(at)}</time>
  {operator&&row.state==='done'&&(lab?row.activation&&/^\d{5}$/.test(row.activation)?<>
  <div className="hn-board-otp" role="status">کد پنج‌رقمی برای ورود روی برد آزمایشی <bdi dir="ltr">{row.activation}</bdi></div>
- <Label key={row.body} body={row.body} model={row.model} lab qr={'HN:TEST:'+row.body+':'+row.code}/></>:<span role="alert">کد برد تأیید نشد.</span>:
+ <Label key={row.body} body={row.body} model={row.labelModel||row.model} productName={row.model} lab qr={'HN:TEST:'+row.body+':'+row.code}/></>:<span role="alert">کد برد تأیید نشد.</span>:
  <><Warranty body={row.body}/><Label key={row.body} body={row.body} model={row.model}/></>)}
  </div>;
 }

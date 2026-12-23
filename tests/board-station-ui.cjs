@@ -37,7 +37,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('download',()=>{throw Error('unexpected ticket download')});
   await page.addInitScript(()=>{window.print=()=>{
    const pages=[...document.querySelectorAll('section')];
-   parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg'),html:document.documentElement.outerHTML,
+   parent.lastLabel={text:document.body.textContent,svg:!!document.querySelector('svg'),html:document.documentElement.outerHTML,
     count:pages.length,identical:pages.every(p=>p.outerHTML===pages[0].outerHTML)};
   }});
   await page.route('**/*',route=>{
@@ -147,9 +147,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      return route.fulfill({json:payload.action==='approve'?{revision:2}:{body:'123987',protocol:'HN-SWD-2',serial:'123987',sealed:'sealed',fingerprint}});
     }
     if(q.get('view')==='exchanges')return route.fulfill({json:{items:exchange?[proposal]:[],after:null}});
-    if(q.get('view')==='history'&&q.has('lab'))return route.fulfill({json:{jobs:[{id:2,serial:'990002',body:'990002',state:'done',issued_at:1785066666000,code:'9900022747',activation:'00431',model:'SA5',version:'۲.۴'}]}});
+    if(q.get('view')==='history'&&q.has('lab'))return route.fulfill({json:{jobs:[{id:2,serial:'990002',body:'990002',state:'done',issued_at:1785066666000,code:'9900022747',activation:'00431',model:'سوشیا ۵ لیتری sa5',labelModel:'SA5',version:'۲.۴'}]}});
     if(q.get('view')==='warranty')return route.fulfill({json:{body:q.get('body'),warranty:{day:'2026-12-17',months:24},total:1,dates:['2026-12-18T07:15:00Z']}});
-    if(q.get('view')==='resolve'&&(q.get('body')==='112233'||(q.get('body')==='123987'&&phase==='done'&&actions.filter(x=>x.action==='start').length===2)))return route.fulfill({json:{product:'p',body:q.get('body'),model:'SA5',version:'۲.۴',board:'B1',protocol:'HN-SWD-2',swap:exchange,ownSwap:true,printedOnly:true,qr:'https://newcrm.nafasyar.com/warranty/activate?q='+'a'.repeat(32)}});
+    if(q.get('view')==='resolve'&&(q.get('body')==='112233'||(q.get('body')==='123987'&&phase==='done'&&actions.filter(x=>x.action==='start').length===2)))return route.fulfill({json:{product:'p',body:q.get('body'),model:'SA5',version:'۲.۴',board:'B1',protocol:'HN-SWD-2',swap:exchange,ownSwap:true,printedOnly:true,labelName:'سوشیا 5 لیتری',labelModel:'SA5',qr:'https://newcrm.nafasyar.com/warranty/activate?q='+'a'.repeat(32)}});
     if(q.get('view')==='models')return route.fulfill({json:{models:[{productId:'p',model:'SA5',trial:'test',name:'اکسیژن‌ساز سوشیا',revision:1},{productId:'q',model:'SA10',trials:programs,name:'اکسیژن‌ساز سوشیا',revision:2}]}});
     if(q.get('view')==='versions')return route.fulfill({json:q.get('product')==='q'?{adminManaged:true,...(q.get('role')==='admin'?{trials:{revision:0,items:programs}}:{}),versions:[{id:'v10',model:'SA10',version:'fixed-5600-500-889db2e4',board:'SOSHYA STM32F030C8'}]}:{versions:[{id:'v',model:'SA5',version:'۲.۴',board:'B1'}]}});
     if(q.get('view')==='resolve')return q.get('product')==='q'?route.fulfill({status:409,json:{error:'مدل انتخابی با سریال بدنه مطابقت ندارد.'}}):route.fulfill({json:{product:'p',model:'SA5',body:q.get('body'),board:'B1',version:'۲.۴',revision:1}});
@@ -306,6 +306,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     const printed=await page.evaluate(()=>window.lastLabel.text);
     assert.deepEqual(await page.evaluate(()=>[window.lastLabel.count,window.lastLabel.identical]),[2,true]);
     assert.ok(printed.includes('990002')&&!printed.includes('00431'));
+    assert.match(printed,/آزمایشی.*سوشیا.*SA5/);assert.ok(!printed.includes('اسکن کنید'));
     await by('سوابق پروگرام').click();await by('سوابق آزمایشی').click();await by('00431').waitFor();
     await page.getByLabel('تاریخ شمسی').fill('۱۴۰۵/۰۹/۲۸');
     const [filter]=await Promise.all([page.waitForRequest(r=>r.url().includes('day=1405')),by('جست‌وجو و تازه‌سازی').click()]);
@@ -332,12 +333,17 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.getByRole('button',{name:/چاپ مجدد ۳ لیبل/}).click();
     await page.waitForFunction(()=>window.lastLabel?.text.includes('112233'));
     const browserLabel=await page.evaluate(()=>window.lastLabel);
+    assert.match(browserLabel.text,/نفس‌یار طب.*اکسیژن‌ساز سوشیا.*۵ لیتری.*SA5.*شماره سریال.*112233.*برای فعال‌سازی گارانتی، اسکن کنید/);
     assert.equal(browserLabel.count,3);assert.ok(browserLabel.identical);
     assert.equal(prints.length,0);
     const previewPage=await browser.newPage();
     await previewPage.setContent(browserLabel.html);
     const pdf=await previewPage.pdf({preferCSSPageSize:true});
     assert.equal(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length,3);
+    if(process.env.QA_IMAGES){
+     fs.writeFileSync(path.join(process.env.QA_IMAGES,'activation-'+width+'.pdf'),pdf);
+     await previewPage.locator('section').first().screenshot({path:path.join(process.env.QA_IMAGES,'activation-'+width+'.png')});
+    }
     await previewPage.close();
     await shot('copies-preview');
     await page.getByLabel('سریال بدنه').fill('');
@@ -473,6 +479,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.getByText('چاپ لیبل آزمایشی').click();
     await page.getByText(/یک لیبل به صف GoDEX/).waitFor();
     assert.equal(prints.length,6);assert.equal(prints[5].printer,'GoDEX G500');
+    const trialBits=Buffer.from(prints[5].pages[0],'hex');
+    const trialLight=Uint8ClampedArray.from({length:360*240},(_,i)=>trialBits[i>>3]&(128>>(i%8))?0:255);
+    assert.equal(new zx.QRCodeReader().decode(new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(trialLight,360,240)))).getText(),'HN:TEST:990002:9900022747');
     assert.equal(prints[5].pages.length,1);
     console.log('PASS printer reused across history and trial, outage, auto reconnect, no job replay',width);
     console.log('PASS production, history, trial, copy limits, browser PDF and identical direct labels',width);

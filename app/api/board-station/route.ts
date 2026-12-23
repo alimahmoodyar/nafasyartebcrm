@@ -468,10 +468,14 @@ export async function GET(request:Request){
   const reserved=await reservation(body),product=reserved.product_id;
   requireThat(!q.get('product')||product===q.get('product'),'مدل انتخابی با سریال بدنه مطابقت ندارد.');
   const done=await db.prepare(`SELECT j.code,j.protocol,CASE WHEN j.ticket_hash GLOB 'swapped:*' THEN substr(j.ticket_hash,9) END completedSwap,json_extract(f.payload,'$.deviceModel') AS model,
-    json_extract(f.payload,'$.version') AS version,json_extract(f.payload,'$.board') AS board
+    json_extract(f.payload,'$.version') AS version,json_extract(f.payload,'$.board') AS board,
+    coalesce(nullif(trim(json_extract(r.payload,'$.name')),''),json_extract(p.payload,'$.name')) AS labelName,
+    coalesce(nullif(trim(json_extract(r.payload,'$.model')),''),json_extract(f.payload,'$.deviceModel')) AS labelModel
     FROM board_station_jobs j JOIN records f ON f.id=j.firmware_id
+    JOIN serial_reservations s ON s.serial=j.body JOIN serial_runs r ON r.id=s.run_id
+    LEFT JOIN records p ON p.kind='product' AND p.id=s.product_id
     WHERE j.body=? AND j.recorded_at IS NOT NULL AND j.code IS NOT NULL AND j.failure IS NULL`)
-    .bind(body).first<{model:string;version:string;board:string;code:string}>();
+    .bind(body).first<{model:string;version:string;board:string;code:string;labelName:string|null;labelModel:string|null}>();
   if(done){
    const qr=(await deviceLabels(db,boardActivationOrigin,[body])).get(body);
    const exchange=await activeSwap(body,Date.now());
@@ -520,6 +524,7 @@ export async function GET(request:Request){
  const delivery=await deliveryFor(lab?'board_station_lab':'board_station_jobs');
  if(lab){
   const rows=await db.prepare(`SELECT j.id,j.body,j.body serial,j.code,j.uid,j.issued_at,j.recorded_at,j.model,j.version,
+   (SELECT json_extract(f.payload,'$.deviceModel') FROM records f WHERE f.id=j.firmware_id AND f.kind='firmware') AS labelModel,
    CASE WHEN j.code IS NOT NULL THEN 'done' WHEN j.failure IS NOT NULL THEN 'failed' WHEN NOT ${delivery.sent("j.")} AND j.expires<=? THEN 'expired' ELSE 'pending' END AS state
    FROM board_station_lab j WHERE ${conditions.join(' AND ')} ORDER BY j.id DESC LIMIT 31`).bind(Date.now(),...params)
    .all<{id:number;uid:string|null;code:string|null;body:string}>();
