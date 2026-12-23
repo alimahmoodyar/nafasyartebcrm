@@ -8,18 +8,19 @@ import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 import './board-station.css';
 import {boardLabel} from './board-label';
 import {OxygenStation} from './oxygen-station';
+import {BoardManagement,LabResult,type LabRecord} from './board-management';
 import {Activity} from 'lucide-react';
 
-type TrialChoice={id:string;name:string;requiresUpdate?:boolean;managed?:boolean};
+type TrialChoice={notes?:string;id:string;name:string;requiresUpdate?:boolean;managed?:boolean};
 type Selection={revision:number;items:(TrialChoice&{selected:boolean;available:boolean;hash:string})[]};
-type Product={trials?:TrialChoice[];productId:string;name:string;model:string;active:string|null;revision:number;trial?:string};
+type Product={activeVersion?:string;trials?:TrialChoice[];productId:string;name:string;model:string;active:string|null;revision:number;trial?:string};
 type Version={id:string;model:string;board:string;version:string;name?:string;hash?:string};
 type Preview={labelName?:string|null;labelModel?:string|null;claim?:string;unused?:boolean;protocol?:string;swap?:Exchange;ownSwap?:boolean;completedSwap?:string;requiresErase?:boolean;product:string;body:string;revision:number;model:string;version:string;board:string;printedOnly?:boolean;qr?:string};
 const states={retired:'برد قبلی · تعویض شده',returned:'آمادهٔ تکرار',done:'موفق',failed:'ناموفق',expired:'مهلت تمام شده',pending:'در انتظار نتیجه'};
-type Job={labelModel?:string|null;operatorName?:string;issuerName?:string;id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
+type Job={report?:LabRecord|null;labelModel?:string|null;operatorName?:string;issuerName?:string;id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
 type Report={jobs:Job[];before:number|null};
 const date=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
-const titles:Record<string,string>={technical:'شناسنامه محصولات · نرم‌افزار برد',quality:'کنترل سریالی محصول · نتیجهٔ پروگرام','line-manager':'گزارش‌های تولید · پروگرام برد',admin:'تنظیمات تولید · ایستگاه‌های پروگرام'};
+const titles:Record<string,string>={technical:'شناسنامه محصولات · نرم‌افزار برد',quality:'کنترل سریالی محصول · نتیجهٔ پروگرام','line-manager':'گزارش‌های تولید · پروگرام برد',admin:'مدیریت پروگرام بردها'};
 const modes=[{key:'issue',name:'پروگرام برد',Icon:Cpu},{key:'lab',name:'آزمایشی',Icon:FlaskConical},{key:'oxygen',name:'سنسور اکسیژن',Icon:Activity},{key:'history',name:'سوابق پروگرام',Icon:History},{key:'settings',name:'تنظیمات ایستگاه',Icon:Settings}];
 async function api<T>(query:Record<string,string>,data?:Record<string,string>):Promise<T>{
  const res=await fetch('/api/board-station?'+new URLSearchParams(query),{cache:'no-store',...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
@@ -149,7 +150,7 @@ function ExchangeDesk(){
   {after&&<button type="button" className="btn" disabled={busy} onClick={()=>void load(all,after)}>نمایش بیشتر</button>}
  </section>;
 }
-export function BoardTools({role,preview=false,users}:{role:string;preview?:boolean;users?:()=>void}){
+export function BoardTools({role,preview=false,users,bank}:{role:string;preview?:boolean;users?:()=>void;bank?:()=>void}){
  const operator=role==='board-operator';
  const [page,setPage]=useState(operator?'issue':role==='technical'?'approve':'history');
  const [expanded,setExpanded]=useState(false);
@@ -159,15 +160,16 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
   <div className="hn-board-tabs">{modes.map(({key,name,Icon})=><button type="button" className={'btn '+(page===key?'primary':'')} key={key} aria-pressed={page===key} onClick={()=>setPage(key)}><Icon size={18}/>{name}</button>)}</div></>:
   <button type="button" className="btn hn-board-open" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><Cpu size={20}/>{titles[role]}<ChevronLeft size={18}/></button>}
  {(operator||expanded)&&<div className="hn-board-card">
- {role==='admin'&&<div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/>
- {!preview&&<button type="button" className="btn" aria-expanded={page==='exchange'} onClick={()=>setPage(page==='exchange'?'history':'exchange')}>{page==='exchange'?'بستن تعویض برد':'درخواست‌های تعویض برد'}</button>}
- {!preview&&<button type="button" className="btn" aria-expanded={page==='approve'} onClick={()=>setPage(page==='approve'?'history':'approve')}>{page==='approve'?'بازگشت به سوابق پروگرام':'تعیین نسخهٔ مصوب تولید'}</button>}</div>}
- {role==='admin'&&<p>با تخصیص نقش «مسئول پروگرام برد»، کاربر می‌تواند از هر رایانه‌ای که برنامهٔ ایستگاه روی آن نصب است اقدام کند. برای قطع دسترسی، نقش را بردارید.</p>}
+ {role==='admin'&&!preview?<BoardManagement api={api} bank={bank} history={<HistoryView role={role} preview={false}/>} station={<>
+ <div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/></div>
+ <p>با تخصیص نقش «مسئول پروگرام برد»، کاربر می‌تواند از هر رایانه‌ای که برنامهٔ ایستگاه روی آن نصب است اقدام کند. برای قطع دسترسی، نقش را بردارید.</p>
+ <h3>درخواست‌های تعویض برد</h3><ExchangeDesk/></>}/>:<>
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
- {page==='exchange'&&role==='admin'&&!preview?<ExchangeDesk/>:page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
+ {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
  <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر. تعداد لیبل را در ایستگاه انتخاب کنید. در پنجرهٔ چاپ مرورگر تعداد کپی را روی ۱ بگذارید.</p>{!preview&&<><PrinterChoice settings/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
  page==='history'?<HistoryView role={role} preview={preview}/>:operator&&page==='oxygen'?<OxygenStation preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
+ </>}
  </div>}
  </section>;
 }
@@ -179,21 +181,8 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  const [models,setModels]=useState<Product[]>([]),[product,pick]=useState(''),[body,enter]=useState(''),[versions,list]=useState<Version[]>([]),[version,choose]=useState('');
  const [order,show]=useState<Preview|null>(null),[busy,lock]=useState(false),[error,fail]=useState(''),[note,notify]=useState(''),[generation,reload]=useState(0);
  const epoch=useRef(0),selected=models.find(p=>p.productId===product);
- const [catalog,updateCatalog]=useState<Selection>(),[chosen,mark]=useState<string[]>([]),[managed,restrict]=useState(false);
- const productionChoice=technical&&managed&&role==='admin'?versions.find(v=>v.id===version):undefined;
- const [confirmedHash,confirmProduction]=useState('');
- const needsConfirmation=!!productionChoice?.hash&&productionChoice.hash!==confirmedHash;
+ const [managed,restrict]=useState(false);
  const trialId=version||selected?.trial||'',trialChoice=selected?.trials?.find(v=>v.id===trialId);
- async function saveTrials(){
-  if(!catalog||preview||role!=='admin'||busy)return;
-  lock(true);fail('');notify('');
-  try{
-   const labHashes=chosen.map(id=>catalog.items.find(i=>i.id===id)?.hash).join(',');
-   const next=await api<{revision:number}>({role},{action:'set-trials',product,ids:chosen.join(','),revision:String(catalog.revision),labHashes});
-   updateCatalog({revision:next.revision,items:catalog.items.map(v=>({...v,selected:chosen.includes(v.id)}))});
-   notify('انتخاب آزمایشی ذخیره شد. نسخهٔ اصلی تغییر نکرد.');
-  }catch(e){fail((e as Error).message)}finally{lock(false)}
- }
  function clear(){setReason('');ask('');wipe(false);epoch.current++;show(null);notify('');fail('');lock(false)}
  useEffect(()=>{
   if(preview)return;
@@ -308,13 +297,13 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
   return ()=>{live=false;clearTimeout(timer)};
  },[waiting,lab,role,preview]);
  async function select(value:string){
-  clear();pick(value);list([]);choose('');updateCatalog(undefined);mark([]);restrict(false);confirmProduction('');
+  clear();pick(value);list([]);choose('');restrict(false);
   if(!technical||!value)return;
   const id=epoch.current;lock(true);
   try{
    const data=await api<{versions:Version[];candidates?:Version[];trials?:Selection;adminManaged?:boolean}>({role,view:'versions',product:value});
    if(id!==epoch.current)return;
-   updateCatalog(data.trials);mark(data.trials?.items.filter(v=>v.selected).map(v=>v.id)||[]);restrict(!!data.adminManaged);
+   restrict(!!data.adminManaged);
    const options=[...data.versions,...(data.candidates||[])];
    list(options);choose(models.find(m=>m.productId===value)?.active||'');
    if(!options.length)notify(data.trials?.items.length?'برای این مدل نسخهٔ تولید تعریف نشده است. انتخاب آزمایشی فقط در بخش آزمایشی کارشناس اعمال می‌شود.':'برای این مدل هنوز فایل سازگارِ آزموده‌شده وجود ندارد.');
@@ -353,9 +342,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
   const id=epoch.current;
   try{
    if(technical&&selected&&version){
-    if(needsConfirmation)return;
-    const changed=await api<{revision:number}>({role},{action:'approve',product,firmware:version,revision:String(selected.revision),...(productionChoice?.hash?{productionHash:confirmedHash}:{})});
-    confirmProduction('');
+    const changed=await api<{revision:number}>({role},{action:'approve',product,firmware:version,revision:String(selected.revision)});
     setModels(rows=>rows.map(m=>m.productId!==product?m:{...m,active:version,revision:changed.revision}));
     notify('نسخهٔ مصوب برای سفارش‌های جدید ثبت شد.');
    }else if(!technical&&ready&&link.state?.chip){
@@ -398,7 +385,6 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  <div className="tools"><button type="button" className="btn" disabled={busy} onClick={()=>{ask('');wipe(false)}}>انصراف</button>
  <button type="button" className="btn" disabled={busy||!ready} onClick={()=>void submit()}>تأیید پاک‌کردن و پروگرام</button></div></div>;
  return <>{!technical&&!preview&&<StationStatus link={link}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
- {technical&&role==='admin'&&<p>تأیید با نام حساب مدیر ثبت می‌شود و برای همهٔ سفارش‌های جدید مدل انتخابی اعمال می‌شود.</p>}
  {recovery&&<div className="hn-station-busy hn-recover">
  <strong>{link.state?.beforeSerial?'سفارش قبلی پیش از ثبت سریال متوقف شد':'ثبت سریال روی برد قبلی قطعی نیست'}</strong>
  <p>{link.state?.beforeSerial?'با درخواست سریال، سفارش قبلی خودکار به صف برمی‌گردد.':'برد قبلی را تا پاک‌کردن و بررسی کامل جدا نگه دارید. اگر تعویض ناتمام مانده باشد، برد اصلی در سامانه فعال می‌ماند.'}</p>
@@ -410,28 +396,17 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  <label className="field"><span>مدل دستگاه</span><select value={product||order?.product||''} disabled={busy||preview} onChange={e=>{requestId.current='';void select(e.target.value)}}>
  <option value="">{technical||fresh||lab?'انتخاب مدل از محصولات هم‌نفس':'تشخیص خودکار از سریال'}</option>
  {models.map(m=><option key={m.productId} value={m.productId}>{[m.name,m.model].filter(Boolean).join(' · ')}</option>)}</select></label>
- {technical?<label className="field"><span>نسخه و برد برای تولید</span><select disabled={busy||preview||!versions.length||managed&&role!=='admin'} value={version} onChange={e=>{choose(e.target.value);confirmProduction('');notify('')}}>
+ {technical?<label className="field"><span>نسخه و برد برای تولید</span><select disabled={busy||preview||!versions.length||managed&&role!=='admin'} value={version} onChange={e=>{choose(e.target.value);notify('')}}>
  <option value="">انتخاب نسخه</option>{versions.map(v=><option key={v.id} value={v.id}>{v.name?v.name+' · ':''}{v.version} · {v.board} · {v.model}{v.id===selected?.active?' · فعال':''}</option>)}</select></label>:
  !lab&&!fresh&&<label className="field"><span>سریال بدنه</span><input dir="ltr" disabled={busy||preview} placeholder="اسکن یا ورود سریال" value={body} onChange={e=>{clear();enter(e.target.value)}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void resolve(body)}}}/></label>}
  </div>
- {productionChoice&&<p className="hn-production-choice">انتخاب تولید · <bdi>{productionChoice.version}</bdi> · <bdi>{productionChoice.board}</bdi></p>}
- {productionChoice?.hash&&version!==selected?.active&&<label className="hn-trial notice">
-  <input type="checkbox" checked={!needsConfirmation} disabled={busy||preview} onChange={e=>confirmProduction(e.target.checked?productionChoice.hash!:'')}/>
-  <span>آزمون این فایل روی برد <bdi>{productionChoice.model}</bdi> و سازگاری با <bdi>HN-SWD-2</bdi> را برای تولید تأیید می‌کنم. شناسهٔ فایل <bdi>{productionChoice.hash.slice(0,12)}</bdi></span>
- </label>}
- {technical&&<button type="button" className="btn primary" disabled={preview||busy||!version||needsConfirmation||version===selected?.active||managed&&role!=='admin'} onClick={()=>void submit()}>{busy?'در حال بررسی…':'تأیید نسخه برای تولید'}</button>}
+ {!technical&&!lab&&!order&&selected?.activeVersion&&<div className="bm-notes">برنامهٔ تولید این مدل · <bdi>{selected.activeVersion}</bdi></div>}
+ {technical&&<button type="button" className="btn primary" disabled={preview||busy||!version||version===selected?.active||managed&&role!=='admin'} onClick={()=>void submit()}>{busy?'در حال بررسی…':'تأیید نسخه برای تولید'}</button>}
  {technical&&managed&&role!=='admin'&&<p className="notice">انتخاب نسخهٔ تولید این مدل با مدیر سیستم است.</p>}
- {technical&&role==='admin'&&catalog&&<fieldset className="hn-exchange" disabled={busy||preview}>
- <legend>برنامه‌های آزمایشی مجاز برای کارشناس</legend>
- <p>فقط فایل‌های سازگار با <bdi>HN-SWD-2</bdi> را انتخاب کنید. این انتخاب روی تولید اثری ندارد. با برداشتن همهٔ گزینه‌ها، آزمون این مدل متوقف می‌شود.</p>
- {catalog.items.map(v=><label key={v.id} className="hn-trial">
- <input type="checkbox" checked={chosen.includes(v.id)} disabled={!v.available} onChange={e=>mark(e.target.checked?[...chosen,v.id]:chosen.filter(id=>id!==v.id))}/>
- <span>{v.name} · <bdi>{v.hash.slice(0,12)}</bdi>{!v.available&&<small>فایل منطبق هنوز در هم‌نفس ثبت نشده است.</small>}</span>
- </label>)}
- <button type="button" className="btn" disabled={!catalog.items.some(v=>chosen.includes(v.id)!==v.selected)} onClick={()=>void saveTrials()}>ذخیرهٔ انتخاب آزمایشی</button></fieldset>}
  {lab&&!!selected?.trials?.length&&<label className="field"><span>برنامهٔ آزمایشی</span><select aria-label="برنامهٔ آزمایشی" value={trialId} disabled={busy||preview} onChange={e=>{clear();choose(e.target.value)}}>
  {!selected.trial&&<option value="">انتخاب برنامهٔ آزمایشی</option>}
  {selected.trials.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>}
+ {lab&&trialChoice&&<div className="bm-notes"><strong>{trialChoice.name}</strong><p>{trialChoice.notes||'توضیحی برای این نسخه ثبت نشده است.'}</p></div>}
  {lab&&needsUpdate&&<p className="notice" role="alert">{trialChoice?.managed?'برای این نسخه، واسط ویندوز با پشتیبانی از همهٔ مدل‌های سازگار لازم است.':'برای این برنامه یک بار واسط مجهز به انتخاب نسخه را نصب کنید.'}</p>}
  {lab&&selected&&!selected.trial&&!selected.trials?.length&&<p className="notice">برای این محصول هنوز فایل آزمایشی تعیین نشده است.</p>}
  {!technical&&!fresh&&!lab&&<div className="tools"><CameraCodeScanner disabled={busy||preview} onScan={s=>void resolve(s)}/><button type="button" className="btn" disabled={busy||preview||!body.trim()} onClick={()=>void resolve(body)}>بررسی سریال</button></div>}
@@ -666,6 +641,7 @@ function BoardResult({row,lab,operator=true}:{row:Job;lab:boolean;operator?:bool
  {row.issuerName&&<span>صادرکنندهٔ سریال · <bdi>{row.issuerName}</bdi></span>}
  {row.operatorName&&<span>مسئول پروگرام · <bdi>{row.operatorName}</bdi></span>}
  <span>{states[row.state]}</span><span>کد برد <bdi>{row.code||'—'}</bdi></span><time dateTime={new Date(at).toISOString()}>{date.format(at)}</time>
+ {lab&&row.state==='done'&&<LabResult api={api} job={row.id} body={row.body} report={row.report} operator={operator}/>}
  {operator&&row.state==='done'&&(lab?row.activation&&/^\d{5}$/.test(row.activation)?<>
  <div className="hn-board-otp" role="status">کد پنج‌رقمی برای ورود روی برد آزمایشی <bdi dir="ltr">{row.activation}</bdi></div>
  <Label key={row.body} body={row.body} model={row.labelModel||row.model} productName={row.model} lab qr={'HN:TEST:'+row.body+':'+row.code}/></>:<span role="alert">کد برد تأیید نشد.</span>:
@@ -686,7 +662,7 @@ function HistoryView({role,preview}:{role:string;preview:boolean}){
  }
  useEffect(()=>{if(!serialRequired&&!preview)void load()},[role,preview,lab]);
  return <><h3>{serialRequired?'استعلام نتیجهٔ برد':'سوابق پروگرام'}</h3>
- {operator&&<div className="tools">{[false,true].map(n=><button type="button" className={'btn '+(lab===n?'primary':'')} key={String(n)} disabled={busy||preview} aria-pressed={lab===n} onClick={()=>{if(lab!==n){scope(n);setValue('');setDay('');setModel('');setData(null);fail('')}}}>{n?'سوابق آزمایشی':'سوابق تولید'}</button>)}</div>}
+ {(operator||role==='admin')&&<div className="tools">{[false,true].map(n=><button type="button" className={'btn '+(lab===n?'primary':'')} key={String(n)} disabled={busy||preview} aria-pressed={lab===n} onClick={()=>{if(lab!==n){scope(n);setValue('');setDay('');setModel('');setData(null);fail('')}}}>{n?'سوابق آزمایشی':'سوابق تولید'}</button>)}</div>}
  <div className="hn-board-grid" onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement){e.preventDefault();if(!serialRequired||value.trim())void load()}}}>
  {!operator&&<select aria-label="نوع جست‌وجو" disabled={busy} value={key} onChange={e=>{setKey(e.target.value);setData(null);setValue('')}}><option value="body">سریال بدنه</option><option value="code">کد ده‌رقمی برد</option></select>}
  <label className="field"><span>{key==='body'?'سریال دستگاه':'کد ده‌رقمی برد'}</span><input aria-label="جست‌وجوی برد" dir="ltr" disabled={busy||preview} value={value} onChange={e=>{setValue(e.target.value);setData(null)}}/></label>
@@ -695,7 +671,7 @@ function HistoryView({role,preview}:{role:string;preview:boolean}){
  <button type="button" className="btn" disabled={busy||preview||serialRequired&&!value.trim()} onClick={()=>void load()}>{busy?'در حال بررسی…':'جست‌وجو و تازه‌سازی'}</button></div>
  {error&&<p className="notice error" role="alert">{error}</p>}
  {data&&<><p className="subtle">{data.jobs.length?Object.entries(states).filter(([k])=>!['returned','retired'].includes(k)||data.jobs.some(r=>r.state==='returned')).map(([k,label])=>label+' '+data.jobs.filter(r=>r.state===k).length.toLocaleString('fa-IR')).join(' · ')+(data.before?' (موارد بارگذاری‌شده)':''):'سابقه‌ای پیدا نشد.'}</p>
- {data.jobs.map(row=><BoardResult key={row.id} row={row} lab={lab} operator={operator}/>)}
+ {data.jobs.map(row=><BoardResult key={String(lab)+row.id} row={row} lab={lab} operator={operator}/>)}
  {!!data.before&&<button type="button" className="btn" disabled={busy} onClick={()=>void load(data.before!)}>نمایش بیشتر</button>}</>}
  </>;
 }

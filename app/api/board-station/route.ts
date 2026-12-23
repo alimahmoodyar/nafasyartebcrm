@@ -386,14 +386,14 @@ function protocolFor(record:{generation:string|null},version:string){
  return protocol;
 }
 const controllerBoard='SOSHYA STM32F030C8';
-type Candidate={product:string;id:string;model:string;board:string;name:string;version:string;hash:string};
+type Candidate={notes?:string;product:string;id:string;model:string;board:string;name:string;version:string;hash:string};
 // These are candidates, never grants. Do not reinterpret a bundled digest as
 // another model, product or protocol, even if somebody uploads a second copy.
 async function candidates(products:string[],ids?:string[]){
  if(!products.length||ids?.length===0)return [];
  const rows=await storage().prepare(`SELECT p.id product,f.version_id id,f.sha256 hash,
    json_extract(r.payload,'$.deviceModel') model,json_extract(r.payload,'$.board') board,
-   json_extract(r.payload,'$.name') name,json_extract(r.payload,'$.version') version
+   json_extract(r.payload,'$.name') name,json_extract(r.payload,'$.version') version,json_extract(r.payload,'$.notes') notes
    FROM firmware_files f JOIN records r ON r.id=f.version_id AND r.kind='firmware'
    JOIN records p ON p.kind='product' AND p.id IN (SELECT value FROM json_each(?))
     AND upper(trim(json_extract(p.payload,'$.model')))=upper(json_extract(r.payload,'$.deviceModel'))
@@ -430,7 +430,7 @@ async function release(version:string,body:string){
  return active;
 }
 const catalogSQL=`SELECT r.id AS productId,json_extract(r.payload,'$.name') AS name,json_extract(r.payload,'$.model') AS model,
- p.firmware_id AS active,coalesce(p.revision,0) AS revision FROM records r LEFT JOIN board_station_policy p ON p.product_id=r.id
+ p.firmware_id AS active,(SELECT json_extract(v.payload,'$.version') FROM records v WHERE v.id=p.firmware_id) AS activeVersion,coalesce(p.revision,0) AS revision FROM records r LEFT JOIN board_station_policy p ON p.product_id=r.id
  WHERE r.kind='product'`;
 function fail(e:unknown,operation=""){
  const denied=accessResponse(e);if(denied)return denied;
@@ -453,6 +453,21 @@ export async function GET(request:Request){
  const actor=await actorFor(role);
 
  let body=q.get('body')?.trim()||'';
+ if(view==='decisions'){
+  requireThat(role==='admin'&&!actor.actingRole,'فقط مدیر سامانه مجاز است.',403);
+  const product=q.get('product')||'',before=Number(q.get('before')||Number.MAX_SAFE_INTEGER);
+  requireThat(product&&product.length<=200&&Number.isSafeInteger(before)&&before>0,'مدل یا صفحه معتبر نیست.',400);
+  const rows=await db.prepare(`SELECT rowid AS cursor,kind,payload,actor,created FROM inventory_operations
+   WHERE ((id>=? AND id<? AND kind='board_trials_event') OR (id>=? AND id<? AND kind='board_policy_event'))
+   AND rowid<? AND json_extract(payload,'$.product')=? ORDER BY rowid DESC LIMIT 21`)
+   .bind('board-trials-log:'+product+':','board-trials-log:'+product+';','board-policy-log:'+product+':','board-policy-log:'+product+';',before,product)
+   .all<{cursor:number;kind:string;payload:string;actor:string;created:string}>();
+  const items=rows.results.slice(0,20).map(({payload,actor,created,kind,cursor})=>{
+   const d=JSON.parse(payload),lab=kind==='board_trials_event';
+   return {cursor,lab,by:d.name||actor,at:created,previous:lab?d.previous:[d.previous].filter(Boolean),next:lab?d.ids:[d.firmware]};
+  });
+  return reply({items,before:rows.results.length>20?items.at(-1)?.cursor:null});
+ }
  if(view==='exchanges'){
   requireThat(role==='admin','فقط مدیر سامانه مجاز است.',403);
   const after=q.get('after')||'';
@@ -468,9 +483,12 @@ export async function GET(request:Request){
   const items=await db.prepare(catalogSQL+' AND r.id>? ORDER BY r.id LIMIT 101').bind(q.get('after')||'').all<{productId:string}>();
   const models=items.results.slice(0,100);
   const lab=q.get('lab')==='1'&&role==='board-operator';
-  const catalog=lab?await trialCatalog(models.map(m=>m.productId)):null;
+  const overview=role==='admin'&&q.get('overview')==='1';
+  const products=models.map(m=>m.productId);
+  const catalog=lab||overview?await trialCatalog(products,overview?await candidates(products):undefined):null;
   return reply({models:catalog?models.map(m=>{
-   const trials=(catalog.get(m.productId)?.items||[]).filter(v=>v.selected).map(({id,name,requiresUpdate,managed})=>({id,name,requiresUpdate,managed}));
+   const trials=(catalog.get(m.productId)?.items||[]).filter(v=>v.selected).map(({id,name,notes,requiresUpdate,managed})=>({id,name,notes,requiresUpdate,managed}));
+   if(overview)return {...m,trialCount:trials.length,hasPrograms:!!catalog.get(m.productId)?.items.length||testedReleases.some(v=>v.productId===m.productId)};
    return {...m,trials,trial:trials.length===1?trials[0].id:null};
   }):models,after:items.results.length>100?models.at(-1)?.productId:null});
  }
@@ -481,12 +499,13 @@ export async function GET(request:Request){
   const versions=[];
   for(const item of releases){
    const {meta}=await checked(product,item.versionId);
-   versions.push({id:item.versionId,board:item.board,version:meta.version,model:item.deviceModel});
+   versions.push({id:item.versionId,board:item.board,version:meta.version,model:item.deviceModel,...(role==='admin'?{name:meta.name,notes:meta.notes,digest:item.sha256}:{})});
   }
   const choices=role==='admin'?await candidates([product]):[];
   const trials=role==='admin'?(await trialCatalog([product],choices)).get(product):undefined;
   const pending=choices.filter(c=>!releases.some(v=>v.versionId===c.id));
-  return reply({versions,candidates:pending,trials,adminManaged:pending.length>0||releases.some(v=>v.board===controllerBoard&&v.protocol===stationProtocol)});
+  const current=role==='admin'?await db.prepare(catalogSQL+' AND r.id=?').bind(product).first():undefined;
+  return reply({current,versions,candidates:pending,trials,adminManaged:pending.length>0||releases.some(v=>v.board===controllerBoard&&v.protocol===stationProtocol)});
  }
  if(view==='resolve'){
   requireThat(role==='board-operator','انتخاب سفارش مجاز نیست.',403);
@@ -532,7 +551,7 @@ export async function GET(request:Request){
  }
  requireThat(view==='history'&&role!=='technical','گزارش در دسترس نیست.',403);
  const lab=q.get('lab')==='1',model=q.get('model')?.trim()||'',day=q.get('day')?.trim();
- requireThat(!lab||role==='board-operator','سوابق آزمایشی فقط برای مسئول پروگرام است.',403);
+ requireThat(!lab||role==='board-operator'||role==='admin'&&!actor.actingRole,'دسترسی به سوابق آزمایشی مجاز نیست.',403);
  requireThat(model.length<=100,'نام مدل طولانی است.',400);
  const code=q.get('code')?.trim()||'';
  requireThat(role!=='quality'||body||code,'برای کنترل کیفیت، سریال یا کد برد را وارد کنید.',400);
@@ -553,14 +572,20 @@ export async function GET(request:Request){
  }
  const delivery=await deliveryFor(lab?'board_station_lab':'board_station_jobs');
  if(lab){
-  const rows=await db.prepare(`SELECT j.id,j.body,j.body serial,j.code,j.uid,j.issued_at,j.recorded_at,j.model,j.version,
+  if(q.get('firmware')&&role==='admin'){
+   conditions.push('j.firmware_id=? AND j.product_id=?');params.push(q.get('firmware')!,q.get('product')||'');
+  }
+  const rows=await db.prepare(`SELECT j.id,j.body,j.body serial,j.code,j.uid,
+   (SELECT payload FROM inventory_operations WHERE id='board-lab-result:'||j.id AND kind='board_lab_result') report,
+   ${role==='admin'?`coalesce((SELECT m.name FROM app_members m WHERE 'local:'||m.id=j.operator OR m.subject=j.operator LIMIT 1),j.operator) AS operatorName,`:''}
+   j.issued_at,j.recorded_at,j.model,j.version,
    (SELECT json_extract(f.payload,'$.deviceModel') FROM records f WHERE f.id=j.firmware_id AND f.kind='firmware') AS labelModel,
    CASE WHEN j.code IS NOT NULL THEN 'done' WHEN j.failure IS NOT NULL THEN 'failed' WHEN NOT ${delivery.sent("j.")} AND j.expires<=? THEN 'expired' ELSE 'pending' END AS state
    FROM board_station_lab j WHERE ${conditions.join(' AND ')} ORDER BY j.id DESC LIMIT 31`).bind(Date.now(),...params)
-   .all<{id:number;uid:string|null;code:string|null;body:string}>();
-  const jobs=rows.results.slice(0,30).map(({uid,...j})=>{
-   const valid=uid&&j.code&&matchesBoard(j.body,uid,j.code);
-   return {...j,activation:valid?activationFromValidatedDigits(j.code!):null};
+   .all<{id:number;uid:string|null;code:string|null;body:string;report:string|null}>();
+  const jobs=rows.results.slice(0,30).map(({uid,report,...j})=>{
+   const valid=role==='board-operator'&&uid&&j.code&&matchesBoard(j.body,uid,j.code);
+   return {...j,report:report?JSON.parse(report):null,activation:valid?activationFromValidatedDigits(j.code!):null};
   });
   return reply({jobs,before:rows.results.length>30?jobs[29].id:null});
  }
@@ -610,10 +635,23 @@ export async function POST(request:Request){
    await transition(s,{...s,state:data.decision as 'approved'|'rejected',decisionBy:actor.userId,decisionAt:now},actor.userId,now);
    return reply({decided:true});
   }
+  if(data.action==='lab-result'){
+   const actor=await actorFor('board-operator');
+   const {job,verdict}=data,note=data.note?.trim()||'';
+   requireThat(new URL(request.url).searchParams.get('role')==='board-operator'&&/^[1-9]\d{0,14}$/.test(job)&&
+    ['pass','fail','review'].includes(verdict)&&note.length<=400&&(verdict==='pass'||note),'نتیجه و توضیح آزمون را بررسی کنید.',400);
+   const report={verdict,note,by:actor.name,at:now};
+   const saved=await db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
+    SELECT 'board-lab-result:'||id,'board_lab_result',?,?,?,1 FROM board_station_lab
+    WHERE id=? AND operator=? AND code IS NOT NULL AND failure IS NULL AND body=?
+    ON CONFLICT(id) DO NOTHING RETURNING id`).bind(JSON.stringify(report),actor.userId,new Date(now).toISOString(),Number(job),actor.userId,data.body||'').first();
+   requireThat(saved,'فقط یک نتیجه برای پروگرام موفق خودتان قابل ثبت است. سوابق آزمایشی را تازه کنید.');
+   return reply(report);
+  }
   if(data.action==='set-trials'){
    const actor=await actorFor('admin');
    requireThat(!actor.actingRole&&new URL(request.url).searchParams.get('role')==='admin','انتخاب نسخه‌های آزمایشی با مدیر سیستم است.',403);
-   return await setTrials(data,actor.userId,now);
+   return await setTrials(data,actor.userId,now,actor.name);
   }
   if(data.action==='approve'){
    const role=new URL(request.url).searchParams.get('role')??'technical';
@@ -630,17 +668,25 @@ export async function POST(request:Request){
     await imageBytes(file);
    }
    const revision=Number(data.revision);
+   requireThat(Number.isSafeInteger(revision)&&revision<Number.MAX_SAFE_INTEGER,'شمارهٔ بازبینی معتبر نیست.',400);
    const withProtocol=await hasColumns('board_station_policy');
    requireThat(!dynamic||withProtocol,'برای ثبت تولید این نسخه، ساختار جدید ایستگاه لازم است.');
    const generation=dynamic?stationProtocol:testedReleases.find(v=>v.versionId===firmware&&v.productId===product)?.protocol||'HN-SWD-1';
-   const saved=await db.prepare(`INSERT INTO board_station_policy(product_id,firmware_id,file_hash,revision,approved_by,approved_at${withProtocol?",protocol":""})
+   const change=db.prepare(`INSERT INTO board_station_policy(product_id,firmware_id,file_hash,revision,approved_by,approved_at${withProtocol?",protocol":""})
     SELECT id,?,?,1,?,?${withProtocol?",?":""} FROM records WHERE kind='product' AND id=? AND
     (?=0 OR EXISTS(SELECT 1 FROM board_station_policy WHERE product_id=? AND revision=?))
     ON CONFLICT(product_id) DO UPDATE SET firmware_id=excluded.firmware_id,file_hash=excluded.file_hash,
-    revision=revision+1,${withProtocol?"protocol=excluded.protocol,":""}approved_by=excluded.approved_by,approved_at=excluded.approved_at WHERE revision=? RETURNING revision`)
-    .bind(firmware,file.sha256,actor.userId,now,...(withProtocol?[generation]:[]),product,revision,product,revision,revision).first();
-   requireThat(saved,'تنظیمات تغییر کرده است. دوباره مدل را انتخاب کنید.');
-   return reply(saved);
+    revision=revision+1,${withProtocol?"protocol=excluded.protocol,":""}approved_by=excluded.approved_by,approved_at=excluded.approved_at WHERE revision=?`)
+    .bind(firmware,file.sha256,actor.userId,now,...(withProtocol?[generation]:[]),product,revision,product,revision,revision);
+   // Save the previous version and the new policy in the same guarded transaction.
+   const event=db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
+    SELECT ?,'board_policy_event',json_object('product',r.id,'revision',?,'name',?,'previous',p.firmware_id,
+     'previousBy',p.approved_by,'previousAt',p.approved_at,'firmware',?,'hash',?),?,?,r.id IS NOT NULL AND coalesce(p.revision,0)=?
+    FROM (SELECT ? AS product) input LEFT JOIN records r ON r.id=input.product AND r.kind='product' LEFT JOIN board_station_policy p ON p.product_id=r.id`)
+    .bind('board-policy-log:'+product+':'+(revision+1),revision+1,actor.name,firmware,file.sha256,actor.userId,new Date(now).toISOString(),revision,product);
+   try{await db.batch([event,change])}
+   catch(e){if(/constraint|inventory_operation_guard/i.test(String(e)))throw new AccessError('انتخاب تولید تغییر کرده است. مدل را دوباره باز کنید.',409);throw e}
+   return reply({revision:revision+1,by:actor.name,at:now});
   }
   const actor=await actorFor('board-operator');
   if(data.action==='request-exchange')return await requestSwap(data,actor,now);
@@ -787,7 +833,15 @@ function tehranDay(value:string){
  requireThat(iso&&iso>='2023-03-21','تاریخ شمسی را مانند ۱۴۰۵/۰۹/۲۸ وارد کنید.',400);
  return Date.parse(iso+'T00:00:00+03:30');
 }
-type TrialChoice={id:string;name:string;available:boolean;selected:boolean;hash:string;requiresUpdate:boolean;managed?:boolean};
+// Human-readable aliases are tied to the exact artifacts. Do not edit the manifests.
+function trialLabel(hash:string){
+ switch(hash){
+  case '67ba33fc9f129f0b78ba0992f2bc2bb116c746c766f173ae0656d6b78359979f':return 'سوشیا ۱۰ لیتری · آزمایش ۳۱ · 67ba33fc';
+  case '26f9726c196991e99809cd2611a4cfda06fa138027ae7c9f317d785c73ebd509':return 'QC Reset R1 · میانبر صفر کردن ساعت · ۵۶۰۰/۵۰۰';
+  case '889db2e4f1ea18baaf766a83f6d0450d74767409c2a93b0f3b2cf4e49d83b0a1':return 'سوشیا ۱۰ لیتری · زمان ثابت ۵۶۰۰/۵۰۰';
+ }
+}
+type TrialChoice={notes?:string;version?:string;id:string;name:string;available:boolean;selected:boolean;hash:string;requiresUpdate:boolean;managed?:boolean};
 const labPolicyKey=(product:string)=>'board-trials:'+product;
 async function trialCatalog(products:string[],choices?:Candidate[]){
  const allowed=labReleases.filter(v=>products.includes(v.productId)&&v.protocol===stationProtocol);
@@ -795,10 +849,10 @@ async function trialCatalog(products:string[],choices?:Candidate[]){
  if(!products.length)return lists;
  const db=storage();
  const rows=await db.prepare(`SELECT f.version_id id,f.sha256 hash,json_extract(r.payload,'$.deviceModel') model,
-  json_extract(r.payload,'$.board') board,json_extract(r.payload,'$.version') version
+  json_extract(r.payload,'$.board') board,json_extract(r.payload,'$.version') version,json_extract(r.payload,'$.notes') notes
   FROM firmware_files f JOIN records r ON r.id=f.version_id AND r.kind='firmware'
   WHERE f.version_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(allowed.map(v=>v.versionId)))
-  .all<{id:string;hash:string;model:string;board:string;version:string}>();
+  .all<{id:string;hash:string;model:string;board:string;version:string;notes?:string}>();
  const saved=await db.prepare(`SELECT id,payload FROM inventory_operations WHERE kind='board_trials'
    AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(products.map(labPolicyKey))).all<{id:string;payload:string}>();
  for(const v of allowed){
@@ -806,7 +860,7 @@ async function trialCatalog(products:string[],choices?:Candidate[]){
   const selection=cfg?JSON.parse(cfg.payload) as {revision:number;ids:string[]}:null;
   const f=rows.results.find(r=>r.id===v.versionId&&r.board===v.board&&r.model===v.deviceModel&&r.hash===v.sha256);
   const list=lists.get(v.productId)??{revision:selection?.revision??0,items:[] as TrialChoice[]};
-  list.items.push({id:v.versionId,name:v.label||f?.version||v.sha256.slice(0,8),hash:v.sha256,
+  list.items.push({id:v.versionId,name:trialLabel(v.sha256)||v.label||f?.version||v.sha256.slice(0,8),notes:f?.notes,version:f?.version,hash:v.sha256,
    ...(v.deviceModel!=='SA10'&&v.board===controllerBoard?{managed:true}:{}),
    available:!!f,requiresUpdate:!!v.adminOnly,selected:!!f&&(selection?selection.ids.includes(v.versionId):!v.adminOnly)});
   lists.set(v.productId,list);
@@ -818,12 +872,12 @@ async function trialCatalog(products:string[],choices?:Candidate[]){
   const list=lists.get(c.product)??{revision:selection?.revision??0,items:[]};
   if(list.items.some(v=>v.id===c.id))continue;
   const selected=!!selection?.ids.includes(c.id)&&selection.hashes?.[c.id]===c.hash;
-  list.items.push({id:c.id,name:c.name+' · '+c.version,hash:c.hash,managed:true,requiresUpdate:true,available:true,selected});
+  list.items.push({id:c.id,name:trialLabel(c.hash)||c.name+' · '+c.version,notes:c.notes,version:c.version,hash:c.hash,managed:true,requiresUpdate:true,available:true,selected});
   lists.set(c.product,list);
  }
  return lists;
 }
-async function setTrials(data:Record<string,string>,actor:string,now:number){
+async function setTrials(data:Record<string,string>,actor:string,now:number,name:string){
  const db=storage(),{product}=data,ids=data.ids?data.ids.split(','):[];
  const list=(await trialCatalog([product],await candidates([product]))).get(product);
  requireThat(list&&list.revision.toString()===data.revision&&new Set(ids).size===ids.length&&
@@ -832,7 +886,7 @@ async function setTrials(data:Record<string,string>,actor:string,now:number){
  const hashes=Object.fromEntries(list.items.filter(i=>ids.includes(i.id)).map(i=>[i.id,i.hash]));
  const dynamic=ids.filter(id=>!labReleases.some(v=>v.productId===product&&v.versionId===id));
  if(dynamic.length)requireThat(data.labHashes===ids.map(id=>hashes[id]).join(','),'فایل آزمایشی تغییر کرده است. فهرست را دوباره بگیرید.');
- const payload=JSON.stringify({revision,ids,hashes,product,previous:list.items.filter(i=>i.selected).map(i=>i.id)});
+ const payload=JSON.stringify({revision,ids,hashes,product,name,previous:list.items.filter(i=>i.selected).map(i=>i.id)});
  try{
   await db.batch([
    db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'board_trials_event',?,?,?,
@@ -842,7 +896,7 @@ async function setTrials(data:Record<string,string>,actor:string,now:number){
     ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,actor=excluded.actor,created=excluded.created`).bind(key,payload,actor,at)
   ]);
  }catch(e){if(/constraint|inventory_operation_guard/i.test(String(e)))throw new AccessError('انتخاب مدیر تغییر کرده است.',409);throw e}
- return reply({revision});
+ return reply({revision,at:now,by:name});
 }
 type Trial={ticket_hash:string;body:string;operator:string;product_id:string;model:string;version:string;firmware_id:string;file_hash:string;uid:string|null;code:string|null;failure:string|null};
 // Only sealed full-erase lab tickets may ignore a failed job or its erase hold.

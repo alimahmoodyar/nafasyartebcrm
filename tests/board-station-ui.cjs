@@ -6,7 +6,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  import {BoardTools} from './components/trace/board-job';
  import {FirmwarePanel} from './components/trace/firmware-panel';
  const role=location.search.slice(1);
- createRoot(document.getElementById('root')).render(role==='firmware-engineer'?<FirmwarePanel demo={false} write={true} onSaved={()=>{}}/>:<BoardTools role={role} users={()=>window.opened=true}/>);`;
+ createRoot(document.getElementById('root')).render(role==='firmware-engineer'?<FirmwarePanel demo={false} write={true} onSaved={()=>{}}/>:<BoardTools role={role} bank={()=>window.bank=true} users={()=>window.opened=true}/>);`;
  const id=path.resolve('stationFixture.tsx');
  const res=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('stationFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'stationFixture',formats:['iife'],name:'Fixture'}}});
  const out=(Array.isArray(res)?res[0]:res).output;
@@ -36,7 +36,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   let labErase=true,retryLab=false,labStop='',failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null;
   let managedModels=false;
   const sa5=require('../lib/board-station-lab.json').find(v=>v.deviceModel==='SA5');
-  const five={id:'test',managed:true,requiresUpdate:true,name:sa5.label,hash:sa5.sha256,available:true,selected:false};
+  const five={notes:'میانبر ریست ساعت برای بررسی روی میز',id:'test',managed:true,requiresUpdate:true,name:sa5.label,hash:sa5.sha256,available:true,selected:false};
   page.on('download',()=>{throw Error('unexpected ticket download')});
   await page.addInitScript(()=>{window.print=()=>{
    const pages=[...document.querySelectorAll('section')];
@@ -123,9 +123,13 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
       assert.equal(payload.body,undefined);
       return route.fulfill({json:{body:'123987',returned:true}});
      }
+     if(payload.action==='lab-result'){
+      assert.equal(q.get('role'),'board-operator');assert.equal(payload.job,'2');
+      return route.fulfill({json:{...payload,by:'کارشناس نمونه',at:Date.now()}});
+     }
      if(payload.action==='set-trials'){
-      assert.equal(q.get('role'),'admin');assert.equal(payload.ids,payload.product==='five'?'test':'lab1,lab2');assert.equal(payload.revision,'0');
-      return route.fulfill({json:{revision:1}});
+      assert.equal(q.get('role'),'admin');assert.equal(payload.ids,payload.product==='five'?(payload.revision==='0'?'test':''):'lab1,lab2');
+      return route.fulfill({json:{revision:Number(payload.revision)+1,at:Date.now(),by:'مدیر نمونه'}});
      }
      if(payload.action==='request-exchange'){
       assert.equal(payload.chip,chip);assert.equal(payload.reason,proposal.reason);
@@ -148,13 +152,15 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
       return route.fulfill({json:{body:'000009',protocol:'HN-SWD-2',serial:'000009',sealed:'sealed',fingerprint}});
      }
      if(payload.action==='reserve')return route.fulfill({json:{body:'123988',model:'SA5',product:'p',revision:1,version:'۲.۴',board:'B1'}});
-     return route.fulfill({json:payload.action==='approve'?{revision:2}:{body:'123987',protocol:'HN-SWD-2',serial:'123987',sealed:'sealed',fingerprint}});
+     return route.fulfill({json:payload.action==='approve'?{revision:2,by:'مدیر نمونه',at:Date.now()}:{body:'123987',protocol:'HN-SWD-2',serial:'123987',sealed:'sealed',fingerprint}});
     }
+    if(q.get('view')==='decisions')return route.fulfill({json:{items:[{lab:true,by:'مدیر نمونه',at:new Date().toISOString(),cursor:1,previous:[],next:['test']}]}});
+    if(q.get('view')==='history'&&q.get('firmware'))return route.fulfill({json:{jobs:[{id:2,body:'990002',operatorName:'کارشناس نمونه',state:'done',issued_at:1785066666000,report:{by:'کارشناس نمونه',at:1785066666000,verdict:'pass',note:'میانبر بررسی شد'}}]}});
     if(q.get('view')==='exchanges')return route.fulfill({json:{items:exchange?[proposal]:[],after:null}});
     if(q.get('view')==='history'&&q.has('lab'))return route.fulfill({json:{jobs:[{id:2,serial:'990002',body:'990002',state:'done',issued_at:1785066666000,code:'9900022747',activation:'00431',model:'سوشیا ۵ لیتری sa5',labelModel:'SA5',version:'۲.۴'}]}});
     if(q.get('view')==='warranty')return route.fulfill({json:{body:q.get('body'),warranty:{day:'2026-12-17',months:24},total:1,dates:['2026-12-18T07:15:00Z']}});
     if(q.get('view')==='resolve'&&(q.get('body')==='112233'||(q.get('body')==='123987'&&phase==='done'&&actions.filter(x=>x.action==='start').length===2)))return route.fulfill({json:{product:'p',body:q.get('body'),model:'SA5',version:'۲.۴',board:'B1',protocol:'HN-SWD-2',swap:exchange,ownSwap:true,printedOnly:true,labelName:'سوشیا 5 لیتری',labelModel:'SA5',qr:'https://newcrm.nafasyar.com/warranty/activate?q='+'a'.repeat(32)}});
-    if(q.get('view')==='models')return route.fulfill({json:{models:[{productId:'p',model:'SA5',trial:'test',...(q.has('lab')?{trials:[five]}:{}),name:'اکسیژن‌ساز سوشیا',revision:1},{productId:'q',model:'SA10',trials:programs,name:'اکسیژن‌ساز سوشیا',revision:2},...(q.get('role')==='admin'?[{productId:'five',model:'SA5',name:'سوشیا 5 لیتری',revision:0}]:[])]}});
+    if(q.get('view')==='models')return route.fulfill({json:{models:[{productId:'p',model:'SA5',trial:'test',...(q.has('lab')?{trials:[five]}:{}),name:'اکسیژن‌ساز سوشیا',revision:1},{productId:'q',model:'SA10',active:'v10',activeVersion:'fixed-5600-500-889db2e4',trialCount:1,trials:programs,name:'اکسیژن‌ساز سوشیا',revision:2},...(q.get('role')==='admin'?[{productId:'five',model:'SA5',name:'سوشیا 5 لیتری',revision:0}]:[])]}});
     if(q.get('view')==='versions'&&q.get('product')==='five')return route.fulfill({json:{adminManaged:true,versions:[],candidates:[{id:'test',version:'R1',model:'SA5',name:'QC',board:sa5.board,hash:sa5.sha256}],trials:{revision:0,items:[five]}}});
     if(q.get('view')==='versions')return route.fulfill({json:q.get('product')==='q'?{adminManaged:true,...(q.get('role')==='admin'?{trials:{revision:0,items:programs}}:{}),versions:[{id:'v10',model:'SA10',version:'fixed-5600-500-889db2e4',board:'SOSHYA STM32F030C8'}]}:{versions:[{id:'v',model:'SA5',version:'۲.۴',board:'B1'}]}});
     if(q.get('view')==='resolve')return q.get('product')==='q'?route.fulfill({status:409,json:{error:'مدل انتخابی با سریال بدنه مطابقت ندارد.'}}):route.fulfill({json:{product:'p',model:'SA5',body:q.get('body'),board:'B1',version:'۲.۴',revision:1}});
@@ -321,6 +327,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     const [filter]=await Promise.all([page.waitForRequest(r=>r.url().includes('day=1405')),by('جست‌وجو و تازه‌سازی').click()]);
     assert.equal(new URL(filter.url()).searchParams.get('day'),'1405/09/28');
     await by('00431').waitFor();await shot('trial-history');
+    await by('ثبت نتیجهٔ کارکرد برد').click();
+    await page.getByLabel('نتیجهٔ کارکرد').selectOption('fail');
+    assert.ok(await by('ثبت نهایی نتیجه').isDisabled());
+    await page.getByLabel(/شرح آزمون/).fill('نمونهٔ تست');
+    await shot('operator-result');await by('ثبت نهایی نتیجه').click();await by('دارای ایراد').waitFor();
+    assert.equal(calls.at(-1).action,'lab-result');
     assert.equal(await copies.inputValue(),'1');
     await by('پروگرام برد').click();await by('تولید سریال جدید').click();await model.selectOption('p');
     await by('دریافت سریال تولید').click();await by('123988').waitFor();await shot('new-serial');
@@ -588,51 +600,41 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.ok(await by('جست‌وجو و تازه‌سازی').isDisabled());await page.getByLabel('جست‌وجوی برد').fill('123987');await by('جست‌وجو و تازه‌سازی').click();
    }else if(role==='admin'){
     const before=actions.length;
-    await by('درخواست‌های تعویض برد').click();await by('تأیید یک‌بارمصرف تعویض').waitFor();
+    await by('مدیریت پروگرام بردها').waitFor();
+    await by('بانک برنامه‌ها').click();assert.ok(await page.evaluate(()=>window.bank));
+    await by('مدیریت ایستگاه').click();await by('تأیید یک‌بارمصرف تعویض').waitFor();
     await shot('admin-exchange');await by('تأیید یک‌بارمصرف تعویض').click();await by('درخواستی در این فهرست نیست.').waitFor();
-    await by('بستن تعویض برد').click();
-    await by('صادرکننده نمونه').waitFor();await by('مسئول نمونه').waitFor();
-    assert.equal(await by('درخواست‌های تأیید ایستگاه').count(),0);
-    assert.equal(actions.length,before);
     await page.getByText(/تخصیص مسئول پروگرام/).click();assert.ok(await page.evaluate(()=>window.opened));
-    const start=queries.length;
-    await by('تعیین نسخهٔ مصوب تولید').click();
-    await page.getByLabel('مدل دستگاه').selectOption('p');
-    await page.getByLabel('نسخه و برد برای تولید').selectOption('v');
-    await by('تأیید نسخه برای تولید').click();
-    await page.getByText(/نسخهٔ مصوب برای سفارش/).waitFor();
+    await by('مجوزهای آزمایشی').click();
+    await by('مدیریت').waitFor();await shot('admin-overview');await by('مدیریت').click();
+    const writes=calls.length;
+    await by('فعال‌سازی آزمایشی').click();assert.equal(await by('انتقال به تولید').count(),0);
+    await by('انصراف').click();assert.equal(calls.length,writes);
+    await by('فعال‌سازی آزمایشی').click();await shot('admin-approval');
+    await by('تأیید و فعال‌سازی آزمایشی').click();
+    await page.getByText(/فعال‌سازی آزمایشی انجام شد/).waitFor();
+    assert.equal(calls.at(-1).ids,'lab1,lab2');
+    await page.getByLabel('مدل دستگاه').selectOption('five');await by(five.notes).waitFor();
+    await by('فعال‌سازی آزمایشی').click();await shot('sa5-admin');
+    await by('تأیید و فعال‌سازی آزمایشی').click();await page.getByText(/فعال‌سازی آزمایشی انجام شد/).waitFor();
+    assert.equal(calls.at(-1).action,'set-trials');assert.equal(calls.at(-1).labHashes,five.hash);
+    await shot('admin-receipt');await by('لغو مجوز آزمایشی').click();await by('تأیید و لغو مجوز آزمایشی').click();
+    await page.getByText(/لغو مجوز آزمایشی انجام شد/).waitFor();assert.equal(calls.at(-1).ids,'');
+    await by('برنامه‌های تولید').click();await by('انتقال به تولید').click();
+    await page.getByText(/میانبر بررسی شد/).waitFor();
+    assert.ok(await by('تأیید و انتقال به تولید').isDisabled());
+    assert.equal(await by('فعال‌سازی آزمایشی').count(),0);
+    await page.getByLabel(/آزمون این فایل روی برد/).check();await shot('admin-both');
+    await by('تأیید و انتقال به تولید').click();await page.getByText(/انتقال به تولید انجام شد/).waitFor();
+    assert.equal(calls.at(-1).action,'approve');assert.equal(calls.at(-1).productionHash,five.hash);
+    await by('سوابق و نتایج').click();await by('تاریخچهٔ مجوزها').click();
+    await page.getByText(/آزمایشی · مدیر نمونه/).waitFor();await shot('admin-decisions');
+    await by('برنامه‌های تولید').click();await page.getByLabel('مدل دستگاه').selectOption('p');
+    await by('انتقال به تولید').click();await page.getByLabel(/آزمون این فایل روی برد/).check();
+    await by('تأیید و انتقال به تولید').click();await page.getByText(/انتقال به تولید انجام شد/).waitFor();
     assert.deepEqual(calls.at(-1),{action:'approve',product:'p',firmware:'v',revision:'1'});
-    assert.deepEqual(queries.slice(start).map(q=>[q.get('role'),q.get('view')]),[['admin','models'],['admin','versions'],['admin',null]]);
-    assert.ok(await by('تأیید نسخه برای تولید').isDisabled());
     assert.equal(actions.length,before);
-    assert.equal(await by('شروع پروگرام').count(),0);
-    assert.equal(await page.locator('.hn-trial').count(),0);
-    await page.getByLabel('مدل دستگاه').selectOption('q');
-    await page.getByLabel('نسخه و برد برای تولید').selectOption('v10');
-    await page.getByLabel(/میانبر صفر کردن ساعت/).check();await page.locator('.hn-production-choice').getByText('fixed-5600-500-889db2e4',{exact:true}).waitFor();
-    await shot('admin-approval');
-    await by('ذخیرهٔ انتخاب آزمایشی').click();
-    await page.getByText(/انتخاب آزمایشی ذخیره شد/).waitFor();
-    assert.ok(await by('ذخیرهٔ انتخاب آزمایشی').isDisabled());
-    await page.getByLabel('مدل دستگاه').selectOption('five');
-    const lab5=page.getByLabel(five.name,{exact:false});
-    await lab5.waitFor();assert.ok(!await lab5.isChecked());await lab5.check();
-    assert.ok(await by('تأیید نسخه برای تولید').isDisabled());await shot('sa5-admin');
-    await by('ذخیرهٔ انتخاب آزمایشی').click();
-    await page.getByText(/انتخاب آزمایشی ذخیره شد/).waitFor();
-    assert.ok(await by('ذخیرهٔ انتخاب آزمایشی').isDisabled());
-    assert.equal(calls.at(-1).action,'set-trials');
-    assert.equal(calls.at(-1).labHashes,five.hash);
-    await page.getByLabel('نسخه و برد برای تولید').selectOption('test');
-    assert.ok(await by('تأیید نسخه برای تولید').isDisabled());
-    const confirm=page.getByLabel(/آزمون این فایل روی برد/);
-    assert.ok(!await confirm.isChecked());await confirm.check();
-    await shot('admin-both');
-    await by('تأیید نسخه برای تولید').click();
-    await page.getByText(/نسخهٔ مصوب برای سفارش‌های جدید ثبت شد/).waitFor();
-    assert.equal(calls.at(-1).productionHash,five.hash);
-    assert.equal(calls.at(-1).action,'approve');assert.ok(await lab5.isChecked());
-    await by('بازگشت به سوابق پروگرام').click();
+    await by('سوابق و نتایج').click();await by('صادرکننده نمونه').waitFor();await by('مسئول نمونه').waitFor();
    }
    assert.equal(await page.locator('.hn-label-quantity').count(),0);
    await by('0000105088').waitFor();await by('00001').waitFor();assert.equal(await by('شروع پروگرام').count(),0);await shot('history-'+role);

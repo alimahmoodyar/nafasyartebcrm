@@ -30,6 +30,6 @@ export function PersonalHome({accountId,name,apps,onNavigate,scope='',title='خ�
  {notice&&<p className="subtle" role="status">{notice}</p>}
  {activeSearch?grid(filtered):<>{!compact&&<h3>کارهای اصلی</h3>}{grid(ordered.slice(0,6))}{ordered.length>6&&<><h3 className="personal-other-title">سایر برنامه‌ها</h3>{grid(ordered.slice(6))}</>}</>}
  {!filtered.length&&<p className="subtle">برنامه‌ای با این عنوان پیدا نشد.</p>}
- {apps.some(a=>a.key==='users')&&<BoardTools role="admin" users={()=>onNavigate('users')}/>}
+ {apps.some(a=>a.key==='users')&&<BoardTools role="admin" bank={apps.some(a=>a.key==='firmware')?()=>onNavigate('firmware'):undefined} users={()=>onNavigate('users')}/>}
  </section>;
 }

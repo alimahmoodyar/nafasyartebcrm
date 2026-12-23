@@ -345,3 +345,6 @@ resetHelp.push('راهنماهای عیب‌یابی محصول، تاریخچه
 // Both reset scopes and the generic freeze cover them. resetFiles includes private catalog blobs.
 // Booth attendance exceptions, station assignments and punch evidence use existing operational rows.
 // Short-lived booth_attendance_qr rows store hashes and follow the same backup, deletion and freeze rules.
+// Board approval events and trial observations use inventory_operations alongside
+// board_trials_event. Existing 0016 freeze, backup and operation cleanup cover them.
+// The current board_station_policy remains independent of the operation history.
