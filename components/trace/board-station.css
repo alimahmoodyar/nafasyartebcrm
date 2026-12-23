@@ -44,6 +44,17 @@
 @media(max-width:480px){.hn-board .hn-devices>div{padding:9px}.hn-board .hn-devices{gap:7px;font-size:.84rem}}
 .hn-board .hn-print-choice .field{flex:1 1 255px;min-width:0;max-width:100%}
 .hn-board .hn-print-choice select{width:100%;direction:ltr}
+.hn-board .hn-label-print{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;width:100%;min-width:0}
+.hn-label-actions,.hn-label-quantity{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.hn-label-actions>.btn{flex:1 1 220px}
+.hn-label-quantity{flex:0 1 auto;font-weight:600}
+@media(max-width:600px){.hn-label-quantity{flex-basis:100%;justify-content:space-between}}
+.hn-label-quantity>div{display:grid;grid-template-columns:44px 62px 44px;gap:4px}
+.hn-board .hn-label-quantity .btn{padding:0;justify-content:center}
+.hn-board .hn-label-quantity input{padding:4px;text-align:center;font:inherit;color:inherit;background:white;border:1px solid #c9d6e5;border-radius:10px}
+.hn-label-print [role=alert]{color:#a32b18}
+.hn-label-print [role=status]{color:#08634b}
+.hn-label-print small{color:#51667c}
 @media(max-width:600px){.hn-board .hn-print-choice .field{flex-basis:100%}}
 @media(max-width:600px){.hn-board .hn-link>.tools>span{flex-basis:100%}.hn-board .hn-link>.tools bdi{white-space:nowrap}}
 

@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {Cpu,History,Settings,ChevronLeft,Download,FlaskConical,Printer} from 'lucide-react';
+import {Cpu,History,Settings,ChevronLeft,Download,FlaskConical,Printer,Minus,Plus} from 'lucide-react';
 import {serviceDeviceQr,boardLinkKey,boardActivationOrigin} from '@/lib/service-device-contract';
 import {latinDigits,formatDate} from '@/lib/persian-date';
 import {CameraCodeScanner} from './camera-code-scanner';
@@ -165,7 +165,7 @@ export function BoardTools({role,preview=false,users}:{role:string;preview?:bool
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
  {page==='exchange'&&role==='admin'&&!preview?<ExchangeDesk/>:page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
- <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر، یک نسخه. چاپگر مستقیم یا پنجرهٔ چاپ مرورگر را انتخاب کنید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
+ <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر. تعداد لیبل را در ایستگاه انتخاب کنید. در پنجرهٔ چاپ مرورگر تعداد کپی را روی ۱ بگذارید.</p>{!preview&&<><PrinterChoice/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
  page==='history'?<HistoryView role={role} preview={preview}/>:operator&&page==='oxygen'?<OxygenStation preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </div>}
  </section>;
@@ -427,7 +427,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.swap&&!order.printedOnly&&<p className="notice">تعویض برد با مجوز یک‌بارمصرف · برد جایگزین <bdi>{order.swap.uid}</bdi></p>}
  {order?.claim&&!link.state?.autoQueue&&<p role="alert" className="notice">برای این سریال باید واسط جدید ایستگاه نصب باشد.</p>}
  {order?.requiresErase&&!order.swap&&!note&&<p className="notice">سفارش برگشتی است. برای شروع، «پاک‌کردن کامل» را انتخاب کنید.</p>}
- {order?.printedOnly?<><p>پروگرام این سریال ثبت شده است. چاپ مجدد لیبل آزاد است.</p><Warranty key={order.body} body={order.body}/><Label body={order.body} model={order.model} qr={order.qr}/>
+ {order?.printedOnly?<><p>پروگرام این سریال ثبت شده است. چاپ مجدد لیبل آزاد است.</p><Warranty key={order.body} body={order.body}/><Label key={'label-'+order.body} body={order.body} model={order.model} qr={order.qr}/>
  {order.protocol==='HN-SWD-2'&&<div className="hn-exchange">
  <strong>تعویض برد با تأیید مدیر سیستم</strong>
  {order.swap?<><p>{swapLabels[order.swap.state]} · برد جایگزین <bdi>{order.swap.uid}</bdi></p>
@@ -502,7 +502,10 @@ function PrinterChoice({onPick}:{onPick?:(v:Printer|null)=>void}){
  <button type="button" className="btn" disabled={busy} onClick={()=>void find()}>{busy?'در حال بررسی…':'شناسایی چاپگر'}</button>
  {status&&<span>{status}</span>}</div>;
 }
-async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab:boolean){
+// The Windows bridge accepts 500 pages and 12 MiB per job. A GX430t page
+// uses 48,960 hex characters. 256 fit in one request including JSON overhead.
+const maxLabelCopies=(printer:Printer|null)=>printer?.model==='gx430t'?256:500;
+async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab:boolean,copies:number){
  const img=new Image();
  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
  await img.decode();await document.fonts.ready;
@@ -523,7 +526,7 @@ async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab
  const page=Array.from(packed,v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
  try{
   const res=await fetch('http://127.0.0.1:'+printer.port+'/jobs',{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({id:crypto.randomUUID(),printer:printer.name,model:printer.model,width,height,pages:[page]}),signal:AbortSignal.timeout(60000)});
+   body:JSON.stringify({id:crypto.randomUUID(),printer:printer.name,model:printer.model,width,height,pages:Array(copies).fill(page)}),signal:AbortSignal.timeout(60000)});
   if(res.status===412)throw Error('وضعیت چاپگر دلتا را بررسی کنید. چاپ انجام نشد. اتصال USB، صف چاپ و دسترسی تغییر پورت را بررسی کنید.');
   if(res.status===409)throw Error('وضعیت زبرا، درِ چاپگر، رول و صف را بررسی کنید.');
   if(!res.ok||(await res.json() as {queued?:unknown}).queued!==true)throw Error();
@@ -532,10 +535,17 @@ async function sendLabel(svg:string,printer:Printer,body:string,model:string,lab
 function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;lab?:boolean}){
  const [error,fail]=useState(''),[busy,lock]=useState(false);
  const [direct,setPrinter]=useState<Printer|null>(null),[sent,tell]=useState('');
+ const [quantity,setQuantity]=useState('1');
+ const limit=maxLabelCopies(direct);
+ const copies=/^\d+$/.test(quantity)?Number(quantity):0;
+ const valid=copies>=1&&copies<=limit;
+ const count=valid&&copies>1?copies.toLocaleString('fa-IR')+' ':'';
+ function changeQuantity(value:string){
+  setQuantity(latinDigits(value).trim());tell('');fail('');
+ }
  async function print(){
-  tell('');
-  if(busy)return;
-  lock(true);fail('');
+  if(busy||!valid)return;
+  tell('');lock(true);fail('');
   try{
    let text=qr;
    if(!text){
@@ -546,25 +556,47 @@ function Label({body,model,qr,lab=false}:{body:string;model:string;qr?:string;la
      !boardLinkKey(text,boardActivationOrigin)&&text!==serviceDeviceQr(body)))throw Error('لیبل این برد آماده نیست.');
    const {qrcode,drawingSVG}=await import('@bwip-js/generic');
    const svg=qrcode({bcid:'qrcode',text,scale:2,padding:8,backgroundcolor:'FFFFFF'},drawingSVG());
-   if(direct){await sendLabel(svg,direct,body,model,lab);tell('یک لیبل به صف '+direct.name+' ارسال شد.');return}
+   if(direct){await sendLabel(svg,direct,body,model,lab,copies);tell((count||'یک ')+'لیبل به صف '+direct.name+' ارسال شد.');return}
    const frame=document.createElement('iframe');frame.setAttribute('aria-hidden','true');
    frame.style.cssText='position:fixed;left:-1000px;width:45mm;height:30mm;border:0';
    document.body.appendChild(frame);
    const doc=frame.contentDocument!,w=frame.contentWindow!;
    const clear=()=>frame.remove();
    setTimeout(clear,120000);
-   const style=doc.createElement('style');style.textContent='@page{size:45mm 30mm;margin:0}body{margin:0;width:45mm;height:30mm;box-sizing:border-box;display:flex;align-items:center;padding:1.5mm;gap:1mm;font: bold 8pt/1.6 Tahoma;text-align:center}svg{width:20mm;height:20mm;flex:none}div{width:21mm;overflow-wrap:anywhere}b{font: bold 10pt monospace;display:block}';
+   const style=doc.createElement('style');style.textContent='@page{size:45mm 30mm;margin:0}body{margin:0}section{width:45mm;height:30mm;box-sizing:border-box;display:flex;align-items:center;padding:1.5mm;gap:1mm;font: bold 8pt/1.6 Tahoma;text-align:center;break-inside:avoid}section+section{break-before:page}svg{width:20mm;height:20mm;flex:none}div{width:21mm;overflow-wrap:anywhere}b{font: bold 10pt monospace;display:block}';
    doc.head.appendChild(style);
    const content=doc.createElement('div');content.dir='rtl';
    const title=doc.createElement('span');title.textContent=lab?'آزمایشی':'هم‌نفس';
    const description=doc.createElement('div');description.textContent=model.slice(0,30);
    const serial=doc.createElement('b');serial.dir='ltr';serial.textContent=body;
    for(const part of [title,description,serial])content.appendChild(part);
-   doc.body.appendChild(content);doc.body.appendChild(doc.importNode(new DOMParser().parseFromString(svg,'image/svg+xml').documentElement,true));
+   const label=doc.createElement('section');
+   label.appendChild(content);
+   label.appendChild(doc.importNode(new DOMParser().parseFromString(svg,'image/svg+xml').documentElement,true));
+   doc.body.appendChild(label);
+   for(let i=1;i<copies;i++)doc.body.appendChild(label.cloneNode(true));
    w.addEventListener('afterprint',clear,{once:true});w.focus();w.print();
   }catch(e){fail((e as Error).message)}finally{lock(false)}
  }
- return <><PrinterChoice onPick={setPrinter}/>{sent&&<span role="status">{sent}</span>}<button type="button" className="btn" disabled={busy} onClick={()=>void print()}><Printer size={17}/>{lab?'چاپ لیبل آزمایشی':'چاپ مجدد لیبل'} · ۴۵ × ۳۰</button>{error&&<span role="alert">{error}</span>}</>;
+ return <div className="hn-label-print">
+  <PrinterChoice onPick={printer=>{setPrinter(printer);tell('');fail('')}}/>
+  <div className="hn-label-actions">
+   <div className="hn-label-quantity">
+    <span>تعداد لیبل</span>
+    <div dir="ltr">
+     <button type="button" className="btn" aria-label="کاهش تعداد لیبل" disabled={busy||!valid||copies===1} onClick={()=>changeQuantity(String(copies-1))}><Minus size={17}/></button>
+     <input aria-label="تعداد لیبل" inputMode="numeric" autoComplete="off" disabled={busy} aria-invalid={!valid}
+      value={quantity} onFocus={e=>e.currentTarget.select()} onChange={e=>changeQuantity(e.target.value)}/>
+     <button type="button" className="btn" aria-label="افزایش تعداد لیبل" disabled={busy||!valid||copies===limit} onClick={()=>changeQuantity(String(copies+1))}><Plus size={17}/></button>
+    </div>
+   </div>
+   <button type="button" className="btn" disabled={busy||!valid} onClick={()=>void print()}><Printer size={17}/>{lab?'چاپ '+count+'لیبل آزمایشی':'چاپ مجدد '+count+'لیبل'} · ۴۵ × ۳۰</button>
+  </div>
+  {!valid?<span role="alert">تعداد لیبل را به‌صورت عدد صحیح از ۱ تا {limit.toLocaleString('fa-IR')} وارد کنید.</span>:
+   !direct&&copies>1&&<small>در پنجرهٔ چاپ مرورگر، تعداد کپی را روی ۱ بگذارید. هر لیبل یک صفحه است.</small>}
+  {sent&&<span role="status">{sent}</span>}
+  {error&&<span role="alert">{error}</span>}
+ </div>;
 }
 function BoardResult({row,lab,operator=true}:{row:Job;lab:boolean;operator?:boolean}){
  const at=row.recorded_at||row.issued_at;
@@ -575,8 +607,8 @@ function BoardResult({row,lab,operator=true}:{row:Job;lab:boolean;operator?:bool
  <span>{states[row.state]}</span><span>کد برد <bdi>{row.code||'—'}</bdi></span><time dateTime={new Date(at).toISOString()}>{date.format(at)}</time>
  {operator&&row.state==='done'&&(lab?row.activation&&/^\d{5}$/.test(row.activation)?<>
  <div className="hn-board-otp" role="status">کد پنج‌رقمی برای ورود روی برد آزمایشی <bdi dir="ltr">{row.activation}</bdi></div>
- <Label body={row.body} model={row.model} lab qr={'HN:TEST:'+row.body+':'+row.code}/></>:<span role="alert">کد برد تأیید نشد.</span>:
- <><Warranty body={row.body}/><Label body={row.body} model={row.model}/></>)}
+ <Label key={row.body} body={row.body} model={row.model} lab qr={'HN:TEST:'+row.body+':'+row.code}/></>:<span role="alert">کد برد تأیید نشد.</span>:
+ <><Warranty body={row.body}/><Label key={row.body} body={row.body} model={row.model}/></>)}
  </div>;
 }
 function HistoryView({role,preview}:{role:string;preview:boolean}){

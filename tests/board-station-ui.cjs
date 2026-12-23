@@ -34,7 +34,11 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
   let labErase=true,retryLab=false,failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null;
   page.on('download',()=>{throw Error('unexpected ticket download')});
-  await page.addInitScript(()=>{window.print=()=>{parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg')}}});
+  await page.addInitScript(()=>{window.print=()=>{
+   const pages=[...document.querySelectorAll('section')];
+   parent.lastLabel={text:document.body.innerText,svg:!!document.querySelector('svg'),html:document.documentElement.outerHTML,
+    count:pages.length,identical:pages.every(p=>p.outerHTML===pages[0].outerHTML)};
+  }});
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
    if(url.port==='18746'){
@@ -276,15 +280,22 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(await by('00431').count(),0);
     phase='done';
     await by('00431').waitFor();await shot('trial-done');
-    await page.getByText('چاپ لیبل آزمایشی').click();
+    const copies=page.getByLabel('تعداد لیبل',{exact:true});
+    const more=page.getByRole('button',{name:'افزایش تعداد لیبل'}),less=page.getByRole('button',{name:'کاهش تعداد لیبل'});
+    assert.equal(await copies.inputValue(),'1');assert.ok(await less.isDisabled());
+    await more.click();await more.click();await less.click();
+    assert.equal(await copies.inputValue(),'2');
+    await page.getByText('چاپ ۲ لیبل آزمایشی').click();
     await page.waitForFunction(()=>window.lastLabel?.svg===true);
     const printed=await page.evaluate(()=>window.lastLabel.text);
+    assert.deepEqual(await page.evaluate(()=>[window.lastLabel.count,window.lastLabel.identical]),[2,true]);
     assert.ok(printed.includes('990002')&&!printed.includes('00431'));
     await by('سوابق پروگرام').click();await by('سوابق آزمایشی').click();await by('00431').waitFor();
     await page.getByLabel('تاریخ شمسی').fill('۱۴۰۵/۰۹/۲۸');
     const [filter]=await Promise.all([page.waitForRequest(r=>r.url().includes('day=1405')),by('جست‌وجو و تازه‌سازی').click()]);
     assert.equal(new URL(filter.url()).searchParams.get('day'),'1405/09/28');
     await by('00431').waitFor();await shot('trial-history');
+    assert.equal(await copies.inputValue(),'1');
     await by('پروگرام برد').click();await by('تولید سریال جدید').click();await model.selectOption('p');
     await by('دریافت سریال تولید').click();await by('123988').waitFor();await shot('new-serial');
     await page.getByLabel('سریال بدنه').fill('112233');await by('بررسی سریال').click();
@@ -300,8 +311,19 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('شروع پروگرام').click();await by('پاک‌کردن کامل حافظهٔ برد؟').waitFor();
     await by('انصراف').click();upgrade=false;
     await by('بررسی دوبارهٔ اتصال').click();await by('بررسی سریال').click();
-    await page.getByRole('button',{name:/چاپ مجدد لیبل/}).click();
+    assert.equal(await copies.inputValue(),'1');
+    await copies.fill('۳');
+    await page.getByRole('button',{name:/چاپ مجدد ۳ لیبل/}).click();
     await page.waitForFunction(()=>window.lastLabel?.text.includes('112233'));
+    const browserLabel=await page.evaluate(()=>window.lastLabel);
+    assert.equal(browserLabel.count,3);assert.ok(browserLabel.identical);
+    assert.equal(prints.length,0);
+    const previewPage=await browser.newPage();
+    await previewPage.setContent(browserLabel.html);
+    const pdf=await previewPage.pdf({preferCSSPageSize:true});
+    assert.equal(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length,3);
+    await previewPage.close();
+    await shot('copies-preview');
     await page.getByLabel('سریال بدنه').fill('');
 
     const select=page.getByLabel('مدل دستگاه'),serial=page.getByLabel('سریال بدنه'),btn=by('شروع پروگرام');
@@ -378,6 +400,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.getByText(/رسید در صف/).waitFor();await shot('issued');
     assert.deepEqual(calls.at(-1),{action:'issue',product:'p',body:'123987',revision:'1',agent,chip,memory:'erase'});
     phase='done';await page.getByRole('button',{name:/چاپ مجدد لیبل/}).waitFor();
+    assert.equal(await copies.inputValue(),'1');
     await by('شناسایی چاپگر').click();await page.getByLabel('چاپگر لیبل').selectOption({label:'GoDEX G500'});
     await page.getByRole('button',{name:/چاپ مجدد لیبل/}).click();await page.getByText(/یک لیبل به صف/).waitFor();
     await shot('label-sent');
@@ -387,12 +410,32 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     const light=Uint8ClampedArray.from({length:360*240},(_,i)=>bits[i>>3]&(128>>(i%8))?0:255);
     const bitmap=new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(light,360,240)));
     assert.equal(new zx.QRCodeReader().decode(bitmap).getText(),'https://newcrm.nafasyar.com/warranty/activate?q='+'a'.repeat(32));
+    const reprint=page.getByRole('button',{name:/چاپ مجدد .*لیبل/});
+    for(const invalid of ['','۰','-1','1.5','2e1','501']){
+     await copies.fill(invalid);assert.ok(await reprint.isDisabled());
+    }
+    await copies.fill('500');assert.ok(await more.isDisabled());assert.ok(await reprint.isEnabled());
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
-    await page.getByRole('button',{name:/چاپ مجدد لیبل/}).click();await page.getByText(/به صف Zebra/).waitFor();
-    const z=prints[1];assert.deepEqual([z.width,z.height,z.model,z.pages.length,z.pages[0].length],[540,360,'gx430t',1,48960]);
+    assert.ok(await reprint.isDisabled());
+    await copies.fill('256');assert.ok(await more.isDisabled());assert.ok(await reprint.isEnabled());
+    await copies.fill('٢');await reprint.click();await page.getByText(/۲ لیبل به صف Zebra/).waitFor();
+    const z=prints[1];assert.deepEqual([z.width,z.height,z.model,z.pages.length,z.pages[0].length],[540,360,'gx430t',2,48960]);assert.equal(z.pages[0],z.pages[1]);
     const raw=Buffer.from(z.pages[0],'hex');
     const lum=Uint8ClampedArray.from({length:540*360},(_,i)=>raw[Math.floor(i/540)*68+((i%540)>>3)]&(128>>((i%540)%8))?0:255);
     assert.equal(new zx.QRCodeReader().decode(new zx.BinaryBitmap(new zx.HybridBinarizer(new zx.RGBLuminanceSource(lum,540,360)))).getText(),'https://newcrm.nafasyar.com/warranty/activate?q='+'a'.repeat(32));
+    await page.getByLabel('چاپگر لیبل').selectOption({label:'Delta 2120T · 2120T(Label)'});
+    await copies.fill('4');await reprint.click();await page.getByText(/۴ لیبل به صف/).waitFor();
+    assert.equal(prints[2].model,'2120t');assert.equal(prints[2].pages.length,4);
+    assert.ok(prints[2].pages.every(p=>p===prints[0].pages[0]));
+    await by('سوابق پروگرام').click();await by('سوابق تولید').waitFor();
+    await page.getByLabel('جست‌وجوی برد').fill('123987');await by('جست‌وجو و تازه‌سازی').click();
+    await copies.waitFor();assert.equal(await copies.inputValue(),'1');
+    await page.getByLabel('چاپگر لیبل').selectOption({label:'GoDEX G500'});
+    await copies.fill('۳');await reprint.click();await page.getByText(/۳ لیبل به صف GoDEX/).waitFor();
+    assert.equal(prints.length,4);assert.equal(prints[3].pages.length,3);
+    assert.ok(prints[3].pages.every(p=>p===prints[0].pages[0]));
+    await shot('copies-history');
+    console.log('PASS production, history, trial, copy limits, browser PDF and identical direct labels',width);
     assert.equal(actions.filter(a=>a.action==='start').length,2);
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
@@ -474,6 +517,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.ok(await by('ذخیرهٔ انتخاب آزمایشی').isDisabled());
     await by('بازگشت به سوابق پروگرام').click();
    }
+   assert.equal(await page.locator('.hn-label-quantity').count(),0);
    await by('0000105088').waitFor();await by('00001').waitFor();assert.equal(await by('شروع پروگرام').count(),0);await shot('history-'+role);
   }
   console.log('PASS model, keyboard and QR video, mismatch, approval, role controls, download, lookup, layout',width);
