@@ -20,14 +20,19 @@ public sealed class Link:IBoard {
  static readonly string local=Path.Combine(bundle,"bin","STM32_Programmer_CLI.exe");
  public static readonly string Driver=Path.Combine(bundle,"driver","stlink_dbg_winusb.inf");
  public static readonly string Cli=File.Exists(local)?local:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"STMicroelectronics","STM32Cube","STM32CubeProgrammer","bin","STM32_Programmer_CLI.exe");
- // Only tested HN-SWD-1 releases may be enabled in a production build.
+ // Legacy, pinned releases are still valid for their original channel.
  static readonly string[] approvedHashes=ReadApprovals();
  static string[] ReadApprovals(){
   using(var r=new StreamReader(typeof(Link).Assembly.GetManifestResourceStream("reviewed.txt")))
    return r.ReadToEnd().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
  }
  public static bool Approved(string hash){return approvedHashes.Contains(hash);}
- public static bool Allowed(Order o){return o!=null&&Regex.IsMatch(o.sha256??"",@"\A[a-f0-9]{64}\z")&&Approved((o.lab?"lab:":"")+o.sha256);}
+ public static bool Allowed(Order o){
+  if(o==null||!Regex.IsMatch(o.sha256??"",@"\A[a-f0-9]{64}\z"))return false;
+  if(o.stationApproval!=null)return o.protocol==Check.Six&&o.target=="SA10"&&o.board=="SOSHYA STM32F030C8"&&
+    o.stationApproval==(o.lab?"lab:":"production:")+o.sha256;
+  return Approved((o.lab?"lab:":"")+o.sha256);
+ }
  public static bool HasReleases{get{return approvedHashes.Length>0;}}
  bool checking;
  // A USB match can explain a missing driver, but only the ST CLI may confirm a probe.
@@ -300,7 +305,7 @@ public sealed class Link:IBoard {
  }
  byte[] retained;
  // Validate the previous record against its own serial and the same chip.
- // Only an explicitly authorized lab wipe may use a different new serial.
+ // A production replacement additionally needs the interrupted serial bound to this UID.
  void ValidatePrevious(byte[] record,bool six){
   Check.That(LooksSerialized(record,0,(byte)(six?2:1))&&record[14]=='O'&&record[15]=='K',"سابقهٔ سریال روی برد ناقص است.");
   string code=Encoding.ASCII.GetString(record,4,10),serial=code.Substring(0,six?6:5);
@@ -329,7 +334,10 @@ public sealed class Link:IBoard {
    if(LooksSerialized(before,0xffe0,1))ValidatePrevious(before.Skip(0xffe0).Take(16).ToArray(),false);
    else if(existing)ValidatePrevious(record,true);
   }else{
-   if(existing)ValidateRecord(record);
+   if(existing&&erase&&Six&&!order.lab&&!String.IsNullOrEmpty(order.interruptedSerial)){
+    ValidatePrevious(record,true);
+    Check.That(Encoding.ASCII.GetString(record,4,6)==order.interruptedSerial,"سریال قبلی با سابقهٔ ناتمام همین تراشه تطبیق ندارد.");
+   }else if(existing)ValidateRecord(record);
    if(Six)Check.That(!LooksSerialized(before,0xffe0,1),"برد از نسل قبلی است. سریال حفظ شد.");
    else Check.That(!LooksSerialized(before,0xefe0,2),"نسل سریال با سفارش سازگار نیست.");
   }

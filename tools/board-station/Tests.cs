@@ -127,6 +127,13 @@ class Tests {
   trial.ProgramOrVerify(file,app,uid,uid);
   Check.That(wipes==5&&writes==5&&flash.Skip(0xe000).All(x=>x==255),"lab older serial");
   Console.WriteLine("PASS lab full erase, new serial, persisted code after restart, older generation, no production or keep replacement");
+  next.lab=false;next.body=next.serial="000002";labMode=false;flash=populated();
+  next.interruptedSerial="123988";Reject(()=>trial.ProgramOrVerify(file,app,uid,uid));
+  next.interruptedSerial="123987";Reject(()=>trial.ProgramOrVerify(file,app,uid));
+  trial.ProgramOrVerify(file,app,uid,uid);
+  Check.That(wipes==6&&flash.Skip(0xe000).All(x=>x==255),"returned production chip not erased");
+  next.interruptedSerial=null;labMode=true;
+  Console.WriteLine("PASS production UID reuse, prior serial mismatch and keep rejected, authorized complete erase");
   track=true;
   foreach(bool lab in new[]{true,false})
   foreach(string scenario in new[]{"erase","keep","offline","wrong-code","wrong-mode","lost-ack","chip","probe","reply","other-model","other-board"}){
@@ -225,6 +232,18 @@ class Tests {
  [STAThread] public static void Main(string[] args){
   if(args.Length==2&&args[0]=="--oxygen-session"){AgentService.TestCalibration(args[1]);return;}
   if(args.Length==2&&args[0]=="--oxygen-lab"){OxygenBench(args[1]);return;}
+  if(args.Length==2&&args[0]=="--check-managed-image"){
+   var image=File.ReadAllBytes(args[1]);string hash=Check.Hash(image);
+   Check.Image(image,hash,0xe000);
+   var sample=new Order{sha256=hash,board="SOSHYA STM32F030C8",target="SA10",protocol=Check.Six,lab=true};
+   Check.That(!Link.Allowed(sample),"unexpected pinned grant");
+   sample.stationApproval="lab:"+hash;Check.That(Link.Allowed(sample),"valid managed lab rejected");
+   sample.lab=false;Check.That(!Link.Allowed(sample),"lab as production");
+   sample.lab=true;sample.target="SA5";Check.That(!Link.Allowed(sample),"wrong model");
+   sample.target="SA10";sample.sha256=new string('a',64);Check.That(!Link.Allowed(sample),"changed file");
+   sample.sha256=hash;sample.board="OTHER";Check.That(!Link.Allowed(sample),"wrong hardware");
+   Console.WriteLine("PASS managed test-only digest, channel, target, board and HEX bounds");return;
+  }
   if(args.Length==2&&args[0]=="--check-lab-image"){
    var bytes=File.ReadAllBytes(args[1]);
    string digest=Check.Hash(bytes);
@@ -238,6 +257,16 @@ class Tests {
    var bytes=File.ReadAllBytes(args[1]);
    Check.Image(bytes,Check.Hash(bytes),0xe000);
    Console.WriteLine("PASS HEX structural bounds only, no SWD connection");return;
+  }
+  if(args.Length==2&&args[0]=="--managed-session"){
+   Server.TestPort=Int32.Parse(args[1]);
+   Check.That(Server.TestPort>0,"local test port missing");
+   var ticket=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Ticket>(Console.ReadLine());
+   ticket.origin="https://newcrm.nafasyar.com";
+   var connection=new Server(ticket,null);var grant=connection.Inspect();
+   Check.That(grant.lab&&Link.Allowed(grant)&&!Link.Approved("lab:"+grant.sha256),"missing managed approval");
+   Check.Image(connection.Fetch(new string('a',24)),grant.sha256,0xe000);
+   Console.WriteLine("PASS managed ticket and QC HEX over local HTTP, no embedded approval or USB");return;
   }
   if(args.Length==2&&args[0]=="--lab-http"){
    Console.OutputEncoding=new UTF8Encoding(false);
@@ -280,6 +309,22 @@ class Tests {
      AgentService.BusyReason(false,"uncertain",fresh.Load())=="production-unverified","production queue diagnosis");
    var retry=new Ticket{body="990004",origin=t.origin,protocol=Check.Six,lab=true};
    Check.That(!AgentService.CanStart(fresh.Load(),retry,Simulation.Id,true),"pending production replaced");
+   var prod=new Simulation{six=true}.Inspect();
+   var checkpoint=new Pending{order=prod,uid=Simulation.Id,ticket=new Ticket{origin=t.origin,protocol=Check.Six,body=prod.body,secret=t.secret}};
+   fresh.Save(checkpoint);
+   Check.That(!fresh.Load().beforeSerial,"unknown write must not auto return");
+   checkpoint.fetching=true;fresh.Save(checkpoint);
+   Check.That(AgentService.InterruptedReference(fresh.Load(),t.origin)==null&&AgentService.BusyReason(false,"failed",fresh.Load())=="fetch-failed","download pending");
+   checkpoint.fetching=false;
+   checkpoint.beforeSerial=true;fresh.Save(checkpoint);
+   string marker=AgentService.InterruptedReference(fresh.Load(),t.origin);
+   Check.That(fresh.Load().beforeSerial&&marker!=null&&marker.Length==64&&
+     AgentService.InterruptedReference(fresh.Load(),"https://other.invalid")==null,"before serial recovery");
+   checkpoint.beforeSerial=false;fresh.Save(checkpoint);
+   Check.That(!fresh.Load().beforeSerial&&marker==AgentService.InterruptedReference(fresh.Load(),t.origin),"exchange boundary");
+   checkpoint.code="0000025089";
+   Check.That(AgentService.InterruptedReference(checkpoint,t.origin)==null,"never release receipt");
+   Console.WriteLine("PASS production checkpoint, origin, exchange boundary and verified receipt exclusion");
    var oldTrial=new Simulation{six=true}.Inspect();
    oldTrial.lab=true;oldTrial.body=oldTrial.serial="990003";
    var stop=new Pending{order=oldTrial,uid=Simulation.Id,ticket=new Ticket{origin=t.origin,lab=true,protocol=Check.Six,body=oldTrial.body}};

@@ -9,7 +9,7 @@ function load(file,imports={}){
  const x={};const js=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  new Function('exports','require',js)(x,key=>{assert.ok(key in imports,key);return imports[key]});return x;
 }
-db.batch=async ops=>{db0.exec('BEGIN');try{for(const op of ops)await op.run();db0.exec('COMMIT')}catch(e){db0.exec('ROLLBACK');throw e}};
+db.batch=async ops=>{db0.exec('SAVEPOINT batch');try{for(const op of ops)await op.run();db0.exec('RELEASE batch')}catch(e){db0.exec('ROLLBACK TO batch;RELEASE batch');throw e}};
 let role=true,training=false,damaged=false,preview=false,profileReview=false,onFetch=null;
 class AccessError extends Error{constructor(m,status){super(m);this.status=status}}
 const auth={AccessError,can:()=>role,requireAccess:async()=>({userId:'local:'+current,name:current,rolePreview:preview,profileReview,isAdmin:current==='admin'}),checkOrigin:r=>{if(r.headers.get('origin')!=='https://test.local')throw new AccessError('origin',403)},accessResponse:e=>{if(!(e instanceof AccessError))return null;return Response.json({error:e.message},{status:e.status})}};
@@ -108,7 +108,9 @@ async function testSoshyaLab(filename){
  assert.equal((await post(choice)).status,403);
  current='technical';
  assert.equal((await post({...choice,product:other})).status,403);
- assert.equal((await post(choice)).status,200);
+ assert.equal((await post(choice)).status,403);
+ current='admin';
+ assert.equal((await post(choice,null,'?role=admin')).status,200);
  current='board-operator';
  db0.prepare("INSERT INTO serial_runs VALUES('fixed6',?,'tester','today',?,'now')").run(product,JSON.stringify({serialGeneration:'HN-SWD-2'}));
  const body='123987';
@@ -125,7 +127,65 @@ async function testSoshyaLab(filename){
  assert.equal(download.headers.get('X-Content-SHA256'),prod.sha256);
  assert.equal(await fw.sha256(await download.arrayBuffer()),prod.sha256);
  assert.equal((await send('image')).status,409);
- console.log('PASS SA10 production: technical selection, model restriction, exact fixed HEX, six digits and single delivery');
+ if(process.env.HN_QC_HEX){
+  const qc=Uint8Array.from(fs.readFileSync(process.env.HN_QC_HEX));
+  const qcHash=await fw.sha256(qc);
+  const rec={...data,version:'qc-reset-r1-26f9726c'},id='firmware:'+await fw.sha256(new TextEncoder().encode(fw.firmwareIdentity(rec)));
+  const admin=(payload)=>post(payload,null,'?role=admin');
+  const select=(ids,revision='0')=>admin({action:'set-trials',product,ids,revision});
+  const catalog=async()=> (await (await get('versions',{product})).json()).trials;
+  const trialList=async()=> (await (await get('models',{lab:'1'})).json()).models.find(m=>m.productId===product).trials;
+  const main=()=>db0.prepare('SELECT * FROM board_station_policy WHERE product_id=?').get(product);
+  const original=main();
+  current='admin';
+  assert.equal((await catalog()).items.find(v=>v.id===id).available,false);
+  assert.equal((await select(id)).status,409);
+  db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'firmware',?,'now')").run(id,JSON.stringify(rec));
+  db0.prepare("INSERT INTO firmware_files VALUES(?,'qc-key','review.hex',?,?,'now','test')").run(id,qc.length,qcHash);
+  assert.equal((await catalog()).items.find(v=>v.id===id).available,true);
+  assert.equal((await admin({...choice,firmware:id,revision:'1'})).status,403);
+  current='board-operator';
+  assert.deepEqual((await trialList()).map(v=>v.id),[trial]);
+  const qcSpec={...spec,trial:id,catalog:'1',chip:'aa'.repeat(12)};
+  assert.equal((await lab(qcSpec)).status,409);
+  for(const viewer of ['technical','board-operator','quality']){current=viewer;assert.equal((await select(id)).status,403)}
+  current='admin';
+  assert.equal((await select(fixedId)).status,409);
+  assert.equal((await select(trial+','+id)).status,200);
+  assert.equal((await select('')).status,409);
+  current='board-operator';
+  assert.deepEqual((await trialList()).map(v=>v.id),[trial,id]);
+  assert.equal((await lab({...qcSpec,catalog:'0'})).status,409);
+  const issued=unwrap(await(await lab(qcSpec)).json(),qcSpec.chip);
+  const use=(action,ticket=issued)=>lab({action,uid:qcSpec.chip,body:ticket.body,sha256:qcHash},ticket.secret);
+  assert.equal((await(await use('inspect')).json()).target,'SA10');
+  current='admin';assert.equal((await select('', '1')).status,200);current='board-operator';
+  assert.equal((await use('image')).status,409);
+  assert.equal((await trialList()).length,0);
+  current='admin';assert.equal((await select(id,'2')).status,200);current='board-operator';
+  assert.equal((await use('image')).status,409,'wrong storage bytes');
+  bucket.get=async()=>({arrayBuffer:async()=>qc.buffer});
+  if(process.env.HN_MANAGED_TEST){
+   const http=require('node:http').createServer(async(req,res)=>{
+    const chunks=[];for await(const part of req)chunks.push(part);
+    assert.equal(req.url,'/api/board-station?lab=1');
+    const r=await lab(JSON.parse(Buffer.concat(chunks)),req.headers.authorization.slice(7));
+    res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));
+   });
+   await new Promise(resolve=>http.listen(0,'127.0.0.1',resolve));
+   try{
+    const child=require('node:child_process').spawn(process.env.HN_MANAGED_TEST,['--managed-session',String(http.address().port)],{stdio:['pipe','inherit','inherit'],windowsHide:true});
+    const result=new Promise((resolve,reject)=>{child.on('close',resolve);child.on('error',reject)});
+    child.stdin.end(JSON.stringify(issued));assert.equal(await result,0);
+   }finally{http.close()}
+  }else{
+   const downloaded=await use('image');
+   assert.equal(downloaded.status,200);assert.equal(await fw.sha256(await downloaded.arrayBuffer()),qcHash);
+  }
+  assert.deepEqual(main(),original);assert.equal((await use('image')).status,409);
+  console.log('PASS actual QC R1, admin-only multi-select, stale revision, revoke before delivery, old station, separate production and exact HEX');
+ }
+ console.log('PASS SA10 production: admin selection, model restriction, exact fixed HEX, six digits and single delivery');
 }
 async function adminApproval(choice){
  const {product,firmware}=choice;
@@ -323,6 +383,49 @@ async function run(){
  assert.equal((await post(sixIssue)).status,409);
  assert.equal((await act('complete','1239875087')).status,409,'wrong chip');
  const correct=Array.from({length:10},(_,i)=>'123987509'+i).find(c=>rules.matchesBoard('123987',uid6,c));
+ if(!legacy){
+  const digest=t=>require('node:crypto').createHash('sha256').update(t).digest('hex');
+  const recover=(secret,body='123987')=>({body,action:'return-interrupted',confirm:'return',agent,ref:digest('hn-interrupted-v1:'+digest(secret))});
+  const old=recover(v2.secret),other='0102030405060708090a0b0e';
+  db0.exec('SAVEPOINT simulated_return');
+  assert.equal((await act('returned')).status,409);
+  assert.equal((await post({...old,body:'123988'})).status,409);
+  assert.equal((await post({...old,ref:'1'.repeat(64)})).status,409);
+  assert.equal((await post({...old,agent:'2'.repeat(512)})).status,409);
+  current='quality';assert.equal((await post(old)).status,403);current='board-operator';
+  preview=true;assert.equal((await post(old)).status,403);preview=false;
+  training=true;assert.equal((await post(old)).status,403);training=false;
+  db0.exec("CREATE TRIGGER fail_hold BEFORE INSERT ON inventory_operations WHEN NEW.kind='board_erase_hold' BEGIN SELECT RAISE(ABORT,'constraint'); END");
+  assert.equal((await post(old)).status,409);assert.equal((await act('returned')).status,409);
+  db0.exec("DROP TRIGGER fail_hold");
+  const auto={...old};delete auto.body;
+  assert.equal((await post(auto)).status,200);assert.equal((await post(old)).status,200);
+  assert.equal((await act('returned')).status,200);
+  assert.equal((await act('complete',correct)).status,403);
+  assert.equal((await(await get('history',{body:'123987'})).json()).jobs[0].state,'returned');
+  assert.equal((await(await get('resolve',{body:'123987'})).json()).requiresErase,true);
+  assert.equal((await post({...sixIssue,chip:other})).status,409);
+  const retry={...sixIssue,chip:other,memory:'erase',retryCapable:'1'};
+  const replacement=unwrap(await(await post(retry)).json(),other,'retry:000000');
+  assert.equal((await post(retry)).status,409);
+  assert.equal((await post({body:retry.body,action:'image',uid:other},replacement.secret)).status,200);
+  assert.equal((await post(recover(replacement.secret))).status,200);
+  assert.equal(db0.prepare("SELECT count(*) n FROM inventory_operations WHERE kind='board_interrupted'").get().n,2);
+  db0.exec("INSERT INTO serial_reservations VALUES('123981','r6','p')");
+  const reuse={...retry,body:'123981'};
+  assert.equal((await post({...reuse,memory:'keep'})).status,409);
+  const again=unwrap(await(await post(reuse)).json(),other,'retry:123987');
+  assert.equal((await post({body:reuse.body,action:'image',uid:other},again.secret)).status,200);
+  const same=unwrap(await(await post({...retry,chip:uid6})).json(),uid6,'retry:123987');
+  const result={body:retry.body,uid:uid6,sha256:sha,code:correct};
+  assert.equal((await post({...result,action:'image'},same.secret)).status,200);
+  assert.equal((await post({...result,action:'complete'},same.secret)).status,200);
+  assert.equal((await post(recover(same.secret))).status,409);
+  assert.equal((await post(retry)).status,409);
+  assert.equal((await act('complete',correct)).status,403);
+  db0.exec('ROLLBACK TO simulated_return;RELEASE simulated_return');
+  console.log('PASS production interruption, rollback, replay, replacement, mandatory wipe, old UID reuse and late receipt');
+ }
  assert.equal((await act('complete',correct)).status,200);
  const key=()=>db0.prepare("SELECT activation_key FROM board_station_jobs WHERE body='123987'").get().activation_key;
  const firstKey=key();assert.match(firstKey,/^[a-f0-9]{32}$/);
@@ -341,6 +444,108 @@ async function run(){
  db0.prepare("UPDATE records SET payload=? WHERE id='p'").run(JSON.stringify({name:'Trial',model:'PERSIA',status:'فعال'}));
  const one={action:'reserve',product:'p',requestId:crypto.randomUUID()};
  for(let i=0;i<2;i++)assert.equal((await(await post(one)).json()).body,'123988');
+ if(!legacy){
+  db0.exec('SAVEPOINT automatic_reuse');
+  const read=async r=>{const res=await r,value=await res.json();assert.equal(res.status,200,JSON.stringify(value));return value};
+  const pick=(station=agent)=>({...one,agent:station,requestId:crypto.randomUUID()});
+  const chip='0102030405060708090a0b0e',body='123987',old=()=>db0.prepare('SELECT * FROM board_station_jobs WHERE body=?').get(body);
+  const original=old();
+  for(const [serial,time,fail,sent] of [['123910',1,'verification',null],['123911',2,'returned',null],['123912',0,null,1],['123913',3,null,null]]){
+   db0.prepare("INSERT INTO serial_reservations VALUES(?,'r6','p')").run(serial);
+   db0.prepare("INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,protocol,ticket_hash,delivered_at,failure) VALUES(?,?,?,'local:board-operator',?,0,'HN-SWD-2',?,?,?)").run(serial,firmware,sha,time,'old:'+serial,sent,fail);
+  }
+  const first=pick(),second=pick('d'.repeat(512));
+  const results=await Promise.all([read(post(first)),read(post(second))]);
+  assert.deepEqual(results.map(x=>x.body).sort(),['123910','123911']);
+  assert.equal((await read(post(first))).body,results[0].body);
+  assert.equal(results.every(x=>x.requiresErase),true);
+  const lease={...sixIssue,body:results[0].body,claim:first.requestId,retryCapable:'1',chip,memory:'erase'};
+  for(const change of [{claim:'wrong'},{agent:second.agent},{memory:'keep'}])assert.equal((await post({...lease,...change})).status,409);
+  const renewed=unwrap(await read(post(lease)),chip,'retry:000000');
+  assert.equal((await post(lease)).status,409);
+  assert.equal((await read(post({body:lease.body,action:'inspect'},renewed.secret))).durableFetch,true);
+  assert.equal((await post({body:lease.body,action:'image',uid:chip},renewed.secret)).status,200);
+  for(let n=0;n<2;n++)await read(post({body:lease.body,action:'fetch-failed'},renewed.secret));
+  assert.equal((await post({body:'123987',action:'fetch-failed'},renewed.secret)).status,403);
+  assert.equal((await post({body:lease.body,action:'image',uid:chip},renewed.secret)).status,403);
+  const expired=await read(post(pick()));
+  assert.equal(expired.body,'123913');
+  db0.exec("UPDATE board_station_jobs SET expires=0 WHERE body='123913'");
+  assert.equal((await read(post(pick()))).body,'123913');
+  assert.equal((await read(post(pick()))).body,lease.body);
+  assert.equal((await read(post(pick()))).body,'123989');
+  assert.deepEqual(old(),original);
+  db0.exec('ROLLBACK TO automatic_reuse;RELEASE automatic_reuse');
+  console.log('PASS oldest failed first, simultaneous stations, claim binding, expiry, no delivered/verified reuse and fresh fallback');
+
+  db0.exec('SAVEPOINT exchange_test');
+  const proposal={action:'request-exchange',agent,chip,body,reason:'آزمون خرابی برد'};
+  const start={...sixIssue,action:'issue-exchange',chip,memory:'erase',retryCapable:'1'};
+  assert.equal((await post({...proposal,chip:uid6})).status,409);
+  assert.equal((await post({...proposal,reason:''})).status,400);
+  const send=async()=> (await read(post(proposal))).swap;
+  const decide=(id,decision='approved')=>post({action:'decide-exchange',id,chip,body,decision},null,'?role=admin');
+  let s=await send();
+  assert.equal((await post(proposal)).status,409);
+  assert.equal((await get('exchanges')).status,403);
+  assert.equal((await decide(s.id)).status,403);
+  assert.equal((await post({...start,swap:s.id})).status,409);
+  current='admin';preview=true;assert.equal((await decide(s.id)).status,403);preview=false;
+  assert.equal((await read(get('exchanges'))).items[0].id,s.id);
+  await read(decide(s.id,'rejected'));assert.equal((await decide(s.id)).status,409);
+  current='board-operator';assert.equal((await post({...start,swap:s.id})).status,409);
+  const approveSwap=async()=>{
+   const next=await send();current='admin';await read(decide(next.id));current='board-operator';
+   return {...start,swap:next.id};
+  };
+  const revoked=await approveSwap();
+  current='admin';await read(decide(revoked.swap,'rejected'));current='board-operator';
+  assert.equal((await post(revoked)).status,409);
+  const failedSwap=await approveSwap();
+  const stopped=unwrap(await read(post(failedSwap)),chip,'retry:000000');
+  const invoke=(ticket,action,extra={})=>post({action,uid:chip,body,sha256:sha,...extra},ticket.secret);
+  assert.equal((await invoke(stopped,'image')).status,200);
+  const hash=v=>require('node:crypto').createHash('sha256').update(v).digest('hex');
+  const recycle={action:'return-interrupted',agent,confirm:'return',ref:hash('hn-interrupted-v1:'+hash(stopped.secret))};
+  await read(post(recycle));await read(post(recycle));
+  assert.equal((await invoke(stopped,'returned')).status,200);
+  assert.deepEqual(old(),original);
+  assert.equal((await post(failedSwap)).status,409);
+  const approved=await approveSwap();
+  for(const change of [{chip:uid},{memory:'keep'},{body:'123988'},{agent:second.agent}])assert.equal((await post({...approved,...change})).status,409);
+  const issued=await Promise.all([post(approved),post(approved)]);
+  assert.deepEqual(issued.map(r=>r.status).sort(),[200,409]);
+  const ticket=unwrap(await read(issued.find(r=>r.ok)),chip,'retry:'+body);
+  assert.equal((await read(invoke(ticket,'inspect'))).body,body);
+  assert.equal((await invoke(ticket,'image',{uid:uid6})).status,409);
+  assert.equal((await invoke(ticket,'image')).status,200);
+  assert.equal((await invoke(ticket,'image')).status,409);
+  const conflicting=unwrap(await read(post({...sixIssue,body:'123988',chip,memory:'erase',retryCapable:'1'})),chip,'retry:'+body);
+  assert.equal((await post({action:'image',uid:chip,body:'123988'},conflicting.secret)).status,409);
+  assert.equal((await invoke(ticket,'complete',{code:correct})).status,409);
+  assert.deepEqual(old(),original);
+  const newCode=Array.from({length:10},(_,i)=>'123987510'+i).find(c=>rules.matchesBoard(body,chip,c));
+  assert.ok(newCode);
+  const finish=()=>invoke(ticket,'complete',{code:newCode});
+  db0.exec("CREATE TRIGGER reject_switch BEFORE UPDATE ON board_station_jobs WHEN OLD.body='123987' BEGIN SELECT RAISE(ABORT,'constraint'); END");
+  assert.equal((await finish()).status,409);assert.deepEqual(old(),original);
+  db0.exec("DROP TRIGGER reject_switch");
+  await read(finish());await read(finish());
+  assert.equal(old().code,newCode);assert.equal(old().uid,chip);assert.equal(key(),firstKey);
+  assert.equal((await read(get('resolve',{qr:firstKey}))).completedSwap,approved.swap);
+  assert.equal((await read(get('warranty',{body}))).total,coverage.total);
+  assert.equal((await post(sixIssue)).status,409);
+  assert.equal((await invoke(ticket,'image')).status,409);
+  const previousResult=await read(get('history',{body}));
+  assert.deepEqual(previousResult.jobs.map(x=>x.state),['done','retired']);
+  current='quality';assert.equal((await read(get('history',{code:correct}))).jobs[0].state,'retired');current='board-operator';
+  const archive=JSON.parse(db0.prepare("SELECT payload FROM inventory_operations WHERE id=?").get('board-previous:'+approved.swap).payload);
+  assert.equal(archive.code,correct);assert.equal(archive.uid,uid6);assert.equal(archive.recorded,original.recorded_at);
+  current='admin';const history=await read(get('exchanges',{all:'1'}));current='board-operator';
+  assert.equal(history.items.length,4);assert.ok(history.items.every(row=>!row.ticket&&row.decisionBy==='local:admin'));
+  db0.exec('ROLLBACK TO exchange_test;RELEASE exchange_test');
+  console.log('PASS admin decision, rejected/interrupted swaps, atomic rollback, UID exclusivity, double issue, QR, warranty, receipt replay and history');
+ }
  const lab=(data,key)=>route.POST(new Request('https://test.local/api/board-station?lab=1',{method:'POST',headers:key?{authorization:'Bearer '+key}:{origin:'https://test.local'},body:JSON.stringify(data)}));
  assert.equal(db0.prepare("SELECT actor FROM serial_runs WHERE id=?").get(one.requestId).actor,'local:board-operator');
  const spec={agent,chip:uid,memory:'keep',action:'issue',product:'p',trial:firmware};
@@ -357,6 +562,10 @@ async function run(){
  assert.equal((await runLab('image')).status,403);assert.equal((await lab(spec)).status,403);
  db0.exec("UPDATE flow_entities SET data=json_set(data,'$.bindings',json_array(json_object('profileId','board-operator'))) WHERE id='member-role-assignment:board-operator'");
  assert.equal((await runLab('image',{uid:uid6})).status,409);
+ db0.exec('SAVEPOINT simulated_chip_hold');
+ db0.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'board_erase_hold','{}','tester','now',1)").run('board-erase:'+labUid);
+ assert.equal((await runLab('image')).status,409,'interrupted production chip stays out of lab');
+ db0.exec('ROLLBACK TO simulated_chip_hold; RELEASE simulated_chip_hold');
  assert.equal((await runLab('image')).status,200);
  assert.equal((await runLab('image')).status,409);db0.exec('UPDATE board_station_lab SET expires=0');
  assert.equal((await runLab('complete',{code:correct})).status,409);

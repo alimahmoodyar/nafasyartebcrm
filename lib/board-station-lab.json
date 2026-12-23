@@ -6,5 +6,15 @@
     "versionId": "firmware:fcda2bcab7aebd6ac27afe7a471cbb5bd276ed911f4b838e7131d78995654ff7",
     "protocol": "HN-SWD-2",
     "sha256": "67ba33fc9f129f0b78ba0992f2bc2bb116c746c766f173ae0656d6b78359979f"
+  },
+  {
+    "productId": "product:PRD-1001",
+    "deviceModel": "SA10",
+    "board": "SOSHYA STM32F030C8",
+    "versionId": "firmware:54f4bde3e42d6271864c15b789953317103767a1d730c4efc236a0039e1b50e4",
+    "protocol": "HN-SWD-2",
+    "sha256": "26f9726c196991e99809cd2611a4cfda06fa138027ae7c9f317d785c73ebd509",
+    "label": "QC Reset R1 · میانبر صفر کردن ساعت",
+    "adminOnly": true
   }
 ]

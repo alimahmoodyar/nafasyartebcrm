@@ -14,7 +14,7 @@ try {
  $lab=Get-Content -Raw -Encoding utf8 -LiteralPath '..\..\lib\board-station-lab.json' | ConvertFrom-Json
  $trialHashes=foreach($item in $lab){
   if($item.protocol -cne 'HN-SWD-2' -or $item.sha256 -cnotmatch '^[a-f0-9]{64}$' -or !$item.board -or !$item.productId -or !$item.versionId -or !$item.deviceModel){throw 'Invalid trial image'}
-  'lab:'+$item.sha256
+  if(!$item.adminOnly){'lab:'+$item.sha256}
  }
  [IO.File]::WriteAllLines("$Out\reviewed.txt",[string[]](@($hashes)+@($trialHashes)))
  $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:System.Security.dll,System.ServiceProcess.dll,PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Agent.cs','StationDriver.cs','Link.cs','OxygenPort.cs','OxygenSession.cs','App.cs')

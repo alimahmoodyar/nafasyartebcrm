@@ -11,7 +11,10 @@ using System.Web.Script.Serialization;
 using System.Threading;
 namespace HamNafas {
 public class Ticket {public string secret,body,origin,protocol;public bool lab;}
-public class Order {public string body,model,board,serial,version,sha256,protocol;public bool lab;}
+public class Order {
+ [ScriptIgnore] internal string stationApproval;
+ public string target;
+ public bool durableFetch;[ScriptIgnore] public string interruptedSerial;public string body,model,board,serial,version,sha256,protocol;public bool lab;}
 public class Receipt {public string code,body,activation; public bool recorded,lab;}
 public static class Check {
  public const string Protocol="HN-SWD-1", Six="HN-SWD-2";
@@ -90,7 +93,7 @@ public sealed class Server:IHost {
  // Keep the gateway session in memory only, scoped to this order.
  readonly CookieContainer cookies=new CookieContainer();
  static string Stage(string action){
-  return action=="inspect"?"بررسی سفارش":action=="image"?"دریافت فایل برد":action=="complete"?"ثبت رسید":"گزارش خطا";
+  return action=="inspect"?"بررسی سفارش":action=="image"?"دریافت فایل برد":action=="complete"?"ثبت رسید":action=="returned"?"بررسی بازگشت سفارش":"گزارش خطا";
  }
  static string HttpError(int status){
   switch(status){
@@ -128,7 +131,7 @@ public sealed class Server:IHost {
    var req=(HttpWebRequest)WebRequest.Create(url);
    req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
    req.Method="POST";req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.9";
+   req.CookieContainer=cookies;req.Accept=expected;req.UserAgent="HamNafasStation/1.0.10";
    req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;
    req.ContentType="application/json";req.Headers["Authorization"]="Bearer "+t.secret;
    req.ContentLength=bytes.Length;
@@ -142,7 +145,7 @@ public sealed class Server:IHost {
       // Never use Location as a destination. Only repeat inspection or an
       // idempotent acknowledgment at the original URL, including its query.
       Check.That(location==url||location==path,context+"درخواست به نشانی دیگری هدایت شد. مجوز به آن نشانی ارسال نشد.");
-      Check.That(status==307&&(action=="inspect"||action=="complete"),context+"تغییر مسیر مجاز نیست. درخواست تکرار نشد.");
+      Check.That(status==307&&(action=="inspect"||action=="complete"||action=="returned"||action=="fetch-failed"),context+"تغییر مسیر مجاز نیست. درخواست تکرار نشد.");
       Check.That(attempt<2,context+"تغییر مسیر تکرار شد و نشست برقرار نشد.");
       continue;
      }
@@ -178,11 +181,25 @@ public sealed class Server:IHost {
   }catch(ArgumentException){}catch(InvalidOperationException){}catch(FormatException){}
   throw new InvalidDataException(Stage(action)+" · پاسخ JSON معتبر نیست.");
  }
+ internal sealed class Returned { public bool returned {get;set;} public string body {get;set;} }
+ internal bool WasReturned(string uid){
+  var result=ReadJson<Returned>("returned",uid,"");
+  return result!=null&&result.returned&&result.body==t.body;
+ }
  public Order Inspect(){
   order=ReadJson<Order>("inspect","","");
   Check.That(order!=null&&order.body==t.body&&order.protocol==t.protocol&&Check.Valid(order)&&Regex.IsMatch(order.sha256??"",@"\A[0-9a-f]{64}\z"),"مشخصات سفارش ناقص است.");
   Check.That(order.lab==t.lab&&(!t.lab||(order.protocol==Check.Six&&order.serial.StartsWith("99"))),"نوع مجوز آزمایش و تولید مطابقت ندارد.");
+  // The target comes from a successful ticket inspection at the trusted site,
+  // never from the browser, a file, or the user's model selection.
+  if(AgentService.Trusted(t.origin)&&order.protocol==Check.Six&&order.target=="SA10"&&order.board=="SOSHYA STM32F030C8")
+   order.stationApproval=(order.lab?"lab:":"production:")+order.sha256;
   return order;
+ }
+ internal sealed class FailedDownload { public bool reported {get;set;} public string body {get;set;} }
+ internal void FetchFailed(){
+  var response=ReadJson<FailedDownload>("fetch-failed","","");
+  Check.That(response!=null&&response.reported&&response.body==t.body,"نتیجهٔ دریافت فایل تأیید نشد.");
  }
  public void Failed(){Send("failed","","",8192);}
  public byte[] Fetch(string uid){return Send("image",uid,"",10485760);}

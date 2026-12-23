@@ -14,6 +14,8 @@ internal sealed class Pending {
  public Ticket ticket;
  public Order order;
  public string uid,code,run;
+ // Old checkpoints default to unknown. Persist the boundary BEFORE Exchange.
+ public bool beforeSerial,fetching;
 }
 internal sealed class Store {
  readonly string path;
@@ -42,7 +44,7 @@ internal sealed class Store {
  internal string[] Open(string envelope,bool oxygen=false){
   var values=Encoding.ASCII.GetString(rsa.Decrypt(Convert.FromBase64String(envelope),RSAEncryptionPadding.OaepSHA256)).Split('|');
   Check.That(values.Length==3&&Regex.IsMatch(values[0],@"\A[a-f0-9]{64}\z")&&Regex.IsMatch(values[1],@"\A[a-f0-9]{24}\z")
-    &&(oxygen?values[2]=="oxygen-r21":(values[2]=="keep"||values[2]=="erase")),"مجوز ایستگاه معتبر نیست.");
+    &&(oxygen?values[2]=="oxygen-r21":(values[2]=="keep"||values[2]=="erase"||Regex.IsMatch(values[2],@"\Aretry:[0-9]{6}\z"))),"مجوز ایستگاه معتبر نیست.");
   return values;
  }
  internal void Save(Pending p){Put(path,Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(p)));}
@@ -163,6 +165,7 @@ internal sealed class AgentService:ServiceBase {
  internal static string BusyReason(bool active,string state,Pending record){
   if(active&&state=="running")return "programming";
   if(record==null)return active?"finishing":null;
+  if(record.fetching)return "fetch-failed";
   if(record.code!=null)return state=="syncing"?"syncing":"receipt";
   return record.order.lab?"lab-unverified":"production-unverified";
  }
@@ -200,7 +203,34 @@ internal sealed class AgentService:ServiceBase {
    return new {protocol=c.protocol,run=c.run,chip=sensor.uid,action=c.action,error,uncertain=session.Uncertain};
   }finally{lock(gate){busy=false;}}
  }
+ // Opaque correlation only. Never return the ticket, serial, or prior chip to another tab.
+ internal static string InterruptedReference(Pending p,string origin){
+  if(p==null||p.fetching||p.code!=null||p.ticket.lab||p.order.lab||p.ticket.origin!=origin||
+    p.ticket.protocol!=Check.Six||p.order.protocol!=Check.Six||p.ticket.body!=p.order.body)return null;
+  string hash=Check.Hash(Encoding.ASCII.GetBytes(p.ticket.secret));
+  return Check.Hash(Encoding.ASCII.GetBytes("hn-interrupted-v1:"+hash));
+ }
+ object ConfirmReturn(Command c,string origin){
+  Pending old;
+  lock(gate){
+   old=pending;
+   Check.That(!busy&&!probe&&!sensorProbe&&old!=null&&!String.IsNullOrEmpty(c.run)&&
+     c.run==InterruptedReference(old,origin),"سفارش ناتمام تغییر کرده است.");
+   busy=true;
+  }
+  try{
+   // Authenticate to the existing order's server using its private local ticket.
+   // A lost response leaves the checkpoint intact and the operation repeatable.
+   Check.That(new Server(old.ticket,old.order).WasReturned(old.uid),"بازگشت سفارش ثبت نشد.");
+   lock(gate){
+    Check.That(pending==old&&old.code==null,"وضعیت سفارش تغییر کرد.");
+    store.Clear();pending=null;chip=null;run="";step=0;message="";phase="idle";
+    return new {agent=store.agent,phase="idle",returned=true};
+   }
+  }finally{lock(gate){busy=false;}}
+ }
  object Handle(Command c,string origin){
+  if(c.action=="confirm-return")return ConfirmReturn(c,origin);
   if(c.action=="oxygen-live"||c.action=="oxygen-capture"||c.action=="oxygen-commit")return Calibration(c,origin);
   lock(gate){
    if(c.action=="oxygen-start"||c.action=="oxygen-progress"){
@@ -261,23 +291,26 @@ internal sealed class AgentService:ServiceBase {
     var parts=store.Open(c.envelope);
     Check.That(parts[1]==chip,"تراشه عوض شده است.");
     var ticket=new Ticket{body=c.body,origin=origin,lab=c.lab,protocol=c.protocol,secret=parts[0]};
+    if(parts[2].StartsWith("retry:",StringComparison.Ordinal))Check.That(!ticket.lab&&ticket.protocol==Check.Six&&pending==null,"مجوز تکرار تولید معتبر نیست.");
     Check.That(CanStart(pending,ticket,chip,parts[2]=="erase"),"آزمون قبلی یا رسید ایستگاه هنوز باز است.");
     busy=true;run=c.run;step=0;message="";phase="running";
-    ThreadPool.QueueUserWorkItem(_=>Program(ticket,parts[1],parts[2]=="erase"));
+    ThreadPool.QueueUserWorkItem(_=>Program(ticket,parts[1],parts[2]=="erase"||parts[2].StartsWith("retry:",StringComparison.Ordinal),parts[2]));
    }else if(c.action!="status"&&c.action!="probe")throw new InvalidDataException();
    bool mine=!String.IsNullOrEmpty(run)&&run==c.run;
-   return new {labErase=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
+   return new {retryCapable=true,autoQueue=true,beforeSerial=pending!=null&&pending.beforeSerial,interruptedRef=!busy&&!probe?InterruptedReference(pending,origin):null,
+     labErase=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
      busyReason=mine?null:BusyReason(busy,phase,pending),
      agent=store.agent,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
      phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};
   }
  }
- void Program(Ticket t,string expected,bool erase){
+ void Program(Ticket t,string expected,bool erase,string mode){
   Session session=null;
   var previous=pending;
   try{
    var server=new Server(t,null);
    var order=server.Inspect();
+   if(mode.StartsWith("retry:",StringComparison.Ordinal)&&mode!="retry:000000")order.interruptedSerial=mode.Substring(6);
 #if STATION_TEST
    session=new Session(order,server,testBoard){expectedUid=expected};
 #else
@@ -289,7 +322,11 @@ internal sealed class AgentService:ServiceBase {
    session.Run((i,text)=>{
     // Keep an unfinished lab checkpoint until the replacement has been
     // authorized, matched to this chip and its image fully checked.
-    if(i==2){lock(gate){store.Save(record);pending=record;}}
+    if(i==1&&order.durableFetch&&!t.lab&&t.protocol==Check.Six){
+     lock(gate){record.fetching=true;store.Save(record);pending=record;}
+    }
+    if(i==2){lock(gate){record.fetching=false;record.beforeSerial=!t.lab&&t.protocol==Check.Six;store.Save(record);pending=record;}}
+    if(i==3&&record.beforeSerial){lock(gate){record.beforeSerial=false;store.Save(record);}}
     lock(gate){step=i;message=text;}
    },()=>{
     lock(gate){
@@ -302,12 +339,13 @@ internal sealed class AgentService:ServiceBase {
    lock(gate){
     if(pending!=null&&pending!=previous){
      phase=pending.code!=null?"pending":"uncertain";
-     message=pending.code==null?"تطبیق برد کامل نشد. بررسی دستی لازم است.":ReceiptMessage(e);
+     message=pending.code==null?"تطبیق برد کامل نشد. به انتخاب دستگاه برگردید.":ReceiptMessage(e);
     }else{
      phase="failed";message=e is InvalidDataException?e.Message:"پروگرام شروع نشد. اتصال را بررسی کنید.";
     }
    }
    if(session!=null&&pending==previous)try{session.ReportFailure();}catch{}
+   if(pending!=null&&pending.fetching)ReportDownload(pending);
   }finally{lock(gate){busy=false;chip=null;}}
  }
  static string ReceiptMessage(Exception e){
@@ -342,13 +380,23 @@ internal sealed class AgentService:ServiceBase {
   }finally{foreach(var f in Directory.GetFiles(tmp))File.Delete(f);Directory.Delete(tmp);}
  }
 #endif
+ void ReportDownload(Pending p){
+  try{
+   new Server(p.ticket,p.order).FetchFailed();
+   lock(gate){
+    store.Clear();pending=null;phase="failed";step=1;
+    message="دریافت فایل کامل نشد. سفارش قبلی بسته شد.";
+   }
+  }catch{lock(gate){phase="failed";message="گزارش دریافت ناموفق در صف ارسال است.";}}
+ }
  void Replay(object _){
   Pending p;
   lock(gate){
-   if(busy||pending==null||pending.code==null)return;
+   if(busy||pending==null||(!pending.fetching&&pending.code==null))return;
    p=pending;busy=true;phase="syncing";
   }
   try{
+   if(p.fetching){ReportDownload(p);return;}
    store.Save(p);
    var server=new Server(p.ticket,p.order);
    // No IBoard available on the replay path. Even a lost acknowledgment
