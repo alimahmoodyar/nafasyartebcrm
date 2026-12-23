@@ -318,7 +318,7 @@
     ],
     "flow": [
       "flow",
-      "ee06b5fd93ba475b3e224bb73e4f057d5ff1af7069372ed861a81f3a9fa45ed9"
+      "58c3900bb6f7fffdbe5001958c3edb8c93fc956fdbf1ebee311b50ecb7b89572"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -591,6 +591,10 @@
     "purchase-returns": [
       "purchaseReturnsApi",
       "516646e556f3c3a4953230a7257acfa16569964214a7f199f67ee66dcb7cac95"
+    ],
+    "purchase-review": [
+      "purchaseReview",
+      "56e4bdc3e59e3f399d098c9560778c2806cbd6c68792c859de6418e49008d17a"
     ],
     "purchase-services/files": [
       "purchaseServiceFiles",
@@ -2033,6 +2037,10 @@
     "get_purchase_returns": [
       "read",
       "942ea2d5fac28088f2d9df99cb9ef34e6184a7da0a5c6001ca03b443b470c1d0"
+    ],
+    "get_purchase_review": [
+      "read",
+      "85ccd3c1ef78e23b8f1eaf8a7f5ed4ad7eff8cfe451660bd43a99f25bd6f9e86"
     ],
     "get_purchase_services": [
       "read",

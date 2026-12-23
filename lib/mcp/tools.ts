@@ -190,6 +190,7 @@ import * as supplierImportApi from '@/app/api/suppliers/import/route';
 import {supplierFields,supplierStates,supplierRisks,supplierHelp} from '@/lib/supplier-contract';
 import * as bomImport from '@/app/api/bom-import/route';
 import * as materialImport from '@/app/api/material-import/route';
+import * as purchaseReview from '@/app/api/purchase-review/route';
 import {importUnits} from '@/lib/bom-import';
 import {materialUnits} from '../material-units';
 import * as ownProfile from '@/app/api/profile/route';
@@ -534,6 +535,8 @@ const accountingMaterialImportFields={
  source:materialImportFields.source,
  rows:list(obj({code:text('Accounting item code; keep as text, including leading zeros.',80),name:text('',200),unit:text('',40),existingCode:text('Optional exact internal code for an existing passport.',12),createNew:{type:'boolean'}},['code','name','unit']),200),
 };
+// Only the signed-in system administrator can press the browser confirmation for a single row.
+api('get_purchase_review','System admin only. Read one page of purchase matching material projections or recorded review decisions. Use next as cursor. Confirmation and reversal require a personal click in the browser with the original local workbook.',obj({page:enumeration(['materials','decisions']),cursor:text('Prior next cursor',500),limit:integer(1,100)},['page']),'/api/purchase-review','GET',purchaseReview.GET,{admin:true},['page','cursor','limit']);
 api('preview_material_accounting_import','Admin-only read-only preview. Reuse linked accounting codes or show explicit legacy linking decisions, conflicts and new generated internal codes. No inventory or other operational writes.',obj(accountingMaterialImportFields),'/api/material-import','POST',materialImport.POST,{admin:true,write:false},[],a=>({...a,catalog:'accounting',mode:'preview'}));
 api('commit_material_accounting_import','Admin-only confirmed migration after the exact preview. Existing links and master fields are preserved; only accounting codes are added. New items get system-issued codes. No quantities, purchases or BOM writes.',payload({id,...accountingMaterialImportFields,catalogSnapshot:text('Exact snapshot from preview.',64)}),'/api/material-import','POST',materialImport.POST,{admin:true},[],a=>({...a,catalog:'accounting',mode:'commit'}));
 api('parse_material_spreadsheet','Read-only: parse extracted spreadsheet cell strings with explicit zero-based header and column indexes. Supports کد/نام/واحد/مقدار مصرف columns, directional marks and Persian digits. Extract only the selected worksheet, never merge parent BOM and subassembly sheets. unit=-1 leaves units for user selection. Returns a draft; no stock or catalog writes. Use preview_bom_import then commit_bom_import after review. Never treat inventory quantities as consumption per device.',obj({grid:list(list(text('Cell text',500),200),5000),header:integer(0,4999),mapping:obj({partCode:integer(0,199),name:integer(0,199),quantity:integer(0,199),unit:integer(-1,199)})}),'/api/bom-import','POST',bomImport.POST,{write:false,kind:'product'},[],a=>({...a,mode:'parse'}));

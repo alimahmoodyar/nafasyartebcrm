@@ -1,0 +1,27 @@
+.ls-desk .ls-tools{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ls-desk .ls-tools button:not(.btn){text-align:start;justify-content:flex-start;gap:10px;padding:12px}
+.ls-tools button>svg:first-child{background:#e2f5ee;padding:7px;box-sizing:border-box;width:36px;height:36px;border-radius:10px}
+.ls-tools button>svg:last-child{margin-inline-start:auto;width:15px;color:#597286}
+.ls-tools small{margin-top:3px;line-height:1.6}
+.ls-desk .ck-bar h2{margin:0}
+.ls-desk .ls-select{display:none}
+.ls-desk .ls-filters{justify-content:flex-start;padding:8px 0}
+.ls-desk .ls-filters button[aria-pressed=true]{background:#e2f5ee;color:#06614f}
+.ls-desk .line-manager-job{border-block-end:none;border-block-start:1px solid #dee7ed;font-size:14px;padding-block:12px}
+.ls-desk .line-manager-job .btn{flex:none}
+.ls-desk .ls-more{width:100%;margin-bottom:10px}
+@container keeper (max-width:980px){
+ .ls-desk .ls-select{display:block;width:auto;max-width:100%;min-height:42px;border:1px solid #ccdce6;border-radius:10px;padding:5px 8px;background:white;color:inherit;font:inherit;font-size:13px}
+}
+@container keeper (max-width:800px){
+ .ls-desk .ls-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container keeper (max-width:570px){
+ .ls-desk .ls-tools button:not(.btn){padding:9px;gap:6px;align-items:flex-start;flex-direction:column}
+ .ls-tools button>svg:first-child{width:27px;height:27px;padding:4px}
+ .ls-tools button>svg:last-child{display:none}
+ .ls-desk .line-manager-job{flex-wrap:nowrap;gap:7px}
+ .ls-desk .line-manager-job .btn{padding-inline:8px}
+ .ls-desk .line-manager-job .btn svg{display:none}
+ .ls-desk .ck-board .ck-bar h3{width:auto}
+}

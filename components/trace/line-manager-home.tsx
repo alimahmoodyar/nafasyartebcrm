@@ -1,14 +1,14 @@
-import {Barcode,Boxes,CalendarDays,ChevronLeft,ClipboardList,FolderKanban,PackageCheck,RotateCcw,Users} from 'lucide-react';
+import {Barcode,Boxes,CalendarDays,ChevronLeft,FolderKanban} from 'lucide-react';
 import {useId,useRef,useState,type ReactNode} from 'react';
 import type {RoleProfile} from '@/lib/role-profiles';
-import {lineWarehouseLinks} from '@/lib/line-warehouse-home';
+import {LineStoreDesk} from './line-store-desk';
 import {WorkflowScanButton} from './workflow-scan-button';
 import {hospitalManagerProfileId} from '@/lib/hospital-role-home';
 import {useHospitalCartableNavigation,useRestoreCartableRow} from './hospital-cartable-navigation';
 import './line-manager-home.css';
 
 type Work = {id:string;title:string;context?:string;reference?:string;section?:string;target?:string};
-type Props = {
+export type RoleHomeProps = {
   profile:RoleProfile;
   work:readonly Work[];
   loading:boolean;
@@ -18,6 +18,8 @@ type Props = {
   exitLabel?:string;
   onNavigate:(section:string,target?:string)=>void;
 };
+
+type Props = RoleHomeProps;
 
 export function LineManagerHome(props:Props & {boardTools?:React.ReactNode}){
   const tools = [
@@ -41,20 +43,9 @@ export function LineManagerHome(props:Props & {boardTools?:React.ReactNode}){
   </OperationalRoleHome>;
 }
 
-const lineWarehouseIcons={inbound:ClipboardList,stock:Boxes,workers:Users,output:PackageCheck,returns:RotateCcw,projects:FolderKanban};
-
 export function LineWarehouseHome(props:Props){
-  return <OperationalRoleHome {...props} groupLabel="تولید" queueTitle="کارهای منتظر اقدام" headerActions={<WorkflowScanButton title="اسکن لیبل"/>}>
-    <section className="line-warehouse-tools line-store-tools" aria-label="ابزارهای انبار خط تولید">
-      {lineWarehouseLinks.filter(item=>props.profile.links.some(link=>link.section===item.section&&(link.target||'')===item.target)).map(item=>{
-        const Icon=lineWarehouseIcons[item.id];
-        return <button type="button" className="line-manager-tile line-warehouse-tile" key={item.id} data-line-tool={item.id} onClick={()=>props.onNavigate(item.section,item.target)}>
-          <span className="line-manager-icon"><Icon size={20} aria-hidden="true"/></span>
-          <span className="line-warehouse-tile-copy"><strong>{item.title}</strong><small>{item.hint}</small></span>
-          <ChevronLeft size={17} className="line-warehouse-arrow" aria-hidden="true"/>
-        </button>;
-      })}
-    </section>
+  return <OperationalRoleHome {...props} groupLabel="تولید" showQueue={false} headerActions={<WorkflowScanButton title="اسکن لیبل"/>}>
+    <LineStoreDesk {...props}/>
   </OperationalRoleHome>;
 }
 
@@ -69,7 +60,7 @@ function warehouseFilter(item:Work){
  return 5;
 }
 
-export function OperationalRoleHome({profile,work,loading,error,limited,onExit,exitLabel='بازگشت به خانهٔ من',onNavigate,children,headerActions,groupLabel=profile.group,queueTitle}:Props&{children:ReactNode;headerActions?:ReactNode;groupLabel?:string;queueTitle?:string}){
+export function OperationalRoleHome({profile,work,loading,error,limited,onExit,exitLabel='بازگشت به خانهٔ من',onNavigate,children,headerActions,groupLabel=profile.group,queueTitle,showQueue=true}:Props&{children:ReactNode;showQueue?:boolean;headerActions?:ReactNode;groupLabel?:string;queueTitle?:string}){
   const central=profile.id==='central-store';
   const [category,setCategory]=useState(0);
   const groups=central?work.map(warehouseFilter):[];
@@ -88,7 +79,7 @@ export function OperationalRoleHome({profile,work,loading,error,limited,onExit,e
       </div>}
     </header>
     {children}
-    <section ref={cartable} aria-labelledby={cartableId}>
+    {showQueue&&<section ref={cartable} aria-labelledby={cartableId}>
       <div className="line-manager-heading">
         <h2 id={cartableId}>{central?'کارتابل انبار':queueTitle||'کارتابل نقش'}</h2>
         <button type="button" className="btn" data-hospital-return-fallback={hospital?'':undefined} onClick={()=>onNavigate('tasks')}>مشاهده همهٔ کارها</button>
@@ -114,6 +105,6 @@ export function OperationalRoleHome({profile,work,loading,error,limited,onExit,e
         </div>)}
         {(limited||!central&&queueTitle&&work.length>3)&&<p className="subtle">بقیهٔ کارها در کارتابل نقش در دسترس‌اند.</p>}
       </div>
-    </section>
+    </section>}
   </section>;
 }

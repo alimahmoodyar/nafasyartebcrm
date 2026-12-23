@@ -1,0 +1,70 @@
+.purchase-review {
+ direction:rtl;text-align:right;font:14px/1.75 Vazirmatn,Tahoma,sans-serif;
+ display:block!important;width:min(1080px,96vw)!important;max-width:96vw!important;max-height:94dvh!important;
+ padding:14px!important;background:#f4f7fa!important;color:#163450;overflow:auto;overscroll-behavior:contain;
+ container:review / inline-size;overflow-wrap:anywhere;position:fixed;top:50%;left:50%;translate:none;transform:translate(-50%,-50%);z-index:60;
+}
+.purchase-review *{min-width:0;box-sizing:border-box}
+.purchase-review .pr-heading,.purchase-review .pr-actions,.purchase-review .pr-row,.purchase-review button{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.purchase-review .pr-row,.purchase-review .pr-heading{justify-content:space-between}
+.purchase-review .pr-heading{background:linear-gradient(115deg,#314269,#175846);color:white;border-radius:12px;padding:14px 18px;margin-bottom:10px}
+.purchase-review .pr-heading :is(h2,p){color:white;margin:0;text-align:right}
+.purchase-review .pr-heading h2{font-size:20px;font-weight:bold}
+.purchase-review fieldset{margin:0;padding:0;border:0;min-inline-size:0}
+.purchase-review :is(button,input,select){max-width:100%;font:inherit;border:1px solid #d5dfe9;border-radius:9px;color:#183852;background:white;padding:7px 12px;min-height:40px}
+.purchase-review button{display:inline-flex;justify-content:center;cursor:pointer}
+.purchase-review button:enabled:hover{border-color:#0a7153;box-shadow:0 2px 6px #21375515}
+.purchase-review button:disabled{opacity:.55;cursor:default}
+.purchase-review :is(select,input){display:block;width:100%;margin:7px 0}
+.purchase-review :focus-visible{outline:2px solid #4261b8;outline-offset:2px}
+.purchase-review .pr-file{text-align:center;background:white;border-radius:12px;padding:24px}
+.purchase-review .pr-file svg{margin:auto;color:#107455}
+.purchase-review .pr-file input{max-width:420px;margin:18px auto;border:1px dashed #117758;background:#ecfaf5;padding:16px;cursor:pointer}
+.purchase-review .pr-file input::file-selector-button{cursor:pointer;background:#107455;color:white;border:0;border-radius:6px;padding:7px}
+.purchase-review .pr-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.purchase-review .pr-tabs button{justify-content:space-between;font-weight:600}
+.purchase-review .pr-tabs b{font-size:18px}
+.purchase-review button:is([aria-pressed=true],[aria-current=true]){background:#e5f7f0;color:#086649;border-color:#117758;box-shadow:inset 0 0 0 1px #117758}
+.purchase-review .pr-grid{display:grid;grid-template-columns:minmax(210px,29%) 1fr;gap:12px;align-items:start}
+.purchase-review :is(aside,section){position:static;display:block;width:100%;max-height:none;background:white;border:1px solid #dae4ed;border-radius:12px;padding:14px;margin:0}
+.purchase-review .pr-items button{width:100%;display:block;text-align:right;border-color:transparent;border-bottom-color:#dbe4ed;margin-bottom:3px}
+.purchase-review :is(small,label){color:#536b81;font-size:13px}
+.purchase-review .pr-items small{display:block}
+.purchase-review label svg{display:inline;vertical-align:middle}
+.purchase-review h3{margin:8px 0;font-size:17px;font-weight:700}
+.purchase-review .pr-warn,.purchase-review .pr-receipt{padding:10px 12px;background:#fff3dc;color:#814604;border-radius:9px;margin:9px 0}
+.purchase-review .pr-receipt{color:#08563f;background:#dff5eb}
+.purchase-review .pr-summary{margin-top:12px}
+.purchase-review .pr-summary span,.purchase-review .pr-kept{color:#096448;font-size:13px}
+.purchase-review table{width:100%;border:1px solid #dbe5ed;table-layout:fixed;border-collapse:separate;border-spacing:0;border-radius:9px;overflow:hidden;margin:10px 0;font-size:13px}
+.purchase-review :is(th,td){text-align:start;background:#fff;color:#1c3750;padding:7px 9px;border-width:0 0 1px;border-color:#e2ebf1;border-style:solid;white-space:normal;position:static}
+.purchase-review th{font-weight:500}
+.purchase-review thead th{background:#f1f5f9;font-weight:bold}
+.purchase-review thead th:first-child{width:27%}
+.purchase-review thead th:nth-child(2){width:40%}
+.purchase-review bdi{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:bold}
+.purchase-review bdi.pr-spec{white-space:normal;font-weight:inherit;letter-spacing:normal}
+.purchase-review .pr-change>*{background:#e5f7ef;font-weight:bold}
+.purchase-review .pr-change td:last-child{color:#076b4c;font-size:15px}
+.purchase-review .pr-approve{background:#11754f;color:white;font-weight:bold;border-color:#11754f}
+.purchase-review .pr-reject{color:#a12727}
+.purchase-review .pr-record{padding:10px 0;border-bottom:1px solid #dbe4ed}
+@container review (max-width:720px){
+ .purchase-review .pr-grid{grid-template-columns:1fr;gap:8px}
+ .purchase-review .pr-tabs{grid-template-columns:repeat(2,1fr);gap:6px}
+ .purchase-review :is(aside,section){padding:9px}
+ .purchase-review .pr-heading{padding:12px}
+ .purchase-review .pr-heading h2{font-size:17px}
+ .purchase-review button{padding:6px 8px;min-height:44px;font-size:13px}
+ .purchase-review .pr-items,.purchase-review .pr-pages{display:none}
+ .purchase-review aside:focus-within .pr-items,.purchase-review aside:focus-within .pr-pages{display:block}
+ .purchase-review :is(input,select){font-size:16px}
+ .purchase-review .pr-actions button{flex:auto}
+ .purchase-review :is(th,td){padding:7px 4px;font-size:12px}
+ .purchase-review .pr-change td:last-child,.purchase-review .pr-kept{font-size:12px}
+}
+@container review (max-width:360px){
+ .purchase-review :is(th,td){font-size:11px;padding:6px 2px}
+ .purchase-review bdi{letter-spacing:-.3px}
+ .purchase-review .pr-kept{font-size:11px}
+}

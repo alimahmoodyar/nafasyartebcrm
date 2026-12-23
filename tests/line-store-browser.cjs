@@ -27,6 +27,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  window.fetch=async (input,opts={})=>{
   const url=new URL(input,location.href);
   window.calls.push([url.pathname,opts.method||'GET']);
+  if(url.pathname==='/api/role-profiles'&&url.searchParams.get('profile')==='line-store')
+    return Response.json({profile,activeProfile:'line-store',work:[...work,{...work[0],id:'excluded',state:'awaiting_other_reviewer'}],unverified:[]});
   if(url.pathname==='/api/role-profiles')return Response.json({profiles:[profile,roleProfiles.find(p=>p.id==='central-store')],centralWarehouseId:roots.find(w=>w.central).warehouseId,warehouseRoles:roots.filter(w=>!w.central).map(w=>({...w,id:w.warehouseId}))});
   if(url.pathname==='/api/users/roles'&&location.hash==='#assign'){
    const person={id:'a',name:'کاربر آزمایشی',code:'123',internal:true,ready:true,status:'active',bindings:[{profileId:'line-store',warehouseIds:['line']}],history:[],permissionTokens:[],permissions:{},legacyPermissions:{}};
@@ -66,8 +68,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    const fields={draft,onChange:patch=>setDraft(old=>({...old,...patch})),warehouses:[{id:'line',data:{active:true,name:'خط تولید پرند'},inventoryMembers:[{id:'a',name:'کاربر آزمایشی'}]}]};
    return <div className="panel inside formgrid"><WarehouseReceiptPolicyFields {...fields}/><WarehouseKeeperField {...fields}/></div>
   }
-  if(!section)return <LineWarehouseHome profile={location.hash==='#limited'?{...profile,links:profile.links.filter(x=>x.section!=='build-projects')}:profile}
-    work={work} loading={false} onNavigate={go} onExit={()=>go('personal')}/>;
+  if(!section&&location.hash==='#preview')return <RoleTestingPanel user={{...admin,profileReview:{id:'line-store',title:profile.title,warehouseId:'line'}}}
+    targetId="line-store" onNavigate={go} onProfile={()=>{}}/>;
+  if(!section&&location.hash==='#many')return <LineWarehouseHome profile={profile} limited loading={false} onNavigate={go}
+    work={[...work,{id:'three',title:'درخواست مواد',section:'warehouse',target:profile.links[0].target},
+      {id:'four',title:'تحویل پروژه',section:'build-projects',target:'p'},
+      ...Array.from({length:4},(_,i)=>({id:'extra'+i,title:'پیگیری '+i,section:'tasks'}))]}/>;
+  if(!section)return <RoleTestingPanel user={user} targetId="line-store" onProfile={()=>{}} onNavigate={go}
+    assigned={{profile:location.hash==='#limited'?{...profile,links:profile.links.filter(x=>x.section!=='build-projects')}:profile,
+     tasks:['#empty','#error','#loading'].includes(location.hash)?[]:work.map(item=>({...item,kind:'position',source:item})),loading:location.hash==='#loading',
+     error:location.hash==='#inbox'?'خطای خلاصهٔ پیام‌ها':location.hash==='#error'?'خطا در دریافت کارها':undefined,exit:()=>go('personal')}}/>;
   return <><button type="button" onClick={()=>go('')}>خانه نقش</button>
     {section==='routine-production'?<LineStoreCustody focus={target.slice('worker-custody:'.length)}/>:
      section==='build-projects'?<BuildProjectsPanel lineStore initialTab="execution" targetId={target}/>:
@@ -114,6 +124,23 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await tile('stock').waitFor();
   assert.equal(await page.locator('[data-line-tool]').count(),6);
   await check('home');
+  const search=page.getByLabel('جست‌وجوی ابزارهای خط'), jobs=page.locator('.line-manager-job');
+  const stages=page.getByRole('group',{name:'فیلتر کارهای خط'}).getByRole('button');
+  assert.equal(await button('مشاهده همهٔ کارها').count(),1);
+  assert.deepEqual(await stages.locator('strong').allTextContents(),['۰','۱','۱','۰']);
+  await stages.nth(1).click();assert.equal(await jobs.count(),1);assert.match(await jobs.innerText(),/شمارش خروجی/);
+  await stages.nth(2).click();assert.match(await jobs.innerText(),/مغایرت/);
+  await stages.nth(2).click();assert.equal(await jobs.count(),2);
+  if(width>980)await page.locator('.ls-desk nav').getByText('مواد و موجودی خط').click();
+  else await page.locator('.ls-select').selectOption('materials');
+  assert.equal(await page.locator('[data-line-tool]').count(),3);
+  assert.equal(await jobs.count(),2);
+  await search.fill('بسته بندی');assert.equal(await page.locator('[data-line-tool]').count(),1);await tile('output').waitFor();
+  await search.fill('كسري');await tile('inbound').waitFor();
+  await search.fill('نام ناموجود');await page.getByText('ابزاری با این عبارت پیدا نشد.').waitFor();
+  await button('پاک کردن جست‌وجو').click();
+  assert.equal(await page.locator('[data-line-tool]').count(),6);
+  assert.deepEqual(await page.evaluate(()=>window.calls),[]);
   await button('اسکن لیبل').click();assert.equal(await page.evaluate(()=>window.scans),1);
   for(const [key,label] of [['workers','تحویل مواد به کارگر'],['returns','ارسال مواد از خط به مرکزی'],['output','بررسی و تأیید دریافت'],['projects','قطعات و تحویل پروژه'],['stock','موجودی'],['inbound','درخواست مواد از انبار']]){
    console.log(width,key);
@@ -146,6 +173,29 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.goto('https://local.test/?scope=restricted#limited');await tile('stock').waitFor();
   assert.equal(await tile('projects').count(),0);
   await button('بازگشت به خانهٔ من').click();await page.getByText('personal',{exact:true}).waitFor();
+  for(const scope of ['empty','error','loading','many','preview','inbox']){
+   await page.goto('https://local.test/?scope='+scope+'#'+scope);await tile('stock').waitFor();
+   if(scope==='preview'){
+    assert.equal(await page.locator('[data-line-tool]').count(),6);
+    assert.equal(await jobs.count(),2);
+    await check('admin-home');
+    await stages.nth(1).click();await jobs.locator('button').click();
+    await page.getByRole('dialog').getByText('تأیید دریافت خروجی و مصرف مواد',{exact:true}).waitFor();
+   }else if(scope==='inbox'){
+    await page.getByRole('alert').waitFor();assert.equal(await jobs.count(),2);
+   }else if(scope==='many'){
+    await page.getByText(/تعدادها فقط برای/).waitFor();
+    assert.deepEqual(await stages.locator('strong').allTextContents(),['۱','۱','۱','۱']);
+    assert.equal(await jobs.count(),6);await page.getByText(/نمایش بیشتر/).click();assert.equal(await jobs.count(),8);
+    await page.getByText(/سایر کارها/).click();assert.equal(await jobs.count(),4);
+   }else if(scope==='empty'){
+    await page.getByText('کاری در انتظار اقدام نیست.').waitFor();
+   }else{
+    await page.getByRole(scope==='error'?'alert':'status').waitFor();
+    assert.equal(await stages.count(),0);assert.equal(await jobs.count(),0);
+   }
+   assert.ok((await page.evaluate(()=>window.calls)).every(([,method])=>method==='GET'));
+  }
   await page.goto('https://local.test/?scope=admin#profiles');
   const named=page.getByRole('button',{name:/مسئول انبار خط تولید پرند/});
   await named.waitFor();assert.equal(await named.count(),1);
