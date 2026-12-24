@@ -3,6 +3,18 @@
   if (!panel) return;
   const get = name => panel.querySelector('[data-' + name + ']');
   const status = get('status'), printer = get('printer');
+  // Keep the version visible even when compact printer settings are collapsed.
+  const strip=get('print-version');
+  if(strip)panel.appendChild(strip);
+  function showVersion(raw){
+    if(!strip)return;
+    const v=typeof raw==='string'&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(raw)?raw:'';
+    const diff=v?v.split('.').map((x,i)=>Number(x)-[1,2,4][i]).find(n=>n)||0:null;
+    const action=get('get-update');
+    get('version-text').textContent='واسط چاپ · نسخهٔ نصب‌شده '+(v||'نامشخص')+' · آخرین نسخه 1.2.4'+(diff===0?' · به‌روز است':diff>0?' · نسخهٔ جدیدتر':'');
+    action.hidden=diff>0;
+    action.textContent=diff===0?'دانلود مجدد':v?'دانلود به‌روزرسانی':'دریافت نصب‌کننده';
+  }
   let width,height,dots,devices=[];
   const profile=()=>devices.find(p=>p.name===printer.value);
   const form = document.querySelector('#label-options');
@@ -67,6 +79,7 @@
       let directory;
       try{directory=await call('printers',{});}catch{port=18742;directory=await call('printers',{});}
       const {version}=directory;
+      showVersion(version);
       if(!['1.0.0','1.1.0','1.2.2','1.2.3','1.2.4'].includes(version)){
         get('controls').hidden = true; get('install').open = true;
         printer.replaceChildren(new Option('رابط چاپ نیاز به به‌روزرسانی دارد',''));
@@ -83,9 +96,10 @@
       get('install').open = !printers.length;
       printer.disabled=!printers.length;
       if(!printers.length)printer.replaceChildren(new Option('چاپگر سازگار پیدا نشد',''));
-      status.textContent = printers.length ? ('رابط چاپ متصل است'+(version?' · نسخهٔ '+version:'')) : 'لیبل‌پرینتر پیدا نشد. اتصال چاپگر و نسخهٔ رابط را بررسی کنید.';
+      status.textContent = printers.length ? 'رابط چاپ متصل است' : 'لیبل‌پرینتر پیدا نشد. اتصال چاپگر و نسخهٔ رابط را بررسی کنید.';
       loadOffsets();
     } catch {
+      showVersion();
       get('controls').hidden = true; get('install').open = true;
       printer.disabled=true;
       printer.replaceChildren(new Option('رابط چاپ در دسترس نیست',''));

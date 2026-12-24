@@ -52,14 +52,21 @@
     if(document.querySelector('[data-print-ui]'))return;
     const dialog=document.createElement('dialog');dialog.dir='rtl';dialog.dataset.printUi='';
     dialog.style.cssText='font:16px Tahoma,sans-serif;border:1px solid #b8c5d5;border-radius:14px;padding:20px;max-width:min(420px,90vw);color:#192833';
-    dialog.innerHTML='<strong>چاپ از هم‌نفس</strong><p><label>چاپگر این کامپیوتر <select></select></label></p><p role="status"></p><button data-send disabled>ارسال به چاپگر</button> <button data-pdf disabled>دریافت PDF</button> <button data-close>بستن</button><p data-help hidden>فایل نصب را اجرا کنید. <a href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت رابط ویندوز ۱٫۲٫۴</a></p>';
+    dialog.innerHTML='<strong>چاپ از هم‌نفس</strong><p><label>چاپگر این کامپیوتر <select></select></label></p><p role="status"></p><button data-send disabled>ارسال به چاپگر</button> <button data-pdf disabled>دریافت PDF</button> <button data-close>بستن</button><p data-help style="font-size:14px;line-height:2"><span data-version>واسط چاپ · نسخهٔ نصب‌شده نامشخص · آخرین نسخه 1.2.4</span> <a style="border:1px solid #b5d7cf;border-radius:9px;padding:6px 12px;color:#07634d;background:white;font-weight:700;text-decoration:none;white-space:nowrap;line-height:2.8" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت نصب‌کننده</a></p>';
     document.body.append(dialog);dialog.showModal();
     const select=dialog.querySelector('select'),status=dialog.querySelector('[role=status]'),send=dialog.querySelector('[data-send]'),pdf=dialog.querySelector('[data-pdf]'),close=dialog.querySelector('[data-close]');
     close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
     if(options.pdfOnly){select.closest('p').hidden=true;send.hidden=true;}
     const key='hamnafas.office.printer';
     try{
-      const {office}=await call('printers',{});
+      const {office,version}=await call('printers',{});
+      if(typeof version==='string'&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version)){
+        const diff=version.split('.').map((x,i)=>Number(x)-[1,2,4][i]).find(n=>n)||0;
+        const link=dialog.querySelector('[data-help] a');
+        dialog.querySelector('[data-version]').textContent='واسط چاپ · نسخهٔ نصب‌شده '+version+' · آخرین نسخه 1.2.4'+(diff===0?' · به‌روز است':diff>0?' · نسخهٔ جدیدتر':'');
+        link.hidden=diff>0;
+        link.textContent=diff===0?'دانلود مجدد':'دانلود به‌روزرسانی';
+      }
       select.replaceChildren(...office.map(name=>new Option(name,name)));
       if(office.includes(localStorage.getItem(key)))select.value=localStorage.getItem(key);
       send.disabled=!office.length;pdf.disabled=false;

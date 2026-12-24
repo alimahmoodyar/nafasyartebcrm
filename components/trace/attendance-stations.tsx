@@ -9,7 +9,7 @@ type StationEvent={id:string;name:string};
 type LocalStation={id:string;name:string;pending:number;removing:boolean};
 const labels={in:'فقط ورود',out:'فقط خروج',both:'ورود و خروج'};
 const endpoint='/api/personnel/stations';
-const stationBuild=156;
+const stationBuild=157;
 const stationPage='/attendance-station/index.html?v='+stationBuild;
 const stationWorker='/attendance-station/sw.js?v='+stationBuild;
 const storageError='این مرورگر به فضای ذخیرهٔ ایستگاه دسترسی ندارد. تنظیمات مرورگر را بررسی کنید.';

@@ -92,6 +92,8 @@ function load(file) {
         }
       }
       await document.querySelector('[data-connect]').onclick();
+      const reported=document.querySelector('[data-version-text]'),update=document.querySelector('[data-get-update]');
+      if(!reported?.getClientRects().length||!reported.textContent.includes('آخرین نسخه 1.2.4')||!reported.textContent.includes('${zebra||delta?process.env.LABEL_BRIDGE_VERSION||"1.2.4":"1.0.0"}')||!update?.hasAttribute('download'))throw Error('Missing local print version or installer');
       const send=document.querySelector('[data-send]');
       if(document.querySelector('[data-printer-settings]')){
         const settings=document.querySelector('[data-printer-settings]');

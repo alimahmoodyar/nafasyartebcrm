@@ -81,7 +81,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const old=await visit('member-old'),member=await visit('member');
   assert.deepEqual(await rects(old),await rects(member));await old.close();
   await btn(member,'پروفایل من').click();await shot(member,'menu');
-  await btn(member,'پشتیبانی آنلاین').click();await member.getByText('نسخهٔ 1.0.0').waitFor();
+  await btn(member,'پشتیبانی آنلاین').click();await member.locator('[data-version-kind="support"] [data-state="ok"]').waitFor();assert.deepEqual(await member.locator('[data-version-kind="support"] bdi').allTextContents(),['1.0.0','1.0.0']);
   await member.locator('textarea').fill('خطا هنگام چاپ لیبل');
   await shot(member,'employee');
   const admin=await visit('admin');

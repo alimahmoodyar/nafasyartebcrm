@@ -38,6 +38,7 @@ function Checklist({step}:{step:number}){
  </section>;
 }
 
+import {StationVersion} from './station-version';
 export function OxygenStation({preview}:{preview:boolean}){
  const [demo,setDemo]=useState(preview);
  const [refresh,recheck]=useState(0);
@@ -93,6 +94,7 @@ export function OxygenStation({preview}:{preview:boolean}){
    {!preview&&!calibrate&&<button type="button" className="btn" disabled={running} onClick={()=>setDemo(v=>!v)}>{demo?'بازگشت به اتصال واقعی':'تمرین بدون برد'}</button>}</header>
   {demo?<Practice/>:<>
    <Devices link={link} server={server} pending={pending}/>
+   {!preview&&<StationVersion kind="board" installed={link?.stationVersion} connected={link?.bridge} checking={pending} locked={running||!!calibrate}/>}
    {calibrate?<Calibration link={link} finish={()=>{setStep(0);recheck(n=>n+1)}}/>:<>
    <Route stage={0}/>
    <div className="o2-row"><span role="status">{pending?'در حال بررسی اتصال…':error||link?.problem||(link?.chip?'تراشهٔ ۳۲ کیلوبایتی شناسایی شد.':'')}</span>

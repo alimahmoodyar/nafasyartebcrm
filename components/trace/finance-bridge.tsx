@@ -2,6 +2,7 @@
 import {IconActions} from "./program-workspace";
 import {formatDateTime} from '@/lib/persian-date';
 import {useEffect,useRef,useState} from "react";
+import {StationVersion} from './station-version';
 import {Download,Link2,Monitor,Unplug} from "lucide-react";
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from "@/components/ui/select";
 import {Checkbox} from "@/components/ui/checkbox";
@@ -32,7 +33,8 @@ export function FinanceBridge(){
  return <div style={{display:"grid",gap:20}}>
   <section className="panel"><div className="panelhead"><div><h2><Monitor size={21} style={{display:"inline",marginLeft:8}}/>اتصال حسابداری</h2><p className="subtle">رابط ویندوز ۰٫۲٫۴ · فقط مشاهده · دسترسی مدیر</p></div></div><div className="inside" style={{display:"grid",gap:16}}>
    <p>ابتدا رابط را روی رایانه ویندوزیِ دارای نرم‌افزار حسابداری نصب کنید. این صفحه را نیز در مرورگر همان رایانه باز کنید؛ اتصال از گوشی به رایانه انجام نمی‌شود.</p>
-   <div className="tools"><a className="btn primary" href="/downloads/nafasyar-windows-bridge-0.2.4.zip" download><Download size={17}/>دانلود بسته نصب ویندوز</a><a className="btn" href="/downloads/nafasyar-bridge-guide.html" target="_blank" rel="noreferrer">راهنمای نصب</a></div>
+   <StationVersion kind="finance" installed={connected?bridgeVersion:''} checking={busy&&!connected} locked={busy} hint="پس از اتصال با توکن بررسی می‌شود"/>
+   <div className="tools"><a className="btn" href="/downloads/nafasyar-bridge-guide.html" target="_blank" rel="noreferrer">راهنمای نصب</a></div>
    <ol style={{listStyle:"decimal",paddingInlineStart:24,lineHeight:2}}><li>فایل ZIP را از حالت فشرده خارج کنید و INSTALL.cmd را اجرا کنید. نصب به Python 3.11 یا 3.12 و اینترنت نیاز دارد.</li><li>از میان‌بر Nafasyar Bridge روی دسکتاپ، «شروع اتصال» و سپس «کپی کد» را بزنید.</li><li>کد را اینجا وارد کنید و پنجره نرم‌افزار حسابداری را انتخاب کنید.</li></ol>
    <p className="notice">این نسخه برای بررسی امکان خواندن صفحه حسابداری است. گزارش کامل، بررسی اسناد، نتیجه‌گیری درباره عملکرد کارکنان و اجرای روزانه هنوز پیاده‌سازی نشده‌اند.</p>
    <div className="formgrid"><label className="field"><span>کد اتصال همین نشست</span><input type="password" dir="ltr" autoComplete="off" spellCheck={false} value={token} disabled={busy} onChange={e=>{reset();setToken(e.target.value)}} placeholder="کد را از رابط ویندوز کپی کنید"/></label><label className="field"><span>روش خواندن پنجره</span><Select dir="rtl" disabled={busy} value={backend} onValueChange={v=>{reset();setBackend(v)}}><SelectTrigger aria-label="روش خواندن پنجره"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="uia">استاندارد (UIA)</SelectItem><SelectItem value="win32">برنامه‌های قدیمی (Win32)</SelectItem></SelectContent></Select></label></div>

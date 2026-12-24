@@ -1,13 +1,27 @@
 'use strict';
-const stationBuild=156;
+const stationBuild=157;
 const workerUrl=new URL('./sw.js?v='+stationBuild,location.href).href;
-async function checkStationUpdate(){
- if(installTicket||!navigator.onLine||!navigator.serviceWorker)return;
+let checkingVersion=false;
+async function checkStationUpdate(manual=false){
+ if(checkingVersion)return;
+ const note=el('station-latest'),button=el('check-update');
+ const linking=installTicket&&(!manual||!installation);
+ if(linking||!navigator.onLine||!navigator.serviceWorker){
+  note.textContent=linking?'پس از پایان راه‌اندازی دوباره بررسی کنید.':'آخرین نسخه مشخص نیست. ارتباط ایستگاه را بررسی کنید.';
+  return;
+ }
+ if(manual&&(busy||wakeSession||view!=='station'||syncing||preparingWake)){
+  note.textContent='بعد از پایان عملیات ایستگاه دوباره بررسی کنید.';return;
+ }
+ checkingVersion=true;button.disabled=true;note.textContent='در حال بررسی آخرین نسخه…';
  try{
   const response=await fetch('./version.json',{cache:'no-store',signal:AbortSignal.timeout(4000)});
-  if(!response.ok)return;
+  if(!response.ok)throw Error();
   const {build}=await response.json();
-  if(!Number.isSafeInteger(build)||build<=stationBuild)return;
+  if(!Number.isSafeInteger(build)||build<1)throw Error();
+  const latest='آخرین نسخه '+build.toLocaleString('fa-IR');
+  note.textContent=latest+(build===stationBuild?' · به‌روز است':build<stationBuild?' · نسخهٔ نصب‌شده جدیدتر است':' · در حال دریافت…');
+  if(build<=stationBuild)return;
   const expected=new URL('./sw.js?v='+build,location.href).href;
   await navigator.serviceWorker.register(expected,{updateViaCache:'none'});
   await new Promise(resolve=>{
@@ -20,14 +34,17 @@ async function checkStationUpdate(){
    }
    navigator.serviceWorker.addEventListener('controllerchange',check);check();
   }).then(active=>{
-   if(active&&!busy&&!wakeSession&&view==='station')location.replace('./index.html?v='+build);
+   if(active&&!busy&&!wakeSession&&view==='station'&&(!manual||(!syncing&&!preparingWake)))location.replace('./index.html?v='+build);
+   else note.textContent=latest+(active?' · پس از پایان کار ایستگاه را دوباره باز کنید.':' · دریافت کامل نشد. دوباره بررسی کنید.');
   });
- }catch{}
+ }catch{note.textContent='بررسی یا دریافت آخرین نسخه ممکن نشد. دوباره تلاش کنید.'}
+ finally{checkingVersion=false;button.disabled=false}
 }
 const el=id=>document.getElementById(id),fail=message=>{throw new Error(message)};
 el('show-tech').onclick=()=>el('tech').showModal();
 el('tech').addEventListener('close',()=>el('show-tech').focus());
-el('version').textContent='نسخهٔ ایستگاه '+stationBuild.toLocaleString('fa-IR')+' · MiniFASNetV2';
+el('version').textContent='نسخهٔ نصب‌شدهٔ ایستگاه '+stationBuild.toLocaleString('fa-IR')+' · MiniFASNetV2';
+el('check-update').onclick=()=>void checkStationUpdate(true);
 const dateLabel=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const poses=['روبه‌رو','کمی به راست','کمی به چپ'],video=el('live');
 const time=new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});

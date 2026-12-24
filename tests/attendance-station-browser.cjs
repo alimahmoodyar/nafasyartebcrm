@@ -82,7 +82,7 @@ const server=require('node:http').createServer(async(req,res)=>{
  }
  const f=path.join(root,decodeURIComponent(route),route==='/attendance-station/'?'index.html':'');if(!fs.existsSync(f)||!fs.statSync(f).isFile()){res.statusCode=404;return res.end('missing')}
  res.setHeader('Content-Type',({'.js':'application/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png'})[path.extname(f)]||'application/octet-stream');
- if(upgradeShell&&(route.endsWith('/version.json')||route.endsWith('/sw.js')||route.endsWith('/station.js')||route==='/attendance-station/'))return res.end(fs.readFileSync(f,'utf8').replaceAll('156','157'));
+ if(upgradeShell&&(route.endsWith('/version.json')||route.endsWith('/sw.js')||route.endsWith('/station.js')||route==='/attendance-station/'))return res.end(fs.readFileSync(f,'utf8').replaceAll('157','158'));
  fs.createReadStream(f).pipe(res);
 });
 const windowWake=process.argv[3]==='--window-wake';
@@ -173,8 +173,8 @@ let ws;
   check(exact,'local cache accepts a fresh event five minutes after the last punch');
   upgradeShell=true;
   await open();
-  await wait("typeof stationBuild!=='undefined'&&stationBuild===157&&ready&&shellVerified");
-  check(await ev("navigator.serviceWorker.controller.scriptURL.endsWith('v=157')"),'opening the station applies the new verified app shell without relinking');
+  await wait("typeof stationBuild!=='undefined'&&stationBuild===158&&ready&&shellVerified");
+  check(await ev("navigator.serviceWorker.controller.scriptURL.endsWith('v=158')"),'opening the station applies the new verified app shell without relinking');
   check(links===1,'updating the station preserves its installation');
   return;
  }
@@ -313,7 +313,11 @@ let ws;
   await wait("document.getElementById('offline')?.textContent.includes('برای کار آفلاین آماده است')&&!!navigator.serviceWorker.controller");
   check(links===1&&speechRequests>0,'voice retries the offline shell and advances to speech without relinking');
   check(await ev("location.pathname==='/attendance-station/'&&el('setup-check').textContent.includes('تأیید شد')"),'canonical redirected kiosk verifies its own worker and cached files');
-  await ev("caches.open('attendance-station-shell-r156').then(cache=>cache.delete('/attendance-station/style.css'));");
+  await wait("!checkingVersion&&!busy&&!syncing&&!preparingWake&&view==='station'");
+  await ev("el('check-update').click()");
+  await wait("!checkingVersion");
+  check(await ev("el('version').textContent.includes('۱۵۷')&&el('station-latest').textContent.includes('به‌روز است')"),'manual version check confirms the installed kiosk release');
+  await ev("caches.open('attendance-station-shell-r157').then(cache=>cache.delete('/attendance-station/style.css'));");
   await ev("offlineReady()");
   check(await ev("el('setup-check').textContent.includes('style.css')&&!el('offline-retry').hidden"),'missing cached file identified after worker activation');
   await ev("offlineReady(true)");
@@ -516,7 +520,7 @@ let ws;
  await ev("window.offlinePlays=0;const originalPlay=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...args){if(this.buffer)offlinePlays++;return originalPlay.apply(this,args)};stationVoice.prepare();stationVoice.announce('station:11111111-1111-4111-8111-111111111111','in')");
  check(await ev('offlinePlays')===1,'cached recorded sound plays offline after cold relaunch');
  check(await ev("loadStationPad('minifasnet-v2').then(s=>s.inputNames[0]==='face_bgr')"),'MiniFASNetV2 initializes from cache after reopening offline');
- check(await ev("caches.open('attendance-station-shell-r156').then(cache=>cache.match('./pad/anti-spoof-mn3.onnx')).then(value=>!value)"),'the new offline shell does not download the retired model');
+ check(await ev("caches.open('attendance-station-shell-r157').then(cache=>cache.match('./pad/anti-spoof-mn3.onnx')).then(value=>!value)"),'the new offline shell does not download the retired model');
  check(await ev("!navigator.onLine"),'cold offline reopening of the installed shell and recognition models');
  await cmd('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
  audioVersion=0;await ev("stationVoice.refresh(installation)");await ev("stationVoice.refresh(installation)");check(await ev("read('station','sound:station:11111111-1111-4111-8111-111111111111:in')")==null,'deleted recording removed locally on reconnect');

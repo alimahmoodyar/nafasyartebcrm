@@ -1,7 +1,7 @@
 // Keep the sensor probe isolated from board tickets, serial allocation and the
 // board's "probe"/"start" commands. No firmware bytes pass through the browser.
 export type SensorLink = {
-  bridge:boolean; usb:boolean; chip?:string; run?:string; agent?:string; calibration?:boolean; problem?:string;
+  stationVersion?:string; bridge:boolean; usb:boolean; chip?:string; run?:string; agent?:string; calibration?:boolean; problem?:string;
 };
 const protocol='HN-O2-1';
 function fields(data:unknown):Record<string,unknown>{
@@ -20,7 +20,7 @@ export async function sensorPolicy(signal:AbortSignal){
 export async function probeSensor(signal:AbortSignal):Promise<SensorLink>{
   const run=crypto.randomUUID();
   const timeout=AbortSignal.any([signal,AbortSignal.timeout(32000)]);
-  const old={bridge:true,usb:false,problem:'واسط فعلی سنسور را پشتیبانی نمی‌کند. نسخهٔ ۱٫۰٫۹ را از تنظیمات ایستگاه بگیرید.'};
+  const old={bridge:true,usb:false,problem:'واسط فعلی سنسور را پشتیبانی نمی‌کند. آخرین نسخه را از تنظیمات ایستگاه بگیرید.'};
   for(let i=0;i<40;++i){
     if(i)await new Promise(resolve=>setTimeout(resolve,750));
     timeout.throwIfAborted();
@@ -35,12 +35,13 @@ export async function probeSensor(signal:AbortSignal):Promise<SensorLink>{
     if(data.protocol!==protocol)return old;
     if(data.run!==run)throw Error();
     if(data.phase==='probing')continue;
-    if(data.phase==='busy')return {bridge:true,usb:false,problem:'ایستگاه مشغول است یا رسید قبلی باز مانده است. پس از پایان کار دوباره بررسی کنید.'};
+    const stationVersion=typeof data.stationVersion==='string'?data.stationVersion:undefined;
+    if(data.phase==='busy')return {stationVersion,bridge:true,usb:false,problem:'ایستگاه مشغول است یا رسید قبلی باز مانده است. پس از پایان کار دوباره بررسی کنید.'};
     if(data.phase!=='ready')throw Error();
     const usb=data.usb===true&&data.tool===true;
     if(usb&&typeof data.chip==='string'&&/^[a-f0-9]{24}$/.test(data.chip)&&!/^0+$|^f+$/.test(data.chip))
-      return {bridge:true,usb,chip:data.chip,run,calibration:data.calibration==='R2-3PT',agent:data.release==='R2.1'&&typeof data.agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(data.agent)?data.agent:undefined};
-    return {bridge:true,usb,problem:typeof data.advice==='string'&&data.advice?data.advice.slice(0,240):'اتصال سنسور تأیید نشد.'};
+      return {stationVersion,bridge:true,usb,chip:data.chip,run,calibration:data.calibration==='R2-3PT',agent:data.release==='R2.1'&&typeof data.agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(data.agent)?data.agent:undefined};
+    return {stationVersion,bridge:true,usb,problem:typeof data.advice==='string'&&data.advice?data.advice.slice(0,240):'اتصال سنسور تأیید نشد.'};
   }
   throw Error();
 }

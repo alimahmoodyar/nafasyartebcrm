@@ -9,6 +9,10 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
+#if !STATION_TEST
+[assembly: System.Reflection.AssemblyFileVersion(HamNafas.AgentService.VersionTag + ".0")]
+#endif
+
 namespace HamNafas {
 internal sealed class Pending {
  public Ticket ticket;
@@ -74,6 +78,7 @@ internal class Command {
  public uint? checksum {get;set;}
 }
 internal sealed class AgentService:ServiceBase {
+ internal const string VersionTag="1.0.13";
  const string url="http://127.0.0.1:18746/hn/";
  internal static string PrivateWork;
  readonly HttpListener listener=new HttpListener();
@@ -270,11 +275,11 @@ internal sealed class AgentService:ServiceBase {
     bool own=sensorRun==c.run&&origin==sensorOrigin&&!busy&&!probe&&pending==null;
     var result=own?sensor:null;
     return new {protocol="HN-O2-1",run=c.run,phase=!own?"busy":sensorProbe?"probing":"ready",
-     agent=store.agent,release="R2.1",calibration="R2-3PT",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
+     agent=store.agent,stationVersion=VersionTag,release="R2.1",calibration="R2-3PT",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
      chip=result==null?null:result.uid,advice=result==null?null:result.advice};
    }
    if(sensorProbe&&c.action!="status"&&c.action!="probe")throw new InvalidDataException();
-   if(sensorProbe)return new {agent=store.agent,tool=status.toolReady,usb=false,chip=(string)null,probe=false,phase="busy",busyReason="oxygen",step=0};
+   if(sensorProbe)return new {agent=store.agent,stationVersion=VersionTag,tool=status.toolReady,usb=false,chip=(string)null,probe=false,phase="busy",busyReason="oxygen",step=0};
    if(c.action=="probe"&&!busy&&!probe){
     sensorRun=null;sensor=null;
     probe=true;chip=null;
@@ -300,7 +305,7 @@ internal sealed class AgentService:ServiceBase {
    return new {retryCapable=true,autoQueue=true,beforeSerial=pending!=null&&pending.beforeSerial,interruptedRef=!busy&&!probe?InterruptedReference(pending,origin):null,
      labErase=true,managedModels=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
      busyReason=mine?null:BusyReason(busy,phase,pending),
-     agent=store.agent,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
+     agent=store.agent,stationVersion=VersionTag,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
      phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};
   }
  }

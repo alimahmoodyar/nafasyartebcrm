@@ -1,7 +1,8 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Headphones,Download,Monitor,RefreshCw,X} from 'lucide-react';
+import {StationVersion} from './station-version';
+import {Headphones,Monitor,RefreshCw,X} from 'lucide-react';
 import {SupportPeer,bridge,type Mode,type Session,type Snapshot,type Person} from './support-peer';
 import './online-support.css';
 
@@ -174,9 +175,10 @@ export function OnlineSupport({account,manager}:{account:string;manager:boolean}
      {view.history.map(s=><article key={s.id}><strong>{manager?s.member_name:s.helper_name||'درخواست من'} · {modeText(s.mode)}</strong>
       <p>{s.area} {states[s.state]} · {s.connected?'وصل شد':'بدون اتصال'}</p><small>{date(s.created)} تا {date(s.closed)}</small></article>)}
     </section>}
-    <footer><div className="hs-row"><Monitor size={18}/><strong>واسط ویندوز</strong><span>{version?'نسخهٔ '+version:checked?'شناسایی نشد':'در حال بررسی'}</span></div>
+    <footer><div className="hs-row"><Monitor size={18}/><strong>واسط ویندوز</strong></div>
      {!version&&<small>برای دیدن پنجره نیازی به نصب نیست. برای کنترل رایانه، واسط را روی هر دو سیستم اجرا کنید و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.</small>}
-     <div className="hs-row">{!version&&<a href="/online-support/HamNafasSupport-1.0.0.exe" download><Download size={16}/> دریافت واسط ۶۴ بیتی</a>}<button onClick={()=>void detect()}>بررسی دوباره</button></div>
+     <StationVersion kind="support" installed={version} checking={!checked} locked={!!current&&!!version||busy}/>
+     <div className="hs-row"><button onClick={()=>void detect()}>بررسی دوباره</button></div>
     </footer>
    </div>
   </dialog>}

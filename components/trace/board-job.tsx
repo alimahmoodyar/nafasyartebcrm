@@ -1,11 +1,12 @@
 'use client';
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {Cpu,History,Settings,ChevronLeft,Download,FlaskConical,Printer,Minus,Plus} from 'lucide-react';
+import {Cpu,History,Settings,ChevronLeft,FlaskConical,Printer,Minus,Plus} from 'lucide-react';
 import {serviceDeviceQr,boardLinkKey,boardActivationOrigin} from '@/lib/service-device-contract';
 import {latinDigits,formatDate} from '@/lib/persian-date';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 import './board-station.css';
+import {StationVersion,stationVersion} from './station-version';
 import {boardLabel} from './board-label';
 import {OxygenStation} from './oxygen-station';
 import {BoardManagement,LabResult,type LabRecord} from './board-management';
@@ -28,7 +29,7 @@ async function api<T>(query:Record<string,string>,data?:Record<string,string>):P
  if(!res.ok||!value)throw Error(value?.error||'پاسخ ایستگاه دریافت نشد. دوباره بررسی کنید.');
  return value;
 }
-type LocalState={autoQueue?:boolean;managedModels?:boolean;beforeSerial?:boolean;retryCapable?:boolean;interruptedRef?:string;returned?:boolean;labErase?:boolean;retryLab?:boolean;busyReason?:string|null;agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
+type LocalState={stationVersion?:string;autoQueue?:boolean;managedModels?:boolean;beforeSerial?:boolean;retryCapable?:boolean;interruptedRef?:string;returned?:boolean;labErase?:boolean;retryLab?:boolean;busyReason?:string|null;agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
 type Sealed={body:string;serial:string;sealed:string;lab?:boolean;protocol:string;fingerprint:string};
 const endpoint='http://127.0.0.1:18746/hn/';
 async function local(action:'confirm-return'|'status'|'probe'|'start',run='',ticket?:Sealed):Promise<LocalState>{
@@ -90,7 +91,10 @@ function stationBlock(s:LocalState,lab:boolean){
   default:return 'واسط ویندوز وضعیت مشغول گزارش کرده و جزئیات نداده است. در «سوابق پروگرام» آخرین سفارش تولید و آزمایش را بررسی کنید.';
  }
 }
-function StationStatus({link}:{link:ReturnType<typeof useStation>}){
+function stationWorking(state?:LocalState){
+ return !!state&&(state.probe||['busy','running','syncing','pending','uncertain'].includes(state.phase));
+}
+function StationStatus({link,busy}:{link:ReturnType<typeof useStation>;busy:boolean}){
  const {state:s,message,waiting,online}=link;
  return <div className="hn-link" aria-live="polite">
  <div className="hn-devices">{[
@@ -99,6 +103,7 @@ function StationStatus({link}:{link:ReturnType<typeof useStation>}){
  ['برد',s?.chip?'…'+s.chip.slice(-6):'در انتظار اتصال',!!s?.chip],
  ['هم‌نفس',online?'آنلاین':'آفلاین',online]
  ].map(([label,txt,ok])=><div key={String(label)}><strong>{label}</strong><span data-ok={!!ok}>{waiting&&!s?'در حال بررسی…':<>{ok?'✓ ':'! '}<bdi>{txt}</bdi></>}</span></div>)}</div>
+ <StationVersion kind="board" installed={s?.stationVersion} checking={waiting&&!s} connected={!!s} managed={s?.managedModels} locked={busy||stationWorking(s)}/>
  {message&&<p className="notice">{message}</p>}
  {s?.advice&&<p>{s.advice}</p>}
  <div className="tools">
@@ -161,19 +166,32 @@ export function BoardTools({role,preview=false,users,bank}:{role:string;preview?
   <button type="button" className="btn hn-board-open" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><Cpu size={20}/>{titles[role]}<ChevronLeft size={18}/></button>}
  {(operator||expanded)&&<div className="hn-board-card">
  {role==='admin'&&!preview?<BoardManagement api={api} bank={bank} history={<HistoryView role={role} preview={false}/>} station={<>
- <div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer/></div>
+ <div className="tools"><button type="button" className="btn" onClick={users}>افراد و نقش‌ها · تخصیص مسئول پروگرام</button><Installer manual/></div>
  <p>با تخصیص نقش «مسئول پروگرام برد»، کاربر می‌تواند از هر رایانه‌ای که برنامهٔ ایستگاه روی آن نصب است اقدام کند. برای قطع دسترسی، نقش را بردارید.</p>
  <h3>درخواست‌های تعویض برد</h3><ExchangeDesk/></>}/>:<>
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
- {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
+ {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer enabled={!preview}/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
- <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر. تعداد لیبل را در ایستگاه انتخاب کنید. در پنجرهٔ چاپ مرورگر تعداد کپی را روی ۱ بگذارید.</p>{!preview&&<><PrinterChoice settings/><a className="btn" href="/label-printer/HamnafasPrintSetup-1.2.4.exe" download>دریافت واسط چاپ ویندوز · ۱٫۲٫۴</a><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
+ <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر. تعداد لیبل را در ایستگاه انتخاب کنید. در پنجرهٔ چاپ مرورگر تعداد کپی را روی ۱ بگذارید.</p>{!preview&&<><PrinterChoice settings/><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
  page==='history'?<HistoryView role={role} preview={preview}/>:operator&&page==='oxygen'?<OxygenStation preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </>}
  </div>}
  </section>;
 }
-function Installer(){return <a className="btn primary" href="/board-station/HamNafasStationSetup.exe?v=1.0.12-0fef3359" download="HamNafas-Station-1.0.12-Full-x64.exe"><Download size={18}/>دانلود و نصب برنامهٔ ویندوز · ۱٫۰٫۱۲ · ۶۴ بیتی</a>}
+function Installer({enabled=true,manual=false}:{enabled?:boolean;manual?:boolean}){
+ const [state,set]=useState<LocalState>(),[checking,wait]=useState(enabled&&!manual),[attempt,retry]=useState(0);
+ useEffect(()=>{
+  if(!enabled||(manual&&!attempt))return;
+  let live=true;
+  wait(true);
+  local('status').then(s=>{if(live)set(s)},()=>{if(live)set(undefined)}).finally(()=>{if(live)wait(false)});
+  return ()=>{live=false};
+ },[enabled,attempt,manual]);
+ return <div style={{width:'100%'}}>
+  <StationVersion kind="board" installed={state?.stationVersion} connected={!!state} checking={checking} managed={state?.managedModels} locked={stationWorking(state)} hint={!enabled?'پیش‌نمایش':manual&&!attempt?'برای این رایانه بررسی کنید':undefined}/>
+  {enabled&&<button type="button" className="btn" disabled={checking} onClick={()=>retry(i=>i+1)}>بررسی نسخهٔ واسط</button>}
+ </div>;
+}
 function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;preview:boolean;lab:boolean}){
  const [reason,setReason]=useState(''),swapRun=useRef('');
  const [fresh,setFresh]=useState(false),[waiting,watch]=useState(''),[trial,setTrial]=useState<Job|null>(null);
@@ -267,7 +285,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
        notify('سریال '+waiting+' · '+(localState.message||'پروگرام کامل نشد.')+
         (localState.phase==='uncertain'&&!localState.beforeSerial?' وضعیت برد قبلی را بررسی کنید.':' برای ادامه درخواست سریال بزنید.'));return;
       }
-      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۱۲ را نصب کنید.':localState.message;
+      const detail=localState.message==='پاسخ ایستگاه معتبر نیست.'?'واسط قدیمی علت پاسخ نامعتبر را مشخص نمی‌کند. از تنظیمات ایستگاه نسخهٔ ۱٫۰٫۱۳ را نصب کنید.':localState.message;
       notify(localState.phase==='failed'&&localState.step<2&&detail?'نوشتن روی برد شروع نشد. '+detail:detail||'نتیجه نامشخص است. بدون پروگرام مجدد بررسی کنید.');delay=0;return;
      }
     }
@@ -384,7 +402,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {error&&<p>{error}</p>}
  <div className="tools"><button type="button" className="btn" disabled={busy} onClick={()=>{ask('');wipe(false)}}>انصراف</button>
  <button type="button" className="btn" disabled={busy||!ready} onClick={()=>void submit()}>تأیید پاک‌کردن و پروگرام</button></div></div>;
- return <>{!technical&&!preview&&<StationStatus link={link}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
+ return <>{!technical&&!preview&&<StationStatus link={link} busy={busy}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
  {recovery&&<div className="hn-station-busy hn-recover">
  <strong>{link.state?.beforeSerial?'سفارش قبلی پیش از ثبت سریال متوقف شد':'ثبت سریال روی برد قبلی قطعی نیست'}</strong>
  <p>{link.state?.beforeSerial?'با درخواست سریال، سفارش قبلی خودکار به صف برمی‌گردد.':'برد قبلی را تا پاک‌کردن و بررسی کامل جدا نگه دارید. اگر تعویض ناتمام مانده باشد، برد اصلی در سامانه فعال می‌ماند.'}</p>
@@ -430,7 +448,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  </>}</div>}</>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy||(!n&&!!order?.requiresErase)} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}
- {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۱۲ را از تنظیمات ایستگاه نصب کنید.</p>}
+ {lab&&erase&&link.state&&!link.state.labErase&&<p role="alert" className="notice error">برای جایگزینی سریال، واسط ویندوز ۱٫۰٫۱۳ را از تنظیمات ایستگاه نصب کنید.</p>}
   {!recovery&&!technical&&link.state?.phase==='busy'&&!(lab&&link.state.retryLab&&error)&&<div className="hn-station-busy" role="status">
    <strong>{available(link.state)?'آزمون قبلی ناتمام است':'ایستگاه مشغول است'}</strong>
    <p>{stationBlock(link.state,lab)}</p>
@@ -463,7 +481,7 @@ function Warranty({body}:{body:string}){
 }
 const preferred='hamnafas.board.printer';
 type Printer={name:string;port:number;model:string};
-type Directory={choices:Printer[];name:string;busy:boolean;status:string};
+type Directory={version?:string;checked?:boolean;choices:Printer[];name:string;busy:boolean;status:string};
 const emptyDirectory:Directory={choices:[],name:'',busy:false,status:''};
 // Production, trial and history share one local lookup, even for long lists.
 let directory=emptyDirectory,checkedAt=0,retries=0;
@@ -485,17 +503,18 @@ async function lookupPrinters(){
  if(directory.busy)return;
  clearTimeout(retryTimer);
  publishDirectory({busy:true});
- let available:Printer[]=[];
+ let available:Printer[]=[],version="";
  try{
   for(const port of [18743,18742]){
    try{
     const res=await fetch('http://127.0.0.1:'+port+'/printers',{method:'POST',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(2500)});
     const data=await res.json() as {version:string;printers:unknown;labels?:Printer[]};
+    if(res.ok&&!version)version=stationVersion(data.version);
     if(!res.ok||!['1.0.0','1.1.0','1.2.2','1.2.3','1.2.4'].includes(data.version)||!Array.isArray(data.printers))continue;
     const list:Printer[]=['1.2.2','1.2.3','1.2.4'].includes(data.version)?(data.labels||[]).filter(p=>p.name&&['g500','gx430t','2120t'].includes(p.model)).map(p=>({...p,port})):data.printers.filter((v:unknown)=>typeof v==='string'&&v).map((name:string)=>({name,port,model:'g500'}));
     if(!list.length)continue;
-    if(!available.length)available=list;
-    if(!directory.name||list.some(p=>p.name===directory.name)){available=list;break}
+    if(!available.length){available=list;version=data.version;}
+    if(!directory.name||list.some(p=>p.name===directory.name)){available=list;version=data.version;break}
    }catch{/* Try the other supported local bridge. */}
   }
  }finally{
@@ -504,7 +523,7 @@ async function lookupPrinters(){
   if(!missing)retries=0;
   const status=missing?(retries?'چاپگر انتخاب‌شده در دسترس نیست. اتصال خودکار دوباره بررسی می‌شود.':'در حال اتصال دوباره به چاپگر…'):
    available.length?'':'رابط چاپ در دسترس نیست. چاپ از پنجرهٔ مرورگر امکان دارد.';
-  publishDirectory({choices:available,busy:false,status});
+  publishDirectory({choices:available,busy:false,status,version,checked:true});
   // Only retry discovery. A missing acknowledgment may mean a job already printed.
   if(missing&&listeners.size)retryTimer=setTimeout(lookupPrinters,[1000,3000,15000][Math.min(retries++,2)]);
  }
@@ -530,10 +549,11 @@ function subscribePrinter(notify:()=>void){
 }
 const usePrinters=()=>useSyncExternalStore(subscribePrinter,()=>directory,()=>emptyDirectory);
 function PrinterChoice({settings=false,disabled=false}:{settings?:boolean;disabled?:boolean}){
- const {choices,busy,name,status}=usePrinters();
+ const {choices,busy,name,status,version,checked}=usePrinters();
  useEffect(()=>{if(settings)void lookupPrinters()},[settings]);
  const missing=name&&!choices.some(p=>p.name===name);
  return <div className="tools hn-print-choice">
+ {(settings||checked||busy)&&<StationVersion kind="print" installed={version} checking={busy} locked={disabled}/>}
  {(choices.length>0||name)&&<label className="field"><span>چاپگر لیبل</span>
  <select disabled={disabled} value={name} onChange={e=>selectPrinter(e.target.value)}>
  {missing&&<option disabled value={name}>{name}</option>}

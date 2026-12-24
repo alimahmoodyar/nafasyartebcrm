@@ -176,6 +176,34 @@ async function testFive(filename){
  current='board-operator';assert.ok((await visible())[0].managed);
  assert.equal((await lab({...spec,catalog:'1'})).status,409);
  assert.equal((await lab({...spec,product:'product:PRD-1001'})).status,409);
+ // A lost DB response can surface the same 503 both before and after the insert.
+ const prepare=db.prepare, count=()=>db0.prepare('SELECT count(*) n FROM board_station_lab').get().n;
+ for(const inserted of [false,true]){
+  const n=count();
+  db0.exec('SAVEPOINT fault');
+  try{
+   db.prepare=function(sql){
+    const query=prepare(sql);
+    if(!sql.includes('INSERT INTO board_station_lab('))return query;
+    return {bind(...values){return {async first(){
+     if(inserted)await query.bind(...values).first();
+     throw new Error('test unavailable');
+    }}}};
+   };
+   const result=await lab({...spec,memory:'keep'});
+   assert.equal(result.status,503);
+   assert.match((await result.json()).error,/نتیجهٔ درخواست ایستگاه مشخص نیست/);
+   assert.equal(count(),n+Number(inserted));
+  }finally{db.prepare=prepare;db0.exec('ROLLBACK TO fault; RELEASE fault')}
+ }
+ db0.exec('SAVEPOINT keepMode');
+ try{
+  const kept=unwrap(await(await lab({...spec,memory:'keep'})).json(),chip,'keep');
+  const img=await lab({action:'image',uid:chip,body:kept.body,sha256},kept.secret);
+  assert.equal(img.status,200);assert.equal(img.headers.get('X-HN-Lab-Erase-Uid'),null);
+  assert.equal(await fw.sha256(await img.arrayBuffer()),sha256);
+ }finally{db0.exec('ROLLBACK TO keepMode; RELEASE keepMode')}
+ console.log('PASS SA5 keep mode, no erase header, mocked 503 before and after reservation');
  const issued=unwrap(await(await lab(spec)).json(),chip,'erase');
  const act=(action,extra={})=>lab({action,uid:chip,body:issued.body,sha256,...extra},issued.secret);
  assert.equal((await(await act('inspect')).json()).target,'SA5');
