@@ -3,7 +3,7 @@ import {workerStock} from './production-positions';
 /** Net demand by material, preserving worker buffers and existing open requests. */
 export function lineMaterialDemand(entities:any[],balances:any[],records:any[]){
  const materialByCode=new Map(entities.filter(e=>e.type==='material').map(e=>[e.data.code+'|'+e.data.unit,e]));
- const batches=new Map(records.filter(r=>r.kind==='batch').map(r=>[r.id,JSON.parse(r.payload)] as const).filter(([,d])=>d.status==='تأیید'&&(!d.expiry||d.expiry>=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'}))));
+ const batches=new Map(records.filter(r=>r.kind==='batch').map(r=>[r.id,JSON.parse(r.payload)] as const).filter(([,d])=>(d.status==='تأیید'||d.lineOpeningId&&d.status==='موجودی ابتدای دوره')&&(!d.expiry||d.expiry>=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Tehran'}))));
  const demand=new Map<string,number>(),workerNeeds=new Map<string,{positionId:string;key:string;quantity:number;reserve:number}>();
  for(const j of entities.filter(e=>e.type==='routine_job'&&e.data.custodyVersion===2&&['open','scheduled'].includes(e.data.state))){for(const l of j.data.step.bom){const key=l.partCode+'|'+l.unit,k=j.data.memberId+'|'+key,old=workerNeeds.get(k)||{positionId:j.data.memberId,key,quantity:0,reserve:0};old.quantity+=l.quantity*(j.data.state==='scheduled'?j.data.plannedCount:j.data.remaining);workerNeeds.set(k,old);}}
  for(const b of entities.filter(e=>e.type==='worker_buffer')){const key=b.data.partCode+'|'+b.data.unit,k=b.data.positionId+'|'+key,old=workerNeeds.get(k)||{positionId:b.data.positionId,key,quantity:0,reserve:0};old.reserve=b.data.quantity;workerNeeds.set(k,old);}

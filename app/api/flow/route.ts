@@ -3,6 +3,7 @@ import {materialCodes} from '@/lib/material-public-codes';
 import {inspectNewMaterials,materialNameKey,accountKey} from '@/lib/material-identity';
 import {assistantExecution} from '@/lib/warehouse-assistance';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
+import {handleLineOpening} from '@/lib/line-opening';
 import {admitsFinishedOpening,checkFinishedOpening} from '@/lib/finished-opening';
 import {openingControlId} from '@/lib/opening-stock-control';
 import {drainAccountingQueue} from '@/lib/accounting';
@@ -241,12 +242,17 @@ async function previewPOST(request:Request){try{
   if(u.profileReview||u.rolePreview||b.confirmed!==true)fail('ثبت فقط با تأیید در حساب اصلی امکان دارد.',403);
   const wid=needed(b.warehouseId),w=await get(wid,'material_warehouse');
   const scope=await inventoryWorkspaceScope(u,request);
-  if(!w.data.active||w.data.deletedAt||!w.data.periodOpening||scope&&!scope.ids.has(wid)||
+  if(!w.data.active||w.data.deletedAt||(!w.data.periodOpening&&!['complete','link_qc'].includes(b.lineAction))||scope&&!scope.ids.has(wid)||
     !u.isAdmin&&!u.permissions.warehouseResponsibilities?.some(r=>r.role==='inventory'&&r.warehouseId===wid))
    fail('ثبت ابتدای دوره برای این انبار در دسترس نیست.',403);
   if(w.revision!==b.warehouseRevision)fail('تنظیمات انبار تغییر کرده است. صفحه را تازه کنید.',409);
   await assertWarehouseNotCounting(db,wid);
   guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='inventory_count' AND json_extract(data,'$.kind')='annual' AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.state') IN ('counting','review','awaiting_reopen'))",wid);
+  if(b.lineAction!==undefined){
+   if(trainingContext.getStore())fail('فقط در حساب اصلی خط مجاز است.',403);
+   await handleLineOpening({db,w,u,b,id,now,guard,put,entry,get,stmts,event});
+  }else{
+  if(w.data.warehouseType==='production_line')guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=?)",'line-opening:'+wid);
   if(!['material','product'].includes(b.kind))fail('نوع قلم را مشخص کنید.');
   const product=b.kind==='product',itemId=needed(b.itemId);
   const item=product?await record(itemId,'product'):await get(itemId,'material');
@@ -326,6 +332,7 @@ async function previewPOST(request:Request){try{
    materialResult={queuedForQuality:true};
   }
   put(key,'period_opening',{stockId,warehouseId:wid,itemId,kind:b.kind,code:d.code,name:d.name,unit:product?'دستگاه':d.unit,quantity,serial,state:line?'posted':stockId?'quarantine':'counted',actor:u.userId,operationId:id,at:now});
+  }
   }
  }else if(mode==='warehouse'){
  if(!u.isAdmin||b.confirmed!==true)fail('تعریف انبار به تأیید مدیر سامانه نیاز دارد.',403);

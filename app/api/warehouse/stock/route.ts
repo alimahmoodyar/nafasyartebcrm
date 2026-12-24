@@ -1,3 +1,4 @@
+import {lineKeeper,linePage,previewLineConsumption} from '@/lib/line-opening';
 import {asciiDigits} from '@/lib/batch-number';
 import {admitsFinishedOpening,inspectFinishedOpening} from '@/lib/finished-opening';
 import {materialCodes} from '@/lib/material-public-codes';
@@ -20,22 +21,39 @@ export async function GET(request:Request){try{
  const includeChildren=params.get('includeChildren')!=='false';if(params.has('includeChildren')&&!['true','false'].includes(params.get('includeChildren')!))throw new AccessError('فیلتر زیرانبار معتبر نیست.',400);
  const inventory=await inventoryWorkspaceScope(u,request);
  const allWarehouses=await materialWarehouses();
+ const ownLines=allWarehouses.filter(w=>lineKeeper(u,w)&&(!inventory||inventory.ids.has(w.id)));
  const openingWarehouses=u.profileReview||u.rolePreview?[]:allOpening(allWarehouses);
+ if(params.has('lineSession')){
+  const w=ownLines.find(row=>row.id===warehouse);
+  if(!w)throw new AccessError('فقط مسئول انبار همین خط مجاز است.',403);
+  const db=storage(),serial=params.get('previewSerial');
+  const data=serial?await previewLineConsumption(db,w.id,serial):await linePage(db,w,params.get('after')||'');
+  return Response.json(data,{headers:{'Cache-Control':'private, no-store'}});
+ }
+ if(ownLines.length){
+  const closed=ownLines.filter(w=>!w.data.periodOpening);
+  if(closed.length){
+   const started=(await storage().prepare("SELECT id FROM flow_entities WHERE type='period_opening' AND id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(closed.map(w=>'line-opening:'+w.id))).all<{id:string}>()).results;
+   for(const w of closed)if(started.some(r=>r.id==='line-opening:'+w.id))
+    openingWarehouses.push({id:w.id,name:w.data.name,revision:w.revision,finishedOpening:false,line:true,receiving:false,lineSession:true});
+  }
+ }
  function allOpening(rows:any[]){
   return rows.filter(w=>w.data.active&&!w.data.deletedAt&&w.data.periodOpening&&(!inventory||inventory.ids.has(w.id))&&
    (u.isAdmin||u.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory'&&g.warehouseId===w.id)))
-   .map(w=>({id:w.id,name:w.data.name,revision:w.revision,finishedOpening:!!admitsFinishedOpening(u,w),line:w.data.warehouseType==='production_line',receiving:w.data.warehouseType==='storage'&&!!w.data.directReceiptEnabled}));
+   .map(w=>({id:w.id,name:w.data.name,revision:w.revision,lineSession:!!lineKeeper(u,w),finishedOpening:!!admitsFinishedOpening(u,w),line:w.data.warehouseType==='production_line',receiving:w.data.warehouseType==='storage'&&!!w.data.directReceiptEnabled}));
  }
  if(params.has('opening')){
   const w=openingWarehouses.find(w=>w.id===warehouse);
-  if(!w)throw new AccessError('ثبت ابتدای دوره برای این انبار فعال نیست.',403);
+  if(!w||!allWarehouses.some(row=>row.id===warehouse&&row.data.periodOpening))throw new AccessError('ثبت ابتدای دوره برای این انبار فعال نیست.',403);
   const db=storage();
   if(params.has('serials')){
    if(!w.finishedOpening||kind!=='product')throw new AccessError('بررسی سریال برای این انبار مجاز نیست.',403);
    const {issues}=await inspectFinishedOpening(db,{serials:params.get('serials')!.split(',')});
    return Response.json({issues},{headers:{'Cache-Control':'private, no-store'}});
   }
-  const recent=(await db.prepare("SELECT data FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=? ORDER BY created DESC,id LIMIT 20").bind(warehouse).all<{data:string}>()).results.map(r=>{
+  const recent=(await db.prepare("SELECT data FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=? AND coalesce(json_extract(data,'$.kind'),'')<>'line_session' ORDER BY created DESC,id LIMIT 20").bind(warehouse).all<{data:string}>()).results.map(r=>{
    const {code,name,quantity,unit,serial,state,stockId,origin}=JSON.parse(r.data);return {code,name,quantity,unit,serial,state,stockId,origin};
   });
   const product=kind==='product',source=product?"records WHERE kind='product'":"flow_entities WHERE type='material'",field=product?'payload':'data';
@@ -53,8 +71,15 @@ export async function GET(request:Request){try{
     SELECT * FROM models WHERE ?='' OR instr(${label},?) ORDER BY name,id LIMIT 26 OFFSET ?`).bind(term,term,offset).all()).results;
    return Response.json({recent,items:rows.slice(0,25),more:rows.length>25},{headers:{'Cache-Control':'private, no-store'}});
   }
+  if(w.lineSession&&params.has('semiBom')){
+   const item=params.get('semiBom')!;
+   const bom=await db.prepare(`SELECT data FROM flow_entities WHERE type='semi_bom' AND json_extract(data,'$.materialId')=?
+    ORDER BY CAST(json_extract(data,'$.version') AS INTEGER) DESC LIMIT 1`).bind(item).first<{data:string}>();
+   const current=bom&&JSON.parse(bom.data);
+   return Response.json({version:current?.version,lines:current?.lines?.map(({name,quantity,unit}:any)=>({name,quantity,unit}))||[]},{headers:{'Cache-Control':'private, no-store'}});
+  }
   const aliases=await materialCodes(db);
-  const items=query.trim().length<2?[]:(await db.prepare("SELECT id,json_extract("+field+",'$.name') name,json_extract("+field+",'$.code') code,json_extract("+field+",'$.unit') unit FROM "+source+
+  const items=query.trim().length<2?[]:(await db.prepare("SELECT id,"+(!product&&w.lineSession?"revision,json_extract(data,'$.kind') kind,":"")+"json_extract("+field+",'$.name') name,json_extract("+field+",'$.code') code,json_extract("+field+",'$.unit') unit FROM "+source+(!product&&w.lineSession&&params.has("partType")?(params.get("partType")==="semi"?" AND json_extract(data,'$.kind')='semi_finished'":" AND coalesce(json_extract(data,'$.kind'),'raw')<>'semi_finished'"):"")+
     " AND coalesce(json_extract("+field+",'$.deletedAt'),'')='' AND coalesce(json_extract("+field+",'$.active'),1)=1 AND (instr(json_extract("+field+",'$.name'),?) OR instr(json_extract("+field+",'$.code'),?)) ORDER BY name,id LIMIT 15").bind(query.trim(),product?query.trim():aliases.resolve(query.trim())).all()).results;
   return Response.json({recent,items:product?items:items.map((m:any)=>aliases.project(m))},{headers:{'Cache-Control':'private, no-store'}});
  }
@@ -83,12 +108,31 @@ export async function GET(request:Request){try{
    }
   }
  }
+ // Attribute opening balances to their own line even in the unscoped stock view.
+ // Keep the real ledger stage so held/rejected quantities cannot become available.
  const lines=allWarehouses.filter(w=>w.data.warehouseType==='production_line'&&w.data.active&&!w.data.deletedAt&&(!inventory||inventory.ids.has(w.id))&&(u.isAdmin||u.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory'&&g.warehouseId===w.id)));
  if(lines.length){
-  const devices=await storage().prepare("SELECT r.id,r.payload,b.quantity FROM inventory_balances b JOIN records r ON r.id=b.item_id WHERE b.warehouse='line_finished' AND b.quantity>0 AND r.kind='device' AND json_extract(r.payload,'$.origin')='period_opening' AND json_extract(r.payload,'$.warehouseId') IN (SELECT value FROM json_each(?))").bind(JSON.stringify(lines.map(w=>w.id))).all<{id:string;payload:string;quantity:number}>();
+  const lineIds=JSON.stringify(lines.map(l=>l.id));
+  const opening=(await storage().prepare(`SELECT r.id,r.created,r.payload,b.warehouse,b.quantity FROM inventory_balances b
+   JOIN records r ON r.id=b.item_id AND r.kind='batch'
+   WHERE b.quantity>0 AND b.warehouse IN ('line','line_qc','nonconforming')
+   AND ((json_extract(r.payload,'$.origin')='period_opening'
+   AND (json_extract(r.payload,'$.lineOpeningId') IS NOT NULL OR json_extract(r.payload,'$.source') IN ('opening_hold','opening_quality','opening_ready')))
+   OR (json_extract(r.payload,'$.origin')='worker_output' AND json_extract(r.payload,'$.source') IN ('line_output','line_reject')))
+   AND json_extract(r.payload,'$.warehouseId') IN (SELECT value FROM json_each(?))`).bind(lineIds).all<any>()).results;
+  const byStage=new Map(entries.map((e:any)=>[e.item_id+'@'+e.warehouse,e]));
+  for(const r of opening){
+   const batch=JSON.parse(r.payload),w=lines.find(l=>l.id===batch.warehouseId)!;
+   const existing=byStage.get(r.id+'@'+r.warehouse);
+   const row={id:r.id,kind:'batch',created:r.created,data:batch};
+   const details={warehouseId:w.id,warehouseName:w.data.name,lineStageStock:true,originLabel:batch.origin==='worker_output'?'تولید خط':'موجودی آغازین خط',quality:stockQuality(r.warehouse,r.quantity,undefined,row)};
+   if(existing)Object.assign(existing,details);
+   else entries.push({...details,item_id:r.id,warehouse:r.warehouse,locations:'',quantity:r.quantity,row,kind:'material',name:batch.part||'',itemCode:batch.partCode||'',unit:batch.unit});
+  }
+  const devices=await storage().prepare("SELECT r.id,r.payload,b.quantity FROM inventory_balances b JOIN records r ON r.id=b.item_id WHERE b.warehouse='line_finished' AND b.quantity>0 AND r.kind='device' AND json_extract(r.payload,'$.origin') IN ('period_opening','line_opening') AND json_extract(r.payload,'$.warehouseId') IN (SELECT value FROM json_each(?))").bind(JSON.stringify(lines.map(w=>w.id))).all<{id:string;payload:string;quantity:number}>();
   for(const r of devices.results){
    const d=JSON.parse(r.payload),w=lines.find(v=>v.id===d.warehouseId)!;
-   entries.push({item_id:r.id,warehouse:'line',warehouseId:w.id,warehouseName:w.data.name,locations:'',quantity:r.quantity,row:{id:r.id,kind:'device',data:d},quality:stockQuality('line',r.quantity),kind:'product',name:d.productName,itemCode:d.productCode,unit:'دستگاه'});
+   entries.push({originLabel:d.completedBeforeCount===false?'تولید پس از شمارش':'موجودی آغازین خط',item_id:r.id,warehouse:'line',warehouseId:w.id,warehouseName:w.data.name,locations:'',quantity:r.quantity,row:{id:r.id,kind:'device',data:d},quality:stockQuality('line',r.quantity),kind:'product',name:d.productName,itemCode:d.productCode,unit:'دستگاه'});
   }
  }
  if(warehouseAccess(u,'finished')){
@@ -104,6 +148,10 @@ export async function GET(request:Request){try{
   }
  }
  const scopedEntries=inventory?entries.filter((entry:{warehouseId:string})=>inventory.ids.has(entry.warehouseId)):entries;
+ const materialIndex=new Map((data.entities||[]).filter((e:any)=>e.type==='material').map((e:any)=>[e.data.code,e.id]));
+ for(const e of scopedEntries as any[]){
+  if(e.lineStageStock&&!e.passport)e.passport={title:'شناسنامه کالا',materialId:e.row.data.materialId||materialIndex.get(e.row.data.partCode),details:[{label:'نام',value:e.name},{label:'کد کالا',value:e.itemCode}],lot:[{label:'کد بچ',value:e.row.data.code},{label:'منشأ ورود',value:e.originLabel}]};
+ }
  const matching=materialId?scopedEntries.filter((entry:any)=>entry.kind==='material'&&entry.passport?.materialId===materialId):scopedEntries;
  // Service and production-line stock can bypass the material flow projection.
  if(matching.some((entry:any)=>entry.kind==='material'&&!entry.legacyCode)){

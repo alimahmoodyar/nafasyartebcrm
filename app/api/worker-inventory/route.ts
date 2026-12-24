@@ -1,6 +1,7 @@
 import {isFloorLocation,validWarehouseLocation} from '@/lib/warehouse-floor';
 import {assistantWarehouse} from '@/lib/warehouse-assistance';
 import {warehouseDirectory,warehouseMember,stockSlotUpsert} from '@/lib/material-warehouses';
+import {postSemiBatch} from '@/lib/line-semi';
 import {factoryRecord} from '@/lib/factory-privacy';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {reservedBatchCodes} from '@/lib/batch-code-reservations';
@@ -89,15 +90,31 @@ export async function POST(request:Request){try{
  const guard=(q:string,...args:any[])=>checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+q+' THEN guard ELSE 0 END WHERE id=?').bind(...args,b.id));
  const entries=new Map<string,number>();
  const entry=(itemId:string,wh:string,delta:number)=>{const key=JSON.stringify([itemId,wh]);entries.set(key,(entries.get(key)||0)+delta);touched.push(itemId);};
- const batch=(id:string)=>{const r=s.records.find((r:any)=>r.id===id&&r.kind==='batch');if(!r)fail('بچ کالا پیدا نشد.');guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',r.id,r.payload);const data=JSON.parse(r.payload);if(data.status!=='تأیید'||data.expiry&&data.expiry<tehranDay())fail('کالای قابل مصرف و غیرمنقضی لازم است.');return data;};
+ const checkLineOwner=(wid:string)=>{
+  if(u.profileReview||u.rolePreview||!u.isAdmin&&!u.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory'&&g.warehouseId===wid))fail('فقط مسئول همین خط مجاز است.',403);
+ };
+ const batch=(id:string)=>{const r=s.records.find((r:any)=>r.id===id&&r.kind==='batch');if(!r)fail('بچ کالا پیدا نشد.');guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',r.id,r.payload);const data=JSON.parse(r.payload);const counted=data.origin==='period_opening'&&data.lineOpeningId&&data.status==='موجودی ابتدای دوره'&&(['allocate','return_to_line','reject_parts'].includes(b.mode)||data.source==='opening_nc'&&['dispatch_scrap','receive_scrap','request_scrap_sale'].includes(b.mode));
+  if(counted&&!central)checkLineOwner(data.warehouseId);
+  const scrap=['opening_hold','line_reject'].includes(data.source)&&['dispatch_scrap','receive_scrap','request_scrap_sale'].includes(b.mode);
+  if(scrap&&!central)checkLineOwner(data.warehouseId);
+  if(!counted&&!scrap&&data.status!=='تأیید'||data.expiry&&data.expiry<tehranDay())fail('کالای قابل مصرف و غیرمنقضی لازم است.');return data;};
  const balance=(id:string,wh:string)=>s.balances.find((x:any)=>x.item_id===id&&x.warehouse===wh)?.quantity||0;
  const member=(id:string)=>{if(!s.members.some((m:any)=>m.id===id&&productionEligible(m,s.entities)))fail('جایگاه تولید یا کارگر فعال را انتخاب کنید.');return id;};
  let pending=false;
  if(b.mode==='package_finished'){
-  const id=text(b.deviceId),d=edit(id,'build');if(d.workflowVersion!==3||d.latestQc?.verdict!=='pass'||!['prepared','assembled'].includes(d.state)||d.lineReceived)fail('محصول تأیید کیفی نشده یا قبلاً دریافت شده است.');const positionId=member(text(b.positionId));put(id,'build',{...d,state:'assembled',packagedAt:now,packagingPositionId:positionId,packagedBy:u.userId});
+  const id=text(b.deviceId),d=edit(id,'build');if(d.origin==='line_opening')checkLineOwner(d.openingWarehouse);if(d.workflowVersion!==3||d.latestQc?.verdict!=='pass'||!['prepared','assembled'].includes(d.state)||d.lineReceived)fail('محصول تأیید کیفی نشده یا قبلاً دریافت شده است.');const positionId=member(text(b.positionId));put(id,'build',{...d,state:'assembled',packagedAt:now,packagingPositionId:positionId,packagedBy:u.userId});
  }else if(b.mode==='receive_finished'){
-  const id=text(b.deviceId),d=edit(id,'build'),r=s.records.find((r:any)=>r.id===id&&r.kind==='device');if(!r||JSON.parse(r.payload).code!==String(b.scannedCode).trim())fail('سریال همین دستگاه را اسکن کنید.');if(d.workflowVersion!==3||d.state!=='assembled'||!d.packagedAt||d.latestQc?.verdict!=='pass'||d.lineReceived||d.materialsConsumed||!d.assemblerId)fail('دستگاه بسته‌بندی‌شده و تأیید کیفی‌شده آماده دریافت نیست.');for(const material of d.materials)batch(material.batchId);const wh=workerStock(d.assemblerId),missing=d.materials.filter((m:any)=>balance(m.batchId,wh)<m.quantity);
+  const id=text(b.deviceId),d=edit(id,'build'),r=s.records.find((r:any)=>r.id===id&&r.kind==='device');if(!r||JSON.parse(r.payload).code!==String(b.scannedCode).trim())fail('سریال همین دستگاه را اسکن کنید.');if(d.origin==='line_opening'){
+   checkLineOwner(d.openingWarehouse);
+   if(d.workflowVersion!==3||d.state!=='assembled'||!d.packagedAt||d.latestQc?.verdict!=='pass'||d.lineReceived||!d.materialsConsumed||b.labelVerified!==true)fail('تأیید کیفیت، بسته‌بندی و تطبیق لیبل چاپ‌شده لازم است.');
+   // Material consumption is settled at cutover or completion, never again on receipt.
+   entry(id,'line_finished',1000);
+   put(id,'build',{...d,lineReceived:true,lineReceipt:stamp});
+   put('opening-label:'+id,'print',{planId:d.planId,deviceId:id,source:'existing_label_scan',by:u.name,...stamp,notes:'مشاهده و تطبیق لیبل چاپ‌شدهٔ دستگاه ابتدای دوره'});
+  }else{
+  if(d.workflowVersion!==3||d.state!=='assembled'||!d.packagedAt||d.latestQc?.verdict!=='pass'||d.lineReceived||d.materialsConsumed||!d.assemblerId)fail('دستگاه بسته‌بندی‌شده و تأیید کیفی‌شده آماده دریافت نیست.');for(const material of d.materials)batch(material.batchId);const wh=workerStock(d.assemblerId),missing=d.materials.filter((m:any)=>balance(m.batchId,wh)<m.quantity);
   if(missing.length){pending=true;put(id,'build',{...d,physicalLineReceipt:stamp,pendingMaterialReceipt:missing});}else{for(const m of d.materials)entry(m.batchId,wh,-m.quantity);entry(id,'line_finished',1000);put(id,'build',{...d,lineReceived:true,lineReceipt:stamp,materialsConsumed:true,pendingMaterialReceipt:[]});put('worker-finished:'+id,'worker_finished_receipt',{deviceId:id,positionId:d.assemblerId,workerName:d.assembler,planId:d.planId,bomId:d.bomId,materials:d.materials,...stamp});}
+  }
  }else if(b.mode==='dispatch_scrap'){
   const itemId=text(b.batchId),d=batch(itemId),q=scaled(b.quantity),w=get(text(b.warehouseId),'material_warehouse');if(!w.data.active||w.data.warehouseType!=='scrap')fail('انبار داغی فعال تعریف‌شده توسط کاربر را انتخاب کنید.');if(![itemId,d.code].includes(batchScanCode(b.scannedCode)))fail('بچ داغی را اسکن کنید.');entry(itemId,'line_scrap',-q);entry(itemId,'scrap_transit',q);put('scrap-transfer:'+b.id,'scrap_transfer',{batchId:itemId,quantity:q,warehouseId:w.id,warehouseName:w.data.name,state:'pending',dispatch:stamp});
  }else if(b.mode==='receive_scrap'){
@@ -132,13 +149,17 @@ export async function POST(request:Request){try{
  }else if(b.mode==='receive_output'){
   const id=text(b.outputId),o=edit(id,'worker_output');if(!['awaiting_receipt','awaiting_materials'].includes(o.state))fail('این خروجی قبلاً دریافت شده است.',409);
   const jr=get(o.jobId,'routine_job'),j=structuredClone(jr.data),lot=structuredClone(get(o.lotId,'routine_lot').data);if(j.state!=='open'||j.remaining<o.good||lot.cost)fail('مأموریت آماده دریافت نیست.');
+  if(lot.semiLine)checkLineOwner(lot.semiLine);
   const wh=workerStock(o.positionId),consumed:any[]=[],missing:any[]=[];
-  for(const line of o.bom){let remaining=line.quantity*o.good;for(const sb of s.balances.filter((x:any)=>x.warehouse===wh&&x.quantity>0).sort((a:any,c:any)=>String(a.item_id).localeCompare(c.item_id))){const r=s.records.find((x:any)=>x.id===sb.item_id&&x.kind==='batch');if(!r)continue;const d=JSON.parse(r.payload);if(d.partCode!==line.partCode||d.unit!==line.unit||d.status!=='تأیید'||d.expiry&&d.expiry<tehranDay())continue;const q=Math.min(remaining,sb.quantity);if(q>0)guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',r.id,r.payload);if(q>0)consumed.push({batchId:sb.item_id,quantity:q,partCode:d.partCode});remaining-=q;if(!remaining)break;}if(remaining)missing.push({partCode:line.partCode,quantity:remaining});}
+  for(const line of o.bom){let remaining=line.quantity*o.good;for(const sb of s.balances.filter((x:any)=>x.warehouse===wh&&x.quantity>0).sort((a:any,c:any)=>String(a.item_id).localeCompare(c.item_id))){const r=s.records.find((x:any)=>x.id===sb.item_id&&x.kind==='batch');if(!r)continue;const d=JSON.parse(r.payload);const opening=lot.semiLine&&d.lineOpeningId&&d.warehouseId===lot.semiLine&&d.status==='موجودی ابتدای دوره';if(d.partCode!==line.partCode||d.unit!==line.unit||(!opening&&d.status!=='تأیید')||d.expiry&&d.expiry<tehranDay())continue;const q=Math.min(remaining,sb.quantity);if(q>0)guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',r.id,r.payload);if(q>0)consumed.push({batchId:sb.item_id,quantity:q,partCode:d.partCode});remaining-=q;if(!remaining)break;}if(remaining)missing.push({partCode:line.partCode,quantity:remaining});}
   if(missing.length){pending=true;put(id,'worker_output',{...o,state:'awaiting_materials',missing,history:[...o.history,{mode:'shortage',missing,...stamp}]});}
   else{
    for(const c of consumed){entry(c.batchId,wh,-c.quantity);lot.movements.push({...c,jobId:o.jobId,stage:j.stage,operationId:b.id,...stamp});}
    j.remaining-=o.good;j.outputs.push({id:b.id,good:o.good,scrap:0,rework:0,overtime:false,consumed,physicalOutputId:id,...stamp});
-   if(j.stage===lot.route.steps.length-1){
+   if(j.stage===lot.route.steps.length-1&&lot.semiLine){
+    lot.pending+=o.good;
+    o.submittedForQuality=o.good;
+   }else if(j.stage===lot.route.steps.length-1){
     const batchId='worker-batch:'+id,code=suggestBatchNumber(lot.route.partCode,tehranDay(),await reservedBatchCodes()).code;
     guard("NOT EXISTS(SELECT 1 FROM records WHERE kind='batch' AND json_extract(payload,'$.code')=?)",code);
     const data={code,part:lot.route.name,partCode:lot.route.partCode,unit:lot.route.unit||'عدد',quantity:String(o.good),status:'تأیید',date:tehranDay(),supplier:'ساخت داخل',workerPositionId:o.positionId,workerName:o.positionName,routineJobId:o.jobId,bomSnapshot:o.bom,routeVersion:o.routeVersion};
@@ -151,7 +172,17 @@ export async function POST(request:Request){try{
   if(!u.isAdmin&&!flowRole(u,'production'))fail('تعیین کار اصلاح با مسئول خط است.',403);const id=text(b.nonconformingId),d=edit(id,'worker_nonconforming');if(d.state!=='pending')fail('این مورد آماده تخصیص نیست.');d.specialistPositionId=member(text(b.positionId));d.state='diagnosing';d.history.push({mode:b.mode,...stamp});put(id,'worker_nonconforming',d);
  }else if(['repair_complete','declare_scrap'].includes(b.mode)){
   const id=text(b.nonconformingId),d=edit(id,'worker_nonconforming');if(d.state!=='diagnosing')fail('ابتدا مسئول خط کار عیب‌یابی را تخصیص دهد.');const q=scaled(b.quantity);if(q>d.remaining)fail('مقدار از مانده نامنطبق بیشتر است.');const reason=text(b.reason,4000);
-  if(b.mode==='repair_complete'){entry(d.batchId,'nonconforming',-q);entry(d.batchId,'line',q);}else{entry(d.batchId,'nonconforming',-q);entry(d.batchId,'line_scrap',q);}
+  const lot=['opening_hold','line_reject','line_opening'].includes(d.origin)?JSON.parse(s.records.find((r:any)=>r.id===d.batchId)?.payload||'{}'):null;
+  if(lot&&(lot.warehouseId!==d.warehouseId||lot.unit==='عدد'&&q%1000))fail('انبار و واحد نامنطبق را بررسی کنید.');
+  entry(d.batchId,'nonconforming',-q);
+  if(b.mode==='declare_scrap')entry(d.batchId,'line_scrap',q);
+  else if(lot&&['opening_hold','line_reject'].includes(d.origin)){
+   // Preserve the QC result on the original batch even for a partial repair.
+   const repaired=await postSemiBatch({db,now,entry,guard,put,stmts},{source:d.origin==='opening_hold'?'opening_quality':'line_output',
+    name:lot.part,unit:lot.unit,materialId:lot.materialId,partCode:lot.partCode,warehouseId:d.warehouseId,quantity:q,
+    parentBatchId:d.batchId,routineLotId:lot.routineLotId,reference:reason,actor:u.userId,operationId:b.id});
+   d.repairs=[...(d.repairs||[]),{batchId:repaired.id,quantity:q,...stamp}];
+  }else entry(d.batchId,'line',q);
   d.remaining-=q;d.state=d.remaining?'diagnosing':'closed';d.history.push({mode:b.mode,quantity:q,reason,...stamp});put(id,'worker_nonconforming',d);
  }else fail('عملیات معتبر نیست.');
  if(b.mode==='count_worker'&&!pending){for(const round of s.entities.filter((e:any)=>e.type==='worker_count_round'&&e.data.positionId===b.positionId&&e.data.state==='counting')){const data=structuredClone(round.data);for(const item of data.items)if(item.batchId===b.batchId)item.counted=stamp;data.state=data.items.every((i:any)=>i.counted)?'completed':'counting';put(round.id,'worker_count_round',data);}}

@@ -7,7 +7,7 @@ export type WarehouseStockSummary={key:string;warehouseId:string;warehouseName:s
 export function filterWarehouseStock(entries:any[],filters:{kind?:string;query?:string;warehouse?:string;stage?:string;includeChildren?:boolean},warehouses:any[]=[]){
  const scope=filters.warehouse?filters.includeChildren===false?new Set([filters.warehouse]):warehouseDescendants(warehouses,filters.warehouse):null;
  const words=normalizeStockSearch(filters.query||'').split(/\s+/).filter(Boolean);
- return entries.filter(e=>(!filters.kind||e.kind===filters.kind)&&(!scope||scope.has(e.warehouseId))&&(!filters.stage||e.warehouse===filters.stage)&&words.every(word=>normalizeStockSearch([e.name,e.itemCode,e.legacyCode,e.row.data.code,e.row.data.model,e.warehouseName,e.locations].join(' ')).includes(word)));
+ return entries.filter(e=>(!filters.kind||e.kind===filters.kind)&&(!scope||scope.has(e.warehouseId))&&(!filters.stage||e.warehouse===filters.stage||filters.stage==='line'&&e.lineStageStock===true)&&words.every(word=>normalizeStockSearch([e.name,e.itemCode,e.legacyCode,e.row.data.code,e.row.data.model,e.warehouseName,e.locations].join(' ')).includes(word)));
 }
 
 // Use physical IDs rather than names. Unassigned entries keep their existing

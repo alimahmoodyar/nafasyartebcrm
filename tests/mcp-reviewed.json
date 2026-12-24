@@ -318,7 +318,7 @@
     ],
     "flow": [
       "flow",
-      "a83bfc4cf50677458b968d16c1d422c8a88fc9acc944e3fa1f8ebd7ceaedc122"
+      "0f4267b00f8cecab56bc0f807cf423f0aeda3819ad8a5a93874142211be34fa7"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -702,7 +702,7 @@
     ],
     "routine-production": [
       "routineApi",
-      "9ec6033e555089a2dff30c532d0325877dad4411ce40d4e665aec39670ae661e"
+      "16da6c9b0b04c371e011abd8f4e018c69b80aa71892ebe2ca144a870417557e3"
     ],
     "sales/accounts": [
       "salesAccountsApi",
@@ -950,7 +950,7 @@
     ],
     "warehouse/history": [
       "warehouseHistoryApi",
-      "ed97cfb7cdc150c0fb8617c5053bb47325f9c79bc928a4e9281af8a57ce15b95"
+      "302dd6ed741d57971956c6258d2772612c0290a87157ff992bcabbf5f45ff4ca"
     ],
     "warehouse/movements": [
       "warehouseMovementsApi",
@@ -966,11 +966,11 @@
     ],
     "warehouse/stock": [
       "warehouseStockApi",
-      "841a8f911f755c76531b306b6beabd5216a2b60645d1cfce9c142b9d31de0790"
+      "5cc35749e5c3f868582c2ede443b60486dba4ab962c0a7533a4455c98c93b271"
     ],
     "worker-inventory": [
       "workerInventoryApi",
-      "7f55881c0d2e8e14eacfda6f4e7a7397c366770e848114c2d278daae08ee2926"
+      "fc566e3db80f787cc64c69b6130fc70f205f65a0849458cf6700199039000bbc"
     ],
     "workflow-scan": [
       "workflowScanApi",
@@ -1878,6 +1878,10 @@
       "read",
       "da06e3e006b752944b0cb30a75683b917db42e27bba0f4e5ff6f80d4b5fae66f"
     ],
+    "get_line_opening": [
+      "read",
+      "5c0ef387d2b524785fa95edff857c9cd8a2af165a1d1765a26bb8ee7dffa4372"
+    ],
     "get_llm_usage": [
       "read",
       "2fc38bc9ae92fd73c2db1107b302fb2e0154dfaa8030a83cde35af51d6bd9984"
@@ -1960,7 +1964,7 @@
     ],
     "get_period_opening": [
       "read",
-      "610f2de2a138f1300e615fc1167ab02202255403d7a2604929e6454bd9ea9edf"
+      "74def18269175188e722ca89bf511ca4a6853cdf6943da1f9e8d5d7289721f54"
     ],
     "get_person_asset_custody": [
       "read",
@@ -2124,7 +2128,7 @@
     ],
     "get_routine_production": [
       "read",
-      "0c3c9d784ae4541ac3d9c2fcc4abce87c420279dda59bb225361a4539a657c49"
+      "e6a1cc8d2d4113de224dcfda17d23ab58286165bc96be8bdc7cec26a3054b550"
     ],
     "get_routine_production_guide": [
       "read",
@@ -2890,6 +2894,10 @@
       "write",
       "5ee87963020564ebfd3cb5dec50bf9f3852eb4716cd29086f8a08cf7637fb8a7"
     ],
+    "register_line_opening": [
+      "write",
+      "ae3d2ea232df5b28c41146763867d39886b94172c045c00b097a08966e4fda9b"
+    ],
     "register_office_device_history": [
       "write",
       "9adb06d9049309d4a718eafa30fec97cd364cdeee8105b272a14eb41b3f06855"
@@ -3144,7 +3152,7 @@
     ],
     "routine_production_apply": [
       "write",
-      "b6cf2ecc8f39555153e3aa9fd79ee7bed957e6ce0fe9a4ee8ec8324cff32ac15"
+      "502ae778e66909e356ed3c01cb0227a6524dcb8b47093fb728b2a33893733538"
     ],
     "run_task_scheduler": [
       "write",
@@ -3636,7 +3644,7 @@
     ],
     "worker_inventory_apply": [
       "write",
-      "6ce7534e5cf2e75bc2132cd520285ca4e574ce3d11adbeada55b5bc32fdeaf70"
+      "febc8341d9f2bcdbbbaf8ea4ae7f9624f590d2003385de74309bc34364cff522"
     ]
   }
 }
