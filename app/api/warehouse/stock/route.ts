@@ -1,3 +1,5 @@
+import {asciiDigits} from '@/lib/batch-number';
+import {admitsFinishedOpening,inspectFinishedOpening} from '@/lib/finished-opening';
 import {materialCodes} from '@/lib/material-public-codes';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
 import {materialWarehouses} from '@/lib/material-warehouses';
@@ -22,16 +24,35 @@ export async function GET(request:Request){try{
  function allOpening(rows:any[]){
   return rows.filter(w=>w.data.active&&!w.data.deletedAt&&w.data.periodOpening&&(!inventory||inventory.ids.has(w.id))&&
    (u.isAdmin||u.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory'&&g.warehouseId===w.id)))
-   .map(w=>({id:w.id,name:w.data.name,revision:w.revision,line:w.data.warehouseType==='production_line',receiving:w.data.warehouseType==='storage'&&!!w.data.directReceiptEnabled}));
+   .map(w=>({id:w.id,name:w.data.name,revision:w.revision,finishedOpening:!!admitsFinishedOpening(u,w),line:w.data.warehouseType==='production_line',receiving:w.data.warehouseType==='storage'&&!!w.data.directReceiptEnabled}));
  }
  if(params.has('opening')){
   const w=openingWarehouses.find(w=>w.id===warehouse);
   if(!w)throw new AccessError('ثبت ابتدای دوره برای این انبار فعال نیست.',403);
   const db=storage();
+  if(params.has('serials')){
+   if(!w.finishedOpening||kind!=='product')throw new AccessError('بررسی سریال برای این انبار مجاز نیست.',403);
+   const {issues}=await inspectFinishedOpening(db,{serials:params.get('serials')!.split(',')});
+   return Response.json({issues},{headers:{'Cache-Control':'private, no-store'}});
+  }
   const recent=(await db.prepare("SELECT data FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=? ORDER BY created DESC,id LIMIT 20").bind(warehouse).all<{data:string}>()).results.map(r=>{
-   const {code,name,quantity,unit,serial,state,stockId}=JSON.parse(r.data);return {code,name,quantity,unit,serial,state,stockId};
+   const {code,name,quantity,unit,serial,state,stockId,origin}=JSON.parse(r.data);return {code,name,quantity,unit,serial,state,stockId,origin};
   });
   const product=kind==='product',source=product?"records WHERE kind='product'":"flow_entities WHERE type='material'",field=product?'payload':'data';
+  if(product&&w.finishedOpening){
+   const offset=Number(params.get('offset')||0);
+   if(!Number.isInteger(offset)||offset<0||offset>1e9)throw new AccessError('صفحه معتبر نیست.',400);
+   const term=asciiDigits(query.trim()).replace(/ي/g,'ی').replace(/ك/g,'ک').toUpperCase();
+   const label=[...'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩'].reduce((expr,c,i)=>"replace("+expr+",'"+c+"','"+(i%10)+"')",
+    "upper(replace(replace(name||' '||model||' '||code,'ي','ی'),'ك','ک'))");
+   const rows=(await db.prepare(`WITH models AS (
+    SELECT id,coalesce(json_extract(payload,'$.name'),'') name,coalesce(json_extract(payload,'$.code'),'') code,
+     coalesce(json_extract(payload,'$.model'),'') model FROM records
+    WHERE kind='product' AND json_extract(payload,'$.status')='فعال'
+     AND coalesce(json_extract(payload,'$.deletedAt'),'')='' AND coalesce(json_extract(payload,'$.active'),1)=1)
+    SELECT * FROM models WHERE ?='' OR instr(${label},?) ORDER BY name,id LIMIT 26 OFFSET ?`).bind(term,term,offset).all()).results;
+   return Response.json({recent,items:rows.slice(0,25),more:rows.length>25},{headers:{'Cache-Control':'private, no-store'}});
+  }
   const aliases=await materialCodes(db);
   const items=query.trim().length<2?[]:(await db.prepare("SELECT id,json_extract("+field+",'$.name') name,json_extract("+field+",'$.code') code,json_extract("+field+",'$.unit') unit FROM "+source+
     " AND coalesce(json_extract("+field+",'$.deletedAt'),'')='' AND coalesce(json_extract("+field+",'$.active'),1)=1 AND (instr(json_extract("+field+",'$.name'),?) OR instr(json_extract("+field+",'$.code'),?)) ORDER BY name,id LIMIT 15").bind(query.trim(),product?query.trim():aliases.resolve(query.trim())).all()).results;
@@ -78,7 +99,7 @@ export async function GET(request:Request){try{
    if(wid&&!w||!wid&&!u.isAdmin)continue;
    const p=products.find((p:any)=>p.id===d.product),name=p?.data.name||d.productName||d.model||'',itemCode=p?.data.code||d.productCode||'';
    const row={id:r.id,kind:'device',created:r.created,data:{code:d.code,product:d.product||'',productName:name,productCode:itemCode,model:d.model||''}};
-   const passport={productId:p?.id,title:'شناسنامه محصول',historical:!p,details:p?recordFields('product',p.data).map(f=>({label:f.label,value:f.optionLabels?.[p.data[f.key]]||p.data[f.key]})):[{label:'نام محصول هنگام تولید',value:name},{label:'کد محصول هنگام تولید',value:itemCode}],lot:[{label:'سریال دستگاه',value:d.code},{label:'مدل دستگاه هنگام تولید',value:d.model},{label:'نسخه طراحی',value:d.design},{label:'نسخه نرم‌افزار',value:d.firmware}]};
+   const passport={productId:p?.id,title:'شناسنامه محصول',historical:!p,details:p?recordFields('product',p.data).map(f=>({label:f.label,value:f.optionLabels?.[p.data[f.key]]||p.data[f.key]})):[{label:'نام محصول هنگام تولید',value:name},{label:'کد محصول هنگام تولید',value:itemCode}],lot:[...(d.origin==='finished_opening'?[{label:'منشأ ورود',value:'موجودی آغازین محصول نهایی'},{label:'مرجع مدارک کیفیت',value:'بایگانی سیستم قبلی شرکت'}]:[]),{label:'سریال دستگاه',value:d.code},{label:'مدل دستگاه هنگام تولید',value:d.model},{label:'نسخه طراحی',value:d.design},{label:'نسخه نرم‌افزار',value:d.firmware}]};
    entries.push({passport,item_id:r.id,warehouse:'finished',quality:{usable:r.quantity,pending:0,rejected:0},quantity:r.quantity,row,kind:'product',name,itemCode,unit:'دستگاه',warehouseId:wid,warehouseName:w?.data.name||'سوابق بدون انبار فیزیکی',locations:''});
   }
  }

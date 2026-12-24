@@ -3,6 +3,7 @@ import {materialCodes} from '@/lib/material-public-codes';
 import {inspectNewMaterials,materialNameKey,accountKey} from '@/lib/material-identity';
 import {assistantExecution} from '@/lib/warehouse-assistance';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
+import {admitsFinishedOpening,checkFinishedOpening} from '@/lib/finished-opening';
 import {openingControlId} from '@/lib/opening-stock-control';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {economicStatements,receiptProvisionalPrice} from '@/lib/economic-events';
@@ -251,6 +252,25 @@ async function previewPOST(request:Request){try{
   const item=product?await record(itemId,'product'):await get(itemId,'material');
   const d=item.data;
   if(d.deletedAt||d.active===false||!acceptsStock(w.data,product?'finished':materialCategory(d)))fail('نگهداری این قلم در انبار مجاز نیست.');
+  // A stale counting form must never turn into a saleable receipt.
+  if(b.finishedOpening===true){
+   if(!product||!admitsFinishedOpening(u,w))fail('ثبت محصول نهایی فقط در انبار مرکزی مجاز است.',403);
+   if(d.status!=='فعال')fail('محصول فعال را انتخاب کنید.');
+   const serials=await checkFinishedOpening(db,b,guard);
+   const origin='finished_opening',qualitySource='company_archive';
+   for(const serial of serials){
+    const stockId='device:'+serial;
+    const source={origin,warehouseId:wid,openingOperationId:id,qualitySource};
+    // Keep the original label. This is a receipt, not a serial run, production plan or QC verdict.
+    stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)")
+     .bind(stockId,JSON.stringify({...source,product:itemId,productName:d.name,productCode:d.code,model:d.model||'',code:serial}),now));
+    put(stockId,'build',{...source,deviceId:stockId,productId:itemId,state:'finished',receivedAt:now,receivedBy:u.userId});
+    entry(stockId,'finished',1000);
+    put('period-opening:'+JSON.stringify(['serial',serial]),'period_opening',{...source,stockId,itemId,kind:'product',code:d.code,name:d.name,unit:'دستگاه',quantity:1000,serial,state:'posted',actor:u.userId,operationId:id,at:now});
+   }
+   reportBody={...b,serials,origin,qualitySource,count:serials.length};
+  }else{
+  if(b.serials!==undefined)fail('ثبت ورودی محصول نهایی نیازمند تأیید جداگانه است.');
   const serial=product?needed(b.serial,100).trim().toUpperCase():'';
   const quantity=product?1000:Math.round(Number(b.quantity)*1000);
   if(product&&!/^[A-Z0-9._/-]+$/.test(serial)||!product&&!/^\d{1,10}(?:\.\d{1,3})?$/.test(String(b.quantity))||!Number.isSafeInteger(quantity)||quantity<=0||!product&&d.unit==='عدد'&&quantity%1000)
@@ -306,6 +326,7 @@ async function previewPOST(request:Request){try{
    materialResult={queuedForQuality:true};
   }
   put(key,'period_opening',{stockId,warehouseId:wid,itemId,kind:b.kind,code:d.code,name:d.name,unit:product?'دستگاه':d.unit,quantity,serial,state:line?'posted':stockId?'quarantine':'counted',actor:u.userId,operationId:id,at:now});
+  }
  }else if(mode==='warehouse'){
  if(!u.isAdmin||b.confirmed!==true)fail('تعریف انبار به تأیید مدیر سامانه نیاز دارد.',403);
  const eid=b.warehouseId?needed(b.warehouseId):'warehouse:'+id,old=b.warehouseId?await get(eid,'material_warehouse'):undefined;if(old?.data.deletedAt)fail('این انبار حذف شده و قابل ویرایش یا فعال‌سازی مجدد نیست.',409);if(b.revision!==(old?.revision||0))fail('تعریف انبار تغییر کرده است.',409);

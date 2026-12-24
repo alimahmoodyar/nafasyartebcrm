@@ -51,13 +51,14 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
  const selectedWarehouse=warehouseChoices.some((w:{id:string})=>w.id===warehouse)?warehouse:'';
  const filtered=filterWarehouseStock(entries,{kind:finishedOnly?'product':kind,query,warehouse:selectedWarehouse,includeChildren,stage:lineOnly?'line':undefined},warehouses);
  const groups=groupWarehouseStock(filtered);
+ const openingWarehouses=(data?.openingWarehouses||[]).filter((w:{finishedOpening?:boolean})=>!finishedOnly||w.finishedOpening);
  const passportStock=selected?.grouped?groupWarehouseStock(entries).find(group=>group.key===selected.key)?.warehouseBreakdown
   :selected?warehouseStockBreakdown([selected]):undefined;
  const showService=filtered.some((e:any)=>e.serviceLotId||(e.reserved||0)>0),columns=showService?8:6;
  return <section className="panel warehouse-stock"><div className="inside">
   {lineOnly&&<h2>موجودی خط</h2>}
   {assignedWarehouses?.length===1&&<p><strong>موجودی {assignedWarehouses[0].name}</strong></p>}
-  {!finishedOnly&&!!data?.openingWarehouses?.length&&<PeriodOpening key={workspace} warehouses={data.openingWarehouses} workspace={workspace} reload={load}/>}
+  {!!openingWarehouses.length&&<PeriodOpening key={workspace} finishedOnly={finishedOnly} warehouses={openingWarehouses} workspace={workspace} reload={load}/>}
   <div className="warehouse-stock__filters">
    <label className="field warehouse-stock__search">جست‌وجو با نام یا کد<input type="search" placeholder="نام، کد کالا یا محصول، بچ یا سریال" value={query} onChange={e=>setQuery(e.target.value)}/></label>
    {!finishedOnly&&<label className="field">نوع موجودی<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">همه</option><option value="material">مواد اولیه</option><option value="product">محصول نهایی</option></select></label>}

@@ -318,7 +318,7 @@
     ],
     "flow": [
       "flow",
-      "58c3900bb6f7fffdbe5001958c3edb8c93fc956fdbf1ebee311b50ecb7b89572"
+      "a83bfc4cf50677458b968d16c1d422c8a88fc9acc944e3fa1f8ebd7ceaedc122"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -966,7 +966,7 @@
     ],
     "warehouse/stock": [
       "warehouseStockApi",
-      "02fb919c4e5a20e734193f65318e7d9391462c0c250a2aed0e6d20895c49c07a"
+      "841a8f911f755c76531b306b6beabd5216a2b60645d1cfce9c142b9d31de0790"
     ],
     "worker-inventory": [
       "workerInventoryApi",
@@ -1960,7 +1960,7 @@
     ],
     "get_period_opening": [
       "read",
-      "684798ff13474bb50cdbe28ff9ae3c019539f56c293b9a29209968706810aa2a"
+      "610f2de2a138f1300e615fc1167ab02202255403d7a2604929e6454bd9ea9edf"
     ],
     "get_person_asset_custody": [
       "read",
@@ -2896,7 +2896,7 @@
     ],
     "register_period_opening": [
       "write",
-      "8377bf34618831293b6567db8e20bf3987c4620238b32fa491d7a85ce980a479"
+      "81dbc7b41ae997f34afbb6d6ed88a676a409920d193deabee899a2f01b430bf6"
     ],
     "register_phone_activation": [
       "write",
