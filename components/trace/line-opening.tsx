@@ -2,15 +2,16 @@
 import {useEffect,useRef,useState} from 'react';
 import {asciiDigits} from '@/lib/batch-number';
 import {dailyFormFetch} from '@/lib/daily-form-request';
+import {MaterialName,MaterialThumbnail,materialIdForCode} from './material-thumbnail';
 import {Check,Trash2} from 'lucide-react';
 
 type Part={id:string;code:string;name:string;unit:string;kind?:string;revision?:number};
 type Counted=Part&{quantity:string;held:string;nc:string};
-type SemiBom={version?:number;lines:{name:string;unit:string;quantity:number}[]};
-type SemiCount={name:string;unit:string;quantity:number;pending:number;readyCode?:string;holdCode?:string};
+type SemiBom={version?:number;lines:{materialId:string;name:string;unit:string;quantity:number}[]};
+type SemiCount={itemId:string;name:string;unit:string;quantity:number;pending:number;readyCode?:string;holdCode?:string};
 type Device={serial:string;name:string;model:string;productId:string;jobId:number;recordedAt:number;state?:string;verdict?:string;templateId?:string;received?:boolean;nonconforming?:boolean};
 type Page={started:boolean;editable:boolean;posted:{itemId:string;name:string;code:string;serial:string;quantity:number;unit:string;held:number;nc:number;complete:boolean;blocked:boolean}[];semi?:SemiCount[];serials:Device[];more:boolean};
-type Preview={serial:string;version:number;signature:string;materials:{batchId:string;code:string;quantity:number;unit:string;name:string}[]};
+type Preview={serial:string;version:number;signature:string;materials:{batchId:string;partCode:string;code:string;quantity:number;unit:string;name:string}[]};
 type Props={warehouse:{id:string;revision:number;name:string};workspace:string;reload:()=>Promise<void>};
 const row={display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between'} as const;
 const divider={...row,paddingBlock:10,borderBottom:'1px solid #dce5ee'};
@@ -164,8 +165,8 @@ export function LineOpening({warehouse:w,workspace,reload}:Props){
    </div>
    {page&&checking&&<div style={card}>
     <strong>مرور ثبت · {count(review.length)} ردیف</strong>
-    {reviewingParts.map(p=><div style={divider} key={p.id}><b>{p.name} · {p.code}</b><span>{summary(p)}</span>{removeFromReview(p.id)}</div>)}
-    {reviewingDevices.map(r=><div style={divider} key={r.serial}><b>{r.name} · {r.serial}</b><span>{effect(r)}</span>{removeFromReview('device:'+r.serial)}</div>)}
+    {reviewingParts.map(p=><div style={divider} key={p.id}><MaterialName materialId={p.id} name={p.name}><b>{p.name} · {p.code}</b></MaterialName><span>{summary(p)}</span>{removeFromReview(p.id)}</div>)}
+    {reviewingDevices.map(r=><div style={divider} key={r.serial}><MaterialName productId={r.productId} name={r.name}><b>{r.name} · {r.serial}</b></MaterialName><span>{effect(r)}</span>{removeFromReview('device:'+r.serial)}</div>)}
     {reviewingDevices.length>limit&&<p role="alert">در هر نوبت تا {count(limit)} سریال انتخاب کنید.</p>}
     <small style={small}>{valid?'فقط همین ردیف‌ها ثبت و قفل می‌شوند. ماندهٔ قبلی یکسان دوباره اضافه نمی‌شود. نامنطبق و منتظر کیفیت قابل مصرف نیستند.':'به فرم برگردید و موارد ناقص را تکمیل کنید یا از انتخاب بردارید.'}</small>
     <div style={row}><button type="button" className="btn" onClick={()=>setReview([])}>بازگشت به فرم</button>
@@ -186,19 +187,19 @@ export function LineOpening({warehouse:w,workspace,reload}:Props){
      {results&&!results.length&&<small>موردی پیدا نشد.</small>}
      {results?.map(p=>{
       const done=saved.some(x=>x.itemId===p.id),added=parts.some(x=>x.id===p.id);
-      return <button type="button" key={p.id} style={{...btn,...row}} className="btn" disabled={done||added||parts.length>=500}
+      return <div key={p.id} style={row}><MaterialThumbnail materialId={p.id} name={p.name}/><button type="button" style={{...btn,...row}} className="btn" disabled={done||added||parts.length>=500}
        onClick={()=>{store([{...p,quantity:'',held:'',nc:''},...parts]);list(null);search('')}}>
-       <span>{p.name} · <bdi>{p.code}</bdi> · {p.unit}</span>{done?'ثبت شده':added?'در فرم':'افزودن'}</button>
+       <span>{p.name} · <bdi>{p.code}</bdi> · {p.unit}</span>{done?'ثبت شده':added?'در فرم':'افزودن'}</button></div>
      })}
      <small style={small}>کل شمارش شامل نامنطبق و منتظر کیفیت است. کادر خالی این دو مقدار صفر است.</small>
      {parts.filter(p=>(p.kind==='semi_finished')===semi).map(p=>{
       const a=amounts(p);
       return <div key={p.id} style={card}>
-       <div style={row}><label style={row}>{mark(p.id,p.name)}<b>{p.name}</b> · <bdi>{p.code}</bdi> · {p.unit}</label>
+       <div style={row}><span style={{...row,justifyContent:'start',flexWrap:'nowrap',minWidth:0}}><MaterialThumbnail materialId={p.id} name={p.name}/><label style={{...row,justifyContent:'start',minWidth:0}}>{mark(p.id,p.name)}<span><b>{p.name}</b> · <bdi>{p.code}</bdi> · {p.unit}</span></label></span>
         {semi&&<button type="button" className="btn" onClick={()=>inspect(p)}>اجزای BOM</button>}
         <button type="button" className="btn" aria-label={'حذف '+p.name} onClick={()=>{store(parts.filter(x=>x.id!==p.id));select(selected.filter(id=>id!==p.id))}}><Trash2 size={16}/></button>
        </div>
-       {semi&&bom?.id===p.id&&<div style={small}>{bom.lines.length?'اجزای هر واحد':'فهرست اجزا ثبت نشده است.'}{bom.lines.map((m,i)=><div key={i}>{m.name} · {count(m.quantity)} {m.unit}</div>)}</div>}
+       {semi&&bom?.id===p.id&&<div style={small}>{bom.lines.length?'اجزای هر واحد':'فهرست اجزا ثبت نشده است.'}{bom.lines.map((m,i)=><div key={i}><MaterialName materialId={m.materialId} name={m.name}/> · {count(m.quantity)} {m.unit}</div>)}</div>}
        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(128px,100%),1fr))',gap:8}}>
         {(['quantity','held','nc'] as const).map(key=>key==='held'&&!semi?null:<label key={key} style={{minWidth:0}}>
          {{quantity:'کل شمارش',held:'منتظر کیفیت',nc:'نامنطبق'}[key]}
@@ -214,8 +215,8 @@ export function LineOpening({warehouse:w,workspace,reload}:Props){
      <strong>نامنطبق‌های در حال ثبت</strong>
      <small style={small}>تعداد را در ردیف اصلی ویرایش کنید. اقلام ثبت‌شده در سوابق پایین فرم می‌مانند.</small>
      {!ncParts.length&&!ncDevices.length&&<p>ردیف نامنطبق جدیدی ندارید.</p>}
-     {ncParts.map(p=><div style={divider} key={p.id}><b>{p.name} · {p.code}</b>{summary(p)}<button className="btn" type="button" onClick={()=>begin([p.id])}>مرور ردیف</button></div>)}
-     {ncDevices.map(r=><div style={divider} key={r.serial}>{r.name} · {r.serial}<button className="btn" type="button" onClick={()=>begin(['device:'+r.serial])}>مرور ردیف</button></div>)}
+     {ncParts.map(p=><div style={divider} key={p.id}><MaterialName materialId={p.id} name={p.name}><b>{p.name} · {p.code}</b></MaterialName>{summary(p)}<button className="btn" type="button" onClick={()=>begin([p.id])}>مرور ردیف</button></div>)}
+     {ncDevices.map(r=><div style={divider} key={r.serial}><MaterialName productId={r.productId} name={r.name}/> · {r.serial}<button className="btn" type="button" onClick={()=>begin(['device:'+r.serial])}>مرور ردیف</button></div>)}
     </>}
     {tab===2&&<>
      <strong>سریال‌های با پروگرام موفق تولیدی · همهٔ مدل‌ها</strong>
@@ -223,7 +224,7 @@ export function LineOpening({warehouse:w,workspace,reload}:Props){
      {!devices.length&&<p>سریال بازی برای این خط پیدا نشد.</p>}
      <div>{devices.map(r=><div key={r.serial} style={divider}>
       {!r.state&&mark('device:'+r.serial,r.serial)}
-      <div style={{flex:'1 1 190px'}}><strong dir="ltr">{r.serial}</strong> · {r.name} <bdi>{r.model}</bdi>
+      <div style={{flex:'1 1 190px'}}><strong dir="ltr">{r.serial}</strong> · <MaterialName productId={r.productId} name={r.name}/> <bdi>{r.model}</bdi>
        {!r.state&&<div style={small}>{effect(r)}</div>}
        {!!r.nonconforming&&r.verdict!=='pass'&&<div style={{color:'#95451c'}}>نامنطبق · توقف تا تأیید کیفیت</div>}</div>
       {!r.state?<div style={{...row,flex:'2 1 330px'}}>{[true,false].map(flag=>{
@@ -239,7 +240,7 @@ export function LineOpening({warehouse:w,workspace,reload}:Props){
       <span>{r.received?'آمادهٔ ارسال از خط':r.verdict==='pass'?'بسته‌بندی و دریافت در خط':r.verdict==='fail'?'مردود · نیاز به بررسی':'در انتظار کنترل کیفیت'}</span>}
      {preview?.serial===r.serial&&<div style={{width:'100%',background:'#f3f7fa',borderRadius:10,padding:12}}>
       <strong>مصرف برای همین سریال · BOM نسخهٔ {count(preview.version)}</strong>
-      {preview.materials.map(m=><div key={m.batchId} style={divider}><span>{m.name} · <bdi>{m.code}</bdi></span><b>{count(m.quantity/1000)} {m.unit}</b></div>)}
+      {preview.materials.map(m=><div key={m.batchId} style={divider}><span><MaterialName materialId={materialIdForCode(m.partCode)} name={m.name}/> · <bdi>{m.code}</bdi></span><b>{count(m.quantity/1000)} {m.unit}</b></div>)}
       <small style={small}>فقط در صورت تطبیق با بچ‌های مصرفی تأیید کنید. این مقادیر یک بار از انبار خط کم می‌شوند.</small>
       <div style={row}><button className="btn" type="button" onClick={()=>show(null)}>انصراف</button>
        <button className="btn primary" type="button" onClick={()=>post({lineAction:'complete',serial:r.serial,signature:preview.signature},'مصرف ثبت و دستگاه به کنترل کیفیت ارجاع شد.')}>تأیید تولید و کسر قطعات</button></div>
@@ -247,10 +248,10 @@ export function LineOpening({warehouse:w,workspace,reload}:Props){
     </div>)}</div>
     </>}
     {!!saved.length&&<details><summary>مشاهدهٔ ثبت‌شده‌ها ({count(saved.length)})</summary>
-     {saved.map(r=><div key={r.serial||r.itemId} style={divider}><b>{r.name} · <bdi>{r.serial||r.code}</bdi></b>
+     {saved.map(r=><div key={r.serial||r.itemId} style={divider}><MaterialName productId={r.serial?r.itemId:undefined} materialId={r.itemId} name={r.name}><b>{r.name} · <bdi>{r.serial||r.code}</bdi></b></MaterialName>
       {r.serial?(r.complete?r.blocked?'کامل و نامنطبق':'تولید کامل':'تولید نشده'):<span>قابل مصرف {count(r.quantity/1000)} · منتظر کیفیت {count((r.held||0)/1000)} · نامنطبق {count((r.nc||0)/1000)} {r.unit}</span>}</div>)}
     </details>}
-   {page?.started&&!!page.semi?.length&&<details><summary>نیمه‌آماده‌های ابتدای دوره</summary>{page.semi.map((r,i)=><div key={i} style={divider}><span>{r.name} · ثبت اولیه {count(r.quantity/1000)} {r.unit} آماده <bdi>{r.readyCode}</bdi></span><b>{count(r.pending/1000)} منتظر کیفیت <bdi>{r.holdCode}</bdi></b></div>)}</details>}
+   {page?.started&&!!page.semi?.length&&<details><summary>نیمه‌آماده‌های ابتدای دوره</summary>{page.semi.map((r,i)=><div key={i} style={divider}><span><MaterialName materialId={r.itemId} name={r.name}/> · ثبت اولیه {count(r.quantity/1000)} {r.unit} آماده <bdi>{r.readyCode}</bdi></span><b>{count(r.pending/1000)} منتظر کیفیت <bdi>{r.holdCode}</bdi></b></div>)}</details>}
    </>}
   </div>
  </fieldset>;

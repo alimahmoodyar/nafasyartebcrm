@@ -10,7 +10,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  import {WarehouseStockPanel} from './components/trace/warehouse-stock-panel';
  const user={userId:'local:keeper',permissions:{flowRoles:['inventory'],warehouses:['line'],warehouseResponsibilities:[{warehouseId:'line',role:'inventory'}]}};
  function Stock(){const [code,setCode]=React.useState('');return code?<WarehouseHistoryPanel workspace="warehouse-role:line" demo={false} initial={{code}}/>:<WarehouseStockPanel lineOnly workspace="warehouse-role:line" user={user} demo={false} onHistory={g=>setCode(g.itemCode)} onOpen={()=>{}}/>;}
- createRoot(document.querySelector('main')).render(location.hash==='#history'?<Stock/>:location.hash==='#quality'?<RoutineProductionPanel targetId="inbox"/>:location.hash==='#receipt'?<WorkerCustodyPanel lineSection="outputs"/>:<WarehouseStockPanel lineOnly workspace="warehouse-role:line" user={user} demo={false} onOpen={()=>{}}/>);`;
+ const central={userId:'local:central',permissions:{flowRoles:['inventory'],warehouses:['raw','finished'],warehouseResponsibilities:[{warehouseId:'central',role:'inventory'}]}};
+ createRoot(document.querySelector('main')).render(location.hash==='#central'?<WarehouseStockPanel workspace="warehouse-role:central" user={central} demo={false} onOpen={()=>{}}/>:location.hash==='#history'?<Stock/>:location.hash==='#quality'?<RoutineProductionPanel targetId="inbox"/>:location.hash==='#receipt'?<WorkerCustodyPanel lineSection="outputs"/>:<WarehouseStockPanel lineOnly workspace="warehouse-role:line" user={user} demo={false} onOpen={()=>{}}/>);`;
  const items=[{id:'material:101',name:'کمپرسور',code:'101',unit:'عدد'},{id:'material:102',name:'شیر برقی',code:'102',unit:'عدد'}];
  const devices=['سوشیا ۱۰ لیتری','سوشیا ۵ لیتری','اورفلو'].map((name,i)=>({name,serial:'00004'+i,model:'',jobId:i+1,recordedAt:100,productId:'model'+i,templateId:'qc'}));
  const id=path.resolve('openingFixture.tsx');
@@ -20,7 +21,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const postcss=require(require.resolve('postcss',{paths:[require.resolve('@tailwindcss/postcss')]}));
  const globalCSS=fs.readFileSync('app/globals.css','utf8').replace('@import "tailwindcss";','@import "tailwindcss" source(none);')+'\n@source "../components/ui";\n@source "../components/trace/period-opening.tsx";';
  const compiled=await postcss([require('@tailwindcss/postcss')({base:root})]).process(globalCSS,{from:path.resolve('app/globals.css')});
- const css=compiled.css+out.filter(x=>x.type==='asset'&&x.fileName.endsWith('.css')).map(x=>x.source).join('')+'@font-face{font-family:Vazirmatn;src:url(data:font/woff2;base64,'+fs.readFileSync('public/fonts/Vazirmatn.woff2').toString('base64')+')} body{font-family:Vazirmatn,sans-serif;padding:12px}';
+ const css=compiled.css+fs.readFileSync('components/trace/material-thumbnail.css','utf8')+out.filter(x=>x.type==='asset'&&x.fileName.endsWith('.css')).map(x=>x.source).join('')+'@font-face{font-family:Vazirmatn;src:url(data:font/woff2;base64,'+fs.readFileSync('public/fonts/Vazirmatn.woff2').toString('base64')+')} body{font-family:Vazirmatn,sans-serif;padding:12px}';
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
  try{
  for(const width of [360,1280]){
@@ -31,6 +32,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
    const url=new URL(route.request().url());
+   if(['/api/material-photos','/api/product-photos'].includes(url.pathname))return require('./opening-photos.cjs').servePhoto(route,url);
    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><style>'+css+'</style><main></main></html>'});
    const item={id:'batch:101-A',code:'101-A',name:'کمپرسور',unit:'عدد',itemCode:'101',originLabel:'موجودی آغازین خط',quantity:5000};
    if(url.pathname==='/api/warehouse/history'){
@@ -94,12 +96,17 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await tab('کالا').click();
   for(const p of items){
    await search.fill(p.name);
-   await page.getByRole('button',{name:new RegExp(p.name)}).first().click();
+   const add=page.getByRole('button',{name:new RegExp('^'+p.name)}).first();
+   await add.waitFor();
+   if(p.code==='101')await require('./opening-photos.cjs').zoom(page,p.name,p.id,true);
+   await add.click();
   }
   await page.getByLabel('کل شمارش').first().fill('۹');
   await page.getByLabel('نامنطبق',{exact:true}).first().fill('۱۰');
   assert.ok(await button('تأیید ردیف').first().isDisabled());
   await button('همه نامنطبق').first().click();
+  await require('./opening-photos.cjs').zoom(page,items[0].name,items[0].id);
+  assert.equal(await button('بزرگ‌نمایی عکس شیر برقی').count(),0);
   await shot('line-draft');
   await button('تأیید ردیف').first().click();
   await button('بازگشت به فرم').click();assert.equal(sent.length,0);
@@ -109,12 +116,14 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.equal(await button('تأیید ردیف').count(),1,await panel.innerText());
   await page.getByLabel('کل شمارش').fill('۲۰');
   await tab('نیمه‌آماده').click();await search.fill('مجموعه');
-  await page.getByRole('button',{name:/مجموعه شیر/}).first().click();
+  await page.getByRole('button',{name:/^مجموعه شیر/}).first().click();
   await page.getByLabel('کل شمارش').fill('۱۲');await page.getByLabel('منتظر کیفیت',{exact:true}).fill('۲');
   await page.getByLabel('نامنطبق',{exact:true}).fill('۱');
+  await require('./opening-photos.cjs').zoom(page,'مجموعه شیر','material:201');
   await button('اجزای BOM').click();await page.getByText(/اجزای هر واحد/).waitFor();
   await shot('line-semi');
   await tab('محصول نهایی').click();
+  await require('./opening-photos.cjs').zoom(page,devices[0].name,devices[0].productId);
   await button('تولید کامل').first().click();await page.getByLabel('نامنطبق',{exact:true}).check();
   await button('تولید کامل').nth(1).click();
   await page.getByLabel(/همهٔ ردیف/).check();
@@ -131,6 +140,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.getByLabel(/همهٔ ردیف/).check();
   await tab('نامنطبق‌ها').click();assert.equal(await button('مرور ردیف').count(),2);
   await tab('محصول نهایی').click();await page.getByRole('button',{name:/مرور گروهی/}).click();
+  await require('./opening-photos.cjs').zoom(page,items[0].name,items[0].id);
   await shot('line-review');await confirm.click();await button('بررسی مصرف و ثبت تولید').click();
   assert.deepEqual(sent[1].decisions.map(d=>d.complete),[true,true,false]);
   assert.ok(sent[1].decisions[0].blocked);assert.equal(sent[1].parts[1].nc,'');
@@ -171,6 +181,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.deepEqual(errors,[]);
   console.log('PASS line keeper form, catalog, paging, editing, row & group validation, nonconforming, BOM confirmation, disabled store',width);
   await page.close();
+  await require('./central-opening-browser.cjs')({browser,width,js,css,items});
  }
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

@@ -50,6 +50,12 @@ module.exports=async({load,sql,context,catalog,base,actor,member,admin,staff,ful
  assert.ok(page.serials.every(r=>!r.uid&&!r.activation_key));
  const choices=page.serials.map(({serial,productId,recordedAt,jobId},i)=>({serial,productId,recordedAt,jobId,complete:i===0}));
  const parts=[{id:'material:101',quantity:'۵'},{id:'material:102',quantity:'4'}];
+ const photoApi=load('app/api/material-photos/route.ts');
+ seed('material-photo:test','material_photo',{active:true,materialId:'material:101'});
+ const thumbRequest=request('/api/material-photos?view=thumbnail-index&materialId=material:101&materialId=material:102');
+ const thumbs=await context.run(keeper,()=>photoApi.GET(thumbRequest));
+ assert.equal(thumbs.status,200,await thumbs.clone().text());
+ assert.deepEqual((await thumbs.json()).photos,[{materialId:'material:101',photoId:'material-photo:test'}]);
  const semis=await get('&opening=1&kind=material&partType=semi&query=20');
  assert.equal(semis.items[0].kind,'semi_finished');
  assert.equal((await get('&opening=1&kind=material&semiBom=material:201')).lines[0].quantity,2);

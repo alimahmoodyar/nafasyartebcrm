@@ -318,7 +318,7 @@
     ],
     "flow": [
       "flow",
-      "0f4267b00f8cecab56bc0f807cf423f0aeda3819ad8a5a93874142211be34fa7"
+      "53814758b67f32df4ce599e3a902e7395925c0eedd05a6be4e96fe83acd089f8"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -950,7 +950,7 @@
     ],
     "warehouse/history": [
       "warehouseHistoryApi",
-      "302dd6ed741d57971956c6258d2772612c0290a87157ff992bcabbf5f45ff4ca"
+      "700c334893c5ef8f2822eb2e7e37b5eff73e83dae3b2f62bcc38dea20a2da023"
     ],
     "warehouse/movements": [
       "warehouseMovementsApi",
@@ -966,7 +966,7 @@
     ],
     "warehouse/stock": [
       "warehouseStockApi",
-      "5cc35749e5c3f868582c2ede443b60486dba4ab962c0a7533a4455c98c93b271"
+      "4428c5a1753b14c459560bd066600151d25dbbf7873114734ddcefd1b7bdb731"
     ],
     "worker-inventory": [
       "workerInventoryApi",

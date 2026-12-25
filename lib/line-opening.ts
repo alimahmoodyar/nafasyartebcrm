@@ -59,7 +59,7 @@ export async function linePage(db:D1Database,w:any,after:string){
  json_extract(data,'$.serial') serial,json_extract(data,'$.semi') semi,json_extract(data,'$.completedBeforeCount') complete,
  json_extract(data,'$.openingNonconforming') blocked,json_extract(data,'$.at') at
  FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.kind') IN ('material','product') ORDER BY created DESC,id`).bind(w.id).all()).results:[];
- const semi=started&&!after?(await db.prepare(`SELECT json_extract(data,'$.name') name,json_extract(data,'$.unit') unit,
+ const semi=started&&!after?(await db.prepare(`SELECT json_extract(data,'$.itemId') itemId,json_extract(data,'$.name') name,json_extract(data,'$.unit') unit,
   json_extract(data,'$.quantity') quantity,json_extract(data,'$.pending') pending,json_extract(data,'$.holdCode') holdCode,
   json_extract(data,'$.readyCode') readyCode FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=?
   AND json_extract(data,'$.semi')=1 ORDER BY name`).bind(w.id).all()).results:[];

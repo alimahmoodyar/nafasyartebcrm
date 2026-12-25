@@ -1,4 +1,5 @@
 'use client';
+import {ProductThumbnail,MaterialName} from './material-thumbnail';
 import {useEffect,useRef,useState} from 'react';
 import {Box,CheckCircle2,ChevronDown,Plus,Trash2,Warehouse} from 'lucide-react';
 import {asciiDigits} from '@/lib/batch-number';
@@ -86,15 +87,15 @@ export function FinishedOpening({warehouse:w,workspace,reload}:Props){
   <div style={{padding:16,display:'grid',gap:12,gridTemplateColumns:'minmax(0,1fr)'}}>
    <div style={row}><strong>{phase==='edit'?'مدل محصول':phase==='review'?'پیش‌نمایش ثبت':'رسید ثبت'}</strong><bdi dir="ltr">{item?.code}</bdi></div>
    {phase==='edit'?<>
-    <button type="button" className="btn" aria-expanded={open} aria-label="مدل محصول" style={{...row,width:'100%',minHeight:50,height:'auto',whiteSpace:'normal'}} onClick={()=>{filter('');expand(!open);warn('')}}>
+    <div style={row}>{item&&<ProductThumbnail productId={item.id} name={item.name}/>}<button type="button" className="btn" aria-expanded={open} aria-label="مدل محصول" style={{...row,flex:1,minHeight:50,height:'auto',whiteSpace:'normal'}} onClick={()=>{filter('');expand(!open);warn('')}}>
      <Box size={18}/><span style={{flex:1,textAlign:'right'}}>{item?item.name:'انتخاب مدل محصول'}</span><ChevronDown size={18}/>
-    </button>
+    </button></div>
     {open&&<div style={{display:'grid',gap:6,minWidth:0}} onKeyDown={e=>{if(e.key==='Escape')expand(false)}}>
      <input style={input} type="search" autoFocus aria-label="جست‌وجوی مدل" placeholder="جست‌وجوی مدل محصول" maxLength={200} value={query} onChange={e=>filter(e.target.value)}/>
      {!catalog?'در حال دریافت مدل‌ها…':!catalog.items.length?'مدلی پیدا نشد.':<div style={{maxHeight:290,overflowY:'auto'}}>
-      {catalog.items.map(m=><button type="button" key={m.id} className="btn" style={{...row,width:'100%',height:'auto',minHeight:48,whiteSpace:'normal',marginBlock:2,background:item?.id===m.id?'#e4f6ef':'white',color:'#15354d'}} onClick={()=>{pick(m);expand(false);update(values,0)}}>
+      {catalog.items.map(m=><div key={m.id} style={row}><ProductThumbnail productId={m.id} name={m.name}/><button type="button" className="btn" style={{...row,flex:1,height:'auto',minHeight:48,whiteSpace:'normal',marginBlock:2,background:item?.id===m.id?'#e4f6ef':'white',color:'#15354d'}} onClick={()=>{pick(m);expand(false);update(values,0)}}>
        <strong>{m.name}</strong><small><bdi>{[m.model,m.code].filter(Boolean).join(' · ')}</bdi></small>
-      </button>)}
+      </button></div>)}
      </div>}
      {catalog&&(offset>0||catalog.more)&&<div style={row}>
       <button type="button" className="btn" disabled={!offset} onClick={()=>filter(query,offset-25)}>قبلی</button>
@@ -129,7 +130,7 @@ export function FinishedOpening({warehouse:w,workspace,reload}:Props){
      <button type="button" className="btn primary" disabled={!valid} onClick={review}>{busy?'در حال بررسی…':'بررسی ثبت'}</button>
     </>}
    </>:item&&<>
-    <strong>{item.name} · {count(serials.length)} دستگاه</strong>
+    <MaterialName productId={item.id} name={item.name}><strong>{item.name} · {count(serials.length)} دستگاه</strong></MaterialName>
     <div style={{...row,justifyContent:'start'}}>{serials.map(s=><bdi key={s} dir="ltr" style={{...badge,maxWidth:'100%'}}>{s}</bdi>)}</div>
     {phase==='review'?<>
      <p>این دستگاه‌ها به موجودی محصول نهایی {w.name} اضافه می‌شوند. رزرو و ارسال طبق ضوابط جاری انجام می‌شود.</p>

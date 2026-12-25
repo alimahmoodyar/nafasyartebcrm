@@ -1,11 +1,12 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {dailyFormFetch} from '@/lib/daily-form-request';
+import {CentralOpening} from './central-opening';
 import {LineOpening} from './line-opening';
 import {FinishedOpening} from './finished-opening';
 import {asciiDigits} from '@/lib/batch-number';
 
-type Warehouse={id:string;name:string;revision:number;line:boolean;receiving:boolean;lineSession?:boolean;finishedOpening?:boolean};
+type Warehouse={id:string;name:string;revision:number;line:boolean;receiving:boolean;lineSession?:boolean;centralOpening?:boolean;finishedOpening?:boolean};
 type Item={id:string;code:string;name:string;unit:string};
 type Count=Item&{quantity:number;serial:string;stockId:string;state:string;origin?:string};
 export function PeriodOpening({warehouses,workspace,reload,finishedOnly=false}:{warehouses:Warehouse[];finishedOnly?:boolean;workspace:string;reload:()=>Promise<void>}){
@@ -13,9 +14,9 @@ export function PeriodOpening({warehouses,workspace,reload,finishedOnly=false}:{
  const [expanded,toggle]=useState(false);
  const warehouse=warehouses.find(w=>w.id===wid);
  return <details onToggle={e=>{if(e.currentTarget.open)toggle(true)}} className="panel inside" style={{marginBlock:12}}>
-  <summary style={{cursor:'pointer',fontWeight:700,...(finishedOnly?{borderRadius:10,padding:14,color:'#fff',background:'#116a54'}:{})}}>{finishedOnly?'ثبت موجودی آغازین محصول نهایی':warehouse?.lineSession?'موجودی اولیه و سریال‌های خط':'ثبت موجودی ابتدای دوره'}</summary>
+  <summary style={{cursor:'pointer',fontWeight:700,...(finishedOnly?{borderRadius:10,padding:14,color:'#fff',background:'#116a54'}:{})}}>{finishedOnly?'ثبت موجودی آغازین محصول نهایی':warehouse?.lineSession?'موجودی اولیه و سریال‌های خط':warehouse?.centralOpening?'موجودی آغازین انبار مرکزی':'ثبت موجودی ابتدای دوره'}</summary>
   {warehouses.length>1&&<label className="field">انبار<select value={wid} onChange={e=>setWid(e.target.value)}><option value="">انتخاب انبار</option>{warehouses.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
-  {warehouse?.lineSession?(expanded&&<LineOpening key={warehouse.id} warehouse={warehouse} workspace={workspace} reload={reload}/>):warehouse&&<CountForm key={warehouse.id+':'+warehouse.revision} warehouse={warehouse} finishedOnly={finishedOnly} workspace={workspace} reload={reload}/>}
+  {!finishedOnly&&warehouse?.centralOpening?(expanded&&<CentralOpening key={warehouse.id} warehouse={warehouse} workspace={workspace} reload={reload}/>):warehouse?.lineSession?(expanded&&<LineOpening key={warehouse.id} warehouse={warehouse} workspace={workspace} reload={reload}/>):warehouse&&<CountForm key={warehouse.id+':'+warehouse.revision} warehouse={warehouse} finishedOnly={finishedOnly} workspace={workspace} reload={reload}/>}
  </details>;
 }
 function CountForm({warehouse:w,workspace,reload,finishedOnly}:{warehouse:Warehouse;finishedOnly:boolean;workspace:string;reload:()=>Promise<void>}){

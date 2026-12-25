@@ -3,6 +3,7 @@ import {materialCodes} from '@/lib/material-public-codes';
 import {inspectNewMaterials,materialNameKey,accountKey} from '@/lib/material-identity';
 import {assistantExecution} from '@/lib/warehouse-assistance';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
+import {postCentralOpening} from '@/lib/central-opening';
 import {handleLineOpening} from '@/lib/line-opening';
 import {admitsFinishedOpening,checkFinishedOpening} from '@/lib/finished-opening';
 import {openingControlId} from '@/lib/opening-stock-control';
@@ -248,7 +249,10 @@ async function previewPOST(request:Request){try{
   if(w.revision!==b.warehouseRevision)fail('تنظیمات انبار تغییر کرده است. صفحه را تازه کنید.',409);
   await assertWarehouseNotCounting(db,wid);
   guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='inventory_count' AND json_extract(data,'$.kind')='annual' AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.state') IN ('counting','review','awaiting_reopen'))",wid);
-  if(b.lineAction!==undefined){
+  if(b.centralOpening===true){
+   if(trainingContext.getStore())fail('فقط در حساب اصلی انبار مرکزی مجاز است.',403);
+   await postCentralOpening({db,w,u,b,id,now,guard,put,entry,stmts});
+  }else if(b.lineAction!==undefined){
    if(trainingContext.getStore())fail('فقط در حساب اصلی خط مجاز است.',403);
    await handleLineOpening({db,w,u,b,id,now,guard,put,entry,get,stmts,event});
   }else{

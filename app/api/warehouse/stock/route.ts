@@ -1,3 +1,5 @@
+import {centralKeeper,centralBalances,centralScrap} from '@/lib/central-opening';
+import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
 import {lineKeeper,linePage,previewLineConsumption} from '@/lib/line-opening';
 import {asciiDigits} from '@/lib/batch-number';
 import {admitsFinishedOpening,inspectFinishedOpening} from '@/lib/finished-opening';
@@ -22,6 +24,7 @@ export async function GET(request:Request){try{
  const inventory=await inventoryWorkspaceScope(u,request);
  const allWarehouses=await materialWarehouses();
  const ownLines=allWarehouses.filter(w=>lineKeeper(u,w)&&(!inventory||inventory.ids.has(w.id)));
+ const central=allWarehouses.filter(w=>centralKeeper(u,w)&&(!inventory||inventory.ids.has(w.id)));
  const openingWarehouses=u.profileReview||u.rolePreview?[]:allOpening(allWarehouses);
  if(params.has('lineSession')){
   const w=ownLines.find(row=>row.id===warehouse);
@@ -36,13 +39,13 @@ export async function GET(request:Request){try{
    const started=(await storage().prepare("SELECT id FROM flow_entities WHERE type='period_opening' AND id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(closed.map(w=>'line-opening:'+w.id))).all<{id:string}>()).results;
    for(const w of closed)if(started.some(r=>r.id==='line-opening:'+w.id))
-    openingWarehouses.push({id:w.id,name:w.data.name,revision:w.revision,finishedOpening:false,line:true,receiving:false,lineSession:true});
+    openingWarehouses.push({id:w.id,name:w.data.name,revision:w.revision,centralOpening:false,finishedOpening:false,line:true,receiving:false,lineSession:true});
   }
  }
  function allOpening(rows:any[]){
   return rows.filter(w=>w.data.active&&!w.data.deletedAt&&w.data.periodOpening&&(!inventory||inventory.ids.has(w.id))&&
    (u.isAdmin||u.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory'&&g.warehouseId===w.id)))
-   .map(w=>({id:w.id,name:w.data.name,revision:w.revision,lineSession:!!lineKeeper(u,w),finishedOpening:!!admitsFinishedOpening(u,w),line:w.data.warehouseType==='production_line',receiving:w.data.warehouseType==='storage'&&!!w.data.directReceiptEnabled}));
+   .map(w=>({id:w.id,name:w.data.name,revision:w.revision,centralOpening:!!centralKeeper(u,w),lineSession:!!lineKeeper(u,w),finishedOpening:!!admitsFinishedOpening(u,w),line:w.data.warehouseType==='production_line',receiving:w.data.warehouseType==='storage'&&!!w.data.directReceiptEnabled}));
  }
  if(params.has('opening')){
   const w=openingWarehouses.find(w=>w.id===warehouse);
@@ -54,7 +57,7 @@ export async function GET(request:Request){try{
    return Response.json({issues},{headers:{'Cache-Control':'private, no-store'}});
   }
   const recent=(await db.prepare("SELECT data FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=? AND coalesce(json_extract(data,'$.kind'),'')<>'line_session' ORDER BY created DESC,id LIMIT 20").bind(warehouse).all<{data:string}>()).results.map(r=>{
-   const {code,name,quantity,unit,serial,state,stockId,origin}=JSON.parse(r.data);return {code,name,quantity,unit,serial,state,stockId,origin};
+   const {code,name,itemId,quantity,unit,serial,state,stockId,origin,scrap,scrapId,location}=JSON.parse(r.data);return {code,name,itemId,quantity,unit,serial,state,stockId,origin,scrap,scrapId,location};
   });
   const product=kind==='product',source=product?"records WHERE kind='product'":"flow_entities WHERE type='material'",field=product?'payload':'data';
   if(product&&w.finishedOpening){
@@ -76,15 +79,29 @@ export async function GET(request:Request){try{
    const bom=await db.prepare(`SELECT data FROM flow_entities WHERE type='semi_bom' AND json_extract(data,'$.materialId')=?
     ORDER BY CAST(json_extract(data,'$.version') AS INTEGER) DESC LIMIT 1`).bind(item).first<{data:string}>();
    const current=bom&&JSON.parse(bom.data);
-   return Response.json({version:current?.version,lines:current?.lines?.map(({name,quantity,unit}:any)=>({name,quantity,unit}))||[]},{headers:{'Cache-Control':'private, no-store'}});
+   return Response.json({version:current?.version,lines:current?.lines?.map(({materialId,name,quantity,unit}:any)=>({materialId,name,quantity,unit}))||[]},{headers:{'Cache-Control':'private, no-store'}});
   }
   const aliases=await materialCodes(db);
+  if(!product&&w.centralOpening&&params.get('central')==='1'){
+   const store=central.find(row=>row.id===warehouse)!;
+   const semi=params.get('partType')==='semi';
+   const term=asciiDigits(query.trim());
+   const results=term.length<2?[]:(await db.prepare(`SELECT id,revision,json_extract(data,'$.name') name,json_extract(data,'$.unit') unit,
+    json_extract(data,'$.kind') kind,json_extract(data,'$.code') code,json_extract(data,'$.stockCategory') stockCategory,
+    json_extract(data,'$.defaultLocations') places FROM flow_entities WHERE type='material'
+    AND coalesce(json_extract(data,'$.deletedAt'),'')='' AND coalesce(json_extract(data,'$.active'),1)=1
+    AND (coalesce(json_extract(data,'$.kind'),'raw')='semi_finished')=? AND (instr(json_extract(data,'$.name'),?) OR instr(json_extract(data,'$.code'),?))
+    ORDER BY name,id LIMIT 15`).bind(semi?1:0,term,aliases.resolve(term)).all<any>()).results.filter(m=>acceptsStock(store.data,materialCategory(m)));
+   const balances=await centralBalances(db,warehouse,results);
+   const items=results.map(({places,...m},i)=>({...aliases.project(m as {code:string}),...balances[i],location:places?JSON.parse(places)[warehouse]||'':''}));
+   return Response.json({recent:recent.filter(r=>r.origin==='central_opening'),items},{headers:{'Cache-Control':'private, no-store'}});
+  }
   const items=query.trim().length<2?[]:(await db.prepare("SELECT id,"+(!product&&w.lineSession?"revision,json_extract(data,'$.kind') kind,":"")+"json_extract("+field+",'$.name') name,json_extract("+field+",'$.code') code,json_extract("+field+",'$.unit') unit FROM "+source+(!product&&w.lineSession&&params.has("partType")?(params.get("partType")==="semi"?" AND json_extract(data,'$.kind')='semi_finished'":" AND coalesce(json_extract(data,'$.kind'),'raw')<>'semi_finished'"):"")+
     " AND coalesce(json_extract("+field+",'$.deletedAt'),'')='' AND coalesce(json_extract("+field+",'$.active'),1)=1 AND (instr(json_extract("+field+",'$.name'),?) OR instr(json_extract("+field+",'$.code'),?)) ORDER BY name,id LIMIT 15").bind(query.trim(),product?query.trim():aliases.resolve(query.trim())).all()).results;
   return Response.json({recent,items:product?items:items.map((m:any)=>aliases.project(m))},{headers:{'Cache-Control':'private, no-store'}});
  }
  const snapshot=await flowSnapshot(request);if(!snapshot.ok&&(snapshot.status!==403||!inventory&&!stockServiceDomains(u).length))return snapshot;
- const data:any=snapshot.ok?await snapshot.json():{},warehouses=(data.warehouses||[]).filter((w:any)=>u.isAdmin||warehouseMember(u,w,'inventory')),entries=materialStockEntries(data,u);
+ const data:any=snapshot.ok?await snapshot.json():{},warehouses=(data.warehouses||[]).filter((w:any)=>u.isAdmin||warehouseMember(u,w,'inventory')),entries=materialStockEntries(data,u).filter((e:any)=>!e.warehouse.startsWith('central_scrap:'));
  const service=await serviceWarehouseStock(u,allWarehouses,inventory?.ids);
  entries.push(...service.entries);
  const visibleIds=inventory?new Set(inventory.ids):new Set<string>([...warehouses.map((w:any)=>w.id),...service.warehouseIds]);
@@ -147,9 +164,27 @@ export async function GET(request:Request){try{
    entries.push({passport,item_id:r.id,warehouse:'finished',quality:{usable:r.quantity,pending:0,rejected:0},quantity:r.quantity,row,kind:'product',name,itemCode,unit:'دستگاه',warehouseId:wid,warehouseName:w?.data.name||'سوابق بدون انبار فیزیکی',locations:''});
   }
  }
+ if(central.length){
+  const stages=new Map(central.map(w=>[centralScrap(w.id),w]));
+  const damaged=(await storage().prepare(`SELECT r.id,r.created,r.payload,b.warehouse,b.quantity FROM inventory_balances b
+   JOIN records r ON r.id=b.item_id WHERE b.warehouse IN (SELECT value FROM json_each(?)) AND b.quantity>0 AND r.kind='batch'
+   AND json_extract(r.payload,'$.origin')='central_opening'`).bind(JSON.stringify([...stages.keys()])).all<any>()).results;
+  for(const r of damaged){
+   const w=stages.get(r.warehouse)!,batch=JSON.parse(r.payload);
+   if(w.id!==batch.warehouseId)continue;
+   const row={id:r.id,kind:'batch',created:r.created,data:batch};
+   entries.push({item_id:r.id,warehouse:r.warehouse,warehouseId:w.id,warehouseName:w.data.name,locations:'',quantity:r.quantity,
+    row,quality:stockQuality(r.warehouse,r.quantity,undefined,row),kind:'material',name:batch.part,itemCode:batch.partCode,unit:batch.unit});
+  }
+ }
  const scopedEntries=inventory?entries.filter((entry:{warehouseId:string})=>inventory.ids.has(entry.warehouseId)):entries;
  const materialIndex=new Map((data.entities||[]).filter((e:any)=>e.type==='material').map((e:any)=>[e.data.code,e.id]));
  for(const e of scopedEntries as any[]){
+  if(e.row.data.origin==='central_opening'){
+   e.originLabel=e.row.data.centralScrap?'موجودی آغازین انبار مرکزی · داغی':'موجودی آغازین انبار مرکزی';
+   e.passport??={title:'شناسنامه کالا',materialId:e.row.data.materialId,details:[{label:'نام',value:e.name},{label:'کد کالا',value:e.itemCode}],lot:[{label:'کد بچ',value:e.row.data.code}]};
+   e.passport.lot.push({label:'منشأ ورود',value:e.originLabel});
+  }
   if(e.lineStageStock&&!e.passport)e.passport={title:'شناسنامه کالا',materialId:e.row.data.materialId||materialIndex.get(e.row.data.partCode),details:[{label:'نام',value:e.name},{label:'کد کالا',value:e.itemCode}],lot:[{label:'کد بچ',value:e.row.data.code},{label:'منشأ ورود',value:e.originLabel}]};
  }
  const matching=materialId?scopedEntries.filter((entry:any)=>entry.kind==='material'&&entry.passport?.materialId===materialId):scopedEntries;

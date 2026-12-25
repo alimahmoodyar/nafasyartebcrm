@@ -36,7 +36,7 @@ export async function GET(request:Request){try{
   if(local&&!physical.length)add(opening.warehouseId);
   const lineEvent=local&&isLine(e.item_id)&&physical.length===1&&physical[0]===opening.warehouseId;
   const rawStage=e.warehouse.startsWith('warehouse_transit:')?byId.get(e.warehouse.slice(18))?.data.kind==='device'?'finished':'raw':e.warehouse;
-  const stageAllowed=u.isAdmin||warehouseAccess(u,rawStage)||materialRead&&!!u.permissions.flowRoles?.some(r=>['qc','production','procurement'].includes(r))||materialRead&&!!u.permissions.warehouseResponsibilities?.some(r=>r.role==='qc');
+  const stageAllowed=u.isAdmin||e.warehouse.startsWith('central_scrap:')&&own.has(e.warehouse.slice('central_scrap:'.length))&&warehouseAccess(u,'raw')||warehouseAccess(u,rawStage)||materialRead&&!!u.permissions.flowRoles?.some(r=>['qc','production','procurement'].includes(r))||materialRead&&!!u.permissions.warehouseResponsibilities?.some(r=>r.role==='qc');
   if(!lineEvent&&(!stageAllowed||!u.isAdmin&&(physical.length?e.kind.startsWith('warehouse_')?!physical.some(id=>own.has(id)):!physical.every(id=>own.has(id)):!globalRead)))continue;
   const list=visible.get(e.item_id)||[];const kind=e.kind==='flow_period_opening'&&b.lineAction==='complete'?'line_consume':
    e.kind==='flow_period_opening'&&opening?'line_start':
@@ -53,7 +53,7 @@ export async function GET(request:Request){try{
   const master=kind==='material'?(receipt?.data.materialId?byId.get(receipt.data.materialId):all.find(e=>e.type==='material'&&e.data.code===r.data.partCode)):rows.find(v=>v.kind==='product'&&v.id===r.data.product);
   const item={id:r.id,kind,materialId:kind==='material'?master?.id:undefined,name:master?.data.name||(kind==='material'?r.data.part:r.data.productName||r.data.model)||'',itemCode:master?.data.code||(kind==='material'?r.data.partCode:r.data.productCode)||'',code:r.data.code||'',unit:r.data.unit||(kind==='product'?'دستگاه':''),quantity:balance.length?balance.reduce((n,e)=>n+e.quantity,0):events.length&&stock.ok?0:null};
   const source=openingRows.get(r.id);
-  const originLabel=source?(source.completedBeforeCount===false?'سریال ابتدای دوره · مونتاژ پس از شمارش':source.source==='opening_quality'?'موجودی آغازین خط · آزادشده از کنترل کیفیت':'موجودی آغازین خط'):undefined;
+  const originLabel=r.data.origin==='central_opening'?(r.data.centralScrap?'موجودی آغازین انبار مرکزی · داغی':'موجودی آغازین انبار مرکزی'):source?(source.completedBeforeCount===false?'سریال ابتدای دوره · مونتاژ پس از شمارش':source.source==='opening_quality'?'موجودی آغازین خط · آزادشده از کنترل کیفیت':'موجودی آغازین خط'):undefined;
   const previous=item.itemCode;
   if(kind==='material')item.itemCode=aliases.display(previous);
   if(!historyMatch({...item,legacyCode:previous},filter))continue;
