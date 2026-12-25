@@ -950,7 +950,7 @@
     ],
     "warehouse/history": [
       "warehouseHistoryApi",
-      "700c334893c5ef8f2822eb2e7e37b5eff73e83dae3b2f62bcc38dea20a2da023"
+      "5909e0249a79f9d56dff18271c487f63011559fc992bd7834f349e05a9e81593"
     ],
     "warehouse/movements": [
       "warehouseMovementsApi",
@@ -2380,7 +2380,7 @@
     ],
     "get_warehouse_item_history": [
       "read",
-      "5de74e90a67c7654b5ef9cd78e5c80c414896e8dd4ff795c0fe836727e4f31f5"
+      "cf82c6ad0a60020ad5499782a83689ee7d7a445e15438775f152d43c03dc6b9e"
     ],
     "get_warehouse_movements": [
       "read",

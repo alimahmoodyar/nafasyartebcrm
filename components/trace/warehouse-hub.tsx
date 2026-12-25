@@ -25,13 +25,15 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
  const groups=warehouseNavigation(user),[group,setGroup]=useState(''),[leaf,setLeaf]=useState(''),[focus,setFocus]=useState('');
  const available=Object.entries(groups).filter(([,items])=>items.length);
  useEffect(()=>{
-  const target=parseWarehouseTarget(targetId);setFocus('');if(target?.source==='flow'&&target.view==='shelving')target.view='receipts';if(target?.source==='sourcing'&&target.view==='supply')target.view='warehouse-supply';
+  const target=parseWarehouseTarget(targetId);setLegacyOpen(false);setFocus('');if(target?.source==='flow'&&target.view==='shelving')target.view='receipts';if(target?.source==='sourcing'&&target.view==='supply')target.view='warehouse-supply';
   if(!target){setGroup('');setLeaf('');return;}
   const entries=available.flatMap(([group,items])=>items.map(item=>({group,item})));
   const preferred=target.view==='dispatch'&&['fulfillment','warehouse'].includes(target.source)?'dispatch':target.source==='inventory'&&['material-stock','report','stock'].includes(target.view)?'material-stock':target.source==='after-sales'&&['home:stock','hospital:stock'].includes(target.view)?'material-stock':!target.view&&(target.source==='flow'&&target.target?(records.some(r=>r.id===target.target&&r.kind==='device')?'production':'receipts'):target.source==='inventory'?'material-stock':target.source==='fulfillment'?'dispatch':'');
   const match=(preferred?entries.find(({item})=>item.key===preferred):undefined)||entries.find(({group,item})=>(!target.view.startsWith('operation:')||group==='operations')&&item.source===target.source&&(!target.view||item.view===target.view.replace(/^operation:/,'')));
   if(match){setGroup(match.group);setLeaf(match.item.key);setFocus(target.target);if(target.source==='batch'&&target.target){const row=records.find(row=>row.id===target.target&&row.kind==='batch');if(row)onOpen(row);}}else{setGroup('');setLeaf('');}
  },[targetId]);
+ const [legacyOpen,setLegacyOpen]=useState(false);
+ const central=!!(user.profileReview?.centralDesk||user.assignedWorkspaces?.some(w=>w.id===workspace&&w.centralDesk));
  const choices=groups[group]||[],active=choices.find(item=>item.key===leaf),taskOverview=group==='tasks'&&!leaf;
  useEffect(()=>{
   if(!user.isAdmin||active?.key!=='warehouses'||window.location.hash&&window.location.hash!=='#warehouse-settings')return;
@@ -46,7 +48,7 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
   const key=item.key+focus;
   if(item.source==='warehouse'&&item.view==='floor-map')return <WarehouseFloorPanel key={workspace} workspace={workspace}/>;
   if(item.source==='sourcing')return <WarehouseSupplyPanel key={key} demo={demo} initialId={focus.startsWith('warehouse-menu:')?'':focus} initialView={focus==='warehouse-menu:direct'?'direct':focus==='warehouse-menu:history'?'history':'open'} onNavigate={onNavigate}/>;
-  if((item.source==='flow'||item.source==='warehouse')&&item.view==='stock')return <WarehouseStockPanel key={key+String(lineOnly)+workspace} workspace={workspace} lineOnly={lineOnly} user={user} demo={demo} onOpen={onOpen} onHistory={g=>onNavigate('warehouse',stockHistoryTarget(g))}/>;
+  if((item.source==='flow'||item.source==='warehouse')&&item.view==='stock')return <WarehouseStockPanel key={key+String(lineOnly)+workspace} workspace={workspace} openingMode={central?(focus==='warehouse-menu:central-opening'?'only':'hidden'):'inline'} lineOnly={lineOnly} user={user} demo={demo} onOpen={onOpen} onHistory={g=>onNavigate('warehouse',stockHistoryTarget(g))}/>;
   if(item.source==='flow'){
    const tools=<MaterialFlow key={key+workspace} workspace={workspace} lineRequests={lineOnly&&item.view==='requests'} hideHeading={!lineOnly||item.view!=='requests'} receiptLaunch={receiptLaunch} initialTab={item.view==='nonconforming'?'requests':item.view} initialAction={item.view==='nonconforming'?'reject':undefined} embedded catalogLocationsOnly={focus==='warehouse-menu:locations'} initialReceiptFilter={focus==='warehouse-menu:shelving'?'awaiting_warehouse':undefined} onWarehouseReceipt={item.view==='materials'?(mid=>onNavigate('warehouse',warehouseTarget('flow','new-receipt:'+mid,'receipts'))):undefined} targetId={focus.startsWith('warehouse-menu:')?'':focus} demo={demo} onSaved={onSaved} onOpen={onOpen}/>;
    if(item.view==='materials'&&!focus&&!demo&&!user.isAdmin&&!user.rolePreview&&!user.profileReview&&
@@ -56,13 +58,27 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
    return tools;
   }
   if(item.source==='inventory')return <ProductionPanel key={key} embedded stockMode={item.view as 'report'|'transfer'|'opening'} view="stock" records={records} user={user} demo={demo} onSaved={onSaved}/>;
-  if(workspace&&item.source==='fulfillment'&&item.view==='sales'&&!focus)return <WarehouseStockPanel key={key+workspace} workspace={workspace} finishedOnly user={user} demo={demo} onOpen={onOpen}/>;
+  if(workspace&&item.source==='fulfillment'&&item.view==='sales'&&!focus)return <WarehouseStockPanel key={key+workspace} workspace={workspace} finishedOnly openingMode={central?'hidden':'inline'} user={user} demo={demo} onOpen={onOpen}/>;
   if(item.source==='fulfillment')return <FulfillmentPanel key={key+workspace} workspace={workspace} embedded initialTab={item.view} handoffId={item.view==='handoff-receive'&&!focus.startsWith('device-handoff:')?focus:''} handoffDeviceId={item.view==='handoff-receive'&&focus.startsWith('device-handoff:')?focus.slice('device-handoff:'.length):''} demo={demo} onSaved={onSaved}/>;
   if(item.source==='batch')return <WarehouseHistoryPanel key={key+workspace} workspace={workspace} demo={demo} initial={parseStockHistory(focus)}/>;
   if(item.source==='sales')return <WarehouseReturnsPanel key={key} demo={demo} onSaved={onSaved}/>;
   if(item.source==='after-sales'){const [domain,tab]=item.view.split(':');return <AfterSalesPanel key={key} embedded initialTab={tab} demo={demo} user={user} domain={domain} onNavigate={onNavigate}/>;}
   if(item.source==='build-projects')return <BuildProjectsPanel key={key} warehouseOnly initialTab="materials" onNavigate={onNavigate} demo={demo} targetId={focus}/>;
   return null;
+ }
+ // One destination for the central count. Keep the separately authorized quarantine workflow available.
+ if(central&&active&&['material-stock','batches','finished-stock'].includes(active.key)){
+  const opening=active.key==='material-stock'&&focus==='warehouse-menu:central-opening';
+  const legacy=opening&&groups.settings?.find(item=>item.key==='opening');
+  const title=opening?'ثبت موجودی آغازین':active.key==='batches'?'گردش کالا':'موجودی انبار';
+  return <ProgramWorkspace programId="warehouse" direct title={title}>
+   <h2>{title}</h2>
+   {render(active)}
+   {legacy&&<details className="panel inside" key={workspace} onToggle={e=>{if(e.currentTarget.open)setLegacyOpen(true)}}>
+    <summary>ورود به قرنطینه و اصلاح سوابق قبلی</summary>
+    {legacyOpen&&render(legacy)}
+   </details>}
+  </ProgramWorkspace>;
  }
  // Keep the line keeper in the selected process, including its workspace and stock history.
  if(lineOnly && active?.source==='flow' && ['requests','stock'].includes(active.view)){

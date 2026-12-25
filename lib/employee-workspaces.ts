@@ -76,7 +76,7 @@ export function employeeWorkspaces(user:Session,assignedIds:string[],warehouses?
    const {central:isCentral,...scope}=warehouse;
    return {...base,id:warehouseRoleWorkspace(warehouse.id),profileId:profile.id,
     warehouse:{...scope,name:isCentral?centralWarehouseTitle:warehouse.name},
-    ...(isCentral?{centralDesk:true as const}:{}),
+    ...(isCentral?{centralDesk:true as const,menus:centralWarehouseMenus(user,true)}:{}),
     title:warehouseKeeperTitle([warehouse]),
    };
   });

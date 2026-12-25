@@ -219,7 +219,7 @@ const record=()=>JSON.parse(sql.prepare("SELECT data FROM flow_entities WHERE id
  assert.equal(centralPreview.isAdmin,false);
  assert.deepEqual(Array.from(centralPreview.profileReview.warehouseIds),['central-parand']);
  const menus=load('lib/central-warehouse-menu.ts').centralWarehouseMenus(centralPreview);
- assert.deepEqual(Array.from(menus,m=>[m.id,m.links.length]),[['stock',3],['operations',6],['supply',3],['dispatch',2],['returns',4],['counts',2],['locations',2]]);
+ assert.deepEqual(Array.from(menus,m=>[m.id,m.links.length]),[['stock',3],['operations',5],['supply',3],['dispatch',2],['returns',4],['counts',2],['locations',2]]);
  const named=scopePolicy.profileSession(admin,'central-store',directory,'separate');
  assert.equal(named.profileReview.title,'مسئول انبار قطعات یدکی');
  assert.equal(named.profileReview.centralDesk,undefined);

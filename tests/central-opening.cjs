@@ -3,7 +3,7 @@ module.exports=async({load,sql,context,actor,member,admin,staff,post,request,see
  const flow=load('app/api/flow/route.ts'),stock=load('app/api/warehouse/stock/route.ts'),history=load('app/api/warehouse/history/route.ts');
  const wid='warehouse:central',workspace='?workspace='+encodeURIComponent('warehouse-role:'+wid);
  const keeper=actor('keeper',[],{flowRoles:['inventory'],warehouseResponsibilities:[{warehouseId:wid,role:'inventory'}],warehouses:['finished','raw','quarantine']});
- member(keeper);
+ member(keeper);member(admin);
  seed('member-role-assignment:keeper','member_role_assignment',{bindings:[{profileId:'central-store',warehouseIds:[wid]}]});
  seed(wid,'material_warehouse',{name:'مرجع پرند',warehouseType:'storage',active:true,periodOpening:true,locations:['1-2-3-4','1-2-3-5'],stockCategories:['finished','raw','semi_finished']});
  for(const i of [101,102,103,104,105,106,201])seed('material:'+i,'material',{code:String(i),name:'قطعه '+i,unit:i===103?'متر':'عدد',kind:i===201?'semi_finished':'raw',defaultLocations:{[wid]:'1-2-3-4'}});
@@ -71,10 +71,21 @@ module.exports=async({load,sql,context,actor,member,admin,staff,post,request,see
  assert.equal(group(102).usable,0);assert.equal(group(102).rejected,3000);
  assert.equal(group(201).available,3000);assert.equal(group(201).rejected,1000);
  assert.equal(group(103).available,8000);assert.equal(group(103).pending,0);
- for(const id of [old,opening(201).scrapId]){
+ const listing=await get('&code=101&kind=material',history);
+ assert.ok(listing.items.every(i=>!i.movements&&!i.actorName));
+ for(const [id,qty,who] of [[old,5000,keeper.name],[opening(101).stockId,7000,keeper.name],
+  [opening(201).scrapId,1000,keeper.name],[opening(106).stockId,6000,admin.name],[opening(106).scrapId,1000,admin.name]]){
   const item=(await get('&itemId='+encodeURIComponent(id),history)).items[0];
+  const [event]=item.movements;
+  assert.equal(event.quantity,qty);assert.equal(event.actorName,who);
+  assert.equal(event.at,sql.prepare('SELECT created FROM inventory_operations WHERE id=?').get(event.id).created);
+  assert.ok(!('actor' in event)&&!('payload' in event)&&!('email' in event));
   assert.match(item.originLabel,/آغازین/);assert.match(item.movements[0].label,/آغازین/);
  }
+ // Unresolvable identities must not be attributed to whoever is reading the ledger.
+ sql.prepare("UPDATE app_members SET id='former-admin' WHERE id='admin'").run();
+ const unknown=(await get('&itemId='+encodeURIComponent(opening(106).stockId),history)).items[0];
+ assert.equal(unknown.movements[0].actorName,null);
  assert.equal(sql.prepare("SELECT count(*) n FROM inventory_entries WHERE warehouse='quarantine'").get().n,0);
  assert.equal(sql.prepare("SELECT actor FROM access_audit WHERE target=?").get(first.id).actor,keeper.userId);
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.periodOpening',0) WHERE id=?").run(wid);

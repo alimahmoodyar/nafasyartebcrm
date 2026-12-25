@@ -21,7 +21,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
  // Even a similarly named noncentral assignment must not select the new desk.
  if(params.has('other'))store.name='انبار مرکزی';
  const assignedWorkspaces=employeeWorkspaces(actor,['central-store'],[store]);
- window.expected=centralWarehouseMenus(actor).flatMap(menu=>menu.links);
+ window.expected=centralWarehouseMenus(actor,store.central).flatMap(menu=>menu.links);
  window.opened=[];
  window.addEventListener('nafasyar-workflow-scan',()=>window.scan=true);
  createRoot(document.querySelector('main')).render(params.has('profiles')

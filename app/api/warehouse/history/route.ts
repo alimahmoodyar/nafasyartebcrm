@@ -57,7 +57,21 @@ export async function GET(request:Request){try{
   const previous=item.itemCode;
   if(kind==='material')item.itemCode=aliases.display(previous);
   if(!historyMatch({...item,legacyCode:previous},filter))continue;
-  items.push({...item,originLabel,...(filter.itemId?{movements:ledgerMovements(events,names)}:{})});
+  if(!filter.itemId){items.push({...item,originLabel});continue;}
+  const movements=ledgerMovements(events,names);
+  // Only resolve opening signers for visible operations of the requested lot.
+  const ids=[...new Set(events.filter(e=>['opening','flow_period_opening','line_start'].includes(e.kind)).map(e=>e.operation_id))];
+  if(ids.length){
+   const signers=await db.prepare(`SELECT o.id,
+    CASE WHEN o.actor LIKE 'local:%' THEN (SELECT name FROM app_members WHERE id=substr(o.actor,7))
+     WHEN EXISTS(SELECT 1 FROM app_identity WHERE id='owner' AND subject=o.actor) THEN 'مدیر سامانه'
+     ELSE (SELECT name FROM app_members WHERE subject=o.actor) END AS name
+    FROM inventory_operations o WHERE o.id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(ids)).all<{id:string;name:string|null}>();
+   const actors=new Map(signers.results.map(row=>[row.id,row.name?.trim()||null]));
+   for(const movement of movements)if(actors.has(movement.id))movement.actorName=actors.get(movement.id);
+  }
+  items.push({...item,originLabel,movements});
  }
  if(filter.itemId&&!items.length)throw new AccessError('سابقهٔ کالا در دسترسی شما یافت نشد.',404);
  return Response.json({items},{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});

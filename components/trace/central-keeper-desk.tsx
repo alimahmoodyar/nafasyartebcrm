@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {
- ArrowRight,Boxes,ChevronLeft,ClipboardList,Clock3,Factory,House,LayoutGrid,
+ ArrowRight,Boxes,ChevronLeft,ClipboardList,Clock3,ClipboardPlus,History,Factory,House,LayoutGrid,
  MapPin,Package,PackageOpen,Printer,RefreshCw,RotateCcw,ScanLine,Search,ShoppingCart,Tag,Truck,
  TriangleAlert,type LucideIcon
 } from 'lucide-react';
@@ -36,6 +36,7 @@ const icons:Record<string,LucideIcon>={
  stock:Boxes,operations:PackageOpen,production:Factory,supply:ShoppingCart,
  dispatch:Truck,returns:RotateCcw,counts:ClipboardList,locations:MapPin
 };
+const stockIcons:Record<string,LucideIcon>={'material-stock':Boxes,batches:History,'central-opening':ClipboardPlus};
 const titles=['در انتظار تأیید','آمادهٔ ساخت بچ','بچ صادرشده','نیاز به تکمیل','جانمایی‌شده‌ها','همهٔ کالاها','برگشت برای اصلاح','بدون عکس','بدون محل پیش‌فرض'];
 const stages=[Clock3,Tag,Printer,TriangleAlert];
 const fa=(n:number)=>n.toLocaleString('fa-IR');
@@ -78,21 +79,20 @@ export function CentralKeeperDesk({user,warehouse,menus,activeId,onSelect,onNavi
  const scan={name:'اسکن بارکد',run:()=>openWorkflowScan()};
  const queues=[0,4,1,3,2,6,7,8].map(i=>({name:i===0?'بررسی جانمایی و تغییرات':i===2?'سوابق و چاپ مجدد لیبل':titles[i],run:()=>choose(i)}));
  locations.tools.unshift(...queues);
- const stock=groups.find(g=>g.id==='stock');
- (stock||locations).tools.push(scan);
+ // Scanning stays on the desk and in quick access, outside the three stock actions.
  const office=<><OfficeSales view="postal"/><OfficeSales view="store"/></>;
  const active=groups.find(g=>g.id===activeId);
  const all=activeId==='all';
  const tools=groups.flatMap(g=>g.tools);
  const byKey=(key:string)=>tools.find(t=>t.link?.entryKey===key);
- const found=term?tools.filter(t=>normalize(t.name).includes(term)):[];
+ const found=term?[...tools,scan].filter(t=>normalize(t.name).includes(term)):[];
  const shortcut=(tool:Tool|undefined,Icon:LucideIcon,name?:string)=>tool&&
   <button type="button" onClick={tool.run}><Icon/>{name||tool.name}</button>;
  function directory(g:Group){
   const Icon=g.icon;
   return <section className="ck-group" key={g.id}>
    <h3><Icon/>{g.title}</h3>
-   {g.tools.map(t=><button key={t.name} type="button" data-warehouse-entry={t.link?.entryKey||t.link?.target} onClick={t.run}>{t.name}<ChevronLeft/></button>)}
+   {g.tools.map(t=>{const Action=g.id==='stock'&&stockIcons[t.link?.entryKey||''];return <button key={t.name} type="button" data-warehouse-entry={t.link?.entryKey||t.link?.target} onClick={t.run}>{Action&&<Action aria-hidden="true"/>}<span style={{flex:1}}>{t.name}</span><ChevronLeft/></button>})}
    {g===dispatch&&all&&<button type="button" onClick={()=>show('dispatch')}>فروش پستی و تحویل فروشگاه<ChevronLeft/></button>}
   </section>;
  }
@@ -200,7 +200,7 @@ export function CentralKeeperDesk({user,warehouse,menus,activeId,onSelect,onNavi
      {active?.id==='dispatch'&&office}
      </>:<>
     <div className="ck-quick">
-     {shortcut(scan,ScanLine)}{shortcut(byKey('material-stock'),Boxes,'موجودی کالا')}
+     {shortcut(scan,ScanLine)}{shortcut(byKey('material-stock'),Boxes)}
      {shortcut(byKey('floor-map'),MapPin,'نقشهٔ انبار')}{shortcut(byKey('materials'),ClipboardList)}
     </div>
     {!!found.length&&<section className="ck-matches"><h3>ابزارهای پیدا شده</h3>{found.map(t=><button type="button" className="btn" key={t.name} onClick={t.run}>{t.name}</button>)}</section>}

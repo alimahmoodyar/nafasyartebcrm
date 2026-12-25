@@ -14,7 +14,7 @@ import {PeriodOpening} from './period-opening';
 import {WarehouseStockBreakdown} from './warehouse-stock-breakdown';
 import {warehouseName} from '@/lib/production';
 type TestStockPreview={batchId:string;code:string;name:string;unit:string;quantity:number;revision:number;balances:{warehouse:string;quantity:number}[]};
-export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,workspace='',finishedOnly=false}:{workspace?:string;finishedOnly?:boolean;onHistory?:(group:any)=>void;user:Session;demo:boolean;onOpen:(row:Row)=>void;lineOnly?:boolean}){
+export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,workspace='',finishedOnly=false,openingMode='inline'}:{openingMode?:'inline'|'hidden'|'only';workspace?:string;finishedOnly?:boolean;onHistory?:(group:any)=>void;user:Session;demo:boolean;onOpen:(row:Row)=>void;lineOnly?:boolean}){
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[query,setQuery]=useState(''),[warehouse,setWarehouse]=useState(''),[includeChildren,setIncludeChildren]=useState(true),[kind,setKind]=useState(''),[selected,setSelected]=useState<any>(null),[expanded,setExpanded]=useState<string[]>([]);
  const canRemoveTestStock=user.isAdmin&&!user.profileReview&&!user.rolePreview;
  const [cleanup,setCleanup]=useState<TestStockPreview|null>(null),[reason,setReason]=useState(''),[cleanupError,setCleanupError]=useState(''),[cleanupBusy,setCleanupBusy]=useState(false),[cleanupMessage,setCleanupMessage]=useState('');
@@ -52,13 +52,20 @@ export function WarehouseStockPanel({user,demo,onOpen,onHistory,lineOnly=false,w
  const filtered=filterWarehouseStock(entries,{kind:finishedOnly?'product':kind,query,warehouse:selectedWarehouse,includeChildren,stage:lineOnly?'line':undefined},warehouses);
  const groups=groupWarehouseStock(filtered);
  const openingWarehouses=(data?.openingWarehouses||[]).filter((w:{finishedOpening?:boolean})=>!finishedOnly||w.finishedOpening);
+ if(openingMode==='only')return <section className="central-count-page">
+  <style>{'.workspace-body.warehouse-compact-pilot .central-count-page button.btn.primary[aria-pressed=true]{color:#3c4787;background:#eef1fa}'}</style>
+  {error?<p role="alert" className="notice error">{error}</p>:!data?<p role="status">در حال دریافت اطلاعات انبار…</p>:
+   openingWarehouses.length?<PeriodOpening initiallyOpen warehouses={openingWarehouses} workspace={workspace} reload={load}/>:
+   <p className="notice">برای این انبار دورهٔ باز با مجوز ثبت موجودی آغازین در دسترس نیست.</p>}
+  {(!openingWarehouses.length||error)&&<RefreshButton retry={!!error} type="button" className="btn" onRefresh={()=>load()}/>}
+ </section>;
  const passportStock=selected?.grouped?groupWarehouseStock(entries).find(group=>group.key===selected.key)?.warehouseBreakdown
   :selected?warehouseStockBreakdown([selected]):undefined;
  const showService=filtered.some((e:any)=>e.serviceLotId||(e.reserved||0)>0),columns=showService?8:6;
  return <section className="panel warehouse-stock"><div className="inside">
   {lineOnly&&<h2>موجودی خط</h2>}
   {assignedWarehouses?.length===1&&<p><strong>موجودی {assignedWarehouses[0].name}</strong></p>}
-  {!!openingWarehouses.length&&<PeriodOpening key={workspace} finishedOnly={finishedOnly} warehouses={openingWarehouses} workspace={workspace} reload={load}/>}
+  {openingMode==='inline'&&!!openingWarehouses.length&&<PeriodOpening key={workspace} finishedOnly={finishedOnly} warehouses={openingWarehouses} workspace={workspace} reload={load}/>}
   <div className="warehouse-stock__filters">
    <label className="field warehouse-stock__search">جست‌وجو با نام یا کد<input type="search" placeholder="نام، کد کالا یا محصول، بچ یا سریال" value={query} onChange={e=>setQuery(e.target.value)}/></label>
    {!finishedOnly&&<label className="field">نوع موجودی<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">همه</option><option value="material">مواد اولیه</option><option value="product">محصول نهایی</option></select></label>}

@@ -7,6 +7,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  import {RoleTestingPanel} from './components/trace/role-testing-panel';
  import {CentralWarehouseMenu} from './components/trace/central-warehouse-menu';
  import {CentralKeeperDesk,CentralWarehousePreview} from './components/trace/central-keeper-desk';
+ import {employeeWorkspaces} from './lib/employee-workspaces';
  import {centralWarehouseMenus} from './lib/central-warehouse-menu';
  import {OfficePickup} from './components/trace/office-pickup';
  import {WarehouseHub} from './components/trace/warehouse-hub';
@@ -17,7 +18,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const {roleAssignment,...grants}=resolveRoleAssignment({roles:['inventory','service_inventory'],serviceDomains:['home'],warehouses:['raw','finished','quarantine','nonconforming'],warehouseResponsibilities:[{warehouseId:'central',role:'inventory'}]});
  const permissions={...grants,warehouseResponsibilities:[{warehouseId:'central',role:'inventory'}],manualPrograms:['flow','routine-production','after-sales','inventory','fulfillment','sourcing','build-projects']};
  const user={userId:'keeper',isAdmin:false,assignedProfileIds:['central-store'],permissions};
- const profile={...roleProfiles.find(p=>p.id==='central-store'),title:'مسئول انبار مرکزی'},menus=centralWarehouseMenus(user);
+ const profile={...roleProfiles.find(p=>p.id==='central-store'),title:'مسئول انبار مرکزی'},central=location.hash==='#desk';
+ if(central)user.assignedWorkspaces=employeeWorkspaces(user,['central-store'],[{id:'central',central:true,name:'مرجع پرند',profileId:'central-store'}]);
+ const menus=central?user.assignedWorkspaces[0].menus:centralWarehouseMenus(user);
  window.previousMenus=menus;
  const target='office-supply:req:delivery',part={id:'m',name:'فیلتر ورودی',code:'01',unit:'عدد',accountingCode:'01234567',revision:1,location:'A-1-2-3',photos:1};
  const order={id:'office-repair:office-supply:req',source:'office-repair',sourceId:'office-supply:req',category:'home',reference:'12345678',created:'2026-12-15',destination:'تأمین انبار خدمات خانگی',state:'منتظر تحویل قطعه',lines:[{...part,quantity:2}]};
@@ -46,6 +49,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    ],rows:[{id:'b',kind:'batch',data:{code:'01-14050914-0002',partCode:'01'}}],balances:[],boms:[],lowStock:[],slots:[{batch_id:'b',location:'central|A-1-2-3',quantity:3000}]});
   const store={id:'central',name:'انبار مرکزی',data:{name:'انبار مرکزی',active:true,warehouseType:'storage'},keeper:true};
   if(p==='/api/warehouse/floor')return Response.json({warehouses:[store],stock:[]});
+  if(central&&['/api/warehouse/stock','/api/warehouse/history'].includes(p)){
+   if(q.get('workspace')!=='warehouse-role:central')throw Error('Missing keeper scope');
+   if(p.endsWith('history')){
+    const batch={id:'batch:01',name:part.name,code:'01-001',itemCode:'01',originLabel:'موجودی آغازین انبار مرکزی',quantity:2000,unit:'عدد'};
+    if(q.has('itemId'))batch.movements=[{id:'doc-01',at:'2026-01-01T10:00:00Z',from:'خارج از موجودی',to:'مواد اولیه',warehouses:store.name,label:'موجودی آغازین',quantity:7000,actorName:'مسئول نمونه'}];
+    return Response.json({items:[batch]});
+   }
+   if(q.has('opening'))return Response.json({items:[],recent:[]});
+   return Response.json({warehouses:[store],assignedWarehouses:[store],entries:[],openingWarehouses:window.closedPeriod?[]:[{...store,centralOpening:true,finishedOpening:true,revision:1}]});
+  }
   if(p==='/api/warehouse/stock')return Response.json({warehouses:[store],assignedWarehouses:[store],entries:[],unassignedLineStock:[]});
   if(p==='/api/warehouse/history')return Response.json({items:[],warehouses:[store]});
   if(p==='/api/warehouse/movements')return Response.json({warehouses:[store],stock:[],transfers:[],historicalWarehouses:[]});
@@ -83,7 +96,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     onProfile={()=>{}} onNavigate={navigate} centralWarehouseTools={<CentralWarehouseMenu menus={menus} activeId={active} onSelect={set} assigned onNavigate={navigate}/>}/>;
   if(section==="after-sales")return <AfterSalesHub target={id} user={user} demo={false} onNavigate={navigate}/>;
   if(section==="routine-production")return <RoutineProductionPanel targetId={id}/>;
-  return <WarehouseHub workspace="warehouse:central" user={user} scanInHeader records={[]} demo={false} targetId={id} onSaved={()=>{}} onOpen={()=>{}} onNavigate={navigate}/>;
+  return <WarehouseHub workspace={central?user.assignedWorkspaces[0].id:'warehouse:central'} user={user} scanInHeader records={[]} demo={false} targetId={id} onSaved={()=>{}} onOpen={()=>{}} onNavigate={navigate}/>;
  }
  createRoot(document.querySelector('main')).render(<Fixture/>);`;
  const id=root+'/central-store-fixture.tsx';
@@ -220,6 +233,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.equal(line.requestId,'line-req');assert.equal(line.allocations[0].scannedCode,'01-14050914-0002');assert.equal(Number(line.allocations[0].quantity),2);
   await page.goto('https://local.test/?new#desk');
   const original=await page.evaluate(()=>window.previousMenus.flatMap(g=>g.links));
+  const stockMenu=page.locator('.ck-group').filter({hasText:'موجودی و گردش کالا'});
+  await page.locator('.ck-bar').getByRole('button',{name:'همهٔ ابزارها'}).click();
+  assert.deepEqual(await stockMenu.locator('button').allTextContents(),['موجودی انبار','گردش کالا','ثبت موجودی آغازین']);
+  assert.equal(await stockMenu.locator('button svg:first-child').count(),3);
+  assert.equal(await page.locator('.ck-directory').getByRole('button',{name:/موجودی آغازین/}).count(),1);
+  await check('three-tools');
   for(const link of original){
    await page.evaluate(()=>window.home());
    await page.locator('.ck-body').getByRole('button',{name:'همهٔ ابزارها',exact:true}).click();
@@ -227,6 +246,29 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    await page.locator('.ck-directory').getByRole('button',{name,exact:true}).click();
    await page.locator('.ck-desk').waitFor({state:'hidden'});
    await page.waitForFunction(()=>window.calls.some(p=>p!=='/api/warehouse/helpers')||window.calls.filter(p=>p==='/api/warehouse/helpers').length>1);
+   if(link.entryKey==='material-stock'){
+    await page.getByLabel('نوع موجودی').selectOption('product');
+    await page.getByLabel('نوع موجودی').selectOption('material');
+    await page.getByLabel('نوع موجودی').selectOption('');
+    assert.equal(await page.getByText('موجودی آغازین انبار مرکزی').count(),0);
+   }
+   if(link.entryKey==='central-opening'){
+    await page.getByText('شمارش آغازین انبار مرکزی').waitFor();
+    for(const tab of ['کالا','نیمه‌آماده','داغی','محصول نهایی'])await button(tab).click();
+    await button('مدل محصول').waitFor();
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('.central-count-page [aria-pressed=true]')).backgroundColor==='rgb(238, 241, 250)');
+    await check('central-product');
+    const old=page.getByText('ورود به قرنطینه و اصلاح سوابق قبلی');
+    await old.click();await page.getByLabel('ثبت و اصلاح موجودی آغازین',{exact:true}).waitFor();await old.click();
+   }
+   if(link.entryKey==='batches'){
+    await page.getByRole('searchbox').fill('01');
+    await button('گردش').click();
+    await page.getByText('ثبت‌کننده · مسئول نمونه').waitFor();
+    assert.match(await page.locator('[data-col="مقدار"]').innerText(),/۷ عدد/);
+    assert.match(await page.locator('[data-col="تاریخ"]').innerText(),/۱۴۰۴/);
+    await check('opening-history');
+   }
    await check('desk-'+name);
   }
   await page.evaluate(()=>window.home());
@@ -234,7 +276,13 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await button('فروش پستی و تحویل فروشگاه').click();
   await page.getByLabel('کد رهگیری پست').waitFor();
   await check('desk-office');
-  console.log('PASS original tools opened from central desk',original.length,width);
+  await page.evaluate(()=>{window.closedPeriod=true;window.home()});
+  await page.locator('.ck-bar').getByRole('button',{name:'همهٔ ابزارها'}).click();
+  await button('ثبت موجودی آغازین').click();
+  await page.getByText(/دورهٔ باز با مجوز/).waitFor();
+  assert.equal(await button('کالا').count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.sent),[]);
+  console.log('PASS central stock, opening, legacy, signer and closed period',original.length,width);
   await page.goto('https://local.test/?admin#preview');
   const desk=page.locator('.ck-desk'),board=desk.locator('.ck-board');
   await board.getByText(/در پیش‌نمایش/).waitFor();
@@ -256,7 +304,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await desk.locator('.ck-body').getByRole('button',{name:'همهٔ ابزارها',exact:true}).click();
   await check('preview-tools');
   const reviewLinks=await page.evaluate(()=>window.reviewLinks);
-  assert.equal(reviewLinks.length,22);
+  assert.equal(reviewLinks.length,21);
   for(const link of reviewLinks){
    const name=link.entryKey==='requests'?'تحویل مواد به خط':link.title;
    await desk.locator('.ck-directory').getByRole('button',{name,exact:true}).click();
@@ -270,7 +318,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    assert.equal(await desk.count(),0);
    assert.ok(!await page.evaluate(()=>window.calls.includes('/api/warehouse/helpers')));
   }
-  console.log('PASS central admin preview: queues, search, 22 approved targets, no keeper reads/writes, other/limited fallback',width);
+  console.log('PASS central admin preview: queues, search, 21 approved targets, no keeper reads/writes, other/limited fallback',width);
   assert.deepEqual(errors,[]);await page.close();
   console.log('PASS central menu, dispatch, pickup, opening and line routing',width);
  }}finally{await browser.close()}
