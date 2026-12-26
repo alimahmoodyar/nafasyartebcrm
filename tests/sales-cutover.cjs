@@ -42,10 +42,40 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  await call(staff,'submit',withChecks([first,{...second,amount:'4701'}]),400);
  await call(staff,'submit',withChecks([{...first,reference:''}]),400);
  input.balances[0].checks=[first,second];
+ const dated=schedule=>({...input,orders:[{...input.orders[0],schedule}]});
+ const hospital=await get({...staff,actingRole:{id:'hospital-sales'}});
+ assert.equal(hospital.roles.hospitalSales,true);
+ assert.equal(load('lib/sales-navigation.ts').salesNavigation(hospital).main.filter(([key])=>key==='expo').length,0);
+ assert.equal((await get(manager)).roles.hospitalSales,false);
+ const firstStep={day:today,quantity:2},later={day:future,quantity:1};
+ await call(staff,'draft',dated([{...firstStep,quantity:5}]),400);
+ await call(staff,'draft',dated([firstStep,firstStep]),400);
+ await call(staff,'draft',dated([{day:past,quantity:1}]),400);
+ input.orders[0].schedule=[firstStep,later];
  await call(staff,'draft',input);
+ const currentTask=async(user,phase)=>(await get(user)).tasks.find(t=>t.agentId===a&&t.cutoverPhase===phase);
+ const task=await currentTask(staff,'draft');
+ assert.equal(task.assignee,'staff');
+ assert.equal((await currentTask(manager,'draft')).id,task.id);
+ const countNotice=(phase,user)=>sql.prepare('SELECT count(*) n FROM duty_notices WHERE task_id=? AND phase LIKE ? AND recipient=?').get(task.id,phase+'%',user).n;
+ assert.equal(countNotice('delivery:','staff'),1);
+ assert.equal(countNotice('manager-delivery:','manager'),1);
+ const tick=h=>load('lib/duties.ts').tickDuties(new Date(Date.parse(entity('cutover:'+a).data.stageSince)+h*3600000));
+ await tick(23);assert.equal(countNotice('follow24:','staff'),0);
+ await tick(24);assert.equal(countNotice('follow24:','staff'),1);
+ assert.equal(countNotice('follow48:','manager'),0);
+ await tick(48);await tick(49);
+ assert.equal(countNotice('follow48:','manager'),1);
+ assert.equal(countNotice('follow24:','staff'),1);
+ assert.equal(countNotice('delivery:','staff'),1);
+ assert.equal((await get(staff)).cutoverFree.product,0);
+ assert.equal((await get(rep)).cutoverFree.product,undefined);
  await call(staff,'submit',{...input,orders:[{...input.orders[0],unitPrice:'0'}]},400);
  await call(staff,'submit',{...input,orders:[input.orders[0],{...input.orders[0],unitPrice:'800'}]});
+ assert.equal((await currentTask(rep,'buyer')).assignee,'rep');
+ assert.equal(await currentTask(staff,'draft'),undefined);
  await call(rep,'return',{notes:'test'});
+ assert.equal((await currentTask(staff,'returned')).assignee,'staff');
  assert.equal((await get(rep)).cutovers.length,0);
  await call(staff,'submit',{...input,purchases:[...input.purchases,...input.purchases]},409);
  await call(staff,'submit',input);
@@ -55,6 +85,8 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  await call(staff,'submit',input);
  await call(rep,'agree',{revision:1},409);
  await call(rep,'agree');
+ assert.equal((await currentTask(finance,'finance')).assignee,'finance');
+ assert.equal(await currentTask(rep,'buyer'),undefined);
  assert.ok((await get(finance)).tasks.some(x=>x.title.includes('تطبیق سوابق')&&x.agentId===a));
  assert.equal((await get(rep)).cutovers[0].data.state,'finance');
  assert.equal((await balance()).debt,'0');
@@ -79,7 +111,25 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
 
  const order=all('sales_order')[0];
  assert.equal(order.data.amount,'2000');
+ const deliveryPlan={lineIndex:0,orderRevision:order.revision,schedule:[firstStep,{...later,quantity:2}]};
+ assert.equal((await currentTask(staff,'approved')).assignee,'staff');
+ await call(rep,'plan',deliveryPlan,403);await call(finance,'plan',deliveryPlan,403);
+ await call(staff,'plan',{...deliveryPlan,orderRevision:0},409);
+ await call(staff,'plan',{...deliveryPlan,orders:[],unitPrice:'1'});
+ assert.deepEqual(entity(order.id),order);
+ assert.equal(entity('cutover:'+a).data.orders[0].unitPrice,'500');
+ assert.equal(entity('cutover:'+a).data.scheduleHistory[0].actor,staff.userId);
+ assert.equal((await get(rep)).cutovers[0].data.scheduleHistory,undefined);
+ const planInput={...deliveryPlan,mode:'cutover',agentId:a,revision:version('cutover:'+a),confirmed:true,id:crypto.randomUUID(),decision:'plan'};
+ const applyPlan=scope=>catalog.executeTool('sales_apply',planInput,base,{user:staff,scope,tokenId:null});
+ await assert.rejects(()=>applyPlan('read'));
+ await applyPlan('read_write');
+ const revAfter=version('cutover:'+a);
+ assert.equal(revAfter,planInput.revision+1);
+ await applyPlan('read_write');assert.equal(version('cutover:'+a),revAfter);
+ assert.deepEqual(entity(order.id),order);
  for(let i=1;i<=4;i++){sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run('device'+i,JSON.stringify({code:'SN'+i,product:'product'}),now);seed('device'+i,'build',{state:'finished',receivedAt:now});sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run('device'+i+'@finished','device'+i);}
+ assert.equal((await get(staff)).cutoverFree.product,4);
  const move=(mode,args,user=warehouse,status=200)=>post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode,...args},user,status);
  for(let i=0;i<2;i++){
   const deviceIds=['device'+(2*i+1),'device'+(2*i+2)];
@@ -89,13 +139,19 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
   const args={saleId,deviceIds,carrierId:'driver',handedOver:true};
   const sent=await move('dispatch',args);
   await move('dispatch',sent.body);
-  const invoice=entity(entity(saleId).data.invoiceId).data;
+   if(!i){
+    await call(staff,'plan',deliveryPlan,409);
+    await call(staff,'plan',{...deliveryPlan,orderRevision:version(order.id),schedule:[later]},409);
+    await call(staff,'plan',{...deliveryPlan,orderRevision:version(order.id),schedule:[firstStep,later]});
+   }
+   const invoice=entity(entity(saleId).data.invoiceId).data;
   assert.equal(invoice.amount,'1000');assert.equal(invoice.lines[0].quantity,2);
   assert.equal(invoice.installments[0].due,load('lib/duties.ts').addDay(invoice.day,60));
   assert.equal(all('sales_invoice').length,i+2);
   assert.equal((await balance()).debt,String(5800+i*1000));
   assert.equal(entity(order.id).data.invoicedQuantity,(i+1)*2);
  }
+ await call(staff,'plan',{...deliveryPlan,orderRevision:version(order.id)},409);
  const tracking=load('lib/representative-orders.ts').representativeOrders;
  const current=entity(order.id),acct=await balance(),delivered=[{state:'delivered',orderId:order.id,productId:'product',count:4}];
  const summary=tracking([current],[acct],delivered,'');

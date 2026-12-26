@@ -238,7 +238,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
    <OfficeSales view="sell" consumers={consumers} catalog={data.products} refresh={load}/>
    {!targetId&&<button type="button" className="btn" onClick={()=>setView('home')}>بازگشت به فروش</button>}
   </div></section>;
- if(directView==='cutover'||(!targetId&&view==='cutover'))return <SalesCutover key={targetId} data={data} focus={targetId.slice('sales-view:cutover:'.length)} run={async body=>{
+ if(directView==='cutover'||(!targetId&&view==='cutover'))return <SalesCutover onOrder={id=>onNavigate('sales','order:'+id)} key={targetId} data={data} focus={targetId.slice('sales-view:cutover:'.length)} run={async body=>{
   await send(salesApi,body);await load();window.dispatchEvent(new Event('nafasyar-tasks-changed'));
  }}/>;
  if(data.roles.manager&&targetId.startsWith('sales-view:profiles:')){
@@ -770,7 +770,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  {data.roles.manager&&['monitor_goals','monitor_settings'].includes(view)&&<SalesMonitorPanel key={view} workspace={view==='monitor_goals'?'goals':'settings'} onTasks={()=>onNavigate('tasks')} onOpenAgent={openReportAgent}/>}
  {help}</ProgramWorkspace>}
 
- {!data.warehouseOnly&&data.roles.leads&&view==='leads'&&<SalesLeadsPanel targetId={targetId} refreshKey={data} onConvert={lead=>{setSelected(lead.data.agentId);begin('order',{agentId:lead.data.agentId,items:lead.data.items,leadId:lead.id,leadRevision:lead.revision,notes:lead.data.interest,requestSource:{channel:'',contactName:lead.data.contactName,day:localDay(),reference:''}})}}/>}
+ {!data.warehouseOnly&&data.roles.leads&&view==='leads'&&<SalesLeadsPanel hospital={data.roles.hospitalSales} targetId={targetId} refreshKey={data} onConvert={lead=>{setSelected(lead.data.agentId);begin('order',{agentId:lead.data.agentId,items:lead.data.items,leadId:lead.id,leadRevision:lead.revision,notes:lead.data.interest,requestSource:{channel:'',contactName:lead.data.contactName,day:localDay(),reference:''}})}}/>}
 
  {!reportOnly&&<>{ordersPage}{returnsPage}</>}
  {representativeDashboard&&rep&&['representative','reseller'].includes(data.agents[0]?.data.kind)&&<SalesRewards/>}

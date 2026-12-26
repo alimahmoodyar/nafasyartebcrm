@@ -1,5 +1,5 @@
 export type SalesMenuItem=[string,string];
-type SalesNavigationContext={bankAccess?:boolean;warehouseOnly?:boolean;roles:{agent?:boolean;staff?:boolean;homeSales?:boolean;finance?:boolean;manager?:boolean;leads?:boolean;viewer?:boolean;reportRead?:boolean;warehouse?:boolean}};
+type SalesNavigationContext={bankAccess?:boolean;warehouseOnly?:boolean;roles:{agent?:boolean;staff?:boolean;hospitalSales?:boolean;homeSales?:boolean;finance?:boolean;manager?:boolean;leads?:boolean;viewer?:boolean;reportRead?:boolean;warehouse?:boolean}};
 
 export function salesViewGroup(view:string,reportOnly=false){
  if(['reports','home','monitor','periodic'].includes(view)||reportOnly&&['orders','account','returns'].includes(view))return 'reports';
@@ -40,7 +40,7 @@ export function salesNavigation({warehouseOnly,roles,bankAccess}:SalesNavigation
   ...(rep||staff||finance?[['cutover',rep?'تطبیق سوابق من':'انتقال سوابق خریداران'] as SalesMenuItem]:[]),
   ...(rep||staff?[['new_order','ثبت فروش جدید'] as SalesMenuItem]:[]),
   ...(!rep&&staff&&roles.homeSales?[['consumer_order','فروش به مصرف‌کننده'] as SalesMenuItem]:[]),
-  ...(leads?[['expo',manager?'مسیر فروش و پیگیری‌ها':'سرنخ‌های نمایشگاه'] as SalesMenuItem,['leads','سرنخ و فرصت فروش'] as SalesMenuItem]:[]),
+  ...(leads&&roles.hospitalSales&&!manager?[['leads','سرنخ‌ها'] as SalesMenuItem]:leads?[['expo',manager?'مسیر فروش و پیگیری‌ها':'سرنخ‌های نمایشگاه'] as SalesMenuItem,['leads','سرنخ و فرصت فروش'] as SalesMenuItem]:[]),
   ['reports','گزارش و پیگیری فروش'],['orders','سفارش‌ها'],
   ['finance','مالی فروش'],['settings','تنظیمات فروش'],
   ['returns','برگشت کالا'],['profiles','خریداران و نمایندگان'],

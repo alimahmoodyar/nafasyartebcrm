@@ -84,8 +84,9 @@ function Handoff({r,d,mode,save}:{r:ExpoRow;d:ExpoDesk;mode:Screen;save:Save}){
  </form>
 }
 
-export function ExpoFollowup({openLead}:{openLead:(id:string)=>void}){
- const [desk,setDesk]=useState<ExpoDesk|null>(null),[screen,go]=useState<Screen>('home'),[id,select]=useState(''),[owner,who]=useState('*'),
+type InlineVisit={desk:ExpoDesk;id:string;exit:()=>void};
+export function ExpoFollowup({openLead,inline}:{openLead:(id:string)=>void;inline?:InlineVisit}){
+ const [desk,setDesk]=useState<ExpoDesk|null>(inline?.desk||null),[screen,go]=useState<Screen>(inline?'detail':'home'),[id,select]=useState(inline?.id||''),[owner,who]=useState('*'),
  [filter,setFilter]=useState<string>('all'),[query,search]=useState(''),[page,jump]=useState(0),[busy,setBusy]=useState(false),
  [error,alert]=useState(''),[message,say]=useState('');
  const saving=useRef(false),seq=useRef(0);
@@ -96,7 +97,8 @@ export function ExpoFollowup({openLead}:{openLead:(id:string)=>void}){
   if(req===seq.current)setDesk(data);return data as ExpoDesk;
  }
  function refresh(){alert('');say('');void load().catch(e=>alert(e.message))}
- useEffect(()=>{refresh();return ()=>{seq.current++}},[]);
+ useEffect(()=>{if(!inline)refresh();return ()=>{seq.current++}},[]);
+ useEffect(()=>{if(inline&&desk&&(screen==='list'||!desk.rows.some(x=>x.id===id)))inline.exit()},[screen,id,desk]);
  const [fromSearch,setFromSearch]=useState(false);
  const path=desk?.paths.find(x=>x.id===id);
  const r=desk?.rows.find(x=>x.id===id);
@@ -134,9 +136,9 @@ export function ExpoFollowup({openLead}:{openLead:(id:string)=>void}){
  const start=Math.min(page,Math.max(0,Math.ceil(shown.length/12)-1))*12;
  function move(to:Screen){alert('');say('');go(to)}
  function show(x:ExpoRow){setFromSearch(false);select(x.id);move('detail')}
- const back=()=>{if(screen==='areas'||screen==='detail'&&fromSearch){select('');move('home')}else if(browse||!r){list();move('home')}else if(screen==='detail'){move('list');select('')}else move('detail')};
+ const back=()=>{if(inline&&screen==='detail')return inline.exit();if(screen==='areas'||screen==='detail'&&fromSearch){select('');move('home')}else if(browse||!r){list();move('home')}else if(screen==='detail'){move('list');select('')}else move('detail')};
  const toolbar=<div className="ef-between"><div className="ef-line">{(!browse&&!home||browse&&manager)&&<button type="button" className="btn" onClick={back}><ArrowRight size={16}/> بازگشت</button>}
- <h2>{home||manager&&screen==='detail'?'مسیر فروش و پیگیری‌ها':manager?'سرنخ‌های نمایشگاه':'سرنخ‌های نمایشگاه من'}</h2></div>
+ <h2>{inline?'سرنخ‌ها':home||manager&&screen==='detail'?'مسیر فروش و پیگیری‌ها':manager?'سرنخ‌های نمایشگاه':'سرنخ‌های نمایشگاه من'}</h2></div>
  <div className="ef-line">{home&&<button type="button" className="btn" onClick={()=>move('areas')}><MapPin size={16}/>منطقه‌بندی</button>}{retry}</div></div>;
  function table(){
  const agents=d.people.filter(p=>d.rows.some(x=>x.owner===p.id));
@@ -170,7 +172,7 @@ export function ExpoFollowup({openLead}:{openLead:(id:string)=>void}){
 
  function file(x:ExpoRow){
  const recommended=d.people.find(m=>m.id===x.suggestion);
- return <><div className="ef-between"><div><h3>{title(x)}</h3><small>{[x.fields.company,x.fields.city,x.fields.phone].filter(Boolean).join(' · ')}</small></div>
+ return <><div className="ef-between"><div><h3>{title(x)}</h3>{inline&&<small>{/^نمایشگاه/.test(x.event)?x.event:'نمایشگاه '+x.event}</small>}<small>{[x.fields.company,x.fields.city,x.fields.phone].filter(Boolean).join(' · ')}</small></div>
  {screen==='detail'&&!x.locked&&<button className="btn" onClick={()=>move('edit')}><NotebookPen size={17}/>تکمیل فرم نمایشگاه</button>}</div>
  {screen==='edit'?<FormFields r={x} save={save}/>:screen==='follow'?<Follow r={x} today={d.today} save={save}/>:['transfer','return','resolve'].includes(screen)?<Handoff r={x} d={d} mode={screen} save={save}/>:<>
  <div className="ef-card ef-pad ef-stack">

@@ -1,0 +1,13 @@
+.hospital-lead-list .hl-tools{display:flex;align-items:end;gap:12px;margin:12px 0}
+.hospital-lead-list .hl-tools label{flex:1;min-width:0}
+.hospital-lead-list .hl-tools button{width:auto;flex:none}
+.hospital-lead-list td button{margin:3px}
+@media (max-width:680px){
+ .hospital-lead-list table,.hospital-lead-list tbody{display:block;width:100%;min-width:0}
+ .hospital-lead-list thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .hospital-lead-list tbody tr{display:grid;grid-template-columns:1fr auto;align-items:center;border:1px solid #d6e2ec;padding:12px;border-radius:14px;gap:8px;margin-block:10px;background:white}
+ .hospital-lead-list tbody td{border:0;white-space:normal;overflow-wrap:anywhere;min-width:0;padding:0}
+ .hospital-lead-list tbody td:nth-child(3){grid-column:1/-1;color:#516077}
+ .hospital-lead-list tbody td:nth-child(4){font-size:13px}
+ .hospital-lead-list tbody td:last-child{max-width:125px}
+}

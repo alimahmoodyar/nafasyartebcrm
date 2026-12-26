@@ -1,4 +1,5 @@
 'use client';
+import {CutoverOverview,CutoverPlan} from './cutover-plan';
 import {ProductSelect} from './material-select';
 import {useState} from 'react';
 import {Package,Wallet,ShoppingBag,ShieldCheck,Plus,Trash2} from 'lucide-react';
@@ -20,8 +21,8 @@ const numeric=(s:string)=>latinDigits(s).replace(/[,٬\s]/g,'');
 const fmt=(v:any)=>v===''||v==null?'':BigInt(v).toLocaleString('fa-IR');
 const sum=(list:any[],key:string)=>list.reduce((s:bigint,r:any)=>s+BigInt(r[key]||0),BigInt(0));
 const options=(o:Record<string,string>)=>Object.entries(o).map(([v,t])=><option key={v} value={v}>{t}</option>);
-type Props={data:any;focus:string;run:(b:any)=>Promise<void>};
-export function SalesCutover({data,focus,run}:Props){
+type Props={onOrder?:(id:string)=>void;data:any;focus:string;run:(b:any)=>Promise<void>};
+export function SalesCutover({data,focus,run,onOrder}:Props){
  const buyers=data.agents.filter((a:any)=>a.canOperate!==false&&a.data.active!==false&&['representative','reseller','branch'].includes(a.data.kind));
  const [id,choose]=useState(data.roles.agent?buyers[0]?.id:focus);
  const buyer=buyers.find((a:any)=>a.id===id);
@@ -31,11 +32,13 @@ export function SalesCutover({data,focus,run}:Props){
  return <section className="sales-cutover">
  <div className="sc-top"><span>{data.roles.agent?'حساب خریدار':data.roles.finance?'کارشناس حسابداری فروش':data.roles.manager?'مدیر فروش':homeSalesTitle}</span><h2>{data.roles.agent?'تطبیق سوابق من':'انتقال سوابق خریداران'}</h2></div>
  {!data.roles.agent&&<BuyerSelect value={id||''} onChange={change} choices={buyers.map((a:any)=>({id:a.id,name:a.data.name,detail:[a.data.kind==='branch'?'شعبه':a.data.kind==='reseller'?'عامل فروش':'نماینده',a.data.city].join(' · ')}))}/>}
- {buyer?<Entry key={id+':'+record?.revision} data={data} buyer={buyer} record={record} run={run} dirty={setDirty}/>:<p className="notice">{data.roles.agent?'پرونده‌ای در دسترس نیست.':'برای ثبت یا ادامه کار، خریدار را انتخاب کنید.'}</p>}
+ {!data.roles.agent&&(buyer?<button type="button" className="btn" onClick={()=>change('')}>بازگشت به فهرست</button>:<CutoverOverview data={data} buyers={buyers} choose={change}/>)}
+ {buyer?<Entry onOrder={onOrder} key={id+':'+record?.revision} data={data} buyer={buyer} record={record} run={run} dirty={setDirty}/>:<p className="notice">{data.roles.agent?'پرونده‌ای در دسترس نیست.':'برای ثبت یا ادامه کار، خریدار را انتخاب کنید.'}</p>}
  </section>
 }
 
-function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:Props['run'];dirty:(value:boolean)=>void}){
+function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];data:any;buyer:any;record:any;run:Props['run'];dirty:(value:boolean)=>void}){
+ const [editingLine,lockLine]=useState<number|null>(null);
  const saved=record?.data,role=data.roles;
  const edit=!role.agent&&role.staff&&(!saved||['draft','returned'].includes(saved.state));
  const finance=!role.agent&&role.finance&&saved?.state==='finance',review=role.agent&&saved?.state==='buyer';
@@ -103,7 +106,7 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
   const left=BigInt(r.amount||0)-sum(checks,'amount');
   const updateCheck=(index:number,k:string,v:string)=>update('checks',checks.map((c,j)=>j===index?{...c,[k]:v}:c));
   const field=(k:string,label:string,type='text',list?:Record<string,string>)=>{
-   if(k==='productId')return <ProductSelect title={label} products={data.products} value={r[k]} onChange={v=>update(k,v)}/>;
+   if(k==='productId'&&edit)return <ProductSelect title={label} products={data.products} value={r[k]} onChange={v=>update(k,v)}/>;
    const value=r[k],num=type==='money'||type==='count';
    const display=list?list[value]:type==='date'?value&&formatDate(value):num?fmt(value):value;
    if(!edit)return <div className="field">{label}<strong>{display||'—'}</strong></div>;
@@ -116,6 +119,9 @@ function Entry({data,buyer,record,run,dirty}:{data:any;buyer:any;record:any;run:
   return <div key={i} className="sc-row">
    {['orders','purchases'].includes(key)&&field('productId','محصول و مدل','select',Object.fromEntries(data.products.map((p:any)=>[p.id,[...new Set([p.name,p.model].filter(Boolean))].join(' · ')])))}
    {key==='orders'&&<>{field('quantity','تعداد تحویل‌نشده','count')}{field('unitPrice','قیمت نهایی هر دستگاه (ریال)','money')}{field('termDays','مهلت از ارسال (روز، صفر برای نقدی)','count')}{(edit||r.terms)&&field('terms','توضیحات تسویه (اختیاری)')}<div className="field">ارزش تعهد (ریال)<strong>{r.unitPrice&&r.quantity?fmt(BigInt(r.unitPrice)*BigInt(r.quantity)):'—'}</strong></div></>}
+   {key==='orders'&&<CutoverPlan data={data} record={record} edit={edit} index={i} line={r}
+    change={steps=>update('schedule',steps)} run={run} locked={editingLine!==null&&editingLine!==i}
+    dirty={value=>{lockLine(value?i:null);dirty(value)}} onOrder={onOrder}/>}
    {key==='balances'&&<>{field('kind','نوع مانده','select',kinds)}{field('amount',r.kind==='check'?'مبلغ چک (ریال)':'مانده (ریال)','money')}{field('due',r.kind==='credit'?'سررسید (اختیاری)':'سررسید','date')}</>}
    {key==='purchases'&&<>{field('quantity','تعداد خالص خرید امسال','count')}{field('amount','مبلغ خالص خرید امسال (ریال)','money')}</>}
    {key==='guarantees'&&<>{field('kind','نوع تضمین','select',security)}{field('reference','شماره سند')}{field('amount','مبلغ تضمین (ریال)','money')}{field('until','پایان اعتبار','date')}</>}
