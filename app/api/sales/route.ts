@@ -1,5 +1,6 @@
 import {buyerEvents,reconcileBuyers} from '@/lib/sale-accounting';
-import {buyerCredit,quotaFor,monthKey,liveOffer,isPartnerBuyer,publicTerms,remainder,requestView,type Demand} from '@/lib/partner-allocation';
+import {orderPreview} from '@/lib/sales-order-preview';
+import {buyerCredit,heldUnits,quotaFor,monthKey,liveOffer,isPartnerBuyer,publicTerms,remainder,requestView,type Demand} from '@/lib/partner-allocation';
 import {readyItems,availableDevices} from '@/lib/partner-queue';
 import {salesPaymentDays,salesPaymentMaxDays} from '@/lib/sales-payment-terms';
 import {currentCustomPrice} from '@/lib/custom-cost-analysis';
@@ -128,7 +129,10 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  if(!allowed||mode==='return_request'&&!salesRep(u)&&!salesStaff(u))fail('مجوز این مرحله فروش را ندارید.',403);
  const agent=['rep_application_create','consumer_create','partner_quota'].includes(mode)?null:enrollment?await enrollmentRecord(db,u,req(b.agentId)):mode==='price'&&!b.agentId?null:mode==='agent'&&!b.agentId?null:await salesScope(u,req(b.agentId));
  if(agent?.data.kind==='referrer'&&['payment','opening','invoice','order'].includes(mode))fail('عامل معرف حساب پورسانت دارد؛ ثبت خرید یا دریافت وجه خرید مجاز نیست.');
- const signature=enrollment||mode==='consumer_create'||mode==='agent'&&!b.agentId?'sha256:'+await digest(JSON.stringify(b)):JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه برای درخواست دیگری استفاده شده است.',409);return json({saved:true,repeated:true,id:prior.target||(enrollment?b.agentId||id:mode==='custody_return'?b.custodyId:['custody_recall','custody_cancel_recall'].includes(mode)?b.agentId:id),automaticAccount:mode==='agent'&&!b.agentId?await initialRepresentativeAccount(db,id,'sales'):null});}
+ const signature=enrollment||mode==='consumer_create'||mode==='agent'&&!b.agentId?'sha256:'+await digest(JSON.stringify(b)):JSON.stringify(b),prior:any=await db.prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.actor!==u.userId||prior.payload!==signature)fail('شناسه برای درخواست دیگری استفاده شده است.',409);
+  // A transfer-only request returns the existing order, including on retry.
+  const link=mode==='order'?await db.prepare("SELECT json_extract(data,'$.commitmentTarget') AS target FROM flow_entities WHERE type='sale' AND id=?").bind(id+':transfer:0').first<{target:string}>():null;
+  return json({saved:true,repeated:true,id:link?.target||prior.target||(enrollment?b.agentId||id:mode==='custody_return'?b.custodyId:['custody_recall','custody_cancel_recall'].includes(mode)?b.agentId:id),automaticAccount:mode==='agent'&&!b.agentId?await initialRepresentativeAccount(db,id,'sales'):null});}
  const checks=await salesLock(db,id),stmts:D1PreparedStatement[]=[],rows=await salesRows(),membersSnapshot=await leadMembers();checks.push(leadMemberGuard(db,id,membersSnapshot));if(!u.isAdmin&&!u.profileReview&&!trainingContext.getStore()){const m=membersSnapshot.find(m=>m.status==='active'&&(m.subject===u.userId||'local:'+m.id===u.userId));if(!m||JSON.stringify(storedAccessPermissions(m.permissions))!==JSON.stringify(u.permissions))fail('دسترسی تغییر کرده است.',403);}
  const guard=(q:string,...v:any[])=>checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN '+q+' THEN guard ELSE 0 END WHERE id=?').bind(...v,id));
  if(agent)guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)",agent.id,agent.revision);
@@ -145,10 +149,17 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   const credit=salesSecuredCredit(rows,own().id,today,orderId);
   return rial(order.amount)<=rial(credit.netAvailable);
  }
- async function reserveOrder(orderId:string,order:any){
+ // Both halves of a mixed basket are staged in one transaction. Reads cannot
+ // see the staged reservations until commit, so exclude their serials here.
+ const stagedDevices=new Set<string>();
+ let transferSequence=0;
+ async function reserveOrder(orderId:string,order:any,commitment=false){
   const reservations:{line:any;devices:any[];qualityChecks:D1PreparedStatement[]}[]=[];
   for(const line of order.lines){
-   const devices=await availableDevices(db,line.productId,line.quantity,id);
+   const held=commitment?heldUnits(rows,line.productId,now):0;
+   const available=await availableDevices(db,line.productId,line.quantity+held,id,stagedDevices);
+   if(available.length<line.quantity+held)return false;
+   const devices=available.slice(0,line.quantity);
    if(devices.length!==line.quantity)return false;
    const qualityChecks:D1PreparedStatement[]=[];
    try{
@@ -161,14 +172,15 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   }
   for(const [index,{line,devices,qualityChecks}] of reservations.entries()){
    checks.push(...qualityChecks);
-   const saleId=orderId+':secured:'+index;
+   const saleId=commitment?id+':transfer:'+transferSequence++:orderId+':secured:'+index;
    for(const row of devices){
     const did=String(row.id),buildData=JSON.parse(String(row.data));
+    stagedDevices.add(did);
     await assertWarehouseNotCounting(db,buildData.warehouseId||'');
     guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?) AND EXISTS(SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='finished' AND quantity=1000)",did,row.revision,did);
     put(did,'build',{...buildData,state:'reserved',saleId},{revision:row.revision,data:buildData});
    }
-   put(saleId,'sale',{salesOrderId:orderId,salesAgentId:own().id,partyId:own().id,productId:line.productId,invoiceId:'',deliveryMode:'sale',recipient:order.recipient,deviceIds:devices.map(row=>row.id),count:line.quantity,state:'reserved',by:u.name,actor:u.userId,notes:'رزرو سفارش پیش از صدور فاکتور',handedOverDeviceIds:[]});
+   put(saleId,'sale',{salesOrderId:orderId,salesAgentId:own().id,partyId:own().id,productId:line.productId,invoiceId:'',deliveryMode:'sale',recipient:order.recipient,deviceIds:devices.map(row=>row.id),count:line.quantity,state:'reserved',by:u.name,actor:u.userId,...(commitment?{commitmentRequestId:id,commitmentTarget:target,customerReference:txt(b.customerReference||'',200),notes:txt(b.notes||'',4000)}:{notes:'رزرو سفارش پیش از صدور فاکتور'}),handedOverDeviceIds:[]});
   }
   return true;
  }
@@ -193,7 +205,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  }
  async function allocatePart(key:string,data:any,items:Demand[],quote:any){
   checkFunds(quote.amount);
-  const ready=await readyItems(db,rows,items,now,id,key);
+  const ready=await readyItems(db,rows,items,now,id,key,stagedDevices);
   if(remainder(items,ready).length||!await reserveOrder(id,quote))fail('موجودی قابل تحویل تغییر کرد. سفارش را دوباره بررسی کنید.',409);
   put(id,'sales_order',{...quote,code:data.code,requestId:key,partNumber:data.parts.length+1,allocatedAt:now,partnerAllocation:true,securedPolicy:own().data.kind==='representative',securedHold:quote.amount,state:'sales_approved',createdBy:data.createdBy,submission:data.submission,customerReference:data.customerReference,notes:data.notes,leadId:data.leadId,promisedDay:'',milestone:'waiting_stock'});
   const rest=remainder(data.items,items);
@@ -203,7 +215,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   requireCurrentAccount();
   const limited=d.items.some((l:Demand)=>quotaFor(rows,own(),l.productId,now));
   const queued=rows.some(x=>x.type==='sales_request'&&x.id!==key&&x.data.state==='waiting'&&x.data.items.some((l:Demand)=>d.items.some((i:Demand)=>i.productId===l.productId)));
-  const offer=limited||queued?[]:await readyItems(db,rows,d.items,now,id,key);
+  const offer=limited||queued?[]:await readyItems(db,rows,d.items,now,id,key,stagedDevices);
   if(!offer.length)return {...d,offer:[],state:'waiting',proposal:null,options:{referrerId:d.options.referrerId}};
   if(remainder(d.items,offer).length)return {...d,state:'choice',offer,until:new Date(Date.parse(now)+86400000).toISOString()};
   return allocatePart(key,d,d.items,quote);
@@ -344,8 +356,30 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   if(own().data.kind==='end_customer'&&salesStaff(u)&&(own().data.origin==='direct_consumer'||await enrollmentExpert(db,u))&&!trainingContext.getStore()&&await db.prepare("SELECT id FROM flow_entities WHERE type='material_warehouse' AND (json_extract(data,'$.officeSourceId')<>'' OR json_extract(data,'$.directOffice')=1 OR json_extract(data,'$.postalSales')=1) AND COALESCE(json_extract(data,'$.deletedAt'),'')=''").first())fail('فروش مصرف‌کننده را از ابزار فروش مستقیم دفتر ثبت کنید.');
   if(b.referrerId)await salesScope(u,req(b.referrerId));const negotiate=partner&&salesStaff(u)&&!salesRep(u);
   if(partner&&!negotiate&&(b.salesTerms||b.discountBps!=null))fail('فقط شرایط مصوب قابل انتخاب است.',403);
-  const quote=await salesQuote(own(),b.items,rows,b,negotiate);for(const l of quote.lines){const p:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(l.productId).first();if(!p||JSON.parse(p.payload).status!=='فعال')fail('محصول فعال نیست.');guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product' AND payload=?)",l.productId,p.payload);}if(quote.quoteHash!==b.quoteHash)fail('پیش‌فاکتور تغییر کرده؛ قیمت تازه را ببینید و تأیید کنید.',409);if(b.leadId){const conversion=await leadConvert(u,req(b.leadId),b.leadRevision,id,own().id,b.items,id);stmts.push(...conversion.statements);}const secured=own().data.kind==='representative'&&quote.deliveryMode!=='consignment';
+  const {preview,current:quote,allocations}=await orderPreview(own(),b,rows,negotiate);
+  if(preview.quoteHash!==b.quoteHash)fail('پیش‌فاکتور تغییر کرده است. ماندهٔ تعهد و قیمت تازه را بررسی و تأیید کنید.',409);
+  for(const productId of new Set([...preview.lines,...allocations].map(l=>l.productId))){
+   const p:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(productId).first();
+   if(!p||JSON.parse(p.payload).status!=='فعال')fail('محصول فعال نیست.');
+   guard("EXISTS(SELECT 1 FROM records WHERE id=? AND kind='product' AND payload=?)",productId,p.payload);
+  }
   if(partner)requireCurrentAccount();
+  if(allocations.length){
+   if(!salesStaff(u)&&!salesRep(u))fail('رزرو تعهد با فروش یا خود خریدار است.',403);
+   if(!quote)target=allocations[0].orderId;
+   for(const line of allocations){
+    const original=await get(line.orderId,'sales_order');
+    if(original.revision!==rows.find(r=>r.id===line.orderId)?.revision)fail('پیش‌فاکتور تغییر کرده است. دوباره بررسی کنید.',409);
+    // Each warehouse shipment supports at most 100 unique device serials.
+    for(let left=line.quantity;left>0;left-=100){
+     if(!await reserveOrder(line.orderId,{recipient:preview.recipient,lines:[{...line,quantity:Math.min(left,100)}]},true))
+      fail('برای رزرو تعداد درخواستی از تعهد، موجودی آزاد و قابل ارسال کافی نیست. تعداد را کمتر کنید. هیچ بخشی ثبت نشد.',409);
+    }
+   }
+  }
+  if(b.leadId){const conversion=await leadConvert(u,req(b.leadId),b.leadRevision,target,own().id,b.items,id);stmts.push(...conversion.statements);}
+  if(quote){
+  const secured=own().data.kind==='representative'&&quote.deliveryMode!=='consignment';
   if(partner&&quote.lines.every(l=>l.productionMode!=='project')){
    const items=quote.lines.map(({productId,quantity})=>({productId,quantity})),options=salesOptions(b);
    const outside=await outsideTerms(quote,items,options);
@@ -359,6 +393,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   const overdue=rial(account().overdue)>BigInt(0), within=secured&&canHold(quote), staffOrder=salesStaff(u)&&!salesRep(u);
   const auto=within&&!overdue&&staffOrder&&await reserveOrder(id,quote);
   let reviewedCustomPricing=false;for(const line of quote.lines.filter((l:any)=>l.productionMode==='project')){const config:any=await db.prepare("SELECT id,revision FROM flow_entities WHERE type='custom_product_config' AND json_extract(data,'$.productId')=? AND json_extract(data,'$.published')=1 ORDER BY CAST(json_extract(data,'$.version') AS INTEGER) DESC LIMIT 1").bind(line.productId).first();if(config){reviewedCustomPricing=true;guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',config.id,config.revision);}}put(id,'sales_order',{...quote,reviewedCustomPricing,...(secured?{securedPolicy:true,securedHold:auto?quote.amount:'0',salesBlock:overdue?'overdue':!within?'credit':auto?'':'review'}:{}),...(b.leadId?{leadId:b.leadId}:{}),code:'SO-'+id.slice(0,8).toUpperCase(),state:auto?'sales_approved':'submitted',createdBy:u.userId,customerReference:txt(b.customerReference||'',200),notes:txt(b.notes||'',4000),promisedDay:'',milestone:'waiting_stock'});
+  }
   }
  }else if(['order_review','order_finance_review','order_progress','order_cancel','invoice','branch_release'].includes(mode)){
   const order=await get(req(b.orderId),'sales_order');revision(order);target=order.id;

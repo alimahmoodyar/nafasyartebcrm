@@ -18,13 +18,15 @@ const {users,call,visit,original,load}=require('./expo-followup.cjs');
  const src=`
  import React from 'react';import {createRoot} from 'react-dom/client';
  import {SalesPanel} from './components/trace/sales-panel';
+ import {WarehouseDispatchPanel} from './components/trace/warehouse-dispatch-panel';
+ import {productDispatchRows} from './lib/warehouse-dispatch';
  import {roleProfiles} from './lib/role-profiles';
  import {LayoutAccountProvider} from './components/trace/program-workspace';
- const role=location.pathname.slice(1),hospital=role==='hospital',agent=role==='buyer',manager=role==='manager',finance=role==='finance';
- const roles={agent,manager,finance,staff:!agent&&!finance,homeSales:role==='staff'||role==='approved',hospitalSales:hospital,leads:hospital||manager};
+ const role=location.pathname.slice(1),orderTest=role.startsWith('order-'),hospital=role==='hospital',agent=role==='buyer'||role==='order-rep',manager=role==='manager',finance=role==='finance';
+ const roles={agent,manager,finance,staff:!agent&&!finance,homeSales:role==='staff'||role==='approved'||role==='order-home',hospitalSales:hospital,leads:hospital||manager};
  const agents=[{id:'a',revision:7,data:{kind:'representative',name:'نماینده نمونه',active:true,city:'تهران',contact:'مسئول نمونه',mobile:'09000000000',creditLimit:'0',termDays:0},canOperate:true,type:'sales_agent'}];
  const account={balance:'0',debt:'0',credit:'0',overdue:'0',invoices:[],payments:[],returns:[],aging:[],credits:[],allocations:[]};
- const state=role==='approved'?'approved':agent?'buyer':finance?'finance':'draft';
+ const state=role==='approved'||orderTest?'approved':agent?'buyer':finance?'finance':'draft';
  const today='2026-12-26',schedule=[{day:'2026-12-27',quantity:10}];
  const transfer={id:'cutover:a',revision:4,data:{agentId:'a',asOf:today,stageSince:'2026-12-25T10:00:00Z',state,orders:[{productId:'p',quantity:35,unitPrice:'788998000',termDays:20,schedule}],purchases:[],guarantees:[],balances:[]}};
  if(finance){
@@ -35,19 +37,38 @@ const {users,call,visit,original,load}=require('./expo-followup.cjs');
  pipeline:[],tasks:[],orders:state==='approved'?[{id:'cutover:a:order:0',revision:2,data:{agentId:'a',state,lines:[],invoicedQuantity:0}}]:[],
  deliveries:[],targets:[],prices:[],openings:[],members:[],files:[],goals:[],templates:[],allocationPlans:[],help:[],records:[],cutovers:[transfer],cutoverFree:roles.staff?{p:7}:{},payments:[],returns:[],
  portfolio:[{agentId:'a',account,commission:{earned:'0',paid:'0',reserved:'0',available:'0',invoices:[]}}]};
+ if(orderTest){
+  agents[0].data.name='باران سلامت · خلیلی';
+  base.products=[{id:'p',name:'اورفلو',model:'everflo',status:'فعال'}];
+  base.orders[0].created='2026-12-25';
+  Object.assign(base.orders[0].data,{code:'MID-TEST-1',openingId:'cutover:a',deliveryMode:'sale',invoiceOnDispatch:true,
+   lines:[{productId:'p',quantity:35,unitNet:'788998000',unitPrice:'788998000'}],termDays:20,invoicedQuantity:30});
+ }
  const profile=roleProfiles.find(p=>p.id==='hospital-sales');
  window.links=profile.links;
  window.saved=[]; window.fetch=async(url,init={})=>{
   const p=new URL(url,location.href).pathname;
+  if(p==='/api/warehouse/dispatch'){
+   const source={orderId:'MID-fixture',orderCode:'MID-TEST-1',destinationName:'باران سلامت · خلیلی',productName:'اورفلو',orderDay:today};
+   return Response.json({rows:productDispatchRows({rows:[{...source,status:'reserved',quantity:20},{...source,status:'in_transit',quantity:10}]},
+    {orders:[{id:source.orderId,data:{commitment:true,lines:[{quantity:35}]}}]})});
+  }
+  if(orderTest&&p==='/api/sales/quote'){
+   const q=JSON.parse(init.body).items[0].quantity,quantity=Math.min(5,q),extra=q-quantity;
+   return Response.json({quoteHash:'hash-'+q,day:today,amount:String(788998000*quantity+900000000*extra),currentAmount:String(900000000*extra),discount:'0',
+    commitments:[{productId:'p',orderId:'cutover:a:order:0',code:'MID-TEST-1',total:35,held:0,sent:30,available:5,quantity,net:String(788998000*quantity),unitPrice:'788998000',termDays:20}],
+    lines:extra?[{productId:'p',name:'اورفلو',quantity:extra,net:String(extra*900000000),unitNet:'900000000',discountBps:0}]:[],recipient:{address:'تهران'},termDays:0});
+  }
   if(init.method==='POST'){window.saved.push(JSON.parse(init.body));return Response.json({ok:true})}
   if(p==='/api/sales/expo-followup')return Response.json(window.fixtureDesk);
   if(p==='/api/sales/leads')return Response.json({me:'staff0',records:[{id:'manual',data:{stage:'new',ownerId:'staff0',title:'مرکز مستقل',source:'phone',nextDue:today,segment:'hospital'}}],
   members:[{id:'staff0',name:'کارشناس نمونه'}],sources:{phone:'تماس'},today,stages:{new:'جدید'},dashboard:{total:1,open:1,estimatedOpenRial:'0',byStage:{},bySource:{},bySegment:{},byProduct:[],lossReasons:{}}});
   return Response.json(base);
  };
- const target=hospital?profile.links.find(l=>l.title==='سرنخ‌ها').target:'sales-view:cutover'+(manager?'':':a');
+ const target=orderTest?(agent?'rep-new-order':'sales-view:new_order'):hospital?profile.links.find(l=>l.title==='سرنخ‌ها').target:'sales-view:cutover'+(manager?'':':a');
  createRoot(document.querySelector('main')).render(<LayoutAccountProvider accountId="fixture" onBack={()=>{}}>
- <SalesPanel targetId={target} demo={false} bankAccess={false} onNavigate={(s,t)=>window.last=t}/></LayoutAccountProvider>);
+ {role==='warehouse'?<WarehouseDispatchPanel demo={false} user={{isAdmin:false,permissions:{flowRoles:['inventory']}}} onSaved={()=>{}} onNavigate={()=>{}}/>:
+ <SalesPanel targetId={target} demo={false} bankAccess={false} onNavigate={(s,t)=>window.last=t}/>}</LayoutAccountProvider>);
  `;
  const id=root+'/sales-ui-fixture.tsx';
  const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('fixtureEntry'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'fixtureEntry',formats:['iife'],name:'Fixture'}}});
@@ -56,7 +77,7 @@ const {users,call,visit,original,load}=require('./expo-followup.cjs');
  const styles=fs.readdirSync(css).filter(n=>/^(index\.|company-workspace\.)/.test(n)).map(n=>fs.readFileSync(path.join(css,n),'utf8')).join('\n')+out.filter(x=>x.fileName.endsWith('.css')).map(x=>x.source).join('\n');
  const html='<html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style><body><main class="trace workspace-body" style="padding:12px"></main><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>';
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
- try{for(const width of [1280,390])for(const role of ['hospital','staff','manager','buyer','finance','approved']){
+ try{for(const width of [1280,390])for(const role of ['warehouse','order-home','order-rep','hospital','staff','manager','buyer','finance','approved']){
   const page=await browser.newPage({viewport:{width,height:900}});page.setDefaultTimeout(4500);
   const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
   await page.addInitScript(d=>window.fixtureDesk=d,desk);
@@ -64,7 +85,42 @@ const {users,call,visit,original,load}=require('./expo-followup.cjs');
   await page.goto('https://local.test/'+role);
   const button=name=>page.getByRole('button',{name,exact:true}).first();
   const shot=async label=>{if(process.env.SALES_SHOTS)await page.screenshot({path:path.join(process.env.SALES_SHOTS,label+'-'+width+'.png')})};
-  if(role==='hospital'){
+  if(role==='warehouse'){
+   const list=page.getByRole('table',{name:'فهرست سفارش‌های باز'});
+   await list.getByText(/۲۰ آماده ارسال/).waitFor();
+   assert.match(await list.innerText(),/۱۰ در مسیر/);assert.doesNotMatch(await list.innerText(),/۳۵ دستگاه|منتظر رزرو/);
+   assert.equal(await list.getByRole('button',{name:'بررسی و انجام'}).count(),1);
+   await list.getByText(/۲۰ آماده ارسال/).scrollIntoViewIfNeeded();
+   await shot(role);
+  }else if(role.startsWith('order-')){
+   const dialog=page.getByRole('dialog'),rep=role==='order-rep';
+   if(!rep){
+    await dialog.getByRole('combobox',{name:'خریدار',exact:true}).fill('خلیلی');
+    await dialog.getByRole('option').filter({hasText:'خلیلی'}).click();
+   }
+   const product=dialog.getByRole('combobox',{name:'محصول',exact:true});
+   await product.fill('اورفلو');await product.press('Enter');
+   const count=dialog.getByLabel(rep?/تعداد دستگاه ردیف/:/^تعداد$/).first();
+   await count.fill('۳');
+   const summary=dialog.getByLabel('محاسبهٔ تعهد قبلی');
+   await summary.getByText(/۳ دستگاه/).waitFor();
+   assert.doesNotMatch(await summary.innerText(),/قیمت روز/);
+   await count.fill('۸');
+   if(!rep)await button('محاسبه و نمایش پیش‌فاکتور').click();
+   await summary.getByText(/۵ دستگاه/).waitFor();
+   await dialog.getByText(/۶٬۶۴۴٬۹۹۰٬۰۰۰/).first().waitFor();
+   assert.match(await summary.innerText(),/۷۸۸٬۹۹۸٬۰۰۰/);
+   assert.match(await summary.innerText(),/اورفلو × ۳/);
+   await summary.evaluate(el=>el.scrollIntoView({block:'center'}));
+   assert.ok(await summary.evaluate(el=>el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth&&el.scrollWidth<=el.clientWidth+1));
+   await shot(role);
+   await button(rep?'ارسال درخواست خرید':'تأیید و ثبت').click();
+   await page.waitForFunction(()=>window.saved.length===1);
+   const [sent]=await page.evaluate(()=>window.saved);
+   assert.equal(sent.mode,'order');assert.equal(sent.agentId,'a');assert.equal(sent.quoteHash,'hash-8');
+   assert.deepEqual(sent.items,[{productId:'p',quantity:8}]);
+   assert.ok(!sent.commitments&&!sent.unitPrice);
+  }else if(role==='hospital'){
    await page.getByText('نمایشگاه هاسپیتکس',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.links.filter(l=>l.target==='sales-view:expo').length),0);
    assert.equal(await page.getByText('مرکز مستقل',{exact:true}).count(),1);

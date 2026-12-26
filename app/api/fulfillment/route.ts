@@ -21,6 +21,7 @@ import {storedAccessPermissions} from '@/lib/permissions';
 import {qmsDispatchGuard} from '@/lib/qms-release';
 import {scanSalesMonitor} from '@/lib/sales-monitor';
 import {syncSalesTasks} from '@/lib/sales-tasks';
+import {transferOrder} from '@/lib/sales-commitments';
 import {salesRep,salesStaff,salesLock} from '@/lib/sales';
 import {storage} from '@/lib/storage';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
@@ -56,7 +57,7 @@ async function get(request?:Request){try{
  const members=(await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({id:m.id,name:m.name,subject:m.subject,permissions:storedAccessPermissions(m.permissions)}));
  const salesVisible=all.filter(e=>e.type==='sale'&&(!scope||(e.data.deviceIds?.length>0&&e.data.deviceIds.every((id:string)=>visibleDevices.has(id))))&&(!e.data.replacementReturnId||e.data.replacementReady)&&(!inventory||!e.data.salesOrderId||!all.some(order=>order.id===e.data.salesOrderId&&order.data.securedPolicy&&order.data.state!=='approved'))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.salesAgentId===u.permissions.salesAgentId||logistics&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
  const orderVisible=all.filter(e=>e.type==='sales_order'&&e.data.state==='approved'&&(!scope||salesVisible.some(sale=>sale.data.salesOrderId===e.id))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.agentId===u.permissions.salesAgentId));
- return json({warehouses:physical.filter(w=>w.data.active&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id))&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
+ return json({warehouses:physical.filter(w=>w.data.active&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id))&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{...(transferOrder(e.id,e.data)?{commitment:true}:{}),code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت کارتابل محصول نهایی انجام نشد.'},{status:503})}}
 async function post(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128000))),id=needed(b.id),mode=needed(b.mode),db=storage(),now=new Date().toISOString();

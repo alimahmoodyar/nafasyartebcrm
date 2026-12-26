@@ -7,7 +7,24 @@ export function productDispatchRows(report:any,snapshot:any):DispatchRow[]{
  const groups=new Map<string,DispatchRow>(),sales=report.rows||[];
  const ensure=(id:string,reference:string,destination:string,created:string)=>{let r=groups.get(id);if(!r){r={id:'product:'+id,source:'product',sourceId:id,category:'product',reference,destination,created,state:'منتظر ارسال',lines:[]};groups.set(id,r);}return r;};
  for(const s of sales.filter((s:any)=>!['closed','cancelled'].includes(s.status))){const r=ensure(s.orderId||s.id,s.orderCode||s.shipmentCode,s.destinationName,s.orderDay);r.lines.push({name:s.productName,code:s.productCode,quantity:s.quantity,unit:'دستگاه'});r.state=s.status==='partial'?'دریافت ناقص / مغایرت':r.state==='دریافت ناقص / مغایرت'?r.state:s.status==='reserved'?'آماده ارسال':'در مسیر؛ منتظر دریافت مقصد';}
- for(const o of snapshot.orders||[])for(const l of o.data.lines||[]){const used=(snapshot.sales||[]).filter((s:any)=>s.data.salesOrderId===o.id&&s.data.productId===l.productId&&s.data.state!=='cancelled').reduce((n:number,s:any)=>n+(s.data.count??s.data.deviceIds?.length??0),0),left=l.quantity-used;if(left<=0)continue;const p=(snapshot.rows||[]).find((p:any)=>p.id===l.productId)?.data||{},r=ensure(o.id,o.data.code||o.id,o.data.recipient?.name||'',o.created||'');r.lines.push({name:p.name||l.name||'محصول',code:p.code||'',quantity:left,unit:'دستگاه'});if(r.state!=='دریافت ناقص / مغایرت')r.state='منتظر رزرو / آماده‌سازی';}
+ // Multiple deliveries can share the same transferred order. Quantify the
+ // actionable part even if a previous shipment is still in transit.
+ const stages=new Map<string,Map<string,number>>();
+ const transferIds=new Set((snapshot.orders||[]).filter((o:any)=>o.data.commitment).map((o:any)=>o.id));
+ for(const s of sales){
+  if(!transferIds.has(s.orderId)||!['reserved','in_transit','partial'].includes(s.status))continue;
+  const counts=stages.get(s.orderId)||new Map<string,number>();
+  counts.set(s.status,(counts.get(s.status)||0)+s.quantity);
+  stages.set(s.orderId,counts);
+ }
+ for(const [id,counts] of stages){
+  const row=groups.get(id);
+  if(row&&counts.size>1)row.state=[['reserved','آماده ارسال'],['in_transit','در مسیر'],['partial','دارای مغایرت']]
+   .filter(([state])=>counts.has(state)).map(([state,label])=>counts.get(state)!.toLocaleString('fa-IR')+' '+label).join(' · ');
+ }
+ // The balance of an imported commitment is a sales obligation, not a picking list.
+ // Its open shipment rows were already included above.
+ for(const o of snapshot.orders||[])if(!o.data.commitment)for(const l of o.data.lines||[]){const used=(snapshot.sales||[]).filter((s:any)=>s.data.salesOrderId===o.id&&s.data.productId===l.productId&&s.data.state!=='cancelled').reduce((n:number,s:any)=>n+(s.data.count??s.data.deviceIds?.length??0),0),left=l.quantity-used;if(left<=0)continue;const p=(snapshot.rows||[]).find((p:any)=>p.id===l.productId)?.data||{},r=ensure(o.id,o.data.code||o.id,o.data.recipient?.name||'',o.created||'');r.lines.push({name:p.name||l.name||'محصول',code:p.code||'',quantity:left,unit:'دستگاه'});if(r.state!=='دریافت ناقص / مغایرت')r.state='منتظر رزرو / آماده‌سازی';}
  return [...groups.values()];
 }
 export function serviceDispatchRows(snapshot:any,category:string):DispatchRow[]{
