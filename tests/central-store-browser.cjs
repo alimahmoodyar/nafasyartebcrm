@@ -57,7 +57,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     return Response.json({items:[batch]});
    }
    if(q.has('opening'))return Response.json({items:[],recent:[]});
-   return Response.json({warehouses:[store],assignedWarehouses:[store],entries:[],openingWarehouses:window.closedPeriod?[]:[{...store,centralOpening:true,finishedOpening:true,revision:1}]});
+   const units=window.scanDevice?[{item_id:'unit-1',warehouseId:'central',warehouse:'finished',warehouseName:store.name,name:'دستگاه نمونه',kind:'product',unit:'دستگاه',itemCode:'SA10',row:{id:'unit-1',kind:'device',data:{code:'NF-LOCAL'}},quantity:1000,quality:{usable:1000,pending:0,rejected:0},passport:{title:'شناسنامه محصول',details:[{label:'مدل',value:'SA10'}]}}]:[];
+   return Response.json({warehouses:[store],assignedWarehouses:[store],entries:units,openingWarehouses:window.closedPeriod?[]:[{...store,centralOpening:true,finishedOpening:true,revision:1}]});
   }
   if(p==='/api/warehouse/stock')return Response.json({warehouses:[store],assignedWarehouses:[store],entries:[],unassignedLineStock:[]});
   if(p==='/api/warehouse/history')return Response.json({items:[],warehouses:[store]});
@@ -79,6 +80,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  function Fixture(){
   const [active,set]=useState(''),[[section,id],go]=useState(['','']);
   const navigate=(s,t)=>go([s,t]);
+  window.goToDevice=()=>navigate('warehouse','warehouse:'+JSON.stringify({view:'sales',source:'fulfillment',target:'device-passport:unit-1'}));
   window.home=()=>{set('');go(['','']);window.calls=[]};
   if(location.hash==='#pickup')return <OfficePickup target={target} onBack={()=>{}}/>;
   if(location.hash==='#preview'){
@@ -102,7 +104,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const id=root+'/central-store-fixture.tsx';
  const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('centralStoreFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'centralStoreFixture',formats:['iife'],name:'Fixture'}}});
  const out=[result].flat()[0].output,js=out.find(x=>x.type==='chunk').code;
- const css='dist/client/_next/static/css/';
+ const css=process.env.DOSSIER_CSS||'dist/client/_next/static/css/';
  const styles=fs.readdirSync(css).filter(n=>/^(index\.|company-workspace\.)/.test(n)).map(n=>fs.readFileSync(css+n,'utf8')).join('\n')+out.filter(x=>x.fileName.endsWith('.css')).map(x=>x.source).join('\n');
  const html='<html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style><body><main class="trace workspace-body warehouse-compact-pilot" style="padding:12px"></main><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>';
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
@@ -239,6 +241,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.equal(await stockMenu.locator('button svg:first-child').count(),3);
   assert.equal(await page.locator('.ck-directory').getByRole('button',{name:/موجودی آغازین/}).count(),1);
   await check('three-tools');
+  await page.evaluate(()=>{window.scanDevice=true;window.goToDevice()});
+  await page.getByRole('dialog').getByText('NF-LOCAL',{exact:true}).waitFor();
+  await check('scan-product');
+  await page.evaluate(()=>{window.scanDevice=false;window.home()});
   for(const link of original){
    await page.evaluate(()=>window.home());
    await page.locator('.ck-body').getByRole('button',{name:'همهٔ ابزارها',exact:true}).click();

@@ -63,7 +63,7 @@ function BatchLookup(){
 export async function postRolePreview(profileId:string,buyerId='',operate=false,selection?:string){
  const r=await fetch('/api/role-profiles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),mode:profileId?'select_profile':'exit_profile',profileId:profileId||undefined,buyerId,confirmed:true,...(operate?{operate:true}:{}),...(selection?{selection}:{})})});const d=await readProfileResponse(r) as any;if(!r.ok)throw Error(d.error);
 }
-export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavigate,onProfile,onAccessChanged,representativeDashboard,serviceRepresentativeDashboard,officeServiceDashboard,centralWarehouseTools}:{user:import('@/lib/permissions').Session;assigned?:{profile:RoleProfile;count:number;taskTitles?:string[];tasks?:CartableRow[];loading?:boolean;error?:string;limited?:boolean;exit:()=>void};targetId?:string;changePreview?:(id:string,buyerId:string)=>Promise<void>;onNavigate:(section:string,target?:string)=>void;onProfile:(profile:{id:string;title:string}|null)=>void;onAccessChanged?:()=>Promise<void>;representativeDashboard?:React.ReactNode;serviceRepresentativeDashboard?:React.ReactNode;centralWarehouseTools?:React.ReactNode;officeServiceDashboard?:React.ReactNode}){
+export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavigate,onProfile,onAccessChanged,representativeDashboard,serviceRepresentativeDashboard,officeServiceDashboard,centralWarehouseTools}:{user:import('@/lib/permissions').Session;assigned?:{centralQueue?:boolean;profile:RoleProfile;count:number;taskTitles?:string[];tasks?:CartableRow[];loading?:boolean;error?:string;limited?:boolean;exit:()=>void};targetId?:string;changePreview?:(id:string,buyerId:string)=>Promise<void>;onNavigate:(section:string,target?:string)=>void;onProfile:(profile:{id:string;title:string}|null)=>void;onAccessChanged?:()=>Promise<void>;representativeDashboard?:React.ReactNode;serviceRepresentativeDashboard?:React.ReactNode;centralWarehouseTools?:React.ReactNode;officeServiceDashboard?:React.ReactNode}){
  const [operate,setOperate]=useState(false);
  const [warehouseRoles,setWarehouseRoles]=useState<{id:string;title:string;profileId:string;untyped?:boolean}[]>([]);
  const [centralWarehouseId,setCentralWarehouseId]=useState('');
@@ -209,7 +209,7 @@ export function RoleTestingPanel({user,assigned,changePreview,targetId='',onNavi
    </section>
   </OperationalRoleHome>;
   if(id==='line-store')return <LineWarehouseHome {...home}/>;
-  return id==='line-manager'?<LineManagerHome {...home} boardTools={<BoardTools role={id} preview={!assigned}/>}/>:<OperationalRoleHome {...home} groupLabel="انبار">
+  return id==='line-manager'?<LineManagerHome {...home} boardTools={<BoardTools role={id} preview={!assigned}/>}/>:<OperationalRoleHome {...home} groupLabel="انبار" showQueue={!assigned?.centralQueue}>
    {centralWarehouseTools||<p>ابزارهای انبار برای دسترسی فعلی در دسترس نیستند.</p>}
   </OperationalRoleHome>;
  }

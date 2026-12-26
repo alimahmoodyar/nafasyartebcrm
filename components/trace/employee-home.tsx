@@ -11,6 +11,7 @@ import {RoleTestingPanel} from './role-testing-panel';
 import {ForeignCommerceHome} from './foreign-commerce-home';
 import {ServiceOfficeWorkspace} from './service-office-workspace';
 import {CentralWarehouseMenu} from './central-warehouse-menu';
+import {centralQueue,type CentralQueue} from '@/lib/central-keeper-view';
 import {CentralKeeperDesk} from './central-keeper-desk';
 import {PersonalHome} from './personal-home';
 import {BoothIntakeLink} from './booth-intake-link';
@@ -21,7 +22,7 @@ import {selectedEmployeeWorkspace,personnelWorkEntry} from './employee-home-poli
 import './employee-self-service.css';
 type App={key:string;title:string;shortTitle?:string;icon:LucideIcon};
 type WorkspaceSelection={accountId:string;id:string};
-type Snapshot={accessKey:string;accountId:string;tasks:CartableRow[];unread:number|null;limited:boolean};
+type Snapshot={centralQueue?:CentralQueue;accessKey:string;accountId:string;tasks:CartableRow[];unread:number|null;limited:boolean};
 export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,warehouseMenu='',onWarehouseMenuChange}:{user:Session;apps:App[];onNavigate:(section:string,target?:string)=>void;workspace?:WorkspaceSelection|null;onWorkspaceChange?:(next:WorkspaceSelection|null)=>void;warehouseMenu?:string;onWarehouseMenuChange?:(id:string)=>void}){
  const [localWorkspace,setLocalWorkspace]=useState<WorkspaceSelection|null>(null);
  const workspaces=user.assignedWorkspaces||[],selection=onWorkspaceChange?workspace:localWorkspace;
@@ -32,9 +33,6 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  const menuProps={activeId:onWarehouseMenuChange?warehouseMenu:localMenu,onSelect:onWarehouseMenuChange||setLocalMenu,onNavigate};
  const central=active?.profileId==='central-store'&&active.centralDesk&&
   !user.isAdmin&&!user.profileReview&&!user.rolePreview&&warehouseMenus?.some(m=>m.links.some(l=>l.entryKey==='materials'));
- const warehouseTools=!warehouseMenus?.length?null:central&&active?.warehouse?
-  <CentralKeeperDesk key={JSON.stringify([user.userId,active.id,warehouseMenus])} {...menuProps} menus={warehouseMenus} user={user} warehouse={active.warehouse}/>:
-  <CentralWarehouseMenu assigned={!!active?.warehouse} menus={warehouseMenus} {...menuProps}/>;
  const scope=active?.id||'personal';
  const query=workspaces.length?'?workspace='+encodeURIComponent(scope):'';
  const covered=new Set(workspaces.flatMap(w=>w.programs));
@@ -48,13 +46,18 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
   void Promise.allSettled([read('/api/tasks'+query),read('/api/inbox?channel=direct')]).then(([tasks,inbox])=>{
    if(abort.signal.aborted)return;
    if(tasks.status==='rejected'){setError(tasks.reason.message);return;}
-   setSummary({accessKey,accountId:user.userId,tasks:actionableCartableRows(cartableRows(tasks.value)),unread:inbox.status==='fulfilled'&&Number.isFinite(inbox.value.summary?.unread)?inbox.value.summary.unread:null,limited:!!tasks.value.limited||!!tasks.value.positionWorkHasMore});
+   const rows=cartableRows(tasks.value);
+   setSummary({accessKey,accountId:user.userId,centralQueue:central?centralQueue(tasks.value,rows):undefined,tasks:actionableCartableRows(rows),unread:inbox.status==='fulfilled'&&Number.isFinite(inbox.value.summary?.unread)?inbox.value.summary.unread:null,limited:!!tasks.value.limited||!!tasks.value.positionWorkHasMore});
    if(inbox.status==='rejected')setError('خلاصهٔ پیام‌ها دریافت نشد؛ پیام‌ها را در کارتابل بررسی کنید.');
   });
   const wake=()=>setVersion(v=>v+1);window.addEventListener('nafasyar-tasks-changed',wake);window.addEventListener('nafasyar-inbox-changed',wake);
   return()=>{abort.abort();window.removeEventListener('nafasyar-tasks-changed',wake);window.removeEventListener('nafasyar-inbox-changed',wake)};
  },[user.userId,accessKey,version]);
  const current=summary?.accountId===user.userId&&summary.accessKey===accessKey?summary:null;
+ const warehouseTools=!warehouseMenus?.length?null:central&&active?.warehouse?
+  <CentralKeeperDesk key={JSON.stringify([user.userId,active.id,warehouseMenus])} {...menuProps} menus={warehouseMenus} user={user} warehouse={active.warehouse}
+    workspace={active.id} queue={current?.centralQueue} taskError={error} />:
+  <CentralWarehouseMenu assigned={!!active?.warehouse} menus={warehouseMenus} {...menuProps}/>;
  const open=(row:CartableRow)=>onNavigate('tasks',row.id);
  const roleTools=<>{workspaces.length>0&&!active&&<section className="employee-workspaces" aria-label="نقش‌های من"><h3>نقش‌های من</h3><div className="employee-workspace-grid">{workspaces.map(w=><button type="button" className="employee-workspace-tile" key={w.id} onClick={()=>selectWorkspace(w.id)}><span className="employee-service-icon"><BriefcaseBusiness size={20}/></span><span><strong>{w.title}</strong><small>{w.group}</small></span></button>)}</div></section>}
   </>;
@@ -67,7 +70,7 @@ export function EmployeeHome({user,apps,onNavigate,workspace,onWorkspaceChange,w
  if(active&&profile)return <section dir="rtl" key={active.id}>
   {!isHospitalServiceProfile(profile.id)&&!['line-manager','central-store','line-store','domestic','office-manager','booth-manager','treasurer','home-sales','sales-manager'].includes(profile.id)&&<button type="button" className="btn" onClick={()=>selectWorkspace('')}>بازگشت به خانهٔ من</button>}
   {profile.id!=='booth-manager'&&profile.id!=='line-store'&&<BoothIntakeLink accountId={user.userId}/>}
-  <RoleTestingPanel user={user} assigned={{profile:{...profile,title:active.title,links:active.links},count:current?.tasks.length||0,taskTitles:current?.tasks.map(row=>row.title),tasks:current?.tasks,loading:!current&&!error,error,limited:current?.limited,exit:()=>selectWorkspace('')}} targetId={profile.id} onNavigate={onNavigate} onProfile={()=>{}} representativeDashboard={<SalesPanel demo={false} targetId="rep-dashboard" onNavigate={onNavigate}/>} serviceRepresentativeDashboard={<ServiceRepresentativeDashboard user={user} onNavigate={onNavigate}/>} centralWarehouseTools={warehouseTools} officeServiceDashboard={<ServiceOfficeWorkspace customerWorkspace={active.id==='home-service-customer-support'} taskTitles={current?.tasks.slice(0,2).map(row=>row.title)} user={user} onNavigate={onNavigate}/>}/>
+  <RoleTestingPanel user={user} assigned={{centralQueue:!!(central&&active.warehouse),profile:{...profile,title:active.title,links:active.links},count:current?.tasks.length||0,taskTitles:current?.tasks.map(row=>row.title),tasks:current?.tasks,loading:!current&&!error,error,limited:current?.limited,exit:()=>selectWorkspace('')}} targetId={profile.id} onNavigate={onNavigate} onProfile={()=>{}} representativeDashboard={<SalesPanel demo={false} targetId="rep-dashboard" onNavigate={onNavigate}/>} serviceRepresentativeDashboard={<ServiceRepresentativeDashboard user={user} onNavigate={onNavigate}/>} centralWarehouseTools={warehouseTools} officeServiceDashboard={<ServiceOfficeWorkspace customerWorkspace={active.id==='home-service-customer-support'} taskTitles={current?.tasks.slice(0,2).map(row=>row.title)} user={user} onNavigate={onNavigate}/>}/>
   {['personnel-hr','home-service-technician','driver','sales-representative','home-service-representative'].includes(active.id)&&<button className="btn primary" onClick={()=>onNavigate('tasks')}>کارتابل {active.title}</button>}
   {profile.id!=='home-service'&&profile.id!=='line-store'&&<RoleTaskTools hasSalesCalls={profile.id==='sales-manager'&&salesManager(user)||profile.id==='home-sales'&&active.links.some(link=>link.target==='sales-view:calls')} accountId={user.userId} workspace={active.id} onNavigate={onNavigate}/>}
  </section>;

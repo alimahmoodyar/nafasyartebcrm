@@ -267,6 +267,22 @@ async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWo
    AND json_extract(data,'$.state')='pending' AND EXISTS(SELECT 1 FROM json_each(data,'$.pending') WHERE value=?)
    AND json_extract(data,'$.warehouseId') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 21`)
    .bind(records.results[0].id,scope).all<ScanRow>()).results;
+  if(!candidates.length){
+   // Resolve only the scanned serial. Match the inventory report's physical
+   // store and finished-goods grant before offering the read-only passport.
+   const id=records.results[0].id;
+   const stocked=await db.prepare(`SELECT 1 FROM inventory_balances b
+    JOIN flow_entities f ON f.id=b.item_id AND f.type='build'
+    WHERE b.item_id=? AND b.warehouse='finished' AND b.quantity>0
+    AND json_extract(f.data,'$.warehouseId') IN (SELECT value FROM json_each(?)) LIMIT 1`).bind(id,scope).first();
+   if(stocked)return {kind:'device',message:'شناسنامهٔ محصول نهایی',
+    actions:[nav('product:'+id,'شناسنامهٔ محصول نهایی','warehouse',warehouseTarget('fulfillment','device-passport:'+id,'sales'))]};
+   const historical=await db.prepare(`SELECT 1 FROM records r LEFT JOIN flow_entities f ON f.id=r.id AND f.type='build'
+    WHERE r.id=? AND coalesce(nullif(json_extract(f.data,'$.warehouseId'),''),json_extract(r.payload,'$.warehouseId'))
+     IN (SELECT value FROM json_each(?))`).bind(id,scope).first();
+   if(historical)return {kind:'device',message:'سوابق محصول',
+    actions:[nav('history:'+id,'مشاهدهٔ سوابق سریال','warehouse',warehouseTarget('batch','history:'+JSON.stringify({itemId:id}),'batches'))]};
+  }
  }else throw missing();
  if(candidates.length>20)throw new AccessError('چندین کار در جریان است. کار موردنظر را از کارتابل انبار انتخاب کنید.',409);
  const work=materialProfileWork(centralStoreScanWorkspace,candidates.map(row=>({...row,data:JSON.parse(row.data)})));

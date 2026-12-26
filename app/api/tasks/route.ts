@@ -110,7 +110,20 @@ async function get(request?:Request,missions?:Awaited<ReturnType<typeof staffMis
  }
  if(workspace?.inventory){
   const represented=new Set(allowedTasks.filter(t=>!['completed','cancelled'].includes(t.state)).flatMap(t=>[t.data.sourceId,t.data.receiptId].filter(Boolean)));
-  positionQueue.work.push(...(await warehouseRoleWork(workspace.inventory)).filter(w=>!represented.has(w.sourceId)));
+  const warehouseWork=await warehouseRoleWork(workspace.inventory);
+  if(workspace.inventory.profileId==='central-store'){
+   // Bind a deduplicated duty to its authorized live work item in the response
+   // only. Never rewrite a saved duty, receipt or its history.
+   const bySource=new Map(warehouseWork.filter(w=>w.materialId).map(w=>[w.sourceId,w]));
+   for(const task of allowedTasks){
+    if(!task.data.materialWorkflow)continue;
+    const work=bySource.get(task.data.receiptId||task.data.sourceId);
+    if(work&&work.warehouseId===task.data.warehouseId){
+     task.centralWork={materialId:work.materialId,section:work.section,target:work.target};
+    }
+   }
+  }
+  positionQueue.work.push(...warehouseWork.filter(w=>!represented.has(w.sourceId)));
  }
  if(workspace?.scope==='custodian'){
   const current=await custodianProfileWork(u);

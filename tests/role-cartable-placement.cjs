@@ -77,6 +77,20 @@ assert.equal((await qualityTasks.json()).profileReview.id,'quality');
 const reportApi=load('app/api/receipt-report/route.ts');user=admin;const report=await ctx.run(user,()=>reportApi.GET(new Request('https://test.local/api/receipt-report?id='+rid)));assert.equal(report.status,200);const html=await report.text();assert.ok(html.includes('width:38mm;height:38mm'));assert.ok(html.includes('<svg'));assert.ok(!html.includes('max-width:160mm'));assert.ok(html.includes(JSON.parse(sql.prepare('SELECT payload FROM records WHERE id=?').get(rid).payload).code));
 const issueRequest=crypto.randomUUID();
 await post(flow,{id:issueRequest,mode:'request',materialId:'material:11',warehouseId:wh.id,quantity:'1'});
+// Exercise the real scoped task response, including the case where a duty
+// already represents the same live request and suppresses the position row.
+const receiverId=sql.prepare("SELECT id FROM app_members WHERE subject='receiver'").get().id;
+entity('member-role-assignment:'+receiverId,'member_role_assignment',{memberId:receiverId,bindings:[{profileId:'central-store',warehouseIds:[wh.id]}]});
+const taskView=await ctx.run(receiver,()=>tasksApi.GET(new Request('https://test.local/api/tasks?workspace=central-store')));
+const taskBody=await taskView.json();
+assert.equal(taskView.status,200,taskBody.error);
+const matched=load('lib/cartable-view.ts').cartableRows(taskBody).filter(r=>r.source.sourceId===issueRequest||r.source.data?.sourceId===issueRequest);
+assert.equal(matched.length,1);
+const link=matched[0].source.centralWork||matched[0].source;
+assert.equal(link.materialId,'material:11');
+assert.equal(link.target,load('lib/warehouse-workspace.ts').warehouseTarget('flow',issueRequest,'requests'));
+assert.equal(sql.prepare("SELECT count(*) n FROM duty_runs WHERE json_extract(data,'$.centralWork') IS NOT NULL").get().n,0);
+console.log('PASS central material linkage and single scoped task',matched[0].kind);
 const batchLabel=JSON.parse(sql.prepare('SELECT payload FROM records WHERE id=?').get(rid).payload).code;
 const slot=wh.id+'|A-B-C-D',alternate=wh.id+'|A-B-C-E';
 sql.prepare('UPDATE flow_slots SET quantity=2000 WHERE location=?').run(slot);

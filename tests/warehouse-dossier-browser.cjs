@@ -3,6 +3,12 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('n
 const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(process.execPath,'../..')]}));
 module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,labelsApi,base})=>{
  const vite=await import(require('node:url').pathToFileURL(require.resolve('vite')));
+ if(!a.actingRole){
+  const memberId=await load('lib/duties.ts').memberId(a);
+  insert('member-role-assignment:'+memberId,'member_role_assignment',{memberId,bindings:[{profileId:'central-store',warehouseIds:[wh.id,'a']}]});
+  const stores=[wh.id,'a'].map(id=>({id,data:{name:id===wh.id?'انبار مرکزی':'مرجع پرند',active:true,warehouseType:'storage'}}));
+  a={...a,permissions:load('lib/profile-review.ts').profileSession(admin,'central-store',stores).permissions};
+ }
  const id=root+'/dossier-fixture.tsx';
  const src=`
  import React from 'react';
@@ -14,6 +20,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
  import {employeeWorkspaces} from './lib/employee-workspaces';
  import {centralWarehouseMenus} from './lib/central-warehouse-menu';
  import {MaterialFlow} from './components/trace/material-flow';
+ import {WorkflowScanButton} from './components/trace/workflow-scan-button';
  import {WarehouseStockPanel} from './components/trace/warehouse-stock-panel';
  const params=new URLSearchParams(location.search);
  const actor=${JSON.stringify(a)};
@@ -27,7 +34,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
  createRoot(document.querySelector('main')).render(params.has('profiles')
   ?<RoleTestingPanel user={{name:'مدیر آزمون',isAdmin:true,permissions:{}}} onProfile={()=>{}} onNavigate={()=>{}}/>
   :<>{actor.actingRole&&!params.has('helper')&&<RoleOperationBanner role={actor.actingRole} name={actor.name} exit={async()=>{window.exited=true}}/>}{params.has('desk')
-  ?<EmployeeHome user={{...actor,assignedWorkspaces}} apps={[]} onNavigate={(section,target)=>window.opened.push({section,target})}/>
+  ?<><WorkflowScanButton title="اسکن بارکد"/><EmployeeHome user={{...actor,assignedWorkspaces}} apps={[]} onNavigate={(section,target)=>window.opened.push({section,target})}/></>
   :params.has('material')
   ?<MaterialFlow embedded demo={false} initialTab="materials" onSaved={()=>{}} onOpen={()=>{}}/>
   :params.has('stock')
@@ -45,7 +52,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
  const output=process.env.DOSSIER_EVIDENCE;
  const capture=async(page,name)=>{
   await page.evaluate(()=>document.fonts.ready.then(()=>true));
-  if(output)await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});
+  if(output)await page.screenshot({path:path.join(output,name+'.png'),fullPage:true,animations:'disabled'});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' has horizontal overflow');
  };
  const errors=[];
@@ -58,7 +65,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
   sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'batch',?,?)").run(receipt,JSON.stringify({code:receipt,partCode:code,warehouseId:wh.id,part:'زانویی مسی نمونه',unit:'عدد',quantity:'2'}),new Date().toISOString());
   insert(receipt,'receipt',{batchId:receipt,warehouseId:wh.id,materialId:mid,state:'stored',quantity:2000,accepted:2000});
   sql.prepare("INSERT INTO inventory_batches(batch_id,part_code,unit,created) VALUES(?,?,?,?)").run(receipt,code,'عدد',new Date().toISOString());
-  if(a.actingRole)sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'raw',2000)").run(receipt+'@raw',receipt);
+  if(a.actingRole||process.env.DESK_QUICK)sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'raw',2000)").run(receipt+'@raw',receipt);
   for(const bin of otherBins)sql.prepare('INSERT INTO flow_slots(location,batch_id,quantity) VALUES(?,?,1000)').run(wh.id+'|'+bin,receipt);
   let polls=0;
   const open=async(actor)=>{
@@ -78,11 +85,19 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
      }
      return route.fulfill({json:{profiles:load('lib/role-profiles.ts').roleProfiles,centralWarehouseId:wh.id}});
     }
-    if(p==='/api/tasks')return route.fulfill({json:{rows:[],tasks:[],positionWork:[]}});
+    if(p==='/api/tasks'&&url.searchParams.get('view')==='process-history'){
+     assert(url.searchParams.get('workspace'));
+     return route.fulfill({json:{rows:[
+      {id:'done',process:'task:duty',date:'2026-10-12',status:'انجام‌شده',title:'رسید بسته',reference:'D',task:{data:{answer:'پاسخ ثبت‌شدهٔ نمونه'}}},
+      {id:'submitted',date:'2026-10-12',status:'در انتظار بررسی',waiting:true,title:'منتظر پاسخ مسئول',reference:'W',section:'flow',process:'issue',target:'fixture-issue'}
+     ]}});
+    }
+    if(p==='/api/tasks')return route.fulfill({json:{memberId:'keeper',tasks:[
+    ],positionWork:[{id:'sample',title:'تحویل نمونه',sourceId:'order',section:'warehouse',state:'pending',priority:'urgent',due:'2020-03-12',target:'warehouse:{"source":"flow","target":"order","view":"requests"}',materialId:'material:90721000'+String(width).padStart(4,'0')}]}});
     if(p==='/api/inbox')return route.fulfill({json:{summary:{unread:0}}});
     if(p==='/api/sales/office')return route.fulfill({json:{enabled:false}});
-    const handler=p==='/api/warehouse/helpers'?api:p==='/api/batch-labels'?labelsApi:p==='/api/warehouse/stock'?stockReport:null;
-    if(p==='/api/flow'&&req.method()==='GET'){
+    const handler=p==='/api/flow'?load('app/api/flow/route.ts'):p==='/api/warehouse/history'?load('app/api/warehouse/history/route.ts'):p==='/api/warehouse/helpers'?api:p==='/api/batch-labels'?labelsApi:p==='/api/warehouse/stock'?stockReport:null;
+    if(p==='/api/flow'&&req.method()==='GET'&&!url.searchParams.has('view')){
      return route.fulfill({json:{roles:['inventory'],canEditMaterials:true,warehouseIds:['raw'],
       warehouses:[{id:'a',canReceive:true,data:{name:'انبار نمونه',active:true,warehouseType:'storage',locations:[]}}],
       entities:[{type:'material',id:'material:11',revision:1,data:{name:'زانویی آزمایشی',unit:'عدد',fields:[],kind:'raw',code:'11',defaultLocations:{a:'A-2-2-2'}}},
@@ -112,7 +127,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
   const h=await open(plain);
   const kAdminOnly=!!process.env.DESK_ONLY;
   let k;
-  if(!kAdminOnly){
+  if(!kAdminOnly&&!process.env.DESK_QUICK){
   await button(h,'ویرایش، عکس و جانمایی').click();
   for(const [idx,value] of ['8','6','3','2'].entries())await h.locator('input[pattern]').nth(idx).fill(value);
   await h.locator('input[type=file]').setInputFiles('tests/fixtures/material-reference.jpg');
@@ -213,6 +228,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
   assert(!missing.includes('جانمایی کالا را تکمیل'));
   await capture(k,'photo-only-'+width);
   }else k=await open(a);
+  if(!process.env.DESK_QUICK){
   await k.goto(base+'/?stock');
   if(a.actingRole){
    await k.locator('button.warehouse-stock__code').filter({hasText:code}).first().waitFor();
@@ -238,6 +254,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
   assert((await placement.innerText()).includes('F-01-01'));
   assert(await placement.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   if(output)await placement.screenshot({path:path.join(output,'material-'+width+'.png')});
+  }
   await require('./central-keeper-desk.cjs')({k,h,width,base,sql,insert,wh,capture,button,output});
   if(a.actingRole){
    await button(k,'خروج از نقش').click();assert(await k.evaluate(()=>window.exited));
@@ -253,7 +270,7 @@ module.exports=async({sql,insert,wh,context,api,plain,admin,load,a,stockReport,l
    assert(sql.prepare("select 1 from access_audit where action='role_operation_completed' and actor=? and target=? and json_extract(after,'$.route')='/api/batch-labels'").get(a.userId,id));
   }
   await k.context().close();await h.context().close();
-  if(!kAdminOnly)console.log('PASS',width,'two sessions, photo and rack, review, auto-refresh, three bins, two lots, zero-stock opening, label PDF and reprint',polls);
+  if(!kAdminOnly&&!process.env.DESK_QUICK)console.log('PASS',width,'two sessions, photo and rack, review, auto-refresh, three bins, two lots, zero-stock opening, label PDF and reprint',polls);
   if(a.actingRole)console.log('PASS administrator audit: approval, batch IDs, label access, role selection and exit',width);
  }
  assert.deepEqual(errors,[]);

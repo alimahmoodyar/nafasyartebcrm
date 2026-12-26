@@ -20,5 +20,5 @@ export function stockHistoryTarget(item:{kind:string;itemCode?:string;entries?:a
 }
 export function parseStockHistory(value:string){
  if(!value.startsWith('history:'))return {};
- try{const v=JSON.parse(value.slice(8));if(!v||typeof v!=='object'||Array.isArray(v))return {};const out:Record<string,string>={};for(const key of ['kind','code','itemId'])if(typeof v[key]==='string'&&v[key].length<=200)out[key]=v[key];return out;}catch{return {};}
+ try{const v=JSON.parse(value.slice(8));if(!v||typeof v!=='object'||Array.isArray(v))return {};const out:Record<string,string>={};for(const key of ['kind','code','itemId','query'])if(typeof v[key]==='string'&&v[key].length<=200)out[key]=v[key];return out;}catch{return {};}
 }

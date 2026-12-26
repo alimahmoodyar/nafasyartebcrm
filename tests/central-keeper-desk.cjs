@@ -55,6 +55,22 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  await photoCheck(true);
  assert.equal(originals,1);
  await capture(k,'desk-home-'+width);
+ await button(k,'فوری').click();
+ await button(k,'باز کردن کار').click();
+ assert.equal(JSON.parse((await k.evaluate(()=>window.opened.at(-1))).target.slice('warehouse:'.length)).target,'order');
+ await button(k,'در انتظار دیگران').click();
+ await desk.getByText('منتظر پاسخ مسئول').waitFor();
+ await button(k,'مشاهدهٔ پرونده').click();
+ assert.equal(JSON.parse((await k.evaluate(()=>window.opened.at(-1))).target.slice(10)).view,'requests');
+ assert.equal(await desk.getByText('رسید بسته').count(),0);
+ await button(k,'سوابق').click();
+ await desk.getByText('رسید بسته').waitFor();
+ await desk.getByRole('article').filter({hasText:'رسید بسته'}).getByRole('button',{name:'مشاهدهٔ پرونده'}).click();
+ await k.getByText('پاسخ ثبت‌شدهٔ نمونه').waitFor();
+ await button(k,'بستن سابقه').click();
+ assert.equal(await desk.getByText('نامرتبط').count(),0);
+ await button(k,'اقدام با من').click();
+ await row.waitFor();
  await desk.locator('.ck-bar').getByRole('button',{name:'همهٔ ابزارها'}).click();
  await capture(k,'desk-tools-'+width);
  const expected=await k.evaluate(()=>window.expected);
@@ -65,10 +81,23 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
   assert.deepEqual(await k.evaluate(()=>window.opened.at(-1)),{section:tool.section,target:tool.target});
  }
  await desk.locator('.ck-bar').getByRole('button',{name:'میز کار'}).click();
- await desk.locator('.ck-quick').getByRole('button',{name:'اسکن بارکد'}).click();
+ await button(k,'اسکن بارکد').click();
  assert(await k.evaluate(()=>window.scan));
  await row.getByText('بررسی و تأیید').click();
  await button(k,'تأیید جانمایی و ثبت تغییرات').waitFor();
+ await button(k,'تحویل نمونه').waitFor();
+ await button(k,'ویرایش و تکمیل اطلاعات').click();
+ await button(k,'ذخیرهٔ شناسنامه').waitFor();
+ await capture(k,'case-edit-'+width);
+ await button(k,'انصراف').click();
+ assert((await desk.innerText()).includes('راهرو ۸، قفسه ۷، طبقه ۳، خانه'));
+ await button(k,'موجودی').click();
+ await desk.locator('.warehouse-stock__filters').waitFor();
+ await capture(k,'case-stock-'+width);
+ await button(k,'گردش').click();
+ await desk.getByText('کالا یا بچ مطابق جست‌وجو در دسترسی شما نیست.',{exact:true}).waitFor();
+ await capture(k,'case-history-'+width);
+ await button(k,'شناسنامه').click();
  const steps=desk.locator('.ck-steps button');
  assert.equal(await steps.nth(0).getAttribute('aria-current'),'step');
  assert(await steps.nth(1).isDisabled());
@@ -83,7 +112,8 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  await capture(k,'desk-ready-'+width);
  const back=()=>button(k,'بازگشت به فهرست').first().click();
  await back();
- await row.waitFor({state:'hidden'});
+ await row.getByText('اولین بچ این کالا',{exact:true}).waitFor();
+ await desk.getByRole('button',{name:'بچ‌های آماده صدور'}).click();
  await desk.getByRole('button',{name:/جانمایی‌شده‌ها/}).click();
  await row.waitFor();
  await desk.locator('.ck-stages button').nth(1).click();
@@ -128,6 +158,24 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  assert.deepEqual(old().filter(r=>r.id!==created[0].id),prior);
  assert.deepEqual(balances(),quantities);
  await back();
+ await button(k,'نقشهٔ انبار').click();
+ const map=desk.locator('[aria-label="نقشهٔ قفسه‌ها"]');
+ await map.getByLabel('راهرو').selectOption({label:'8'});
+ await map.getByRole('combobox',{name:/قفسه/}).selectOption({label:'7'});
+ await map.getByLabel('جست‌وجو در قفسه').fill(code);
+ await capture(k,'rack-'+width);
+ await map.getByRole('button',{name:new RegExp(code)}).click();
+ assert.equal(await k.getByRole('link',{name:'چاپ مجدد لیبل',exact:true}).getAttribute('href'),href);
+ await back();
+ await button(k,'بازگشت به کالاها').click();
+ for(const value of ['10','11']){
+  await desk.getByLabel('فیلتر شناسنامه').selectOption(value);
+  await desk.locator('.warehouse-stock__filters').waitFor();
+ }
+ await desk.getByLabel('فیلتر شناسنامه').selectOption('9');
+ await desk.getByLabel('جست‌وجوی کالا و ابزار').fill(data.code);
+ await desk.getByRole('button',{name:/در بچ‌ها و سریال‌ها/}).click();
+ assert.equal(JSON.parse(JSON.parse((await k.evaluate(()=>window.opened.at(-1))).target.slice(10)).target.slice(8)).query,data.code);
  await desk.getByLabel('جست‌وجوی کالا و ابزار').fill(code);
  await row.waitFor();
  await desk.getByLabel('جست‌وجوی کالا و ابزار').fill(bin);
@@ -138,6 +186,7 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.defaultLocations',json(?)),revision=revision+1 WHERE id=?")
    .run(JSON.stringify({[wh.id]:nextBin}),mid);
  await k.goto(base+'/?desk');
+ await desk.getByRole('button',{name:'بچ‌های آماده صدور'}).click();
  await desk.locator('.ck-stages button').nth(1).click();
  await row.getByText('بچ قبلی دارد · ۱ محل باقی‌مانده',{exact:true}).waitFor();
  assert.equal((await row.locator('.wd-badge').evaluate(el=>el.parentElement.textContent)).trim(),'بچ قبلی دارد · ۱ محل باقی‌مانده');
@@ -153,6 +202,26 @@ module.exports=async({k,h,width,base,sql,insert,wh,capture,button,output})=>{
  assert.equal(await k.getByRole('link',{name:'چاپ مجدد لیبل',exact:true}).getAttribute('href'),href);
  assert.deepEqual(old(),recordsBeforeMove);
  assert.deepEqual(balances(),quantities);
+ if(process.env.DESK_QUICK){
+  await k.goto(base+'/?desk');
+  const existing=width===1280?'907123451280':'907123450390';
+  await desk.getByLabel('جست‌وجوی کالا و ابزار').fill(existing);
+  await desk.locator('.ck-row').filter({hasText:existing}).locator('.ck-name').click();
+  await button(k,'موجودی').click();
+  await desk.locator('.warehouse-stock__code').filter({hasText:existing}).first().click();
+  const dialog=k.getByRole('dialog');
+  await dialog.getByText('8-6-3-'+(width===1280?3:5),{exact:true}).first().waitFor();
+  assert((await dialog.innerText()).includes('راهرو ۸، قفسه ۶، طبقه ۳، خانه'));
+  assert(!(await dialog.innerText()).includes('A-2-2-2'));
+  await capture(k,'case-balance-'+width);
+  await k.keyboard.press('Escape');
+  await desk.getByRole('button',{name:/گردش کالا زانویی/}).first().click();
+  await desk.getByText('r-'+width,{exact:true}).first().waitFor();
+  if(width===390)assert.equal(await desk.locator('td[data-col="بچ / سریال"]').first().evaluate(cell=>getComputedStyle(cell).display),'grid');
+  assert(!(await desk.innerText()).includes('11-14050725-001'));
+  await capture(k,'case-lot-'+width);
+  assert.deepEqual(balances(),quantities);
+ }
  await k.goto(base+'/?desk&other');
  await k.locator('.central-warehouse-menu').waitFor();
  assert.equal(await desk.count(),0);

@@ -145,6 +145,15 @@ async function scan(code,status=200,workspace=''){const before=snapshot(),r=awai
  assert.deepEqual(atDestination.passport.warehouses.map(w=>[w.id,w.batchQuantity,w.materialQuantity]),[[elsewhere.id,40,40]]);
  user=inv;
  assert.equal((await scan('NF-02',200,centralWorkspace)).actions[0].target,lineTarget('handoff','handoff-receive'));
+ record('scanned-local','device',{code:'NF-LOCAL',model:'Model'});
+ entity('scanned-local','build',{warehouseId:wh.id});
+ const scanStock=sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)");
+ scanStock.run('scan-local-balance','scanned-local');
+ const local=await scan('NF-LOCAL',200,centralWorkspace);
+ assert.equal(JSON.parse(local.actions[0].target.slice('warehouse:'.length)).target,'device-passport:scanned-local');
+ user=hiddenReceiver;await scan('NF-LOCAL',404,centralWorkspace);user=inv;
+ sql.prepare("UPDATE inventory_balances SET quantity=0 WHERE id='scan-local-balance'").run();
+ assert.match((await scan('NF-LOCAL',200,centralWorkspace)).actions[0].target,/history:/);
  user=other;await scan(code,403,centralWorkspace);
  const receiptId=crypto.randomUUID();entity(receiptId,'transport_receipt',{domain:'home',driverId:'driver',state:'with_driver',serial:'NF-01'});const receiptQr=load('lib/driver-receipt-contract.ts').driverReceiptQr(receiptId);user=driver;assert.equal((await scan(receiptQr)).actions[0].intake,false);user=support;assert.equal((await scan(receiptQr)).actions[0].intake,true);user=other;await scan(receiptQr,404);
 

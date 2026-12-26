@@ -58,6 +58,8 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
    return tools;
   }
   if(item.source==='inventory')return <ProductionPanel key={key} embedded stockMode={item.view as 'report'|'transfer'|'opening'} view="stock" records={records} user={user} demo={demo} onSaved={onSaved}/>;
+  if(central&&item.source==='fulfillment'&&item.view==='sales'&&focus.startsWith('device-passport:'))
+   return <WarehouseStockPanel key={workspace+focus} deviceId={focus.slice('device-passport:'.length)} workspace={workspace} finishedOnly openingMode="hidden" user={user} demo={demo} onOpen={onOpen}/>;
   if(workspace&&item.source==='fulfillment'&&item.view==='sales'&&!focus)return <WarehouseStockPanel key={key+workspace} workspace={workspace} finishedOnly openingMode={central?'hidden':'inline'} user={user} demo={demo} onOpen={onOpen}/>;
   if(item.source==='fulfillment')return <FulfillmentPanel key={key+workspace} workspace={workspace} embedded initialTab={item.view} handoffId={item.view==='handoff-receive'&&!focus.startsWith('device-handoff:')?focus:''} handoffDeviceId={item.view==='handoff-receive'&&focus.startsWith('device-handoff:')?focus.slice('device-handoff:'.length):''} demo={demo} onSaved={onSaved}/>;
   if(item.source==='batch')return <WarehouseHistoryPanel key={key+workspace} workspace={workspace} demo={demo} initial={parseStockHistory(focus)}/>;

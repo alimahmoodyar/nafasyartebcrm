@@ -81,7 +81,7 @@ export const roleProfiles:RoleProfile[]=[
  {id:'driver',title:'راننده تدارکات',group:'تدارکات',operational:true,workflowRoles:[],missionScope:true,links:[link('مأموریت‌های حمل و ثبت گزارش راننده','transport')],gaps:[]},
  {id:'logistics',title:'مسئول تدارکات و حمل',group:'نقش‌های مرتبط',operational:true,workflowRoles:['logistics'],links:[link('ثبت مأموریت و گزارش حمل','transport')],gaps:[]},
 ];
-export type ProfileWork={id:string;title:string;section:string;target:string;sourceId:string;state:string;assetPhotoUrl?:string;warehouseId?:string;due?:string;review?:boolean;context?:string;instructions?:string};
+export type ProfileWork={materialId?:string;id:string;title:string;section:string;target:string;sourceId:string;state:string;assetPhotoUrl?:string;warehouseId?:string;due?:string;review?:boolean;context?:string;instructions?:string};
 export function materialProfileWork(profileId:string,rows:any[]):ProfileWork[]{
  return rows.flatMap(r=>{const d=r.data;
  if(r.type==='receipt_observation'&&d.reviewKind==='receipt_edit'&&d.state==='open'&&['central-store','quality'].includes(profileId))return [{id:r.id+':edit-review',title:'بررسی درخواست اصلاح رسید '+d.materialName,section:'tasks',target:'receipt-note:'+r.id,sourceId:r.id,state:d.state,warehouseId:d.warehouseId}];
@@ -110,9 +110,9 @@ export function materialProfileWork(profileId:string,rows:any[]):ProfileWork[]{
   if(profileId==='technical'&&r.type==='receipt'&&d.state==='awaiting_qc_template')return [{id:r.id+':template',title:'تعریف فرم کنترل کیفیت محموله قرنطینه',section:'warehouse',target:warehouseTarget('flow',d.materialId,'materials'),sourceId:r.id,state:d.state,warehouseId:d.warehouseId||''}];
   if(profileId==='line-store'&&r.type==='worker_output'&&['awaiting_receipt','awaiting_materials'].includes(d.state))return [{id:r.id+':receive',title:d.state==='awaiting_materials'?'رفع کمبود مواد خروجی تحویل‌شده':'دریافت و شمارش خروجی کارگر',section:'routine-production',target:'worker-custody:output:'+r.id,sourceId:r.id,state:d.state}];
   if(profileId==='quality'&&r.type==='receipt'&&['pending_qc','awaiting_qc_template'].includes(d.state))return [{id:r.id+':qc',title:d.state==='awaiting_qc_template'?'بررسی تشخیص کالا؛ فرم کیفیت هنوز تعریف نشده':'کنترل کیفیت محموله',section:'warehouse',target:warehouseTarget('flow',r.id,'receipts'),sourceId:r.id,state:d.state,warehouseId:d.quarantineWarehouseId||d.warehouseId||''}];
-  if(profileId==='central-store'&&r.type==='receipt'&&d.state==='awaiting_relabel')return [{id:r.id+':relabel',title:'چاپ و تعویض لیبل صحیح پس از کنترل کیفیت',section:'warehouse',target:warehouseTarget('flow',r.id,'receipts'),sourceId:r.id,state:d.state,warehouseId:d.warehouseId||''}];
-  if(profileId==='central-store'&&r.type==='receipt'&&d.state==='awaiting_warehouse')return [{id:r.id+':shelve',title:'جانمایی محموله تأییدشده',section:'warehouse',target:warehouseTarget('flow',r.id,'shelving'),sourceId:r.id,state:d.state,warehouseId:d.warehouseId||''}];
-  if(profileId==='central-store'&&r.type==='request'&&d.state==='pending')return [{id:r.id+':issue',title:'تحویل مواد به تولید',section:'warehouse',target:warehouseTarget('flow',r.id,'requests'),sourceId:r.id,state:d.state,warehouseId:d.warehouseId||''}];
+  if(profileId==='central-store'&&r.type==='receipt'&&d.state==='awaiting_relabel')return [{id:r.id+':relabel',title:'چاپ و تعویض لیبل صحیح پس از کنترل کیفیت',section:'warehouse',target:warehouseTarget('flow',r.id,'receipts'),sourceId:r.id,state:d.state,warehouseId:d.warehouseId||'',...(typeof d.materialId==='string'?{materialId:d.materialId}:{})}];
+  if(profileId==='central-store'&&r.type==='receipt'&&d.state==='awaiting_warehouse')return [{id:r.id+':shelve',title:'جانمایی محموله تأییدشده',section:'warehouse',target:warehouseTarget('flow',r.id,'shelving'),sourceId:r.id,state:d.state,warehouseId:d.warehouseId||'',...(typeof d.materialId==='string'?{materialId:d.materialId}:{})}];
+  if(profileId==='central-store'&&r.type==='request'&&d.state==='pending')return [{id:r.id+':issue',title:'تحویل مواد به تولید',section:'warehouse',target:warehouseTarget('flow',r.id,'requests'),sourceId:r.id,state:d.state,warehouseId:d.warehouseId||'',...(typeof d.materialId==='string'?{materialId:d.materialId}:{})}];
   return [];
  });
 }

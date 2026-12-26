@@ -91,7 +91,7 @@ assert.equal(inside.props.insideForm,true);
 assert.equal(inside.props.context.warehouseId,'workshop');
 scanContext=null;
 // The generic role shell also delegates scanning to each operational panel.
-const {RoleTestingPanel}=load('components/trace/role-testing-panel.tsx');slots=[[],'',[],{activeProfile:'custodian',profile:{id:'custodian',title:'اموال‌دار',group:'اداری و اموال',operational:true,links:[{title:'مدیریت اموال، تحویل و پیگیری',section:'assets'}],workflowRoles:[],gaps:[]},work:[],unverified:[],personalPreview:false},'',false,'',null,[],''];cursor=0;effects=[];
+const {RoleTestingPanel}=load('components/trace/role-testing-panel.tsx');slots=[false,[],'',[],{activeProfile:'custodian',profile:{id:'custodian',title:'اموال‌دار',group:'اداری و اموال',operational:true,links:[{title:'مدیریت اموال، تحویل و پیگیری',section:'assets'}],workflowRoles:[],gaps:[]},work:[],unverified:[],personalPreview:false},'',false,'',null,[],''];cursor=0;effects=[];
 const role=RoleTestingPanel({user:{userId:'admin',isAdmin:true,permissions:{}},targetId:'custodian',onNavigate(){},onProfile(){}});
 assert.equal(nodes(role).filter(n=>n.type===leaves.WorkflowScanButton).length,0,'No duplicate scan in the role shell');
 assert.ok(nodes(role).some(n=>n.type===leaves.AssetsPanel),'Custodian opens the existing assets directly');assert.ok(!text(role).includes('مدیریت اموال، تحویل و پیگیری'));

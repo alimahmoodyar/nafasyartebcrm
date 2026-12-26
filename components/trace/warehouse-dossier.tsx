@@ -1,6 +1,8 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {Camera,ClipboardList,MapPin,Printer,Search,Clock3,CheckCircle2,Undo2,LockKeyhole,Tag,Info,Package} from 'lucide-react';
+import {warehouseAddress} from '@/lib/central-keeper-view';
+import {DeskPhoto} from './central-keeper-photo';
 import {materialNameKey} from '@/lib/material-identity';
 import {StorageAddressField} from './batch-placement';
 import {OpeningLocationForm} from './opening-location-form';
@@ -8,7 +10,7 @@ import {validWarehouseLocation} from '@/lib/warehouse-floor';
 import {prepareMaterialPhoto} from '@/lib/prepare-material-photo';
 
 const api='/api/warehouse/helpers';
-type Item={id:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;deskPhoto?:string|null;issuedBins?:string[];issued?:number;unlocated?:number;occupied?:string[]};
+type Item={id:string;kind?:string;code:string;legacyCode?:string;name:string;unit:string;accountingCode:string|null;revision:number;location:string|null;photos:number;deskPhoto?:string|null;issuedBins?:string[];issued?:number;unlocated?:number;occupied?:string[]};
 type Job={id:string;revision:number;materialId:string;materialRevision:number;byName?:string;description?:string;note?:string;location?:string;photoId?:string;canReview:boolean};
 type Place={id:string;locations:string[]};
 type List={returned?:string[];keeper:boolean;catalog:Item[];locations:string[];pending:Job[];opening:null|{enabled:boolean;items:Place[]}};
@@ -61,7 +63,8 @@ export type DeskCatalog={
  pending:Map<string,Job>;ready:Map<string,Place>;returned:Set<string>;
  readyHere:(item:Item)=>boolean;badge:(item:Item)=>React.ReactNode;
 };
-export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialItem='',desk}:{desk?:(props:DeskCatalog)=>React.ReactNode;initialItem?:string;wid:string;warehouse:string;preview?:boolean;onSaved?:()=>void}){
+export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialItem='',desk,caseView}:{caseView?:(item:Item,tab:number,reload:()=>void,setTab:(n:number)=>void)=>React.ReactNode;desk?:(props:DeskCatalog)=>React.ReactNode;initialItem?:string;wid:string;warehouse:string;preview?:boolean;onSaved?:()=>void}){
+ const [caseTab,setCaseTab]=useState(0);
  const [list,setList]=useState<List>(),[detail,setDetail]=useState<Detail>(),[picked,setPicked]=useState(initialItem);
  const [filter,setFilter]=useState(0),[search,setSearch]=useState(''),[page,setPage]=useState(0);
  const [refresh,setRefresh]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -88,7 +91,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
   }).catch(e=>{if(!c.signal.aborted)setError(e.message)});
   return ()=>c.abort();
  },[item,wid,preview]);
- function select(id:string){setPicked(id);setDetail(undefined);setError('');setNotice('');setPrinted([]);setEditing(false)}
+ function select(id:string){setCaseTab(0);setPicked(id);setDetail(undefined);setError('');setNotice('');setPrinted([]);setEditing(false)}
  const ready=new Map(list?.opening?.items.map(r=>[r.id,r]));
  const pending=new Map(list?.pending.map(j=>[j.materialId,j]));
  const returned=new Set(list?.returned);
@@ -195,6 +198,16 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  </>}
  {list&&picked&&!item&&<p>کالا دیگر در این انبار در دسترس نیست.</p>}
  {list&&item&&detail&&<>
+ {caseView&&!editing&&<>
+ <div className="ck-case-head">
+  <div><h3>{item.name}</h3><span>کد هم‌نفس <bdi>{item.code}</bdi> · کد حسابداری <bdi>{item.accountingCode||'ندارد'}</bdi> · واحد {item.unit}</span></div>
+  <div className="ck-case-tabs" role="group" aria-label="پرونده جامع کالا">
+   {['شناسنامه','موجودی','گردش'].map((name,i)=><button type="button" className={'btn'+(caseTab===i?' primary':'')} key={name} aria-pressed={caseTab===i} onClick={()=>setCaseTab(i)}>{name}</button>)}
+  </div>
+ </div>
+ {caseView(item,caseTab,()=>setRefresh(n=>n+1),setCaseTab)}
+ </>}
+ {(!caseView||caseTab===0)&&<>
  {desk&&!editing&&<div className="ck-steps" aria-label="مراحل جانمایی و لیبل">
   {['بررسی جانمایی','انتخاب محل و ساخت بچ','چاپ لیبل'].map((name,i)=><button key={name} type="button" aria-current={i===step?'step':undefined}
     disabled={i===1?!canChoose:i===2&&!labels.length} onClick={e=>{
@@ -203,16 +216,16 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
     }}>{(i+1).toLocaleString('fa-IR')} · {name}</button>)}
  </div>}
  <div className="wd-card">
- <div className="wd-bar"><h3>{item.name}</h3>
+ <div className="wd-bar"><h3>{caseView&&!editing?'جانمایی و عکس':item.name}</h3>
  {!preview&&!editing&&!job&&<button type="button" className="btn" onClick={()=>{setLocation(detail.location);setEditing(true)}}>ویرایش، عکس و جانمایی</button>}</div>
- <p>کد هم‌نفس <bdi>{item.code}</bdi> · کد حسابداری <bdi>{item.accountingCode||'ندارد'}</bdi> · واحد {item.unit}</p>
+ {(!caseView||editing)&&<p>کد هم‌نفس <bdi>{item.code}</bdi> · کد حسابداری <bdi>{item.accountingCode||'ندارد'}</bdi> · واحد {item.unit}</p>}
  <div className="wd-status"><Badge state={status(item)} remaining={desk?eligible?.locations.length:undefined}/>
  {!!labels.length&&(job||!!eligible?.locations.length)&&<Badge state="issued"/>}
  {returned.has(item.id)&&<span>آخرین پیشنهاد برای اصلاح برگشت خورد. دلیل در سوابق کار است.</span>}</div>
  <div className="wd-grid">
  <div><h4><Camera/> عکس شناسنامه</h4>
- {detail.photos.length?detail.photos.map(p=><img key={p.id} loading="lazy" src={thumb(p.id)} alt={item.name}/>):'هنوز عکسی ثبت نشده'}</div>
- <div><h4><MapPin/> محل پیش‌فرض شناسنامه</h4><bdi>{detail.location||'تعیین نشده'}</bdi><p>{detail.note}</p>
+ {detail.photos.length?detail.photos.map(p=>caseView?<DeskPhoto key={p.id} wid={wid} mid={item.id} photo={p.id} name={item.name} proposal={false}/>:<img key={p.id} loading="lazy" src={thumb(p.id)} alt={item.name}/>):'هنوز عکسی ثبت نشده'}</div>
+ <div><h4><MapPin/> محل پیش‌فرض شناسنامه</h4>{desk&&warehouseAddress(detail.location)} <bdi>{detail.location||'تعیین نشده'}</bdi><p>{detail.note}</p>
  {detail.location&&!preview&&<div className="wd-log">
  <small>ثبت‌کننده · {detail.placement?.submittedBy||'نامشخص'}</small>
  {detail.placement?.savedAt?<small>ثبت مستقیم · {localTime(detail.placement.savedAt)}</small>:<>
@@ -220,7 +233,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  <small>زمان تأیید · {localTime(detail.placement?.approvedAt)}</small></>}
  </div>}
  <h4><Package/> محل موجودی فیزیکی</h4>
- {detail.occupied?.length?detail.occupied.map(bin=><bdi className="wd-bin" key={bin}>{bin}</bdi>):<small>موجودی دارای نشانی در این انبار گزارش نشده است.</small>}
+ {detail.occupied?.length?detail.occupied.map(bin=><span key={bin}>{desk&&warehouseAddress(bin)} <bdi className="wd-bin">{bin}</bdi></span>):<small>موجودی دارای نشانی در این انبار گزارش نشده است.</small>}
  <h4>توضیحات کالا در این انبار</h4><p>{detail.description||'—'}</p></div></div>
  </div>
  {editing&&!preview&&!job&&<form className="wd-card" noValidate={!location} onSubmit={e=>{
@@ -248,7 +261,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  {job.byName&&<small>ثبت‌کنندهٔ پیشنهاد · {job.byName}</small>}
  {!job.location&&<p>این پیشنهاد تغییری در محل پیش‌فرض نمی‌دهد.</p>}
  {job.description!==undefined&&<p>توضیحات پیشنهادی · {job.description||'حذف توضیحات'}</p>}
- {job.location&&<p>محل پیشنهادی · <bdi>{job.location}</bdi> {job.note}</p>}
+ {job.location&&<p>محل پیشنهادی · {desk&&warehouseAddress(job.location)} <bdi>{job.location}</bdi> {job.note}</p>}
  {job.photoId&&<img alt="عکس پیشنهادی" src={thumb(job.photoId)}/>}
  {job.materialRevision!==detail.revision&&<p role="alert">شناسنامه تغییر کرده است. پیشنهاد باید برای اصلاح برگردد.</p>}
  {job.canReview&&!preview&&<div className="wd-filters">
@@ -259,7 +272,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
  <h4><Printer/> بچ آغازین و چاپ لیبل</h4>
  {!preview&&list.opening&&!list.opening.enabled&&<p role="status">صدور لیبل آغازین در حال حاضر بسته است.</p>}
  {!!labels.length&&<small>محل کنار کد بچ مربوط به زمان صدور لیبل است.</small>}
- {labels.map(b=><div key={b.id} className="wd-bar"><bdi>{b.code} · {b.location||'محل ثبت نشده'}{b.manufacturerLot&&' · لات '+b.manufacturerLot}</bdi>
+ {labels.map(b=><div key={b.id} className="wd-bar">{desk&&warehouseAddress(b.location)} <bdi>{b.code} · {b.location||'محل ثبت نشده'}{b.manufacturerLot&&' · لات '+b.manufacturerLot}</bdi>
  {!preview&&<a target="_blank" rel="noopener noreferrer" className="btn primary" href={'/api/batch-labels?id='+encodeURIComponent(b.id)}>{printed.some(v=>v.id===b.id)?'چاپ لیبل بچ':'چاپ مجدد لیبل'}</a>}</div>)}
  {detail.moreLabels&&<button type="button" className="btn" onClick={olderLabels}>لیبل‌های قدیمی‌تر</button>}
  {item.unlocated?<p role="status">لیبل قدیمی بدون نشانی دارد. فقط چاپ مجدد در دسترس است.</p>:
@@ -285,6 +298,7 @@ export function WarehouseDossier({wid,warehouse,preview=false,onSaved,initialIte
    </form>
   </details>)}
  </div>}
+ </>}
  </>}
  </fieldset>
 }
