@@ -12,6 +12,7 @@ const shortcuts=[
  ['sales-view:new_order','ثبت سفارش و پیش‌فاکتور',FilePlus],
  ['sales-view:consumer_order','فروش مستقیم به مصرف‌کننده',ShoppingBag],
  ['sales-view:orders','پیگیری سفارش‌ها',ListChecks],
+ ['sales-view:expo','سرنخ‌های نمایشگاه',BriefcaseBusiness],
  ['sales-view:leads','سرنخ‌ها و فرصت‌ها',UsersRound],
  ['sales-view:calls','ثبت و پیگیری تماس‌ها',Phone],
  ['sales-returns','پیگیری مرجوعی دستگاه',RotateCcw],

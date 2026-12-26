@@ -46,6 +46,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   throw Error('Unexpected submission '+p);
  }
  if(p==='/api/sales/network'&&u.searchParams.has('assignments'))return Response.json({buyers:[buyer],members:[{id:'seller',name:'کارشناس نمونه'}]});
+ if(p==='/api/sales/expo-followup')return Response.json({today:base.today,rows:[],manager:true,areas:{},areaRevision:0,people:[],paths:[],memos:[]});
  if(p==='/api/sales'||p==='/api/sales/network')return Response.json(base);
  if(p==='/api/staff-missions')return Response.json({accountId:user.userId,members:[{id:'worker',name:'کارشناس نمونه'}],records:[mission]});
  if(p==='/api/sales/bank')return Response.json({today:base.today,roles:{manage:true,bank:true},canAssign:true,accounts:[],agents:[],rows:[],statements:[],terminals:[]});
@@ -108,7 +109,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const tiles=page.locator('.sales-manager-tile');
   await tiles.first().waitFor();
   await check('manager');
-  assert.equal(await tiles.count(),28);
+  assert.equal(await tiles.count(),29);
   const search=page.locator('.sales-manager-search input'),category=page.locator('.sales-manager-search select');
   const titles=()=>tiles.locator('strong').allTextContents();
   const all=await titles();
@@ -129,7 +130,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.getByText('ثبت اتصال و تحویل امانی پوز').waitFor();await check('permitted-bank');
   await page.evaluate(()=>{window.setState({});window.home()});await tiles.first().waitFor();
   const visited=new Set();
-  for(let i=0;i<28;i++){
+  for(let i=0;i<29;i++){
     await page.evaluate(()=>window.calls=[]);
     await tiles.nth(i).click();
     await page.waitForTimeout(250);
@@ -180,6 +181,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      case 'sales-view:monitor_goals':await hit('تعریف هدف مصوب','goal-create');break;
      case 'sales-view:calls':
       await hit('نماینده یا عامل فروش','call-agent');await hit('تماس بازاریابی','call-marketing');await hit('تماس ورودی','call-inbound');break;
+     case 'sales-view:expo':await hit('جست‌وجوی پیشرفته','expo-search');await page.getByLabel('فرد مرتبط',{exact:true}).waitFor();break;
      case 'sales-view:leads':await expand('گزارش تفکیکی تیم','leads-report');await hit('سرنخ جدید','lead-create');break;
      case 'missions:':
       await page.locator('.mission-list-item').first().click();await page.locator('.mission-manager-review').waitFor();
@@ -193,7 +195,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.evaluate(()=>window.home());
     await tiles.first().waitFor();
   }
-  assert.equal(visited.size,28);
+  assert.equal(visited.size,29);
   assert.deepEqual(await page.evaluate(()=>window.saved.map(b=>b.mode)),['assign','review_finish']);
   assert.deepEqual(errors,[]);console.log('PASS',width,'sales manager role');await page.close();
  }}finally{await browser.close()}

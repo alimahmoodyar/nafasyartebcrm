@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 281
+
+`get_sales_exhibition_followup` and `sales_exhibition_followup_apply` use the sales follow-up HTTP handlers. Members see their assigned visits. Team search, sales histories, duplicate resolution and province rules require sales management. Personal negotiations are scoped to their author. Writes require approval of the exact change, confirmation and a retry-stable UUID. The inventory flow response excludes these sales-only records. No role grants change.
+
 ## Release 233
 
 The warehouse definition accepts periodOpening and keeperChoice.confirmTransition. The same warehouse checks apply to get_period_opening and register_period_opening, including actual account, assignment, generation, confirmation, stock rules and atomic replay by operation ID. The warehouse preview lists the same named roles but cannot post counts. get_service_custody, get_service_custody_photo and apply_service_custody delegate to the custody handlers with the same agency scope, stage, receipt and pledge checks. Photo reads are bounded. The sample pledge cannot authorize production signing.

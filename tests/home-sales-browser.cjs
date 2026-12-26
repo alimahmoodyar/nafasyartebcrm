@@ -38,6 +38,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  if(p==='/api/representative-identity')return Response.json({items:[],agents:[],rows:[],total:0});
  if(u.searchParams.has('enrollment'))return Response.json({state:'linked',canEditDetails:true,revision:7,fields:{}});
  if(p==='/api/sales/calls')return Response.json({name:user.name,open:[],products:[],today:base.today,agents:[],referrals:[],leads:[],calls:[],opportunities:[],contacts:[],tasks:[]});
+ if(p==='/api/sales/expo-followup')return Response.json({today:base.today,rows:[],manager:false,areas:{},areaRevision:0,people:[],paths:[],memos:[]});
  if(p==='/api/sales'||p==='/api/sales/network')return Response.json(base);
  if(p==='/api/staff-missions')return Response.json({accountId:user.userId,members:[{id:'me',name:'کارشناس نمونه'}],records:[mission]});
  return Response.json({...base,manage:false,buyers:[],kinds:{representative:"نماینده"},contracts:[],accounts:[],items:[],roles:p==='/api/personnel'?[]:{...roles,sales:true},intakes:[],manager:false,agents:[],open:[],referrals:[],policy:{data:{enabled:true},dropPercent:10,behindPoints:10},credits:[],bounced:[],health:{managers:1,lastScan:'2026-12-10',lastBackground:'2026-12-10'},reportRead:false,terminals:[],statements:[],rows:[],rewards:[],balances:[],summaries:[],positions:[],me:'me',stages:{},losses:{},sources:{},dashboard:{total:0,converted:0,open:0,conversionRate:0,overdue:0,stalled:0,unknownEstimates:0,estimatedOpenRial:'0',byStage:[],byProduct:[],byOwner:[],bySource:[],bySegment:[],lossReasons:[],inactiveOwners:[]},leads:[],calls:[],canManage:false,plans:[],missions:[],reports:[],alerts:[],rules:[],summary:{},cases:[],users:[],surveys:[],requests:[],opportunities:[],permissions:{},data:[]});
@@ -103,7 +104,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   };
   const hit=async (label,file)=>{await button(label).first().click();await inspect(file)};
   await home();await check('dashboard');
-  assert.equal(await tiles.count(),12);
+  assert.equal(await tiles.count(),13);
   const searchBox=page.getByLabel('جست‌وجوی خریدار',{exact:true});
   await searchBox.fill('۰۹۱۲۰۰۰۰۰۰۰');await page.getByText('۱ نتیجه').waitFor();await check('phone');
   await searchBox.fill('بدون نتیجه');assert.equal(await button('اطلاعات هویتی').count(),0);
@@ -120,7 +121,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.evaluate(()=>window.setState({tasks:[],count:0}));await page.getByText('کاری در انتظار اقدام نیست.').waitFor();await check('empty');
   await page.evaluate(()=>window.setState({}));await button('بازگشت به خانهٔ من').click();assert.equal(await route(),'home');await home();
   const routes=new Set();
-  for(let i=0;i<12;i++){
+  for(let i=0;i<13;i++){
    await tiles.nth(i).click();
    const key=await route();assert(key&&!routes.has(key));routes.add(key);
    await inspect(key.replace('sales-view:','').replaceAll(':','-'));
@@ -143,6 +144,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    }
    if(key==='sales-view:orders'){await hit('سوابق سفارش‌ها','history');await hit('سفارش‌های باز','open')}
    if(key==='sales-view:calls'){await hit('نماینده یا عامل فروش','call-agent');await hit('تماس بازاریابی','call-marketing');await hit('تماس ورودی','call-inbound')}
+   if(key==='sales-view:expo'){await page.getByLabel('جست‌وجوی سرنخ').fill('آزمون');await inspect('expo-staff')}
    if(key==='sales-view:leads'){await page.locator('summary').filter({hasText:'گزارش تفکیکی تیم'}).first().click();await inspect('lead-report');await hit('سرنخ جدید','new-lead')}
    if(key==='missions:'){await page.locator('.mission-list-item').first().click();await inspect('mission-detail')}
    if(key==='sales-view:targets'){await hit('پیشرفت اهداف مصوب','goals');await home();await tiles.nth(i).click();await hit('پلکان تخفیف','discount');assert.equal(await button('تعریف تخفیف پلکانی').count(),0)}

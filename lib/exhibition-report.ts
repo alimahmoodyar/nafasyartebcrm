@@ -29,7 +29,9 @@ export async function boothLeadReport(db:D1Database,event:string,team:string[],m
    json_extract(v.data,'$.subject') AS topic,json_extract(v.data,'$.draft') AS draft,
    l.id AS leadId,json_extract(l.data,'$.stage') AS stage,
    json_extract(o.data,'$.state') AS orderState,json_extract(o.data,'$.invoiceId') AS invoice
-   FROM flow_entities v LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=json_extract(v.data,'$.leadId')
+   FROM flow_entities v LEFT JOIN flow_entities follow ON follow.id='expo-follow:'||v.id AND follow.type='expo_follow'
+ LEFT JOIN flow_entities main ON main.id='expo-follow:'||json_extract(follow.data,'$.merged') AND main.type='expo_follow'
+ LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=coalesce(nullif(json_extract(v.data,'$.leadId'),''),json_extract(main.data,'$.leadId'),json_extract(follow.data,'$.leadId'))
    LEFT JOIN flow_entities o ON o.type='sales_order' AND o.id=json_extract(l.data,'$.orderId')
    WHERE v.type='booth_visit' AND json_extract(v.data,'$.event')=? ORDER BY v.created DESC,v.id`).bind(event).all<LeadReportRow>()
  ]);

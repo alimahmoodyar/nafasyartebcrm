@@ -138,7 +138,9 @@ export async function deskRead(a:Actor,q:URLSearchParams){
  const visit=q.get('visit')||'';
  if(q.has('visit')&&!/^visit-[a-f0-9-]{36}$/.test(visit))fail('شناسه بازدید معتبر نیست.');
  const rows=await db.prepare(`SELECT v.id,v.revision,v.created,v.updated,v.data,l.data AS lead,o.data AS sale,m.name AS owner
- FROM flow_entities v LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=json_extract(v.data,'$.leadId')
+ FROM flow_entities v LEFT JOIN flow_entities follow ON follow.id='expo-follow:'||v.id AND follow.type='expo_follow'
+ LEFT JOIN flow_entities main ON main.id='expo-follow:'||json_extract(follow.data,'$.merged') AND main.type='expo_follow'
+ LEFT JOIN flow_entities l ON l.type='sales_lead' AND l.id=coalesce(nullif(json_extract(v.data,'$.leadId'),''),json_extract(main.data,'$.leadId'),json_extract(follow.data,'$.leadId'))
  LEFT JOIN flow_entities o ON o.type='sales_order' AND o.id=json_extract(l.data,'$.orderId')
  LEFT JOIN app_members m ON m.id=json_extract(l.data,'$.ownerId')
  WHERE v.type='booth_visit' AND json_extract(v.data,'$.event')=? AND (?=1 OR json_extract(v.data,'$.creator')=?)
@@ -200,6 +202,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   const visit=await record('booth_visit',b.id),v=visit.data;
   if(v.event!==e.id||visit.revision!==b.revision)fail('پرونده تغییر کرده است. تازه‌سازی کنید.',409);
   const id=crypto.randomUUID(),ownerId=text(b.ownerId,200),notes='ارجاع بازدید '+e.data.name+' · ثبت‌کننده '+v.creatorName;
+  if(await db.prepare("SELECT 1 FROM flow_entities WHERE id=? AND type='expo_follow'").bind('expo-follow:'+visit.id).first())fail('برای تغییر مسئول این پرونده از سرنخ‌های نمایشگاه استفاده کنید.',409);
   if(!v.phone)fail('ابتدا شمارهٔ تماس را در بازدید تکمیل کنید.');
   const phone=leadPhone(exhibitionVisitPhone(v.phone,v.phoneCountry)||(!v.phoneCountry?v.phone:''));
   const existing=!v.leadId?await db.prepare("SELECT id FROM flow_entities WHERE type='sales_lead' AND json_extract(data,'$.phone')=? AND json_extract(data,'$.stage') NOT IN ('lost','converted') LIMIT 1").bind(phone).first<{id:string}>():null;
@@ -208,7 +211,7 @@ export async function deskWrite(u:Session,a:Actor,b:any){
   if(v.leadId&&old?.data.exhibition?.visitId!==visit.id&&old?.data.ownerId!==ownerId&&!a.manager)fail('تغییر مسئول سرنخ مشترک با مدیر فروش است.',403);
   if(old&&!leadOpen(old.data))fail('پروندهٔ فروش بسته است.');
   if(!old&&(!v.person||!v.city||!(v.subject||v.note)))fail('برای ساخت سرنخ، نام، شهر و موضوع گفت‌وگو یا یادداشت را در بازدید تکمیل کنید.');
-  const guard=db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=? AND type='booth_visit') THEN guard ELSE 0 END WHERE id=?").bind(visit.id,visit.revision,id);
+  const guard=db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=? AND type='booth_visit') AND NOT EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='expo_follow') THEN guard ELSE 0 END WHERE id=?").bind(visit.id,visit.revision,'expo-follow:'+visit.id,id);
   const link=db.prepare("UPDATE flow_entities SET data=json_set(data,'$.leadId',?,'$.assignee',?),revision=revision+1,updated=? WHERE id=?").bind(leadId,ownerId,new Date().toISOString(),visit.id);
   const input={id,confirmed:true,mode:existing?'activity':old?'assign':'save',activityType:'visit',day:dayAt(),leadId,revision:old?.revision||0,title:v.company||v.person,contactName:v.person,phone,city:v.city,company:v.company,segment:b.segment,source:'exhibition',sourceDetail:e.data.name,items:[],interest:v.subject||v.note,ownerId,nextAction:b.nextAction,nextDue:b.nextDue,notes};
   await applyLead(u,input,{guard,link,eventId:e.id,visitId:visit.id,creator:v.creator});

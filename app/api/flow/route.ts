@@ -122,7 +122,7 @@ async function previewGET(request?:Request){try{
   return json({material,warehouses,bins,openingLabelsOpen:control?.enabled===1});
  }
  const templateSync=await syncReceiptTemplates(u);if(templateSync.needsTaskSync)await syncMaterialTasks();
- const all=(await db.prepare("SELECT * FROM flow_entities WHERE type NOT GLOB 'qms_*' AND type<>'form_record' ORDER BY created DESC,id").all()).results.map(entity);
+ const all=(await db.prepare("SELECT * FROM flow_entities WHERE type NOT GLOB 'qms_*' AND type NOT IN ('form_record','expo_private','expo_follow','expo_areas') ORDER BY created DESC,id").all()).results.map(entity);
  const rows=(await db.prepare("SELECT * FROM records WHERE kind IN ('batch','product','device')").all()).results.map((r:any)=>({...r,data:JSON.parse(r.payload),payload:undefined}));
  const balances=(await db.prepare('SELECT * FROM inventory_balances').all()).results;
  const boms=(await db.prepare('SELECT * FROM bom_versions ORDER BY version DESC').all()).results;

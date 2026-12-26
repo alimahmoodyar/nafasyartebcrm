@@ -143,6 +143,15 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.ok((await call('list_users',{},restricted)).error);assert.ok((await call('create_record',{kind:'product',data:product,confirmed:true},restricted)).error);assert.ok((await call('list_llm_configs',{},restricted)).error);
  assert.ok((await call('delete_record',{id:batch.record.id,previous:JSON.stringify(notes.record.data),confirmed:true},restricted)).error);
  assert.equal((await call('get_device_passport',{serial:'TEST-001'},restricted)).product,null);
+ assert.ok((await call('get_sales_exhibition_followup',{},restricted)).error);
+ const expoRequest={mode:'areas',id:crypto.randomUUID(),revision:0,areas:{},confirmed:true};
+ assert.ok((await call('sales_exhibition_followup_apply',expoRequest,restricted)).error);
+ assert.match((await call('sales_exhibition_followup_apply',expoRequest,read.token)).error,/read-only/);
+ const expoDesk=await call('get_sales_exhibition_followup',{},read.token);
+ assert.equal(expoDesk.manager,true);assert.ok(Array.isArray(expoDesk.paths));
+ assert.ok((await call('sales_exhibition_followup_apply',{...expoRequest,confirmed:false})).error);
+ assert.equal((await call('sales_exhibition_followup_apply',expoRequest)).saved,true);
+ assert.equal((await call('sales_exhibition_followup_apply',expoRequest)).repeated,true);
  assert.ok((await call('get_sales_resources',{},restricted)).error);
  assert.ok((await call('download_sales_resource',{id:libraryFile.id},restricted)).error);
  assert.ok((await call('get_sales_rewards',{},restricted)).error);

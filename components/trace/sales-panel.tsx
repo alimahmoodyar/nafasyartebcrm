@@ -39,6 +39,7 @@ import {termsPlan,partnerKinds} from '@/lib/sales-network-contract';
 import {salesPaymentDays,salesPaymentMaxDays,maxSalesPaymentDays} from '@/lib/sales-payment-terms';
 import {resolveSalesOrderTemplates} from '@/lib/sales-template';
 import {pricingKinds} from '@/lib/pricing-contract';
+import {ExpoFollowup} from './expo-followup';
 import {SalesLeadsPanel} from './sales-leads-panel';
 import {SalesMonitorPanel} from './sales-monitor-panel';
 import {useEffect,useState} from 'react';
@@ -66,6 +67,7 @@ const representativeEntries={
 } as const;
 
 export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?:boolean;targetId?:string;demo:boolean;onNavigate:(s:string,target?:string)=>void}){
+ const expoOnly=targetId==='sales-view:expo';
  const [packageReceiptOpen,setPackageReceiptOpen]=useState(false);
  const [receiptEditing,setReceiptEditing]=useState(false);
  const [credentials,setCredentials]=useState<{username:string;mobile:string;name:string;changed?:boolean}|null>(null);
@@ -99,7 +101,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
   return ()=>controller.abort();
  },[representativeDashboard,data]);
  async function load(){if(demo)return;const r=await fetch(salesApi,{cache:'no-store'}),d=await r.json() as any;if(!r.ok){setData(null);setDraft(null);setQuote(null);throw Error(d.error)}setData(d);setError('');if(d.roles.manager){const a=await fetch('/api/sales/accounts',{cache:'no-store'});if(a.ok)setAccounts(((await a.json()) as any).accounts);}if(d.roles.agent&&d.agents[0])setSelected(d.agents[0].id);}
- useEffect(()=>{if(!demo)void load().catch(e=>setError(e.message))},[demo]);
+ useEffect(()=>{if(!demo&&!expoOnly)void load().catch(e=>setError(e.message))},[demo,expoOnly]);
  useEffect(()=>{if(targetId&&!targetId.startsWith('sales-view:')&&!Object.hasOwn(representativeEntries,targetId)){if(targetId.startsWith('lead:')){setSelected('');setView('leads')}else if(targetId.startsWith('account:')){setSelected(targetId.slice('account:'.length));setView('account')}else if(targetId.startsWith('order:')){setSelected('');setView('orders')}else{setSelected(targetId);setView('orders')}}},[targetId]);
  const representativeEntry=data?.roles.agent&&Object.hasOwn(representativeEntries,targetId)
   ?representativeEntries[targetId as keyof typeof representativeEntries]:null;
@@ -226,7 +228,9 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  },[requestKey,draftId,attempt]);
  const currentQuote=partnerOrder&&requestKey&&quote?.requestKey===requestKey?quote:null;
  if(demo)return <section className="panel"><div className="inside"><h2>فروش و نمایندگان</h2><p>برای تعریف نماینده و ثبت سفارش، به «اطلاعات شرکت» بروید. این بخش داده آزمایشی ساختگی ایجاد نمی‌کند.</p></div></section>;
+ if(expoOnly)return <ExpoFollowup openLead={id=>onNavigate('sales','lead:'+id)}/>;
  if(!data)return <section className="panel"><div className="inside"><p role={error?'alert':'status'}>{error||'در حال دریافت پرتال فروش…'}</p><RefreshButton retry={!!error} className="btn" onRefresh={()=>load().catch(e=>setError(e.message))} /></div></section>;
+ if(view==='expo'&&data.roles.leads)return <><button type="button" className="btn" onClick={()=>setView('home')}>بازگشت به فروش</button><ExpoFollowup openLead={id=>onNavigate('sales','lead:'+id)}/></>;
  if((directView==='consumer_order'||(!directView&&view==='consumer_order'))&&staff&&data.roles.homeSales&&!rep)
   return <section className="panel" dir="rtl" aria-label="فروش به مصرف‌کننده"><div className="inside">
    <h2>فروش به مصرف‌کننده</h2>
