@@ -17,6 +17,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   {name:'خریدار نمونه',id:'d',kind:'end_customer',active:true,city:'مشهد'},
   {name:'معرف نمونه',id:'e',kind:'referrer',active:true,city:'اصفهان'}];
  const agents=partners.map(data=>({id:data.id,revision:7,data:{...data,contact:'مسئول نمونه',mobile:'09000000000',creditLimit:'0',termDays:0},canOperate:true,type:'sales_agent'}));
+ Object.assign(agents[0].data,{contact:'علی کریمی',tradeName:'تجهیز سپهر'});
+ agents[0].orderNames=['سلامت پایدار','تجهیز سپهر','مریم کاویانی'];
  const account={balance:'0',debt:'0',credit:'0',overdue:'0',invoices:[],payments:[],returns:[],aging:[],credits:[],allocations:[]};
  const roles={manager:false,staff:true,homeSales:true,createConsumer:true,leads:true};
  const base={today:'2026-12-15',meName:'کارشناس نمونه',roles,agents,products:[],accounts:agents.map(a=>({...account,agentId:a.id})),
@@ -137,9 +139,31 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await hit('موجودی دفتر','stock');
    }
    if(key==='sales-view:new_order'){
-    const buyer=page.getByRole('dialog').locator('label').filter({hasText:/^خریدار/}).locator('select').first();
-    assert.equal(await buyer.inputValue(),'');assert(!((await buyer.textContent()).includes('معرف نمونه')));
-    await buyer.selectOption('a');await hit('افزودن کالا','order-two');
+    const dialog=page.getByRole('dialog'),buyer=dialog.getByRole('combobox',{name:'خریدار',exact:true});
+    assert.equal(await buyer.inputValue(),'');
+    await buyer.click();
+    const options=dialog.getByRole('option');
+    assert.equal(await dialog.getByRole('listbox').getByRole('option').count(),4);
+    assert(!((await dialog.getByRole('listbox').innerText()).includes('معرف نمونه')));
+    for(const text of ['نمايندگي','كريمي','سپهر','پایدار','کاویانی','سپهر علی']){
+     await buyer.fill(text);
+     const results=dialog.getByRole('listbox').getByRole('option');
+     assert.equal(await results.count(),1,text);
+     assert.match(await results.first().innerText(),/نمایندگی نمونه/);
+    }
+    await inspect('order-buyer-results');
+    await buyer.press('Enter');
+    assert.equal(await buyer.inputValue(),'نمایندگی نمونه');
+    await buyer.fill('بدون نتیجه');
+    assert.equal(await buyer.evaluate(el=>el.checkValidity()),false);
+    assert.match(await dialog.innerText(),/خریداری با این نام پیدا نشد/);
+    await buyer.fill('عامل');
+    await options.filter({hasText:'عامل نمونه'}).first().click();
+    assert.match(await dialog.innerText(),/ثبت از طرف عامل نمونه/);
+    await buyer.fill('سپهر');
+    await dialog.getByRole('listbox').getByRole('option').click();
+    assert.equal(await buyer.evaluate(el=>el.checkValidity()),true);
+    await hit('افزودن کالا','order-two');
     await hit('حذف ردیف','order-one');await hit('انصراف','order-dismiss');
    }
    if(key==='sales-view:orders'){await hit('سوابق سفارش‌ها','history');await hit('سفارش‌های باز','open')}

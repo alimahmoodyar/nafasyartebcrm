@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 282
+
+The existing get_sales tool and GET /api/sales share the same handler. Eligible home sales staff may search each writable buyer by data.name, data.tradeName, data.contact and the optional orderNames array of approved identity names. Only reciprocal links with one unambiguous identity qualify. No draft, contact numbers or other identity fields are added. Select the existing agent ID explicitly. Quote, order submission, confirmation, audit and role boundaries are unchanged.
+
 ## Release 281
 
 `get_sales_exhibition_followup` and `sales_exhibition_followup_apply` use the sales follow-up HTTP handlers. Members see their assigned visits. Team search, sales histories, duplicate resolution and province rules require sales management. Personal negotiations are scoped to their author. Writes require approval of the exact change, confirmation and a retry-stable UUID. The inventory flow response excludes these sales-only records. No role grants change.

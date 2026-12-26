@@ -85,9 +85,35 @@ export async function serviceRepresentationLinks(c:LinkContext,body:any,old:Enti
 
 function serviceSummary(a:Entity){return {id:a.id,revision:a.revision,name:a.data.name,domain:a.data.domain,code:a.data.code,province:a.data.province||'',city:a.data.city||''};}
 function salesSummary(a:Entity){return {id:a.id,revision:a.revision,name:a.data.name,kind:a.data.kind||'representative',province:a.data.province||'',city:a.data.city||''};}
-export async function salesLinkWorkspace(db:D1Database,user:Session,agents:Entity[]){
+// Resolve the same reciprocal group as the sales identity card, using the already
+// loaded service links. A broken or ambiguous group contributes no extra names.
+async function orderIdentityNames(db:D1Database,agents:Entity[],services:Map<string,Entity>,eligible?:ReadonlySet<string>){
+ const identities=new Map<string,string>(),names=new Map<string,string[]>();
+ if(!eligible?.size)return names;
+ for(const a of agents){
+  if(!eligible.has(a.id))continue;
+  const links=sourceIds(a);
+  if(links.length>2||links.some(id=>services.get(id)?.data.linkedSalesAgentId!==a.id))continue;
+  const ids=new Set([a.data.identityId,...links.map(id=>services.get(id)?.data.identityId)].filter(Boolean));
+  const [id]=ids;
+  if(ids.size===1&&typeof id==='string')identities.set(a.id,id);
+ }
+ if(!identities.size)return names;
+ const rows=await db.prepare(`SELECT id, json_extract(data,'$.approved.name') AS name,
+  json_extract(data,'$.approved.tradeName') AS tradeName, json_extract(data,'$.approved.contactName') AS contactName
+  FROM flow_entities WHERE type='representative_identity' AND id IN (SELECT value FROM json_each(?))`)
+  .bind(JSON.stringify([...new Set(identities.values())])).all();
+ const byId=new Map(rows.results.map(r=>[r.id,[r.name,r.tradeName,r.contactName].filter((v):v is string=>typeof v==='string'&&!!v.trim())]));
+ for(const [agent,id] of identities){
+  const values=byId.get(id);
+  if(values?.length)names.set(agent,values);
+ }
+ return names;
+}
+export async function salesLinkWorkspace(db:D1Database,user:Session,agents:Entity[],orderBuyers?:ReadonlySet<string>){
  const domains=canLinkServiceDomains(user),services=await list(db,'as_agent'),byId=new Map(services.map(a=>[a.id,a]));
- return {canLinkServiceDomains:domains,serviceAgentChoices:services.filter(a=>domains.includes(a.data.domain)).map(a=>({...serviceSummary(a),linkedSalesAgentId:a.data.linkedSalesAgentId||''})),agents:agents.map(a=>{const {linkedServiceAgentIds,representationLinkHistory,...data}=a.data;return {...a,data:{...data,salesRepresentation:true,serviceRepresentation:sourceIds(a).length>0,linkedServiceAgents:sourceIds(a).flatMap(id=>{const service=byId.get(id);return service&&service.data.linkedSalesAgentId===a.id&&serviceRead(user,service.data.domain)?[serviceSummary(service)]:[];})}};})};
+ const aliases=await orderIdentityNames(db,agents,byId,orderBuyers);
+ return {canLinkServiceDomains:domains,serviceAgentChoices:services.filter(a=>domains.includes(a.data.domain)).map(a=>({...serviceSummary(a),linkedSalesAgentId:a.data.linkedSalesAgentId||''})),agents:agents.map(a=>{const {linkedServiceAgentIds,representationLinkHistory,...data}=a.data;return {...a,...(aliases.has(a.id)?{orderNames:aliases.get(a.id)}:{}),data:{...data,salesRepresentation:true,serviceRepresentation:sourceIds(a).length>0,linkedServiceAgents:sourceIds(a).flatMap(id=>{const service=byId.get(id);return service&&service.data.linkedSalesAgentId===a.id&&serviceRead(user,service.data.domain)?[serviceSummary(service)]:[];})}};})};
 }
 export async function serviceLinkWorkspace(db:D1Database,user:Session,domain:string,agents:Entity[]){
  const canLinkSales=canLinkServiceDomain(user,domain),sales=canLinkSales||salesRead(user)?await list(db,'sales_agent'):[],visibleSales:Entity[]=[];

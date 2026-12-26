@@ -229,6 +229,27 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  const peer=await get(homePeer);
  assert.ok(!JSON.stringify(peer).includes(buyerData.name));
  assert.equal((await get(homeRetail)).roles.createConsumer,true);
+ // Search uses only names in the approved snapshot of a writable buyer.
+ sql.exec('SAVEPOINT order_search');
+ try{
+  const approved={name:'شرکت نمونه',tradeName:'تجهیز سپهر',contactName:'علی کریمی',mobile:'private-test-mobile'};
+  seed('identity-test','representative_identity',{approved,draft:{name:'unapproved'}});
+  seed('service-test','as_agent',{domain:'home',identityId:'identity-test',linkedSalesAgentId:consumer.id});
+  const link=sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.linkedServiceAgentIds',json_array('service-test')) WHERE id=?");
+  link.run(consumer.id);
+  const own=(await get(homeRetail)).agents.find(a=>a.id===consumer.id);
+  assert.deepEqual([...own.orderNames],[approved.name,approved.tradeName,approved.contactName]);
+  const {orderBuyerChoice,searchBuyers}=load('lib/buyer-search.ts');
+  for(const query of ['كريمي','سپهر','شرکت','سپهر علی',buyerData.name]){
+   const matches=searchBuyers([orderBuyerChoice(own)],query);
+   assert.equal(matches.length,1);assert.equal(matches[0].id,consumer.id);
+  }
+  assert.ok(!JSON.stringify(await get(homePeer)).includes(approved.tradeName));
+  assert.ok(!(await get(manager)).agents.some(a=>a.orderNames));
+  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.identityId','other-test') WHERE id=?").run(consumer.id);
+  assert.ok(!(await get(homeRetail)).agents.find(a=>a.id===consumer.id).orderNames);
+  console.log('PASS home order search: approved names only, scoped, one buyer, inconsistent links excluded');
+ }finally{sql.exec('ROLLBACK TO order_search; RELEASE order_search')}
  const product='consumer-product-fixture';
  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'product',?,?)").run(product,JSON.stringify({name:'Routine product',code:'RH1',status:'فعال',productionMode:'routine'}),now);
  seed('direct-retail-price','sales_price',{agentId:'',productId:product,unitPrice:'5400000',active:true});

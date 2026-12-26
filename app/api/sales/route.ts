@@ -26,7 +26,7 @@ import {bankTestBuyer,runBankProfileTest} from '@/lib/sales-bank-profile-test';
 import {mcpActor} from '@/lib/mcp/context';
 import {digest} from '@/lib/password-auth';
 import {identifyExistingRepresentative,representativeParty,automaticRepresentativeAccount,initialRepresentativeAccount,representativePublic} from '@/lib/representative-account';
-import {termsPlan,allocationPlan} from '@/lib/sales-network-contract';
+import {termsPlan,allocationPlan,partnerKinds} from '@/lib/sales-network-contract';
 import {leadMembers,leadMemberGuard} from '@/lib/sales-leads';
 import {salesVisible,liveSalesUser} from '@/lib/sales';
 import {homeSalesAdminReview} from '@/lib/sales-access';
@@ -72,12 +72,18 @@ async function get(request:Request){try{
   });
   return json({partners});
  }
- const links=await salesLinkWorkspace(storage(),u,agents);
+ const homeExpert=await enrollmentExpert(storage(),u);
+ const canOperate=await Promise.all(agents.map(a=>salesVisible(u,a)));
+ const orderBuyers=homeExpert&&!salesManager(u)&&!salesRep(u)
+  ?new Set<string>(agents.filter((a,i)=>canOperate[i]&&a.data.active!==false&&a.data.kind!=='referrer'&&
+    Object.hasOwn(partnerKinds,a.data.kind||'representative')&&
+    (!u.profileReview?.buyerId||u.profileReview.buyerId===a.id)).map(a=>a.id))
+  :undefined;
+ const links=await salesLinkWorkspace(storage(),u,agents,orderBuyers);
  const companyBankAccounts=salesStaff(u)||salesFinance(u)||salesRep(u)?await dbReceivingAccounts():[];
  const receivingAccounts=companyBankAccounts.filter(account=>!salesRep(u)||agents.some(agent=>!usesAssignedSalesAccounts(agent.data.kind)||agent.data.receivingAccountIds?.includes(account.id)));
  const bankTitles=new Map(companyBankAccounts.map(account=>[account.id,account.title]));
  const products=(await storage().prepare("SELECT id,payload FROM records WHERE kind='product'").all()).results.map((r:any)=>{const p=JSON.parse(r.payload);return {id:r.id,code:p.code,name:p.name||p.model||p.code,model:p.model||'',status:p.status,productionMode:productProductionMode(p)};});
- const canOperate=await Promise.all(agents.map(a=>salesVisible(u,a)));
  const bankRowsById=new Map(rows.filter(row=>row.type==='sales_bank_row').map(row=>[row.id,row.data]));
  const bankPeriods=salesRep(u)?coveredBankPeriods(all):new Map();
  const accounts=agents.map(a=>{const account=salesAccounts(rows,a.id,today);const publicReturn=(r:any)=>{if(!r.data.workflowVersion)return r;const {agentId,invoiceId,state,deviceIds,serials,amount,reason,workflowVersion}=r.data;return {...r,data:{agentId,invoiceId,state,deviceIds,serials,amount,reason,workflowVersion}};};return {agentId:a.id,...account,payments:account.payments.map(payment=>{
@@ -90,7 +96,6 @@ async function get(request:Request){try{
  if(salesFinance(u)&&!salesRep(u)&&!trainingContext.getStore())await reconcileBuyers(storage(),accounts,rows);
  const allMembers=!salesRep(u)?(await storage().prepare("SELECT id,name,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>{const p=storedAccessPermissions(m.permissions),s={isAdmin:false,permissions:p} as any;return {id:m.id,name:m.name,sales:salesStaff(s),manager:salesManager(s),finance:salesFinance(s)};}).filter(m=>m.sales||m.finance):[];
  const deliveries=await salesDelivery(rows,ids),mid=await memberId(u);
- const homeExpert=await enrollmentExpert(storage(),u);
  const applications=!own&&(homeExpert||salesManager(u))?all.filter(a=>a.type==='sales_rep_application'&&(!u.profileReview?.buyerId||a.id===u.profileReview.buyerId)&&(homeExpert&&canAccessSalesApplication(a,u,mid)||salesManager(u)&&(u.isAdmin||!a.data.managerId||a.data.managerId===mid))):[];
  const relatedMembers=new Set([mid,...agents.flatMap(a=>[a.data.ownerId,a.data.financeId,a.data.managerId])]);
  const members=allMembers.filter(m=>salesReportRead(u)||salesFinance(u)||relatedMembers.has(m.id));
