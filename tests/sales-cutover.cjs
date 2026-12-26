@@ -92,7 +92,19 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  assert.equal((await balance()).debt,'0');
  await call(finance,'approve',{amount:'5000',side:'debt',guaranteeDecisions:['approve']},409);
  assert.equal(all('sales_invoice').length,0);
- await call(finance,'approve',{amount:'4800',side:'debt',guaranteeDecisions:['approve']});
+ const opening={amount:'4800',side:'debt',guaranteeDecisions:['approve'],balanceConfirmed:true,reviewedChecks:[true,true,true]};
+ const originalCutover=entity('cutover:'+a);
+ for(const partial of [{balanceConfirmed:false},{balanceConfirmed:undefined},{reviewedChecks:[]},{reviewedChecks:[true,false,true]},{reviewedChecks:[true,true]},{guaranteeDecisions:['registered']}]){
+  await call(finance,'approve',{...opening,...partial},400);
+  assert.deepEqual(entity('cutover:'+a),originalCutover);
+  assert.equal(all('sales_invoice').length,0);
+ }
+ await call(finance,'approve',{...opening,side:'credit'},409);
+ await call(staff,'approve',opening,403);
+ await call(finance,'approve',opening);
+ assert.deepEqual(entity('cutover:'+a).data.reviewedChecks,[true,true,true]);
+ assert.equal(entity('cutover:'+a).data.balanceConfirmed,true);
+ assert.equal(entity('cutover:'+a).data.verifiedNet,'4800');
  const linked=all('sales_payment').filter(x=>x.data.checkInvoiceId);
  assert.equal(linked.length,2);
  assert.ok(linked.every(x=>x.data.checkInvoiceId===all('sales_invoice')[0].id&&x.data.state==='received'));
@@ -179,11 +191,18 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  const release=status=>op('branch_release',{orderId,revision:1},finance,status);
  await release(409);
  await call(staff,'submit',input,400);
- await call(staff,'submit',{...input,orders:[],purchases:[],balances:[],guarantees:[{...input.guarantees[0],kind:'check'}]});
+ await call(staff,'submit',{...input,orders:[],purchases:[],balances:[],guarantees:[{...input.guarantees[0],kind:'check'},{...input.guarantees[0],kind:'check',reference:'SEC-2'},{...input.guarantees[0],kind:'note',reference:'SEC-3',until:past}]});
  await call(branch,'agree');
  await release(409);
- await call(finance,'approve',{amount:'0',side:'debt',guaranteeDecisions:['approve']},400);
- await call(finance,'approve',{amount:'0',side:'debt',guaranteeDecisions:['approve'],registryChecks:[true]});
+ const approveBranch={amount:'0',side:'debt',balanceConfirmed:true,guaranteeDecisions:['approve','registered','exclude']};
+ await call(finance,'approve',approveBranch,400);
+ await call(finance,'approve',{...approveBranch,registryChecks:[true,true,false]},400);
+ await call(finance,'approve',{...approveBranch,registryChecks:[true,false,false],guaranteeDecisions:['approve','registered','approve']},400);
+ await call(finance,'approve',{...approveBranch,registryChecks:[true,false,false]});
+ const results=entity('cutover:'+a).data.guarantees;
+ assert.deepEqual(results.map(g=>g.accepted),[true,false,false]);
+ assert.equal(results[1].registryNotGuarantee,false);
+ assert.equal(results[0].registryNotGuarantee,true);
  await release(200);
  assert.equal(entity(orderId).data.state,'approved');
  console.log('PASS cutover, partial dispatch, retry and payment terms');

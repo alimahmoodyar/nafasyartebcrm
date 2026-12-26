@@ -111,14 +111,15 @@ export async function cutoverOperation(ctx:{
  if(role!=='finance'||action!=='approve'||[prior.preparedBy,prior.acceptedBy].includes(actor))fail('تطبیق مستقل مالی لازم است.',403);
  validateReferences(prior.balances,prior.guarantees);
  const decisions=b.guaranteeDecisions??[];
- if(!Array.isArray(decisions)||decisions.length!==prior.guarantees.length||decisions.some(v=>!['approve','exclude'].includes(v)))fail('وضعیت هر تضمین را مشخص کنید.');
+ if(!Array.isArray(decisions)||decisions.length!==prior.guarantees.length||decisions.some((v,i)=>!['approve','exclude'].includes(v)&&!(v==='registered'&&prior.guarantees[i].kind==='check')))fail('وضعیت هر تضمین را مشخص کنید.');
  const guarantees=prior.guarantees.map((g:any,i:number)=>{
   const accepted=decisions[i]==='approve';
+  if(decisions[i]==='registered'&&b.registryChecks?.[i]===true)fail('نتیجهٔ بررسی چک متناقض است.',400);
   if(accepted&&g.kind==='check'&&(!Array.isArray(b.registryChecks)||b.registryChecks[i]!==true))fail('برای هر چک تأیید کنید که در سامانه «بابت ضمانت» ثبت نشده است.',400);
   if(accepted&&g.until<today)fail('تضمین منقضی قابل احتساب نیست.');
   const normalize=(v:string)=>v.trim().toLowerCase().replace(/\s/g,'');
   if(accepted&&rows.some(r=>r.data.agentId===agentId&&r.type==='sales_payment'&&r.data.checkPurpose==='collateral'&&normalize(r.data.reference||'')===normalize(g.reference)))fail('این تضمین قبلاً در حساب ثبت شده است.',409);
-  return {...g,accepted,...(accepted&&g.kind==='check'?{registryNotGuarantee:true}:{}),reviewedBy:actor,reviewedAt:now};
+  return {...g,accepted,...(g.kind==='check'&&(accepted||decisions[i]==='registered')?{registryNotGuarantee:accepted}:{}),reviewedBy:actor,reviewedAt:now};
  });
  const seen=new Set<string>();
  for(const g of guarantees.filter((g:any)=>g.accepted)){
@@ -128,6 +129,12 @@ export async function cutoverOperation(ctx:{
  }
  const net=prior.balances.reduce((v:bigint,x:any)=>v+(x.kind==='check'?BigInt(0):x.kind==='credit'?-BigInt(x.amount):BigInt(x.amount)),BigInt(0));
  if(!['debt','credit'].includes(b.side)||net!==(b.side==='credit'?-BigInt(money(b.amount)):BigInt(money(b.amount))))fail('مانده سیستم قبلی با جمع ردیف‌ها تطبیق ندارد.',409);
+ if(b.balanceConfirmed!==true)fail('مبلغ و ماهیت مانده را با حسابداری تطبیق دهید و تیک تأیید را بزنید.',400);
+ // The revision check above binds these positions to the buyer-approved rows.
+ const checkCount=prior.balances.reduce((n:number,r:any)=>n+(r.kind==='check'?1:r.checks?.length||0),0);
+ const reviewed=b.reviewedChecks??[];
+ if(!Array.isArray(reviewed)||reviewed.length!==checkCount||!Array.from(reviewed).every(v=>v===true))
+  fail('بررسی هر چک باز را جداگانه تأیید کنید.',400);
  if(rows.some(x=>x.data.agentId===agentId&&(
   x.type==='sales_opening'&&['pending','approved'].includes(x.data.state)||
   ['sales_invoice','sales_payment'].includes(x.type)&&x.data.day<=prior.asOf&&!['cancelled','rejected','reversed'].includes(x.data.state)
@@ -149,6 +156,6 @@ export async function cutoverOperation(ctx:{
   lines:[{productId:x.productId,quantity:x.quantity,unitPrice:x.unitPrice,unitNet:x.unitPrice,discountBps:0,gross:amount,discount:'0',net:amount,productionMode:'routine'}],
   amount,gross:amount,discount:'0',termDays:x.termDays,notes:x.terms,milestone:'waiting_stock',promisedDay:''
  });});
- put(key,old.type,{...prior,guarantees,state:'approved',stageSince:now,approvedBy:actor,approvedAt:now,verifiedNet:String(net)},old);
+ put(key,old.type,{...prior,guarantees,state:'approved',stageSince:now,approvedBy:actor,approvedAt:now,verifiedNet:String(net),balanceConfirmed:true,reviewedChecks:reviewed},old);
  return key;
 }

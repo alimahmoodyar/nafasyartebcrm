@@ -198,7 +198,7 @@
     ],
     "board-station": [
       "interactive physical device authorization, short-lived ticket and device-only firmware exchange",
-      "1b109eb631992bde546846962c57f7c10e07e582e038593d93b0163a8d87584e"
+      "94d069b14be75d7e12db2482afa371272d3f7fe6ecf9b0c0f562e2563ab7b1f5"
     ],
     "bom-effectivity": [
       "bomEffectivity",
@@ -3168,7 +3168,7 @@
     ],
     "sales_apply": [
       "write",
-      "c05854d942d304e2c90be9b70d3737e05daa3560a1c8c3a6574423b15691961c"
+      "b995429edeedacaf6547e5372b659b17fb02311fbb823257321a785a058d450d"
     ],
     "sales_bank_apply": [
       "write",

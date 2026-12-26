@@ -883,6 +883,30 @@ button.hospital-network-option { cursor: pointer; }
 .sales-cutover .sc-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));align-items:end;gap:12px;padding:12px 0;border-top:1px solid #879ead45}
 .sales-cutover .sc-row .btn{justify-self:end}
 .sales-cutover .sc-actions{margin-top:16px}
+.sales-cutover .sc-review{display:grid;gap:14px;min-width:0}
+.sales-cutover .sc-review :is(h3,p){margin:0}
+.sales-cutover .sc-review h3{font-size:1.04rem;font-weight:800}
+.sales-cutover .sc-review p{font-size:.9rem;line-height:1.9;color:#465972}
+.sales-cutover .sc-review .flow-card{margin:0;display:grid;gap:14px;min-width:0}
+.sales-cutover .sc-progress,.sales-cutover .sc-balance-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.sales-cutover .sc-progress button{min-height:44px;display:flex;align-items:center;text-align:right;gap:7px;border-radius:10px;padding:8px 12px;font-weight:700;font-size:.88rem}
+.sales-cutover .sc-progress svg:last-child{margin-inline-start:auto}
+.sales-cutover .sc-review .pending{color:#874508}
+.sales-cutover .sc-review .done{color:#066249}
+.sales-cutover .sc-progress .pending,.sales-cutover .sc-review-line[data-pending=true]{background:#fff7e2;border:1px solid #f1cf85}
+.sales-cutover .sc-progress .done,.sales-cutover .sc-review-line[data-pending=false]{background:#e8f7f1;border:1px solid #b1dfcf}
+.sales-cutover .sc-balance-grid>div{background:#f3f6fa;padding:10px 14px;border-radius:10px;font-size:.9rem}
+.sales-cutover .sc-balance-grid strong{display:block;font-size:1.04rem;margin-top:8px;overflow-wrap:anywhere}
+.sales-cutover .sc-review-line{display:grid;gap:10px;padding:14px;border-radius:12px;min-width:0;overflow-wrap:anywhere}
+.sales-cutover .sc-review-line .sc-head>span{font-size:.86rem}
+.sales-cutover .sc-facts{display:flex;flex-wrap:wrap;gap:6px 24px;font-size:.95rem}
+.sales-cutover .sc-option{display:flex;align-items:center;gap:10px;min-height:46px;padding:10px 12px;background:white;border-radius:10px;border:1px solid #d5deec;cursor:pointer;line-height:1.85}
+.sales-cutover .sc-option input{width:20px;height:20px;flex-shrink:0;margin:0;accent-color:#116748}
+.sales-cutover .sc-option:has(input:checked){border-color:#12816b;color:#065345}
+.sales-cutover .sc-option:has(input:disabled){cursor:default;color:#627187;background:#f7f9fc}
+.sales-cutover :is([tabindex="-1"],.sc-option):focus-visible{outline:2px solid #08786a;outline-offset:3px}
+@media(min-width:950px){.sales-cutover .sc-balance-grid{grid-template-columns:1.2fr .8fr 1.2fr 1fr}}
+@media(max-width:600px){.sales-cutover .sc-progress,.sales-cutover .sc-balance-grid{grid-template-columns:1fr}.sales-cutover .sc-review-line{padding:10px}.sales-cutover .sc-actions .btn{width:100%}}
 
 @media (max-width: 640px) {
  .serial-workspace .serial-run-list tr{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:center}

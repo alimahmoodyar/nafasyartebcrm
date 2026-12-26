@@ -145,7 +145,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
       return route.fulfill({json:{body:'123987',claim:payload.requestId,requiresErase:true,model:'SA5',product:'p',revision:1,version:'۲.۴',board:'B1'}});
      }
      assert.ok(['issue','reserve','approve'].includes(payload.action));
-     if(q.has('lab')&&labStop)return route.fulfill({status:409,json:{error:labStop}});
+     if(q.has('lab')&&labStop)return route.fulfill({status:labStop.startsWith('سرور')||labStop.startsWith('ثبت سریال')?503:409,json:{error:labStop}});
      if(q.has('lab'))return route.fulfill({json:{lab:true,protocol:'HN-SWD-2',body:'990002',serial:'990002',sealed:'sealed',fingerprint}});
      if(payload.action==='issue'&&payload.body==='000009'){
       assert.ok(payload.claim);assert.equal(payload.memory,'erase');assert.equal(payload.product,'q');
@@ -559,7 +559,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('حفظ اطلاعات').click();assert.ok(await labButton.isDisabled());
     await shot('unfinished-lab');
     const beforeStop=actions.filter(a=>a.action==='start').length;
-    for(const [label,msg] of [['registered','این برد برای سریال 000001 ثبت موفق تولید دارد. حافظه پاک نشد. پاک‌کردن این برد به تأیید مدیر سیستم نیاز دارد.'],['active','عملیات این برد برای سریال 990015 هنوز باز است. حافظه پاک نشد. ابتدا نتیجهٔ عملیات قبلی را مشخص کنید.']]){
+    for(const [label,msg] of [
+     ['guard','سرور نتوانست سوابق برد را برای پاک‌کردن کامل بررسی کند. سریال آزمایشی صادر نشد و برد پاک نشد. اگر خطا تکرار شد، به مدیر سامانه اطلاع دهید.'],
+     ['issue','ثبت سریال آزمایشی در سرور قطعی نیست. فرمان پروگرام ارسال نشد. پیش از درخواست مجدد، «سوابق پروگرام» و سپس «سوابق آزمایشی» را بررسی کنید.'],
+     ['registered','این برد برای سریال 000001 ثبت موفق تولید دارد. حافظه پاک نشد. پاک‌کردن این برد به تأیید مدیر سیستم نیاز دارد.'],['active','عملیات این برد برای سریال 990015 هنوز باز است. حافظه پاک نشد. ابتدا نتیجهٔ عملیات قبلی را مشخص کنید.']]){
      labStop=msg;
      await by('پاک‌کردن کامل').click();await labButton.click();
      await by('تأیید پاک‌کردن و پروگرام').click();

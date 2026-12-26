@@ -432,11 +432,12 @@ async function release(version:string,body:string){
 const catalogSQL=`SELECT r.id AS productId,json_extract(r.payload,'$.name') AS name,json_extract(r.payload,'$.model') AS model,
  p.firmware_id AS active,(SELECT json_extract(v.payload,'$.version') FROM records v WHERE v.id=p.firmware_id) AS activeVersion,coalesce(p.revision,0) AS revision FROM records r LEFT JOIN board_station_policy p ON p.product_id=r.id
  WHERE r.kind='product'`;
-function fail(e:unknown,operation=""){
+function fail(e:unknown,operation="",labStage?:keyof typeof labErrors){
  const denied=accessResponse(e);if(denied)return denied;
  if(/no such column: .*erase_uid|board_station_lab has no column named erase_uid/i.test(String(e))){
   return Response.json({error:'پاک‌کردن کامل آزمایشی به به‌روزرسانی ۰۰۴۸ پایگاه داده نیاز دارد. سریالی صادر نشد.'},{status:503,headers});
  }
+ if(labStage)return Response.json({error:labErrors[labStage],stage:labStage},{status:503,headers});
  const missing=/no such (table|column).*?(board_station_|delivered_at|station_key|j\.protocol)/i.test(String(e));
  const messages:Record<string,string>={
  history:'خواندن سوابق پروگرام از سرور ممکن نشد.',models:'دریافت فهرست مدل‌ها از سرور ممکن نشد.',
@@ -902,11 +903,15 @@ type Trial={ticket_hash:string;body:string;operator:string;product_id:string;mod
 // Only sealed full-erase lab tickets may ignore a failed job or its erase hold.
 // A delivered production job can still receive an offline receipt after expiry.
 function labEraseGuard(uid:string,now:number,retry?:{station:string;issued:number}){
- const sql=`SELECT 'registered' reason,body FROM board_station_jobs
+ // D1 rejects a flat six-term compound SELECT. Keep both groups in a
+ // single statement for the atomic delivery check, with registration first.
+ const sql=`SELECT * FROM (
+   SELECT 'registered' reason,body FROM board_station_jobs
    WHERE uid=? AND (code IS NOT NULL OR recorded_at IS NOT NULL)
   UNION ALL SELECT 'registered',json_extract(payload,'$.body') FROM inventory_operations
    WHERE id>='board-previous:' AND id<'board-previous;' AND kind='board_previous' AND json_extract(payload,'$.uid')=?
-  UNION ALL SELECT 'active',body FROM board_station_jobs WHERE uid=?
+  ) UNION ALL SELECT * FROM (
+   SELECT 'active',body FROM board_station_jobs WHERE uid=?
    AND coalesce(failure,'') NOT IN ('verification','returned')
    AND (expires>? OR delivered_at IS NOT NULL OR ticket_hash GLOB 'sent:*')
   UNION ALL SELECT 'active',json_extract(payload,'$.body') FROM inventory_operations
@@ -914,7 +919,7 @@ function labEraseGuard(uid:string,now:number,retry?:{station:string;issued:numbe
   UNION ALL SELECT 'active',NULL FROM inventory_operations WHERE id=?
   UNION ALL SELECT 'active',body FROM board_station_lab WHERE uid=? AND code IS NULL AND failure IS NULL AND expires>?
    ${retry?'AND NOT (station_key IS ? AND delivered_at IS NOT NULL AND delivered_at<=?)':''}
-  LIMIT 1`;
+  ) LIMIT 1`;
  return {sql,args:[uid,uid,uid,now,uid,swapLock(uid),uid,now,...(retry?[retry.station,retry.issued]:[])]};
 }
 async function labStop(guard:ReturnType<typeof labEraseGuard>){
@@ -927,16 +932,31 @@ async function labStop(guard:ReturnType<typeof labEraseGuard>){
   :'عملیات این برد'+detail+' هنوز باز است. حافظه پاک نشد. ابتدا نتیجهٔ عملیات قبلی را مشخص کنید.';
  return Response.json({error},{status:409,headers:{...headers,'X-HN-Lab-Stop':hit.reason,'X-HN-Lab-Serial':serial}});
 }
+const labErrors={
+ access:'بررسی دسترسی کارشناس انجام نشد. سریال آزمایشی صادر نشد. اتصال به هم‌نفس را بررسی کنید.',
+ version:'سرور نتوانست مجوز نسخهٔ آزمایشی و فایل آن را بررسی کند. سریالی صادر نشد. صفحه را تازه‌سازی کنید.',
+ station:'آماده‌سازی مجوز ایستگاه انجام نشد. سریال آزمایشی صادر نشد. اتصال ایستگاه را دوباره بررسی کنید.',
+ guard:'سرور نتوانست سوابق برد را برای پاک‌کردن کامل بررسی کند. سریال آزمایشی صادر نشد و برد پاک نشد. اگر خطا تکرار شد، به مدیر سامانه اطلاع دهید.',
+ issue:'ثبت سریال آزمایشی در سرور قطعی نیست. فرمان پروگرام ارسال نشد. پیش از درخواست مجدد، «سوابق پروگرام» و سپس «سوابق آزمایشی» را بررسی کنید.',
+ grant:'سریال آزمایشی ثبت شد ولی مجوز ایستگاه تکمیل نشد. پروگرام شروع نشد. سوابق آزمایشی را بررسی کنید.',
+ inspect:'بررسی مجوز آزمایشی در سرور انجام نشد. فایل به ایستگاه تحویل نشد.',
+ image:'سرور نتوانست فایل آزمایشی را تحویل دهد. سوابق آزمایشی همین سریال را بررسی کنید.',
+ receipt:'ثبت نتیجهٔ آزمایش در سرور قطعی نیست. پروگرام را تکرار نکنید. سوابق آزمایشی همین سریال را بررسی کنید.'
+};
 async function labRequest(data:Record<string,string>,auth:string|null,now:number){
+ let stage:keyof typeof labErrors=!auth?'access':data.action==='image'?'image':data.action==='complete'||data.action==='failed'?'receipt':'inspect';
+ try{
  const db=storage();
  if(!auth){
   const actor=await actorFor('board-operator');
   requireThat(data.action==='issue'&&!!data.product&&Object.keys(data).every(k=>['action','product','trial','agent','chip','memory','catalog','retryLab'].includes(k)),'درخواست آزمون معتبر نیست.',400);
+  stage='version';
   const release=(await trialCatalog([data.product])).get(data.product)?.items.find(v=>v.id===data.trial&&v.selected);
   requireThat(release,'نسخهٔ آزمایشی این محصول در دسترس نیست.');
   if(release.managed)requireThat(data.catalog==='models','برای این نسخه، واسط ویندوز با پشتیبانی از همهٔ مدل‌های سازگار لازم است.');
   else requireThat(!release.requiresUpdate||data.catalog==='1','واسط ویندوز را یک بار به نسخهٔ دارای انتخاب برنامه به‌روز کنید.');
   const {file,meta}=await checked(data.product,data.trial,true);
+  stage='station';
   const secret=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const wrapped=await seal(data,secret);
   const hash=await digest(secret);
@@ -945,9 +965,11 @@ async function labRequest(data:Record<string,string>,auth:string|null,now:number
   // command. Later image requests cannot choose or change the memory mode.
   const erase=data.memory==='erase';
   if(erase&&delivery.columns){
+   stage='guard';
    const stop=await labStop(labEraseGuard(data.chip,now,data.retryLab==='1'?{station:wrapped.fingerprint,issued:now}:undefined));
    if(stop)return stop;
   }
+  stage='issue';
   const ticket=await db.prepare(`WITH next AS (SELECT coalesce(max(body),'990001')+1 AS n FROM board_station_lab)
     INSERT INTO board_station_lab(body,product_id,model,version,firmware_id,file_hash,operator,issued_at,expires,ticket_hash${delivery.columns}${erase?',erase_uid':''})
     SELECT CAST(n AS TEXT),r.id,trim(coalesce(json_extract(r.payload,'$.name'),'')||' '||coalesce(json_extract(r.payload,'$.model'),'')),?,?,?,?,?,?,?${delivery.value}${erase?',?':''}
@@ -957,6 +979,7 @@ async function labRequest(data:Record<string,string>,auth:string|null,now:number
     AND NOT EXISTS(SELECT 1 FROM service_activations WHERE serial=CAST(n AS TEXT))
     RETURNING body`).bind(meta.version,data.trial,file.sha256,actor.userId,now,now+1800000,...delivery.issue(hash,wrapped.fingerprint),...(erase?[data.chip]:[]),data.product).first<{body:string}>();
   requireThat(ticket,'محصول یا سریال آزمایشی در دسترس نیست.');
+  stage='grant';
   await bindAdminTicket(actor,hash);
   return reply({lab:true,protocol:stationProtocol,body:ticket.body,serial:ticket.body,...wrapped});
  }
@@ -1005,4 +1028,5 @@ async function labRequest(data:Record<string,string>,auth:string|null,now:number
   .bind(code,now,hash,uid,code).first();
  requireThat(saved,'نتیجهٔ آزمایش قابل ثبت نیست.');
  return reply({lab:true,recorded:true,body:job.body,code,activation:activationFromValidatedDigits(code)});
+ }catch(e){return fail(e,'',stage)}
 }

@@ -2,7 +2,7 @@
 import {CutoverOverview,CutoverPlan} from './cutover-plan';
 import {ProductSelect} from './material-select';
 import {useState} from 'react';
-import {Package,Wallet,ShoppingBag,ShieldCheck,Plus,Trash2} from 'lucide-react';
+import {Package,Wallet,ShoppingBag,ShieldCheck,Plus,Trash2,CheckCircle2,CircleAlert,ArrowLeft} from 'lucide-react';
 import {homeSalesTitle} from '@/lib/home-sales-title';
 import {BuyerSelect} from './buyer-select';
 import {SolarDate} from './solar-date';
@@ -43,7 +43,8 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
  const edit=!role.agent&&role.staff&&(!saved||['draft','returned'].includes(saved.state));
  const finance=!role.agent&&role.finance&&saved?.state==='finance',review=role.agent&&saved?.state==='buyer';
  const [form,set]=useState<any>(()=>Object.fromEntries([['asOf',saved?.asOf||data.today],['comment',saved?.comment||''],...sections.map(s=>[s.key,saved?.[s.key]?.length?saved[s.key]:edit&&(buyer.data.kind!=='branch'||s.key==='guarantees')?[s.empty]:[]])]));
- const [registryChecks,setRegistryChecks]=useState<boolean[]>(()=>Array(saved?.guarantees?.length||0).fill(false));
+ const [balanceConfirmed,confirmBalance]=useState(false);
+ const [checked,markCheck]=useState<Record<number,boolean>>({});
  const [decisions,decide]=useState<string[]>(()=>Array(saved?.guarantees?.length||0).fill(''));
  const [error,warn]=useState(''),[busy,wait]=useState(false),[notes,note]=useState(''),[amount,amountSet]=useState(''),[side,sideSet]=useState('debt'),[sheet,paste]=useState('');
  if(!saved&&!edit)return <p className="notice">هنوز سوابقی برای تطبیق ارسال نشده است.</p>;
@@ -53,13 +54,40 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
  const linkedAmount=sum(balances.flatMap((x:any)=>x.checks||[]),'amount');
  const uncovered=amountOf('debt')-linkedAmount;
  const net=amountOf('debt')-amountOf('credit'),gap=net-(side==='credit'?-BigInt(1):BigInt(1))*BigInt(amount||0);
+ const openChecks=finance?balances.flatMap((r:any,i:number)=>r.kind==='check'
+  ?[{...r,source:'چک مستقل · ردیف '+fmt(i+1)}]
+  :(r.checks||[]).map((c:any)=>({...c,source:'بدهی ردیف '+fmt(i+1)}))):[];
+ const reviewedChecks=openChecks.map((_:unknown,i:number)=>checked[i]===true);
+ const registryChecks=decisions.map((v,i)=>form.guarantees[i].kind==='check'&&v==='approve');
  const commitments=rows('orders');
  const missing=commitments.some((x:any)=>!BigInt(x.unitPrice||0)||x.termDays==null||x.termDays>3650);
  const totalValue=commitments.reduce((v:bigint,x:any)=>v+BigInt(x.quantity||0)*BigInt(x.unitPrice||0),BigInt(0));
  const start=form.asOf?solarToIso(solarParts(form.asOf).year,1,1):'';
  const targets=(data.targets||[]).filter((t:any)=>start&&t.data.agentId===buyer.id&&t.data.state==='active'&&t.data.start<=start&&t.data.end>=form.asOf);
+ const matched=amount!==''&&gap===BigInt(0);
+ const balanceReady=matched&&balanceConfirmed;
+ const checkLeft=reviewedChecks.filter((v:boolean)=>!v).length;
+ const guaranteeLeft=decisions.filter(v=>!v).length;
+ const ready=balanceReady&&!checkLeft&&!guaranteeLeft&&!missing;
+ const netLabel=fmt(net<BigInt(0)?-net:net)+' ریال '+(net<BigInt(0)?'بستانکار':net>BigInt(0)?'بدهکار':'تسویه');
+ const progress=[
+  {id:'balance',done:balanceReady,title:balanceReady?'مانده تأیید شد':!amount?'مانده را وارد کنید':!matched?'اختلاف مانده':'تیک تأیید مانده'},
+  {id:'checks',done:!checkLeft,title:checkLeft?fmt(checkLeft)+' چک بررسی نشده':openChecks.length?'چک‌ها بررسی شدند':'چک باز ندارد'},
+  {id:'guarantees',done:!guaranteeLeft,title:guaranteeLeft?fmt(guaranteeLeft)+' تضمین بررسی نشده':decisions.length?'تضامین بررسی شدند':'تضمین ندارد'},
+  ...(missing?[{id:'orders',done:false,title:'شرایط ناقص · برگشت به فروش'}]:[])
+ ];
+ const jump=(id:string)=>{
+  const panel=document.getElementById('sc-'+id);
+  const target=panel?.querySelector<HTMLElement>('[data-pending="true"]')||panel;
+  target?.focus({preventScroll:true});target?.scrollIntoView({block:'center'});
+ };
+ const checklist=<div className="sc-progress">{progress.map(({id,done,title})=>
+  <button type="button" className={done?'done':'pending'} key={id} onClick={()=>jump(id)}>
+   {done?<CheckCircle2 size={17}/>:<CircleAlert size={17}/>}{title}<ArrowLeft size={15}/>
+  </button>)}</div>;
+ const touch=()=>{dirty(true);warn('')};
  const submit=async(decision:string)=>{
-  if(busy)return;
+  if(busy||decision==='approve'&&!ready)return;
   warn('');
   if(decision==='return'&&!notes.trim()){warn('شرح مغایرت را بنویسید.');return}
   if(edit&&sheet.trim()){warn('ابتدا ردیف‌های اکسل را اضافه یا پاک کنید.');return}
@@ -76,7 +104,7 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
    }
   }
   if(decision==='submit'&&missing){warn('برای هر تعهد قیمت توافقی و مهلت تسویه از صفر تا ۳۶۵۰ روز وارد کنید.');return}
-  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount,guaranteeDecisions:decisions,registryChecks}:decision==='return'?{notes}:{};
+  const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount,balanceConfirmed,reviewedChecks,guaranteeDecisions:decisions,registryChecks}:decision==='return'?{notes}:{};
   wait(true);
   try{await run({id:crypto.randomUUID(),mode:'cutover',agentId:buyer.id,revision:record?.revision||0,decision,confirmed:true,...payload});dirty(false)}
   catch(e:any){warn(e.message)}finally{wait(false)}
@@ -97,7 +125,47 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
  {edit?<SolarDate label="تاریخ مبنا تا پایان روز" value={form.asOf} onChange={v=>change('asOf',v)}/>:<p>تاریخ مبنا {formatDate(form.asOf)}</p>}
  {saved?.acceptedAt&&<p className="notice">خریدار در {formatDate(saved.acceptedAt.slice(0,10))} سوابق را تأیید کرد. {saved.state==='finance'?'ثبت قطعی حساب در انتظار تطبیق مالی است.':''}</p>}
  {saved?.reason&&<p className="notice">شرح مغایرت ‌ {saved.reason}</p>}
- {sections.filter(s=>buyer.data.kind!=='branch'||s.key==='guarantees'||saved?.[s.key]?.length).map(({key,title,icon:Icon,empty})=><section className="flow-card" key={key}>
+ {finance&&<div className="sc-review">
+  <section className="flow-card" id="sc-balance" tabIndex={-1}>
+   <div className="sc-head"><h3>۱. تطبیق مانده حساب</h3><span>تا پایان {formatDate(form.asOf)}</span></div>
+   {checklist}
+   <div className="sc-balance-grid">
+    <div>مانده اعلام‌شده<strong>{netLabel}</strong></div>
+    <label className="field">ماهیت مانده<select disabled={busy} value={side} onChange={e=>{sideSet(e.target.value);confirmBalance(false);touch()}}><option value="debt">بدهکار</option><option value="credit">بستانکار</option></select></label>
+    <label className="field">مانده در سیستم قبلی (ریال)<input disabled={busy} data-pending={!matched} dir="ltr" inputMode="numeric" placeholder="مبلغ حسابداری" value={fmt(amount)} onChange={e=>{const v=numeric(e.target.value);if(/^\d{0,18}$/.test(v)){amountSet(v);confirmBalance(false);touch()}}}/></label>
+    <div aria-live="polite">اختلاف<strong className={matched?'done':'pending'}>{!amount?'در انتظار مبلغ':matched?'صفر · مانده تطبیق دارد':fmt(gap<BigInt(0)?-gap:gap)+' ریال'}</strong></div>
+   </div>
+   <p>مانده، جمع بدهی‌ها منهای بستانکاری‌هاست. چک‌های وصول‌نشده از بدهی کم نمی‌شوند.</p>
+   <label className="sc-option"><input type="checkbox" disabled={busy||!matched} data-pending={matched&&!balanceReady} checked={balanceConfirmed} onChange={e=>{confirmBalance(e.target.checked);touch()}}/>ماندهٔ {netLabel} را با حسابداری تطبیق دادم و تأیید می‌کنم.</label>
+  </section>
+  <section className="flow-card" id="sc-checks" tabIndex={-1}>
+   <h3>۲. چک‌های باز · {fmt(openChecks.length)} فقره</h3>
+   {!openChecks.length&&<p>چک بازی برای بررسی ثبت نشده است.</p>}
+   {openChecks.map((c:any,i:number)=><div className="sc-review-line" data-pending={!checked[i]} tabIndex={-1} key={i}>
+    <div className="sc-head"><strong>{c.source}</strong><span>{checked[i]?'بررسی شد':'در انتظار بررسی'}</span></div>
+    <div className="sc-facts"><span>{c.reference?<>شماره چک <bdi>{c.reference}</bdi></>:'شماره چک در سابقه ثبت نشده'}</span><strong>{fmt(c.amount)} ریال</strong><span>سررسید {formatDate(c.due)}</span></div>
+    <label className="sc-option"><input type="checkbox" disabled={busy} checked={!!checked[i]} onChange={e=>{markCheck({...checked,[i]:e.target.checked});touch()}}/>مشخصات چک باز را با حسابداری بررسی کردم.</label>
+   </div>)}
+  </section>
+  <section className="flow-card" id="sc-guarantees" tabIndex={-1}>
+   <h3>۳. تضامین نزد شرکت · {fmt(decisions.length)} سند</h3>
+   {!decisions.length&&<p>تضمینی برای بررسی ثبت نشده است.</p>}
+   {form.guarantees.map((g:any,i:number)=>{
+    const expired=g.until<data.today,check=g.kind==='check';
+    const option=(value:string,title:string)=><label className="sc-option"><input type="radio" name={'sc-guarantee-'+i} disabled={busy||expired&&value==='approve'} checked={decisions[i]===value} onChange={()=>{decide(decisions.map((v,j)=>j===i?value:v));touch()}}/>{title}</label>;
+    return <div key={i} className="sc-review-line" data-pending={!decisions[i]} tabIndex={-1}>
+     <div className="sc-head"><strong>{security[g.kind]} · <bdi>{g.reference}</bdi></strong><span>{!decisions[i]?'در انتظار بررسی':decisions[i]==='approve'?'در اعتبار خرید منظور می‌شود':'خارج از اعتبار خرید'}</span></div>
+     <div className="sc-facts"><strong>{fmt(g.amount)} ریال</strong><span>پایان اعتبار {formatDate(g.until)} {expired?'· منقضی شده':''}</span></div>
+     {check&&<p>وضعیت چک را در سامانه بررسی کنید. استعلام خودکار انجام نمی‌شود.</p>}
+     {option('approve',check?'بررسی کردم که «بابت ضمانت» ثبت نشده است. تا پایان اعتبار منظور شود.':'تا پایان اعتبار در اعتبار خرید منظور شود.')}
+     {check&&option('registered','«بابت ضمانت» ثبت شده است. در اعتبار خرید منظور نشود.')}
+     {option('exclude',check?'به دلیل دیگر، بدون افزایش اعتبار':'بدون افزایش اعتبار')}
+    </div>
+   })}
+  </section>
+  <div className="sc-head"><h3>جزئیات سوابق خریدار</h3><button type="button" className="btn" onClick={()=>jump('decision')}>رفتن به تصمیم نهایی</button></div>
+ </div>}
+ {sections.filter(s=>!finance||s.key!=='guarantees').filter(s=>buyer.data.kind!=='branch'||s.key==='guarantees'||saved?.[s.key]?.length).map(({key,title,icon:Icon,empty})=><section className="flow-card" key={key} id={finance?'sc-'+key:undefined} tabIndex={finance?-1:undefined}>
  <div className="sc-head"><h3><Icon size={19}/> {title}</h3>{edit&&<button type="button" className="btn" onClick={()=>change(key,[...form[key],empty])}><Plus size={16}/>افزودن ردیف</button>}</div>
  {!form[key].length&&<p>موردی ثبت نشده است.</p>}
  {form[key].map((r:any,i:number)=>{
@@ -125,8 +193,6 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
    {key==='balances'&&<>{field('kind','نوع مانده','select',kinds)}{field('amount',r.kind==='check'?'مبلغ چک (ریال)':'مانده (ریال)','money')}{field('due',r.kind==='credit'?'سررسید (اختیاری)':'سررسید','date')}</>}
    {key==='purchases'&&<>{field('quantity','تعداد خالص خرید امسال','count')}{field('amount','مبلغ خالص خرید امسال (ریال)','money')}</>}
    {key==='guarantees'&&<>{field('kind','نوع تضمین','select',security)}{field('reference','شماره سند')}{field('amount','مبلغ تضمین (ریال)','money')}{field('until','پایان اعتبار','date')}</>}
-   {key==='guarantees'&&finance&&<label className="field">اثر بر اعتبار خرید<select value={decisions[i]} onChange={ev=>decide(decisions.map((v,j)=>j===i?ev.target.value:v))}><option value="">انتخاب کنید</option><option value="approve" disabled={r.until<data.today}>تأیید تا پایان اعتبار</option><option value="exclude">بدون افزایش اعتبار</option></select></label>}
-   {key==='guarantees'&&finance&&r.kind==='check'&&decisions[i]==='approve'&&<label className="flow-check"><input type="checkbox" required checked={!!registryChecks[i]} onChange={e=>setRegistryChecks(registryChecks.map((v,j)=>i===j?e.target.checked:v))}/>بررسی کردم که در سامانه برای این چک «بابت ضمانت» ثبت نشده است.</label>}
    {key==='guarantees'&&saved?.state==='approved'&&<span>{r.accepted&&r.until>=data.today?'در اعتبار خرید منظور شده':'خارج از اعتبار خرید'}</span>}
    {edit&&<button className="btn" type="button" aria-label={'حذف ردیف '+(i+1)+' '+title} onClick={()=>change(key,form[key].filter((_:any,j:number)=>i!==j))}><Trash2 size={16}/></button>}
    {key==='balances'&&r.kind==='debt'&&<div style={{gridColumn:'1 / -1'}}>
@@ -159,8 +225,10 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
  مانده ارسال {fmt(sum(form.orders,'quantity'))} دستگاه · {net<BigInt(0)?'بستانکاری':'بدهی'} {fmt(net<BigInt(0)?-net:net)} ریال · چک وصول‌نشده {fmt(amountOf('check')+linkedAmount)} ریال
  {linkedAmount>BigInt(0)&&uncovered>=BigInt(0)&&<> · مانده بدون چک مرتبط {fmt(uncovered)} ریال</>}
  {amountOf('check')>BigInt(0)&&<p>چک‌های مستقل به مبلغ {fmt(amountOf('check'))} ریال به بدهی مشخصی وصل نیستند. آن‌ها را دوباره زیر بدهی ثبت نکنید.</p>}
- <p>چک را زیر بدهی مربوط ثبت کنید. تا زمان وصول، مبلغ چک از بدهی کسر نمی‌شود.</p>
- <br/>خرید خالص امسال {fmt(sum(form.purchases,'quantity'))} دستگاه · {fmt(sum(form.purchases,'amount'))} ریال · تضمین معتبر {fmt(sum(form.guarantees.filter((g:any)=>g.until>=form.asOf),'amount'))} ریال
+ {!finance&&<p>چک را زیر بدهی مربوط ثبت کنید. تا زمان وصول، مبلغ چک از بدهی کسر نمی‌شود.</p>}
+ <br/>خرید خالص امسال {fmt(sum(form.purchases,'quantity'))} دستگاه · {fmt(sum(form.purchases,'amount'))} ریال · {finance?
+  <>تضمین منظورشده در اعتبار خرید {fmt(sum(form.guarantees.filter((g:any,i:number)=>decisions[i]==='approve'&&g.until>=data.today),'amount'))} ریال{guaranteeLeft>0?' · بررسی ناتمام':''}</>:
+  <>تضمین معتبر {fmt(sum(form.guarantees.filter((g:any)=>g.until>=form.asOf),'amount'))} ریال</>}
  </div>
  {targets.map((t:any)=>{
   const lines=rows('purchases').filter((p:any)=>!t.data.productIds.length||t.data.productIds.includes(p.productId));
@@ -168,18 +236,18 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
   const goal=BigInt(t.data.tiers.at(-1)?.threshold||0);
   return goal>BigInt(0)?<p key={t.id}>{t.data.title} · تحقق بالاترین پله {saved?.state==='approved'?'':'پس از انتقال'} ‌ {(Number(progress*BigInt(1000)/goal)/10).toLocaleString('fa-IR')}٪</p>:null;
  })}
- {finance&&<div className="flow-card">
- <label className="field">ماهیت مانده<select value={side} onChange={e=>sideSet(e.target.value)}><option value="debt">بدهکار</option><option value="credit">بستانکار</option></select></label>
- <label className="field">مانده در سیستم قبلی (ریال)<input dir="ltr" inputMode="numeric" value={fmt(amount)} onChange={e=>{const v=numeric(e.target.value);if(/^\d{0,18}$/.test(v))amountSet(v)}}/></label>
- {amount&&<p>{gap===BigInt(0)?'مانده تطبیق دارد':'اختلاف مانده '+fmt(gap<BigInt(0)?-gap:gap)+' ریال'}</p>}
- </div>}
- {(review||finance)&&<label className="field">شرح مغایرت در صورت برگشت<textarea value={notes} onChange={e=>note(e.target.value)}/></label>}
+ {finance&&<section className="flow-card sc-review" id="sc-decision" tabIndex={-1}>
+  <h3>تصمیم نهایی</h3>
+  {checklist}
+  <p aria-live="polite">{ready?'با تأیید نهایی، ماندهٔ '+netLabel+' و سوابق این پرونده ثبت می‌شود.':missing?'برای تکمیل قیمت یا مهلت تسویه، پرونده را با توضیح به فروش برگردانید.':'برای ادامه، مورد زرد را انتخاب کنید. اگر مغایرتی وجود دارد، با توضیح به فروش برگردانید.'}</p>
+ </section>}
+ {(review||finance)&&<label className="field">شرح مغایرت در صورت برگشت<textarea value={notes} onChange={e=>{note(e.target.value);if(finance)touch()}}/></label>}
  {error&&<p className="error" role="alert">{error}</p>}
  <div className="sc-actions">
  {edit&&<><button type="button" className="btn" disabled={busy} onClick={()=>submit('draft')}>ذخیره پیش‌نویس</button><button type="button" className="btn primary" disabled={busy} onClick={()=>submit('submit')}>ارسال برای تطبیق با خریدار</button></>}
  {(review||finance)&&<button type="button" className="btn" disabled={busy} onClick={()=>submit('return')}>برگشت برای اصلاح</button>}
  {review&&<button type="button" className="btn primary" disabled={busy||missing} onClick={()=>submit('agree')}>تأیید و ارسال به مالی</button>}
- {finance&&<button type="button" className="btn primary" disabled={busy||decisions.includes('')||!amount||gap!==BigInt(0)||missing} onClick={()=>submit('approve')}>تأیید مانده و انتقال سوابق</button>}
+ {finance&&<button type="button" className="btn primary" disabled={busy||!ready} onClick={()=>submit('approve')}>تأیید نهایی و انتقال سوابق</button>}
  </div>
  </div>
 }

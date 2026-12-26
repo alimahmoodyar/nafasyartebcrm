@@ -173,7 +173,7 @@ const version=id=>entity(id).revision;
  const migrate=(decision,fields,user)=>op('cutover',{decision,revision:entity('cutover:'+a)?.revision||0,...fields},user);
  await migrate('submit',{asOf:today,orders:[],purchases:[],guarantees:[{kind:'bank',amount:'1000',reference:'BG',until:future}],balances:[{kind:'credit',amount:'1000'}]},scopedExpert);
  await migrate('agree',{},scopedRep);
- await migrate('approve',{side:'credit',amount:'1000',guaranteeDecisions:['approve']},finance);
+ await migrate('approve',{balanceConfirmed:true,side:'credit',amount:'1000',guaranteeDecisions:['approve']},finance);
  const advance=await op('payment',{method:'cash',day:today,amount:'50000000',reference:'SCOPE-ADVANCE'},scopedRep);
  await op('payment_review',{paymentId:advance.id,revision:version(advance.id),approved:true},scopedFinance);
  assert.deepEqual((await get(scopedExpert)).agents.map(buyer=>buyer.id),[a]);

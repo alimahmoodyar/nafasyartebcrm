@@ -27,6 +27,10 @@ const {users,call,visit,original,load}=require('./expo-followup.cjs');
  const state=role==='approved'?'approved':agent?'buyer':finance?'finance':'draft';
  const today='2026-12-26',schedule=[{day:'2026-12-27',quantity:10}];
  const transfer={id:'cutover:a',revision:4,data:{agentId:'a',asOf:today,stageSince:'2026-12-25T10:00:00Z',state,orders:[{productId:'p',quantity:35,unitPrice:'788998000',termDays:20,schedule}],purchases:[],guarantees:[],balances:[]}};
+ if(finance){
+  transfer.data.balances=[{kind:'debt',amount:'1854800000',due:today,checks:[{reference:'00123',amount:'1000000',due:today}]},{kind:'credit',amount:'4800000'},{kind:'check',amount:'2000000',due:today}];
+  transfer.data.guarantees=[{kind:'check',amount:'9000000',reference:'4567',until:'2027-03-20'},{kind:'note',reference:'A12',amount:'3000000',until:'2026-10-10'}];
+ }
  const base={today,roles,agents,me:'staff0',products:[{id:'p',name:'اکسیژن‌ساز نمونه',model:'N1'}],accounts:[{...account,agentId:'a'}],
  pipeline:[],tasks:[],orders:state==='approved'?[{id:'cutover:a:order:0',revision:2,data:{agentId:'a',state,lines:[],invoicedQuantity:0}}]:[],
  deliveries:[],targets:[],prices:[],openings:[],members:[],files:[],goals:[],templates:[],allocationPlans:[],help:[],records:[],cutovers:[transfer],cutoverFree:roles.staff?{p:7}:{},payments:[],returns:[],
@@ -81,7 +85,42 @@ const {users,call,visit,original,load}=require('./expo-followup.cjs');
    await shot(role+'-plan');
    if(role==='buyer'||role==='finance'){
     assert.equal(await button('افزودن نوبت').count(),0);
-    await button(role==='buyer'?'تأیید و ارسال به مالی':'تأیید مانده و انتقال سوابق').waitFor();
+    await button(role==='buyer'?'تأیید و ارسال به مالی':'تأیید نهایی و انتقال سوابق').waitFor();
+    if(role==='finance'){
+     const approve=button('تأیید نهایی و انتقال سوابق'),back=button('برگشت برای اصلاح');
+     const amount=page.getByLabel('مانده در سیستم قبلی (ریال)'),tick=page.locator('#sc-balance input[type=checkbox]');
+     assert.ok(await approve.isDisabled()&&await tick.isDisabled());
+     await back.click();await page.getByText('شرح مغایرت را بنویسید.').waitFor();
+     assert.deepEqual(await page.evaluate(()=>window.saved),[]);
+     await amount.fill('۱۸۵۴۸۰۰۰۰۰');assert.ok(await tick.isDisabled());
+     await amount.fill('۱۸۵۰۰۰۰۰۰۰');await tick.check();
+     await page.getByLabel('ماهیت مانده').selectOption('credit');assert.ok(!(await tick.isChecked())&&await tick.isDisabled());
+     await page.getByLabel('ماهیت مانده').selectOption('debt');await tick.check();
+     await page.locator('#sc-balance').evaluate(n=>n.scrollIntoView({block:'start'}));await shot('balance');
+     await button('۲ چک بررسی نشده').click();
+     assert.equal(await page.evaluate(()=>document.activeElement.closest('section')?.id),'sc-checks');
+     const checks=page.locator('#sc-checks input');
+     await checks.first().check();assert.ok(await approve.isDisabled());await checks.last().check();
+     await button('۲ تضمین بررسی نشده').click();
+     const docs=page.locator('#sc-guarantees .sc-review-line');
+     assert.ok(await docs.last().getByRole('radio').first().isDisabled());
+     await docs.last().getByRole('radio').last().check();assert.ok(await approve.isDisabled());
+     await docs.first().getByRole('radio').first().check();assert.ok(await approve.isEnabled());
+     await page.getByText(/تضمین منظورشده در اعتبار خرید ۹٬۰۰۰٬۰۰۰ ریال/).waitFor();
+     await docs.first().getByRole('radio').nth(1).check();
+     await page.getByText(/تضمین منظورشده در اعتبار خرید ۰ ریال/).waitFor();
+     await page.locator('#sc-guarantees').evaluate(n=>n.scrollIntoView({block:'start'}));await shot('guarantees');
+     await button('رفتن به تصمیم نهایی').click();await shot('decision');
+     await approve.click();await page.waitForFunction(()=>window.saved.length===1);
+     const [body]=await page.evaluate(()=>window.saved);
+     assert.equal(body.decision,'approve');assert.equal(body.amount,'1850000000');assert.equal(body.balanceConfirmed,true);
+     assert.deepEqual(body.reviewedChecks,[true,true]);assert.deepEqual(body.registryChecks,[false,false]);
+     assert.deepEqual(body.guaranteeDecisions,['registered','exclude']);
+     await page.reload();await page.getByLabel('شرح مغایرت در صورت برگشت').fill('اختلاف در شماره چک');
+     await back.click();await page.waitForFunction(()=>window.saved.length===1);
+     const [sent]=await page.evaluate(()=>window.saved);
+     assert.equal(sent.decision,'return');assert.equal(sent.notes,'اختلاف در شماره چک');assert.ok(!sent.balanceConfirmed);
+    }
    }else{
     await button('افزودن نوبت').click();
     await page.getByLabel('تعداد نوبت ۲').fill('۲۶');

@@ -33,10 +33,22 @@ assert.equal(submitted.balances[0].checks[0].reference,"0012");assert.equal(subm
 data.cutovers=[{revision:2,data:{...submitted,state:'buyer'}}];data.roles={agent:true};slots=[];
 click('تأیید و ارسال به مالی');assert.equal(submitted.decision,'agree');
 data.cutovers[0].data.state='finance';data.roles={finance:true};slots=[];
-assert.ok(render().find(n=>n.type==='button'&&text(n)==='تأیید مانده و انتقال سوابق').props.disabled);
-assert.ok(!render().some(n=>n.props?.type==='checkbox'));
+assert.ok(render().find(n=>n.type==='button'&&text(n)==='تأیید نهایی و انتقال سوابق').props.disabled);
+const approval=()=>render().find(n=>n.type==='button'&&text(n)==='تأیید نهایی و انتقال سوابق');
+const checkbox=i=>render().filter(n=>n.props?.type==='checkbox')[i];
+assert.ok(checkbox(0).props.disabled);
 change('مانده در سیستم قبلی','۵۰۰۰');
-click('تأیید مانده و انتقال سوابق');assert.equal(submitted.decision,'approve');
+assert.ok(!checkbox(0).props.disabled);
+checkbox(0).props.onChange({target:{checked:true}});
+assert.ok(approval().props.disabled);
+checkbox(1).props.onChange({target:{checked:true}});
+assert.ok(!approval().props.disabled);
+change('ماهیت مانده','credit');assert.ok(approval().props.disabled&&!checkbox(0).props.checked);
+change('ماهیت مانده','debt');checkbox(0).props.onChange({target:{checked:true}});
+change('مانده در سیستم قبلی','۴۹۰۰');assert.ok(!checkbox(0).props.checked);
+change('مانده در سیستم قبلی','۵۰۰۰');checkbox(0).props.onChange({target:{checked:true}});
+click('تأیید نهایی و انتقال سوابق');assert.equal(submitted.decision,'approve');
+assert.equal(submitted.balanceConfirmed,true);assert.equal(submitted.reviewedChecks[0],true);
 console.log('PASS simplified sales entry, Excel, review and finance gate');
 
 const {BuyerFinancialProfile}=load('components/trace/sales-cutover.tsx');

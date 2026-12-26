@@ -192,7 +192,7 @@ async function testFive(filename){
    };
    const result=await lab({...spec,memory:'keep'});
    assert.equal(result.status,503);
-   assert.match((await result.json()).error,/نتیجهٔ درخواست ایستگاه مشخص نیست/);
+   assert.match((await result.json()).error,/ثبت سریال آزمایشی در سرور قطعی نیست/);
    assert.equal(count(),n+Number(inserted));
   }finally{db.prepare=prepare;db0.exec('ROLLBACK TO fault; RELEASE fault')}
  }
@@ -479,6 +479,7 @@ async function roleOnly(){
  console.log('PASS role-only access, preview denied, retired enrollment, missing history error, schema',legacy?'0046':'current');
 }
 async function run(){
+ if(process.env.HN_LAB_D1)return require('./board-station-lab-d1.cjs')({db0,db,rules,post,agent,unwrap,image,sha,fw});
  if(process.env.HN_SA5_HEX)return testFive(process.env.HN_SA5_HEX);
  if(process.env.HN_SA10_HEX)return testSoshyaLab(process.env.HN_SA10_HEX);
  if(!legacy&&!sixBridge)await testManagedModels();
