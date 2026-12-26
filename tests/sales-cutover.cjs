@@ -319,4 +319,51 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  assert.deepEqual(multi.current,[{productId:pid,quantity:1},{productId:'another',quantity:1}]);
  copy.data.state='draft';assert.equal(split(a,ten.body.items,[copy],[oldOrder],new Map()).commitments.length,0);
  console.log('PASS Khalili / Everflo: original 35, manual overlap, cancellation, concurrent submit, retry, 10 + 20 + (5/3) + 10, stock, dispatch invoices and unchanged history');
+
+ // A dated guarantee is reviewed separately from open cheques on the same account.
+ const fixture=JSON.parse(process.env.SALES_CHECK_FIXTURE||'{}');
+ const guarantee={kind:'check',reference:fixture.reference||'743201',amount:fixture.amount||'4500000000',until:fixture.day||past};
+ assert.ok(guarantee.until<today);
+ a=(await op('agent',{...create,kind:'representative',name:fixture.name||'نماینده تست چک',agentId:''},manager)).id;
+ rep=actor('dated-guarantee',['agent'],{salesAgentId:a});member(rep);
+ const docs=[guarantee,{...guarantee,reference:'742222'},{...guarantee,reference:'743333'},
+  {kind:'bank',reference:'BG-PAST',amount:'8000',until:past},{kind:'note',reference:'N-PAST',amount:'7000',until:past}];
+ const handover={asOf:today,orders:[],purchases:[],guarantees:docs,balances:[
+  {kind:'debt',amount:'1854800000',due:future,checks:[{reference:'00127',amount:'1000000',due:past}]},
+  {kind:'check',amount:'2000000',due:future}]};
+ await call(staff,'submit',{...handover,guarantees:[guarantee,guarantee]},409);
+ await call(staff,'submit',handover);await call(rep,'agree');
+ const sign={amount:'1854800000',side:'debt',balanceConfirmed:true,reviewedChecks:[true,true],
+  guaranteeDecisions:['approve','registered','exclude','exclude','exclude'],registryChecks:[true,false,false,false,false]};
+ const beforeReview=entity('cutover:'+a);
+ assert.equal((await balance()).securedCredit.ceiling,'0');
+ await call(staff,'approve',sign,403);
+ for(const change of [{registryChecks:undefined},{registryChecks:[false,false,false,false,false]},
+  {registryChecks:[true,true,false,false,false]},{reviewedChecks:[false,true]},
+  ...[3,4].map(n=>({guaranteeDecisions:sign.guaranteeDecisions.map((d,i)=>i===n?'approve':d)}))]){
+  await call(finance,'approve',{...sign,...change},400);
+  assert.deepEqual(entity('cutover:'+a),beforeReview);
+ }
+ await call(finance,'approve',sign);
+ const reviewed=entity('cutover:'+a).data.guarantees;
+ assert.deepEqual(reviewed.map(g=>g.accepted),[true,false,false,false,false]);
+ assert.equal(reviewed[0].registryNotGuarantee,true);assert.equal(reviewed[0].until,guarantee.until);
+ assert.equal(reviewed[1].registryNotGuarantee,false);
+ const finalAccount=await balance(),secured=finalAccount.securedCredit;
+ assert.equal(secured.ceiling,guarantee.amount);assert.equal(secured.importedLimit,guarantee.amount);
+ assert.equal(secured.available,String(BigInt(guarantee.amount)-1854800000n));
+ assert.equal(finalAccount.uncollectedChecks,'3000000');
+ const ordinary=all('sales_payment').filter(r=>r.data.agentId===a);
+ assert.deepEqual(ordinary.map(r=>r.data.checkDue).sort(),[past,future]);
+ assert.ok(ordinary.every(r=>r.data.state==='received'));
+ await call(finance,'approve',sign,409);
+ assert.deepEqual((await balance()).securedCredit,secured);
+ const credit=load('lib/sales-contract.ts').salesSecuredCredit;
+ const approvedGuarantees=[entity('cutover:'+a)];
+ for(const when of [past,today,future])assert.equal(credit(approvedGuarantees,a,when).ceiling,guarantee.amount);
+ for(const kind of ['bank','note']){
+  const expiring=[{type:'sales_cutover',data:{state:'approved',agentId:a,guarantees:[{kind,until:today,amount:'900',accepted:true}]}}];
+  assert.equal(credit(expiring,a,today).ceiling,'900');assert.equal(credit(expiring,a,future).ceiling,'0');
+ }
+ console.log('PASS dated guarantee: finance review, registry, other collateral expiry, ordinary checks, debt, credit and no double counting');
 })().catch(e=>{console.error(e);process.exitCode=1});

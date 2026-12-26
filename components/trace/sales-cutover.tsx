@@ -4,6 +4,7 @@ import {ProductSelect} from './material-select';
 import {useState} from 'react';
 import {Package,Wallet,ShoppingBag,ShieldCheck,Plus,Trash2,CheckCircle2,CircleAlert,ArrowLeft} from 'lucide-react';
 import {homeSalesTitle} from '@/lib/home-sales-title';
+import {cutoverCountsForCredit,cutoverDateAllows} from '@/lib/sales-contract';
 import {BuyerSelect} from './buyer-select';
 import {SolarDate} from './solar-date';
 import {formatDate,latinDigits,solarParts,solarToIso} from '@/lib/persian-date';
@@ -151,13 +152,13 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
    <h3>۳. تضامین نزد شرکت · {fmt(decisions.length)} سند</h3>
    {!decisions.length&&<p>تضمینی برای بررسی ثبت نشده است.</p>}
    {form.guarantees.map((g:any,i:number)=>{
-    const expired=g.until<data.today,check=g.kind==='check';
+    const expired=!cutoverDateAllows(g,data.today),check=g.kind==='check';
     const option=(value:string,title:string)=><label className="sc-option"><input type="radio" name={'sc-guarantee-'+i} disabled={busy||expired&&value==='approve'} checked={decisions[i]===value} onChange={()=>{decide(decisions.map((v,j)=>j===i?value:v));touch()}}/>{title}</label>;
     return <div key={i} className="sc-review-line" data-pending={!decisions[i]} tabIndex={-1}>
      <div className="sc-head"><strong>{security[g.kind]} · <bdi>{g.reference}</bdi></strong><span>{!decisions[i]?'در انتظار بررسی':decisions[i]==='approve'?'در اعتبار خرید منظور می‌شود':'خارج از اعتبار خرید'}</span></div>
-     <div className="sc-facts"><strong>{fmt(g.amount)} ریال</strong><span>پایان اعتبار {formatDate(g.until)} {expired?'· منقضی شده':''}</span></div>
+     <div className="sc-facts"><strong>{fmt(g.amount)} ریال</strong><span>{check?'تاریخ چک':'پایان اعتبار'} {formatDate(g.until)} {expired?'· منقضی شده':''}</span></div>
      {check&&<p>وضعیت چک را در سامانه بررسی کنید. استعلام خودکار انجام نمی‌شود.</p>}
-     {option('approve',check?'بررسی کردم که «بابت ضمانت» ثبت نشده است. تا پایان اعتبار منظور شود.':'تا پایان اعتبار در اعتبار خرید منظور شود.')}
+     {option('approve',check?'بررسی کردم که «بابت ضمانت» ثبت نشده است. مبلغ چک در اعتبار خرید منظور شود.':'تا پایان اعتبار در اعتبار خرید منظور شود.')}
      {check&&option('registered','«بابت ضمانت» ثبت شده است. در اعتبار خرید منظور نشود.')}
      {option('exclude',check?'به دلیل دیگر، بدون افزایش اعتبار':'بدون افزایش اعتبار')}
     </div>
@@ -192,8 +193,8 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
     dirty={value=>{lockLine(value?i:null);dirty(value)}} onOrder={onOrder}/>}
    {key==='balances'&&<>{field('kind','نوع مانده','select',kinds)}{field('amount',r.kind==='check'?'مبلغ چک (ریال)':'مانده (ریال)','money')}{field('due',r.kind==='credit'?'سررسید (اختیاری)':'سررسید','date')}</>}
    {key==='purchases'&&<>{field('quantity','تعداد خالص خرید امسال','count')}{field('amount','مبلغ خالص خرید امسال (ریال)','money')}</>}
-   {key==='guarantees'&&<>{field('kind','نوع تضمین','select',security)}{field('reference','شماره سند')}{field('amount','مبلغ تضمین (ریال)','money')}{field('until','پایان اعتبار','date')}</>}
-   {key==='guarantees'&&saved?.state==='approved'&&<span>{r.accepted&&r.until>=data.today?'در اعتبار خرید منظور شده':'خارج از اعتبار خرید'}</span>}
+   {key==='guarantees'&&<>{field('kind','نوع تضمین','select',security)}{field('reference','شماره سند')}{field('amount','مبلغ تضمین (ریال)','money')}{field('until',r.kind==='check'?'تاریخ چک':'پایان اعتبار','date')}</>}
+   {key==='guarantees'&&saved?.state==='approved'&&<span>{cutoverCountsForCredit(r,data.today)?'در اعتبار خرید منظور شده':'خارج از اعتبار خرید'}</span>}
    {edit&&<button className="btn" type="button" aria-label={'حذف ردیف '+(i+1)+' '+title} onClick={()=>change(key,form[key].filter((_:any,j:number)=>i!==j))}><Trash2 size={16}/></button>}
    {key==='balances'&&r.kind==='debt'&&<div style={{gridColumn:'1 / -1'}}>
     <div className="sc-head">
@@ -227,8 +228,9 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
  {amountOf('check')>BigInt(0)&&<p>چک‌های مستقل به مبلغ {fmt(amountOf('check'))} ریال به بدهی مشخصی وصل نیستند. آن‌ها را دوباره زیر بدهی ثبت نکنید.</p>}
  {!finance&&<p>چک را زیر بدهی مربوط ثبت کنید. تا زمان وصول، مبلغ چک از بدهی کسر نمی‌شود.</p>}
  <br/>خرید خالص امسال {fmt(sum(form.purchases,'quantity'))} دستگاه · {fmt(sum(form.purchases,'amount'))} ریال · {finance?
-  <>تضمین منظورشده در اعتبار خرید {fmt(sum(form.guarantees.filter((g:any,i:number)=>decisions[i]==='approve'&&g.until>=data.today),'amount'))} ریال{guaranteeLeft>0?' · بررسی ناتمام':''}</>:
-  <>تضمین معتبر {fmt(sum(form.guarantees.filter((g:any)=>g.until>=form.asOf),'amount'))} ریال</>}
+  <>تضمین منظورشده در اعتبار خرید {fmt(sum(form.guarantees.filter((g:any,i:number)=>decisions[i]==='approve'&&cutoverDateAllows(g,data.today)),'amount'))} ریال{guaranteeLeft>0?' · بررسی ناتمام':''}</>:
+  <>تضمین معتبر {fmt(sum(form.guarantees.filter((g:any)=>g.kind!=='check'?g.until>=form.asOf:
+   saved?.state==='approved'?cutoverCountsForCredit(g,data.today):!!g.until),'amount'))} ریال</>}
  </div>
  {targets.map((t:any)=>{
   const lines=rows('purchases').filter((p:any)=>!t.data.productIds.length||t.data.productIds.includes(p.productId));

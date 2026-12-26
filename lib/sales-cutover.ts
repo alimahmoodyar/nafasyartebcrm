@@ -1,6 +1,7 @@
 import {integer,money,salesFail as fail,sday,sreq,stxt} from './sales';
 import {cutoverStart,cutoverOrderId,type DeliveryStep} from './sales-cutover-progress';
 import {bankCode} from './sales-bank-contract';
+import {cutoverDateAllows} from './sales-contract';
 import {solarParts,solarToIso} from './persian-date';
 
 export async function cutoverOperation(ctx:{
@@ -116,7 +117,7 @@ export async function cutoverOperation(ctx:{
   const accepted=decisions[i]==='approve';
   if(decisions[i]==='registered'&&b.registryChecks?.[i]===true)fail('نتیجهٔ بررسی چک متناقض است.',400);
   if(accepted&&g.kind==='check'&&(!Array.isArray(b.registryChecks)||b.registryChecks[i]!==true))fail('برای هر چک تأیید کنید که در سامانه «بابت ضمانت» ثبت نشده است.',400);
-  if(accepted&&g.until<today)fail('تضمین منقضی قابل احتساب نیست.');
+  if(accepted&&!cutoverDateAllows(g,today))fail('تضمین منقضی قابل احتساب نیست.');
   const normalize=(v:string)=>v.trim().toLowerCase().replace(/\s/g,'');
   if(accepted&&rows.some(r=>r.data.agentId===agentId&&r.type==='sales_payment'&&r.data.checkPurpose==='collateral'&&normalize(r.data.reference||'')===normalize(g.reference)))fail('این تضمین قبلاً در حساب ثبت شده است.',409);
   return {...g,accepted,...(g.kind==='check'&&(accepted||decisions[i]==='registered')?{registryNotGuarantee:accepted}:{}),reviewedBy:actor,reviewedAt:now};

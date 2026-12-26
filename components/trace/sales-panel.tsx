@@ -46,7 +46,7 @@ import {SalesLeadsPanel} from './sales-leads-panel';
 import {SalesMonitorPanel} from './sales-monitor-panel';
 import {useEffect,useState} from 'react';
 import {SalesRewards} from './sales-rewards';
-import {usesAssignedSalesAccounts} from '@/lib/sales-contract';
+import {cutoverCountsForCredit,usesAssignedSalesAccounts} from '@/lib/sales-contract';
 import {RepresentativeResources,SalesResources} from './sales-resources';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {SalesCutover,BuyerFinancialProfile} from './sales-cutover';
@@ -588,7 +588,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
     </>}
     {staff&&writable&&a.data.active&&['representative','reseller'].includes(a.data.kind||'representative')&&action('agency_contract','ثبت و تمدید قرارداد',{agentId:a.id,title:'قرارداد نمایندگی',start:localDay(),previousId:contracts[0]?.id||''})}</section>,
    guarantees:<section className="sales-partner-section"><h4>{a.data.kind==='branch'?'ضمانت‌های شعبه':'ضمانت‌های نماینده'}</h4>
-    {data.cutovers?.find((x:any)=>x.data.agentId===a.id&&x.data.state==='approved')?.data.guarantees?.map((g:any,i:number)=><p key={i}>تضمین انتقالی · {g.reference} · {money(g.amount)} · تا {date(g.until)} · {g.accepted&&g.until>=data.today?'مؤثر در اعتبار':'خارج از اعتبار'}</p>)}{(staff||rep||finance)&&action('payment','ثبت چک ضمانت',{agentId:a.id,method:'check',checkPurpose:'collateral'})}
+    {data.cutovers?.find((x:any)=>x.data.agentId===a.id&&x.data.state==='approved')?.data.guarantees?.map((g:any,i:number)=><p key={i}>تضمین انتقالی · {g.reference} · {money(g.amount)} · {g.kind==='check'?'تاریخ چک':'تا'} {date(g.until)} · {cutoverCountsForCredit(g,data.today)?'مؤثر در اعتبار':'خارج از اعتبار'}</p>)}{(staff||rep||finance)&&action('payment','ثبت چک ضمانت',{agentId:a.id,method:'check',checkPurpose:'collateral'})}
     {collateral.length?collateral.map((row:any)=><p key={row.id}><bdi>{row.data.reference}</bdi> · {money(row.data.amount)} · {salesStates[row.data.state]||row.data.state} · سررسید {date(row.data.checkDue)} {finance&&row.data.state==='pending'&&action('payment_review','بررسی ضمانت',{agentId:a.id,paymentId:row.id,revision:row.revision,isCheck:true,isCollateral:row.data.checkPurpose==='collateral',reviewPayment:row.data,originalReceived:!!row.data.checkVerification?.physical,registryChecked:!!row.data.checkVerification?.registry,registryNotGuarantee:!!row.data.checkVerification?.registryNotGuarantee,checkVerification:row.data.checkVerification})}</p>):<p>چک ضمانت جدیدی ثبت نشده است.</p>}</section>,
    credit:<section className="sales-partner-section"><h4>اعتبار خرید</h4>{credit?<dl className="sales-partner-metrics">{[['سقف ضمانت تأییدشده',credit.ceiling],['بدهی باز',credit.debt],['تعهد سفارش‌ها',credit.held],['وجه تخصیص‌نیافته',credit.cashCredit],['مانده قابل استفاده',credit.available]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>:<p>اطلاعات اعتبار دریافت نشده است.</p>}
     <p>سقف بدهی مصوب {money(a.data.creditLimit)} · مهلت خرید {n(a.data.termDays||0)} روز</p>{finance&&action('terms','ویرایش شرایط اعتباری',{agentId:a.id,revision:a.revision,creditLimit:a.data.creditLimit,termDays:a.data.termDays})}</section>,

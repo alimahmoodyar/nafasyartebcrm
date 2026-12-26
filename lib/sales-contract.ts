@@ -50,9 +50,15 @@ export function salesAccounts(rows:any[],agentId:string,today:string){
  if(awaiting>BigInt(0))aging.unshift({label:'در انتظار خروج کالا',amount:String(awaiting)});
  return {invoices,credits:creditRows,payments,returns,allocations,debt:String(debt),credit:String(available),balance:String(debt-available),overdue:String(overdue),pending:String(total(payments.filter(p=>p.data.state==='pending'),p=>p.data.amount)),uncollectedChecks:String(total(payments.filter(p=>p.data.state==='received'),p=>p.data.amount)),aging};
 }
+export function cutoverDateAllows(g:{kind:string;until:string},day:string){
+ return g.kind==='check'||g.until>=day;
+}
+export function cutoverCountsForCredit(g:{kind:string;until:string;accepted?:boolean},day:string){
+ return g.accepted===true&&cutoverDateAllows(g,day);
+}
 export function salesSecuredCredit(rows:any[],agentId:string,today:string,excludeOrderId=''){
  const account=salesAccounts(rows,agentId,today);
- const imported=rows.filter(r=>r.type==='sales_cutover'&&r.data.agentId===agentId&&r.data.state==='approved').flatMap(r=>r.data.guarantees||[]).filter(g=>g.accepted&&g.until>=today);
+ const imported=rows.filter(r=>r.type==='sales_cutover'&&r.data.agentId===agentId&&r.data.state==='approved').flatMap(r=>r.data.guarantees||[]).filter(g=>cutoverCountsForCredit(g,today));
  const importedLimit=total(imported,g=>g.amount);
  const ceiling=importedLimit+total(account.payments.filter(row=>row.data.state==='check_collateral'),row=>row.data.disposition?.amount);
  const held=total(rows.filter(row=>row.type==='sales_order'&&row.id!==excludeOrderId&&row.data.agentId===agentId&&(row.data.state==='sales_approved'||row.data.state==='approved'&&row.data.invoiceOnDispatch)),row=>row.data.securedHold);
