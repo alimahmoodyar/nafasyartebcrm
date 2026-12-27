@@ -33,6 +33,12 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  const read=await mint();token=read.token;await require('./dot-oauth.cjs')({sql,load,auth,http,request,rpc,existing:token});identity=null;assert.ok(token.startsWith('nfy_'));assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM mcp_tokens').all()).includes(token));
 
  const list=discovery.result.tools,byName=new Map(list.map(t=>[t.name,t]));
+ const o2='get_oxygen_station_releases';
+ assert.equal(byName.get(o2).annotations.readOnlyHint,true);
+ assert.deepEqual((await call(o2,{role:'admin'})).policy,{revision:0,lab:[],production:null});
+ assert.deepEqual((await call(o2,{role:'admin',history:'1',uid:'17111100ca0000002f010000'})).items,[]);
+ assert.ok((await call(o2,{role:'board-operator'})).error);
+ assert.ok((await call(o2,{role:'admin',action:'issue'})).error);
  for(const [name,params] of Object.entries({
   get_service_custody:['seat','agency'],apply_service_custody:['action','record','confirmed'],get_service_custody_photo:['seat','record'],
   get_period_opening:['warehouse','query'],register_period_opening:['warehouseRevision','itemId','confirmed'],

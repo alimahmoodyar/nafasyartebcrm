@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Archive,ChevronLeft,Factory,FlaskConical,History,Settings,CheckCircle2,RefreshCw} from 'lucide-react';
 import './board-management.css';
+import {OxygenHistory,OxygenPolicy} from './oxygen83';
 
 type Api=<T>(q:Record<string,string>,data?:Record<string,string>)=>Promise<T>;
 type Model={hasPrograms?:boolean;productId:string;name:string;model:string;active?:string;activeVersion?:string;revision:number;trialCount?:number};
@@ -80,6 +81,7 @@ export function BoardManagement({api,bank,history,station}:Props){
  <button type="button" className="btn" key={key} aria-pressed={section===key} disabled={saving||key==='bank'&&!bank}
  onClick={()=>{if(key==='bank')bank?.();else{go(key);showDecisions(false)}}}><Icon size={18}/>{label}</button>)}</nav>
  {section==='station'?station:<>
+ {logs?<OxygenHistory role="admin"/>:<OxygenPolicy key={section} role="admin" channel={lab?'lab':'production'}/>}
  {logs&&<div className="tools">{[false,true].map(d=><button type="button" key={String(d)} className={'btn '+(decisions===d?'primary':'')} onClick={()=>showDecisions(d)}>{d?'تاریخچهٔ مجوزها':'نتایج پروگرام'}</button>)}</div>}
  {logs&&!decisions?history:<>
  <div className="bm-head"><div><h3>{logs?'تاریخچهٔ مجوزهای هر مدل':lab?'کدام برنامه‌ها برای آزمایش در دسترس باشند؟':'برنامهٔ اصلی هر مدل'}</h3>

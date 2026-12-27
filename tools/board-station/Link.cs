@@ -62,12 +62,12 @@ public sealed class Link:IBoard {
  internal static Connection Inspect(bool installed,Func<string> usb,Action<Connection> update){
   return InspectTarget(installed,usb,update,false);
  }
- internal static Connection InspectOxygen(){
-  return InspectTarget(File.Exists(Cli),UsbHint,x=>{},true);
+ internal static Connection InspectOxygen(bool managed=false){
+  return InspectTarget(File.Exists(Cli),UsbHint,x=>{},true,managed);
  }
- internal static Connection InspectTarget(bool installed,Func<string> usb,Action<Connection> update,bool oxygen){
+ internal static Connection InspectTarget(bool installed,Func<string> usb,Action<Connection> update,bool oxygen,bool managed=false){
   var status=new Connection{toolReady=installed,tool=installed?"نصب است":"پیدا نشد"};
-  var link=new Link{checking=true};
+  var link=new Link{checking=true,k6=oxygen&&managed};
   if(!installed){
    status.probe=usb();status.advice="ابتدا STM32CubeProgrammer و درایور ST-LINK را نصب کنید. سپس بررسی دوباره را بزنید.";
    return status;
@@ -156,7 +156,8 @@ public sealed class Link:IBoard {
   if(args.EndsWith(" -e all",StringComparison.Ordinal))throw new InvalidDataException("پاک‌کردن کامل فلش ناموفق بود. نوشتن برنامه شروع نشد.");
   throw new InvalidDataException("نوشتن یا تأیید فایل ناموفق بود. سفارش را بررسی کنید.");
  }
- static bool CorrectModel(string s){return Regex.IsMatch(s,@"(?i)device\s+ID\s*:\s*0x0*440\b");}
+ bool k6;
+ bool CorrectModel(string s){return Regex.IsMatch(s,k6?@"(?i)device\s+ID\s*:\s*0x0*444\b":@"(?i)device\s+ID\s*:\s*0x0*440\b");}
  void Discover(){
   var listing=Run("-l st-link");
   var ids=Regex.Matches(listing,@"(?im)^\s*ST-LINK\s+SN\s*:\s*([0-9a-f]{8,48})\s*$");
@@ -213,11 +214,12 @@ public sealed class Link:IBoard {
   return ReadChip();
  }
  internal const string OxygenHash="22694124a1c5f0664da7dccce85337a80edaf6246fd07e0b6f2e27d10a0619ca";
- internal OxygenSession ProgramOxygen(string uid,Func<byte[]> fetch,Action<int> progress){
+ internal OxygenSession ProgramOxygen(string uid,Func<byte[]> fetch,Action<int> progress,OxygenTask managed=null){
 #if STATION_TEST
   Check.That(Emulator!=null,"No hardware in tests");
 #endif
   const int limit=0x6000;
+  k6=managed!=null;
   checking=true; // Never rediscover or retry a write on a different target.
   Discover();
   Check.That(BitConverter.ToUInt16(Read(0x1ffff7cc,2),0)==32,"ظرفیت سنسور باید ۳۲ کیلوبایت باشد.");
@@ -225,10 +227,16 @@ public sealed class Link:IBoard {
   chip=uid;
   progress(1);
   var file=fetch();
-  var image=Check.Image(file,OxygenHash,limit).Take(limit).ToArray();
-  Check.That(file.Length==61317&&Word(image,0)<=0x20000f00,"فایل سنسور تأیید نشد.");
+  var image=Check.Image(file,managed==null?OxygenHash:managed.hash,limit).Take(limit).ToArray();
+  Check.That((managed==null?file.Length==61317:Check.Hash(image)==managed.image)&&Word(image,0)<=0x20000f00,"فایل سنسور تأیید نشد.");
   var before=Read(0x08000000,32768);
   Same();progress(2);
+  if(managed!=null){
+   // Do not reset a recognized sensor with pending calibration points.
+   if(before.Take(limit).SequenceEqual(image)){progress(6);return null;}
+   var live=Read(0x20000f00,32);
+   Check.That((Word(live,0)!=0x33334f32&&Word(live,0)!=0x32334f32)||Word(live,24)==0,"ثبت موقت باز است. ابتدا وضعیت سه نقطه را بررسی کنید.");
+  }
   if(!before.Take(limit).SequenceEqual(image)){
    string fn=Path.Combine(WorkArea(),Guid.NewGuid().ToString("N")+".bin");
    try{
@@ -254,10 +262,11 @@ public sealed class Link:IBoard {
   uint previous=0;
   for(int i=0;i<10;i++){
    var frame=Read(0x20000f00,36);
-   if(Word(frame,0)==0x32334f32&&Word(frame,4)==2&&Check.Hex(frame.Skip(8).Take(12).ToArray())==uid){
+   if(Word(frame,0)==(managed==null?0x32334f32:0x33334f32)&&Word(frame,4)==(managed==null?2:3)&&Check.Hex(frame.Skip(8).Take(12).ToArray())==uid){
     uint seq=Word(frame,32);
     if(seq!=0&&previous!=0&&seq!=previous){
      Same();progress(6);
+     if(managed!=null)return null;
      return new OxygenSession(uid,Check.Hash(image),()=>{
       Discover();Same();Command("-rst");Thread.Sleep(3000);Same();
      },()=>new OxygenPort());

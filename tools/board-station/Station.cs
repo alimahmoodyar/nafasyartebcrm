@@ -119,6 +119,12 @@ public sealed class Server:IHost {
    default:return "خطای ارتباط با هم‌نفس ("+status+").";
   }
  }
+ internal OxygenTask SensorPermit(string uid,string run){return ReadJson<OxygenTask>("authorize",uid,run);}
+ internal byte[] SensorImage(string uid){return Send("image",uid,null,1048576);}
+ internal void SensorReport(string uid,object result){
+  var ack=ReadJson<System.Collections.Generic.Dictionary<string,bool>>("receipt",uid,json.Serialize(result));
+  Check.That(ack!=null&&ack.ContainsKey("ok")&&ack["ok"],"رسید هم‌نفس تأیید نشد.");
+ }
  internal byte[] FetchOxygen(string uid){
   Check.That(t.lab&&t.protocol=="HN-O2-1","مجوز سنسور معتبر نیست.");
   return Send("image",uid,null,61317);
@@ -128,7 +134,7 @@ public sealed class Server:IHost {
 #if STATION_TEST
   if(TestPort>0)origin="http://127.0.0.1:"+TestPort;
 #endif
-  var path=t.protocol=="HN-O2-1"?"/api/board-station/oxygen":"/api/board-station"+(t.lab?"?lab=1":"");
+  var path=t.protocol=="HN-O2-83"?"/api/board-station/oxygen/managed":t.protocol=="HN-O2-1"?"/api/board-station/oxygen":"/api/board-station"+(t.lab?"?lab=1":"");
   var url=origin+path;
   var expected=action=="image"?"application/octet-stream":"application/json";
   var bytes=Encoding.UTF8.GetBytes(json.Serialize(new {action,body=t.body,uid,code,sha256=order==null?"":order.sha256}));

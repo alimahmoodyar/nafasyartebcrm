@@ -45,10 +45,10 @@ internal sealed class Store {
   else rsa=new RSACng(CngKey.Import(Read(key),CngKeyBlobFormat.GenericPrivateBlob));
   agent=Check.Hex(rsa.ExportParameters(false).Modulus);
  }
- internal string[] Open(string envelope,bool oxygen=false){
+ internal string[] Open(string envelope,bool oxygen=false,bool managed=false){
   var values=Encoding.ASCII.GetString(rsa.Decrypt(Convert.FromBase64String(envelope),RSAEncryptionPadding.OaepSHA256)).Split('|');
   Check.That(values.Length==3&&Regex.IsMatch(values[0],@"\A[a-f0-9]{64}\z")&&Regex.IsMatch(values[1],@"\A[a-f0-9]{24}\z")
-    &&(oxygen?values[2]=="oxygen-r21":(values[2]=="keep"||values[2]=="erase"||Regex.IsMatch(values[2],@"\Aretry:[0-9]{6}\z"))),"مجوز ایستگاه معتبر نیست.");
+    &&(managed?values[2]=="oxygen83":oxygen?values[2]=="oxygen-r21":(values[2]=="keep"||values[2]=="erase"||Regex.IsMatch(values[2],@"\Aretry:[0-9]{6}\z"))),"مجوز ایستگاه معتبر نیست.");
   return values;
  }
  internal void Save(Pending p){Put(path,Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(p)));}
@@ -78,7 +78,7 @@ internal class Command {
  public uint? checksum {get;set;}
 }
 internal sealed class AgentService:ServiceBase {
- internal const string VersionTag="1.0.13";
+ internal const string VersionTag="1.0.14";
  const string url="http://127.0.0.1:18746/hn/";
  internal static string PrivateWork;
  readonly HttpListener listener=new HttpListener();
@@ -95,6 +95,7 @@ internal sealed class AgentService:ServiceBase {
  string sensorRun,sensorOrigin,sensorPhase,sensorMessage;
  int sensorStep;
  OxygenSession calibration;
+ Oxygen83 managed;
  bool sensorProbe;
  internal static bool Trusted(string origin){
   return origin=="https://newcrm.nafasyar.com"||origin=="https://nafasyar-trace.dr-aliebrahimi1368.chatgpt.site";
@@ -234,7 +235,33 @@ internal sealed class AgentService:ServiceBase {
    }
   }finally{lock(gate){busy=false;}}
  }
+ object Managed(Command c,string origin){
+  lock(gate){
+   Check.That(!busy&&!probe&&!sensorProbe&&pending==null&&sensor!=null&&sensor.uid!=null&&sensorRun==c.run&&
+    sensorOrigin==origin&&c.protocol=="HN-O2-83"&&c.run!=null,"اتصال سنسور را دوباره بررسی کنید.");
+   busy=true;
+  }
+  try{
+   if(c.action=="o83-live"){
+    Check.That(managed!=null,"جلسهٔ سنسور فعال نیست.");
+    return managed.Live();
+   }
+   var fields=store.Open(c.envelope,false,true);
+   Check.That(fields[1]==sensor.uid,"سنسور عوض شده است.");
+   var host=new Server(new Ticket{origin=origin,secret=fields[0],protocol="HN-O2-83"});
+   var t=host.SensorPermit(sensor.uid,c.run);
+   Check.That(t!=null&&t.uid==sensor.uid&&t.run==c.run,"مجوز سنسور تطابق ندارد.");
+   if(t.op=="program"||t.op=="connect"){
+    sensorPhase="managed";calibration=null;
+    managed=new Oxygen83(t,()=>new OxygenPort());
+   }
+   Check.That(managed!=null,"ابتدا اتصال را بررسی کنید.");
+   return managed.Execute(t,()=>new Link().ProgramOxygen(t.uid,()=>host.SensorImage(t.uid),i=>{},t),r=>host.SensorReport(t.uid,r));
+  }catch(Exception e){return new {error=e is InvalidDataException?e.Message:"ارتباط ایستگاه قطع شد. نتیجه را پیش از تکرار بررسی کنید."};}
+  finally{lock(gate){busy=false;}}
+ }
  object Handle(Command c,string origin){
+  if(c.action=="o83-live"||c.action=="o83-execute")return Managed(c,origin);
   if(c.action=="confirm-return")return ConfirmReturn(c,origin);
   if(c.action=="oxygen-live"||c.action=="oxygen-capture"||c.action=="oxygen-commit")return Calibration(c,origin);
   lock(gate){
@@ -265,17 +292,17 @@ internal sealed class AgentService:ServiceBase {
    if(c.action=="oxygen-probe"||c.action=="oxygen-status"){
     Check.That(Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"شناسهٔ بررسی سنسور معتبر نیست.");
     if(c.action=="oxygen-probe"&&!busy&&!probe&&!sensorProbe&&pending==null){
-     sensorProbe=true;sensorRun=c.run;sensorOrigin=origin;sensor=null;calibration=null;sensorPhase="ready";
+     sensorProbe=true;sensorRun=c.run;sensorOrigin=origin;sensor=null;calibration=null;managed=null;sensorPhase="ready";
      ThreadPool.QueueUserWorkItem(_=>{
       Connection found;
-      try{found=Link.InspectOxygen();}catch{found=new Connection{advice="بررسی سنسور ناموفق بود."};}
+      try{found=Link.InspectOxygen(c.protocol=="HN-O2-83");}catch{found=new Connection{advice="بررسی سنسور ناموفق بود."};}
       lock(gate){sensor=found;sensorProbe=false;}
      });
     }
     bool own=sensorRun==c.run&&origin==sensorOrigin&&!busy&&!probe&&pending==null;
     var result=own?sensor:null;
     return new {protocol="HN-O2-1",run=c.run,phase=!own?"busy":sensorProbe?"probing":"ready",
-     agent=store.agent,stationVersion=VersionTag,release="R2.1",calibration="R2-3PT",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
+     agent=store.agent,stationVersion=VersionTag,managed83=true,release="R2.1",calibration="R2-3PT",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
      chip=result==null?null:result.uid,advice=result==null?null:result.advice};
    }
    if(sensorProbe&&c.action!="status"&&c.action!="probe")throw new InvalidDataException();

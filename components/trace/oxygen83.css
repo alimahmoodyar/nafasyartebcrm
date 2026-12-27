@@ -1,0 +1,24 @@
+.ox83{background:white;border:1px solid #d5e2ea;border-radius:16px;margin:12px 0;padding:16px;color:#183852;min-width:0;max-width:100%;overflow-wrap:anywhere;line-height:1.75}
+.ox83 summary{font-weight:750;cursor:pointer;color:#006e63}
+.ox83 h3,.ox83 p{margin:5px 0}
+.ox83 .ox-row,.ox83 .ox-read{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0}
+.ox83 article{padding:10px;border-top:1px solid #d5e2ea}
+.ox83 small{display:block;color:#486779}
+.ox83 .ox-row>*{min-width:0;max-width:100%}
+.ox83 input:not([type=range],[type=checkbox]),.ox83 select{background:white;border:1px solid #9bb9c6;border-radius:9px;padding:8px;max-width:100%;min-width:0;font:inherit}
+.ox83 .ox-note,.ox83 [role=alert]{padding:10px 14px;border-radius:10px;background:#def6ef;color:#006350;font-weight:650}
+.ox83 [role=alert]{background:#fff0eb;color:#972d19}
+.ox83 .ox-read{background:#163651;color:white;border-radius:12px;padding:10px 14px;font-size:.88rem}
+.ox83 .ox-point,.ox83 .ox-slide,.ox83 .ox-metrics{display:grid;align-items:center;grid-template-columns:115px 104px auto minmax(0,1fr);gap:10px;margin:9px 0;padding:9px;border-radius:12px;background:#f2f6fb;border:0;min-width:0}
+.ox83 .ox-point span{font-size:.87rem}
+.ox83 .ox-slide{grid-template-columns:94px auto minmax(0,1fr) auto}
+.ox83 .ox-slide input{width:100%;accent-color:#057b68}
+.ox83 .ox-point input,.ox83 .ox-slide input{text-align:center}
+.ox83 .ox-metrics{grid-template-columns:repeat(4,minmax(0,1fr));text-align:center;background:none;padding:0}
+.ox83 .ox-metrics div{background:#ebf3fc;border-radius:12px;padding:9px 4px;font-size:.85rem}
+.ox83 .ox-metrics strong{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}
+.ox83 .ox-metrics div:nth-child(2){background:#d8f6ec;color:#006e60}
+.ox83 .ox-metrics div:nth-child(3){background:#fff4e3;color:#975500}
+.ox83 svg[role=img]{width:100%;height:100px}
+.ox83 button:disabled{opacity:.55}
+@media(max-width:760px){.ox83{padding:10px}.ox83 .ox-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ox83 .ox-point{grid-template-columns:1fr minmax(60px,1fr) auto}.ox83 .ox-point span{grid-column:1/-1}.ox83 .ox-slide{grid-template-columns:68px auto minmax(36px,1fr) auto}.ox83 .btn{padding-inline:9px;min-width:0;white-space:normal}.ox83 .ox-slide,.ox83 .ox-point{gap:6px;padding:6px}}

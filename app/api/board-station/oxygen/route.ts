@@ -31,6 +31,8 @@ async function access(){
  return actor;
 }
 async function available(){
+ const decision=await storage().prepare("SELECT after FROM access_audit WHERE action='oxygen83_policy' ORDER BY rowid DESC LIMIT 1").first<{after:string}>();
+ if(!decision||!JSON.parse(decision.after).policy.lab.some((v:{id:string;hash:string})=>v.id===version&&v.hash===hash))return null;
  const file=await firmwareFile(version);
  if(!file||file.sha256!==hash||file.byte_size!==61317)return null;
  const ok=await storage().prepare(`SELECT 1 FROM records WHERE kind='firmware' AND id=?

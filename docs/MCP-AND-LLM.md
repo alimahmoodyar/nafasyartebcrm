@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 288
+
+The read-only get_oxygen_station_releases tool uses the managed oxygen GET handler for the current operator, technical or admin role. History supports a complete sensor UID and bounded pages. The existing get_oxygen_station_status reflects the lab permit for R2.1. As with the controller station, release decisions and bench reports require the interactive station workflow. Device tickets, HEX transfer, calibration and receipts stay on the authenticated browser and native paths. The MCP integration fixture checks role isolation, query handling and rejection of command arguments. The oxygen API fixture covers grants, revocation and receipts.
+
 ## Release 282
 
 The existing get_sales tool and GET /api/sales share the same handler. Eligible home sales staff may search each writable buyer by data.name, data.tradeName, data.contact and the optional orderNames array of approved identity names. Only reciprocal links with one unambiguous identity qualify. No draft, contact numbers or other identity fields are added. Select the existing agent ID explicitly. Quote, order submission, confirmation, audit and role boundaries are unchanged.

@@ -8,7 +8,7 @@ import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 import './board-station.css';
 import {StationVersion,stationVersion} from './station-version';
 import {boardLabel} from './board-label';
-import {OxygenStation} from './oxygen-station';
+import {OxygenDesk,OxygenHistory,OxygenPolicy} from './oxygen83';
 import {BoardManagement,LabResult,type LabRecord} from './board-management';
 import {Activity} from 'lucide-react';
 
@@ -170,10 +170,13 @@ export function BoardTools({role,preview=false,users,bank}:{role:string;preview?
  <p>با تخصیص نقش «مسئول پروگرام برد»، کاربر می‌تواند از هر رایانه‌ای که برنامهٔ ایستگاه روی آن نصب است اقدام کند. برای قطع دسترسی، نقش را بردارید.</p>
  <h3>درخواست‌های تعویض برد</h3><ExchangeDesk/></>}/>:<>
  {preview&&<p className="notice">پیش‌نمایش نقش است. اطلاعات واقعی و صدور مجوز فقط در حساب مسئول مربوطه در دسترس است.</p>}
+ {!preview&&role==='technical'&&<OxygenPolicy role="technical" channel="production"/>}
+ {!preview&&role==='technical'&&<OxygenHistory role="technical"/>}
+ {!preview&&operator&&page==='history'&&<OxygenHistory role="board-operator"/>}
  {page==='settings'?<><div className="hn-board-receipt"><strong>نصب برنامهٔ ایستگاه برد</strong><Installer enabled={!preview}/></div><p>برنامهٔ قبلی را ببندید و ST-LINK را از USB جدا کنید. فایل نصب را اجرا کنید و اگر ویندوز اجازهٔ مدیر خواست، تأیید کنید.</p>
  <p>نصب درایور ST-LINK خودکار است. وقتی پیام آماده بودن درایور را دیدید، پروگرامر را وصل کنید و تأیید را بزنید. ایستگاه ارتباط را بررسی می‌کند.</p>
  <p>سرویس پس‌زمینه با ویندوز اجرا می‌شود. با حساب خودتان و نقش «مسئول پروگرام برد» وارد شوید. پس از شناسایی پروگرامر و برد می‌توانید کار را شروع کنید. رسید آفلاین بعد از اتصال خودکار ارسال می‌شود.</p><h3>چاپ لیبل</h3><p>افقی، عرض ۴۵ و ارتفاع ۳۰ میلی‌متر. تعداد لیبل را در ایستگاه انتخاب کنید. در پنجرهٔ چاپ مرورگر تعداد کپی را روی ۱ بگذارید.</p>{!preview&&<><PrinterChoice settings/><p>گودکس G500 و دلتا 2120T با درایور ویندوز، زبرا GX430t با USB و لیبل حرارتی بدون ریبون</p></>}</>:
- page==='history'?<HistoryView role={role} preview={preview}/>:operator&&page==='oxygen'?<OxygenStation preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
+ page==='history'?<HistoryView role={role} preview={preview}/>:operator&&page==='oxygen'?<OxygenDesk preview={preview}/>:<OrderForm key={page} lab={operator&&page==='lab'} technical={page==='approve'} role={role} preview={preview}/>}
  </>}
  </div>}
  </section>;

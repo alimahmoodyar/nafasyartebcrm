@@ -430,6 +430,8 @@ async function oxygenLab(){
  try{
   db0.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'firmware',?,'now')").run(id,JSON.stringify({name:'Oxygen Sensor LAB',version:'R2.1',board:'STM32F030K6',deviceModel:'O2-K6T6'}));
   db0.prepare("INSERT INTO firmware_files VALUES(?,'sensor','sensor.hex',?,?,'now','tester')").run(id,raw.length,await fw.sha256(raw));
+  assert.equal((await call(issueO2)).status,409);
+  db0.prepare("INSERT INTO access_audit(id,actor,target,action,after,at) VALUES('o83-policy:1','admin','O2-K6T6','oxygen83_policy',?,'now')").run(JSON.stringify({policy:{revision:1,lab:[{id,hash:await fw.sha256(raw)}],production:null}}));
   assert.equal((await (await get('oxygen')).json()).release,'R2.1');
   const ticket=await call(issueO2);assert.equal(ticket.status,200);
   const sealed=await ticket.json();assert.deepEqual(Object.keys(sealed),['envelope']);
@@ -479,6 +481,7 @@ async function roleOnly(){
  console.log('PASS role-only access, preview denied, retired enrollment, missing history error, schema',legacy?'0046':'current');
 }
 async function run(){
+ if(process.env.HN_O83_HEX)return require('./oxygen83-api.cjs')({db0,load,common,ctx,files,fw,bucket,agent,keys,set:(id,t=false,v=false,p=false)=>{current=id;training=t;preview=v;profileReview=p}});
  if(process.env.HN_LAB_D1)return require('./board-station-lab-d1.cjs')({db0,db,rules,post,agent,unwrap,image,sha,fw});
  if(process.env.HN_SA5_HEX)return testFive(process.env.HN_SA5_HEX);
  if(process.env.HN_SA10_HEX)return testSoshyaLab(process.env.HN_SA10_HEX);

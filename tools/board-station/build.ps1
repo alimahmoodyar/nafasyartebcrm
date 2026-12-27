@@ -17,11 +17,11 @@ try {
   if(!$item.adminOnly){'lab:'+$item.sha256}
  }
  [IO.File]::WriteAllLines("$Out\reviewed.txt",[string[]](@($hashes)+@($trialHashes)))
- $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:System.Security.dll,System.ServiceProcess.dll,PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Agent.cs','StationDriver.cs','Link.cs','OxygenPort.cs','OxygenSession.cs','App.cs')
+ $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:System.Security.dll,System.ServiceProcess.dll,PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Agent.cs','StationDriver.cs','Link.cs','OxygenPort.cs','OxygenSession.cs','Oxygen83.cs','App.cs')
  $serviceArgs=@($argsBase | Where-Object {$_ -ne 'App.cs' -and $_ -notmatch ',(Window\.xaml|logo\.png)$'})
  & $compiler /target:winexe /main:HamNafas.AgentService "/out:$Out\HamNafasStation.exe" @serviceArgs
  if($LASTEXITCODE){throw 'compile'}
- & $compiler /target:exe /define:STATION_TEST /main:HamNafas.Tests "/out:$Out\Tests.exe" @argsBase Tests.cs
+ & $compiler /target:exe /define:STATION_TEST /main:HamNafas.Tests "/out:$Out\Tests.exe" @argsBase Tests.cs ..\..\tests\oxygen83-native.cs
  if($LASTEXITCODE){throw 'tests compile'}
  $extra=@()
  if($WithSt){

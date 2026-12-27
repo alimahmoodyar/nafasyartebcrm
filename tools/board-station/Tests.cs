@@ -213,9 +213,10 @@ class Tests {
   Console.WriteLine("PASS preserve 8 KiB, update, double read, erase once, UID, serial, bad image, incomplete erase and retention failure");
  }
  static void Reject(Action f){try{f();}catch(InvalidDataException){return;}throw new Exception("expected rejection");}
- static void OxygenBench(string path){
+ static void OxygenBench(string path,bool modern=false){
   var bytes=File.ReadAllBytes(path);
-  Check.That(Check.Hash(bytes)==Link.OxygenHash&&!Link.Approved(Link.OxygenHash)&&!Link.Approved("lab:"+Link.OxygenHash),"Oxygen must stay off the controller lists");
+  var t=modern?new OxygenTask{hash=Check.Hash(bytes),image="40add4118342e14b81716b42f2d3c38b34043b12f57ab3eef7276e49af75d6b1"}:null;
+  if(!modern)Check.That(Check.Hash(bytes)==Link.OxygenHash&&!Link.Approved(Link.OxygenHash)&&!Link.Approved("lab:"+Link.OxygenHash),"Oxygen must stay off the controller lists");
   var mem=Enumerable.Repeat((byte)255,32768).ToArray();
   mem[0x6000]=17;mem[0x7801]=81;mem[0x7fff]=22;
   var uid=Enumerable.Range(1,12).Select(i=>(byte)i).ToArray();
@@ -231,9 +232,9 @@ class Tests {
     else if(cmd.Contains("0x08000000"))data=mem;
     else{
      Check.That(cmd.Contains("0x20000F00"),"unexpected address");
-     data=new byte[36];BitConverter.GetBytes(0x32334f32).CopyTo(data,0);
-     BitConverter.GetBytes(2).CopyTo(data,4);uid.CopyTo(data,8);
-     BitConverter.GetBytes(++seq).CopyTo(data,32);
+     data=new byte[cmd.Contains(" 0x20 ")?32:36];BitConverter.GetBytes(modern?0x33334f32:0x32334f32).CopyTo(data,0);
+     BitConverter.GetBytes(modern?3:2).CopyTo(data,4);uid.CopyTo(data,8);
+     if(data.Length==36)BitConverter.GetBytes(++seq).CopyTo(data,32);
     }
     File.WriteAllBytes(cmd.Split('"')[1],data);
    }else if(cmd.Contains(" -w ")&&cmd.EndsWith("0x08000000 -v")){
@@ -242,19 +243,23 @@ class Tests {
     if(corrupt)mem[0x7801]++;
    }else if(cmd.EndsWith(" -rst"))resets++;
    else throw new Exception("unexpected operation");
-   return "Device ID : 0x440";
+   return modern?"Device ID : 0x444":"Device ID : 0x440";
   };
-  Action go=()=>new Link().ProgramOxygen(Simulation.Id,()=>bytes,i=>last=i);
+  if(modern)Check.That(Link.InspectTarget(true,()=>"usb",x=>{},true,true).uid==Simulation.Id,"managed probe");
+  Action go=()=>new Link().ProgramOxygen(Simulation.Id,()=>bytes,i=>last=i,t);
   cap=64;Reject(go);cap=32;uid[0]=3;Reject(go);uid[0]=1;
   bytes[1]^=1;Reject(go);bytes[1]^=1;
   Check.That(writes==0&&resets==0,"wrote on failed checks");
   go();
   Check.That(last==6&&writes==1&&resets==1&&mem[0x6000]==17&&mem[0x7801]==81&&mem[0x7fff]==22&&!File.Exists(temporary),"oxygen verify");
+  if(modern){go();Check.That(writes==1&&resets==1,"same firmware");}
   mem[0]=0;corrupt=true;Reject(go);
   Check.That(writes==2&&resets==1&&!File.Exists(temporary),"bad retention");
-  Console.WriteLine("PASS R2.1 real HEX, mock SWD, rejection, boundary, retention, reset, heartbeat, cleanup");
+  Console.WriteLine((modern?"PASS R2.8":"PASS R2.1")+" real HEX, mock SWD, rejection, boundary, retention, reset, heartbeat, cleanup");
  }
  [STAThread] public static void Main(string[] args){
+  if(args.Length==2&&args[0]=="--oxygen83"){OxygenBench(args[1],true);return;}
+  if(args.Length==1&&args[0]=="--arm83"){OxygenArmFixture.Run();return;}
   if(args.Length==2&&args[0]=="--oxygen-session"){AgentService.TestCalibration(args[1]);return;}
   if(args.Length==2&&args[0]=="--oxygen-lab"){OxygenBench(args[1]);return;}
   if(args.Length==2&&args[0]=="--check-sa5-image"){
