@@ -9,6 +9,7 @@ const link=(title:string,section:string,target=''):RoleLink=>({title,section,tar
 const salesLink=(title:string,view:string)=>link(title,'sales','sales-view:'+view);
 const salesRewardLinks=[salesLink('هدف و پاداش فصلی','reward-quarter'),salesLink('هدف و پاداش سالانه','reward-year')];
 const salesOrderLinks=[
+ salesLink('پیشنهاد قیمت','offers'),
  salesLink('ثبت فروش و پیش‌فاکتور','new_order'),
  salesLink('پیگیری و بررسی سفارش‌ها','orders'),
  salesLink('خریداران و نمایندگان','profiles'),
@@ -59,7 +60,7 @@ export const roleProfiles:RoleProfile[]=[
  {id:'foreign-commerce-lead',title:'مسئول بازرگانی خارجی',group:'نقش‌های مرتبط',operational:false,pendingWorkflow:true,workflowRoles:[],links:[],gaps:[]},
  {id:'sales',title:'فروش',group:'نقش‌های مرتبط',operational:true,workflowRoles:['sales'],links:[link('مأموریت‌های کاری','personnel','missions:'),link('سفارش فروش و درخواست ارسال','sales'),link('ظرفیت‌سنجی گازهای بیمارستانی','oxygen-capacity')],gaps:[]},
  {id:'home-sales',title:homeSalesTitle,group:'فروش',operational:true,workflowRoles:['sales'],buyerScope:'optional',links:[link('مأموریت‌های کاری','personnel','missions:'),
-  salesLink('فروش به مصرف‌کننده','consumer_order'),salesLink('انتقال سوابق خریداران','cutover'),salesLink('ثبت فروش و پیش‌فاکتور','new_order'),salesLink('پیگیری سفارش‌ها','orders'),
+  salesLink('فروش به مصرف‌کننده','consumer_order'),salesLink('انتقال سوابق خریداران','cutover'),salesLink('پیشنهاد قیمت','offers'),salesLink('ثبت فروش و پیش‌فاکتور','new_order'),salesLink('پیگیری سفارش‌ها','orders'),
   salesLink('خریداران و نمایندگان','profiles'),salesLink('سرنخ‌های نمایشگاه','expo'),salesLink('سرنخ‌ها و فرصت‌ها','leads'),salesLink('ثبت و پیگیری تماس‌ها','calls'),
   link('مرجوعی دستگاه','sales-returns'),salesLink('گزارش و پیگیری فروش','home'),
   salesLink('اهداف و تخفیف پلکانی','targets'),salesLink('فایل‌های فروش و آموزش','resources')

@@ -26,6 +26,7 @@ const version=id=>entity(id).revision;
 async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUID(),agentId:a,confirmed:true,title:'Evidence',...extra},form=new FormData();form.set('metadata',JSON.stringify(meta));form.set('file',new File(['%PDF-test'],'receipt.pdf'));const r=await context.run(u,()=>files.POST(new Request(base+'/api/sales/files',{method:'POST',headers:{origin:base},body:form})));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return {...d,meta};}
 (async()=>{
  for(const u of [manager,staff,finance,viewer,warehouse,driver,transportManager])member(u);
+ if(process.argv.includes('--offers'))return require('./price-offers.cjs')({load,sql,actor,member,admin,manager,staff,viewer,finance,warehouse,seed,entity,all,op,post,request,quoteApi,sales,context,today,now,past,future,catalog});
  // Exercise the existing non-representative sales path; secured representatives have their own integration scenario.
  const create={kind:'reseller',name:'Rep A',phone:'02112345678',contact:'Sales contact',province:'تهران',city:'تهران',address:'Address',contractRef:'C1',active:true,ownerId:'staff',financeId:'finance'};
  a=(await op('agent',{...create,agentId:''},manager)).id;b=(await op('agent',{...create,name:'SECRET REP B',agentId:''},manager)).id;

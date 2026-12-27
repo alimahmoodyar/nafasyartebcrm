@@ -72,7 +72,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const id=root+'/role-review-fixture.tsx';
  const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('roleReviewFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'roleReviewFixture',formats:['iife'],name:'Fixture'}}});
  const out=[result].flat()[0].output,js=out.find(x=>x.type==='chunk').code;
- const css='dist/client/_next/static/css/';
+ const css=(process.env.OFFER_CSS||'dist/client/_next/static/css')+'/';
  const styles=fs.readdirSync(css).filter(n=>/^(index\.|company-workspace\.)/.test(n)).map(n=>fs.readFileSync(css+n,'utf8')).join('\n')+out.filter(x=>x.fileName.endsWith('.css')).map(x=>x.source).join('\n');
  const html='<html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style><body><main class="trace workspace-body" style="padding:12px"></main><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>';
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
@@ -109,7 +109,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const tiles=page.locator('.sales-manager-tile');
   await tiles.first().waitFor();
   await check('manager');
-  assert.equal(await tiles.count(),29);
+  assert.equal(await tiles.count(),30);
   const search=page.locator('.sales-manager-search input'),category=page.locator('.sales-manager-search select');
   const titles=()=>tiles.locator('strong').allTextContents();
   const all=await titles();
@@ -130,7 +130,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.getByText('ثبت اتصال و تحویل امانی پوز').waitFor();await check('permitted-bank');
   await page.evaluate(()=>{window.setState({});window.home()});await tiles.first().waitFor();
   const visited=new Set();
-  for(let i=0;i<29;i++){
+  for(let i=0;i<30;i++){
     await page.evaluate(()=>window.calls=[]);
     await tiles.nth(i).click();
     await page.waitForTimeout(250);
@@ -195,7 +195,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.evaluate(()=>window.home());
     await tiles.first().waitFor();
   }
-  assert.equal(visited.size,29);
+  assert.equal(visited.size,30);
   assert.deepEqual(await page.evaluate(()=>window.saved.map(b=>b.mode)),['assign','review_finish']);
   assert.deepEqual(errors,[]);console.log('PASS',width,'sales manager role');await page.close();
  }}finally{await browser.close()}

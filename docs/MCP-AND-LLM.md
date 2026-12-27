@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 289
+
+Home sales and sales managers use the same scoped handlers for get_price_offers, match_price_offer_buyer and preview_price_offer. Exact identifier lookup returns buyer IDs only. Use sales_apply rep_application_create for a prospect. The server prices the buyer's class and limits new validity to 1–30 days including issue, default 7. price_offer_apply requires a confirmed operation ID and a matching preview hash for issuance, or a revision and independent sales manager for approval or rejection. Printing an issued proposal is local to the browser. sales_apply order accepts priceOfferId after a fresh order preview. A guarded batch converts the offer at most once and retains ordinary order checks. Run node tests/sales.cjs --offers --browser for role, price, PDF, expiry, order isolation and parity fixtures.
+
 ## Release 288
 
 The read-only get_oxygen_station_releases tool uses the managed oxygen GET handler for the current operator, technical or admin role. History supports a complete sensor UID and bounded pages. The existing get_oxygen_station_status reflects the lab permit for R2.1. As with the controller station, release decisions and bench reports require the interactive station workflow. Device tickets, HEX transfer, calibration and receipts stay on the authenticated browser and native paths. The MCP integration fixture checks role isolation, query handling and rejection of command arguments. The oxygen API fixture covers grants, revocation and receipts.

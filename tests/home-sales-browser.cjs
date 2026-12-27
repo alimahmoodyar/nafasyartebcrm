@@ -63,7 +63,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const id=root+'/home-sales-fixture.tsx';
  const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('roleReviewFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'roleReviewFixture',formats:['iife'],name:'Fixture'}}});
  const out=[result].flat()[0].output,js=out.find(x=>x.type==='chunk').code;
- const css='dist/client/_next/static/css/';
+ const css=(process.env.OFFER_CSS||'dist/client/_next/static/css')+'/';
  const styles=fs.readdirSync(css).filter(n=>/^(index\.|company-workspace\.)/.test(n)).map(n=>fs.readFileSync(css+n,'utf8')).join('\n')+out.filter(x=>x.fileName.endsWith('.css')).map(x=>x.source).join('\n');
  const html='<html dir="rtl" lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>'+styles+'</style><body><main class="trace workspace-body" style="padding:12px"></main><script>window.process={env:{NODE_ENV:"production"}}</script><script src="/fixture.js"></script></body></html>';
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
@@ -106,14 +106,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   };
   const hit=async (label,file)=>{await button(label).first().click();await inspect(file)};
   await home();await check('dashboard');
-  assert.equal(await tiles.count(),13);
+  assert.equal(await tiles.count(),14);
   const searchBox=page.getByLabel('جست‌وجوی خریدار',{exact:true});
   await searchBox.fill('۰۹۱۲۰۰۰۰۰۰۰');await page.getByText('۱ نتیجه').waitFor();await check('phone');
   await searchBox.fill('بدون نتیجه');assert.equal(await button('اطلاعات هویتی').count(),0);
   await hit('پاک کردن جست‌وجو','search-reset');await page.getByLabel('نوع خریدار').selectOption('branch');
   await page.getByText('۱ نتیجه').waitFor();await check('filtered');await searchBox.press('Escape');
   await button('باز کردن کار: پیگیری پرونده').click();await page.locator('.hs-actions').waitFor();
-  assert.equal(await route(),'sales-view:profiles:a');await home();
+  assert.equal(await route(),'sales-view:profiles:a');
+  await button('پیشنهاد قیمت').first().click();await page.locator('.po-choice').waitFor();
+  assert.equal(await route(),'sales-view:offers:a');await inspect('offer-from-profile');await home();
   await button('باز کردن کار: درخواست داخلی').click();assert.equal(await route(),'s');await home();
   await button('مشاهده همهٔ کارها').click();assert.equal(await route(),'tasks');
   await page.evaluate(()=>{window.failLookup=true;window.home()});await button('تلاش دوباره').waitFor();await check('retry');
@@ -123,7 +125,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.evaluate(()=>window.setState({tasks:[],count:0}));await page.getByText('کاری در انتظار اقدام نیست.').waitFor();await check('empty');
   await page.evaluate(()=>window.setState({}));await button('بازگشت به خانهٔ من').click();assert.equal(await route(),'home');await home();
   const routes=new Set();
-  for(let i=0;i<13;i++){
+  for(let i=0;i<14;i++){
    await tiles.nth(i).click();
    const key=await route();assert(key&&!routes.has(key));routes.add(key);
    await inspect(key.replace('sales-view:','').replaceAll(':','-'));

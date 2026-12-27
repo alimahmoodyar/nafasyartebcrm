@@ -4,6 +4,7 @@ import {ProductThumbnail} from './material-thumbnail';
 import {HomeSalesPartner} from './home-sales-partner';
 import {OfficeSales} from '@/components/trace/office-sales';
 import {commitmentSplit} from '@/lib/sales-commitments';
+import {PriceOffers} from './price-offers';
 import {PartnerOrders} from './partner-orders';
 import {representativeOrders} from '@/lib/representative-orders';
 import {dailyFormFetch} from '@/lib/daily-form-request';
@@ -78,6 +79,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  const [orderFilters,setOrderFilters]=useState(emptyOrderFilters),[appliedOrderFilters,setAppliedOrderFilters]=useState(emptyOrderFilters);
  const data=baseData;
  const [orderList,setOrderList]=useState<'open'|'history'>('open');
+ const [offersVersion,refreshOffers]=useState(0);
  const [orderProduct,setOrderProduct]=useState('');
  const [paymentView,setPaymentView]=useState<'open'|'history'>('open');
  const [paymentDay,setPaymentDay]=useState('');
@@ -144,6 +146,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  const paymentAccount=paymentAccounts.find((account:any)=>account.id===paymentDestination);
  async function save(e:React.FormEvent){e.preventDefault();if(busy||!checkReady||receiptPhotoPending||partnerOrder&&(!quote||!orderCanQuote||quote.requestKey!==requestKey))return;setBusy(true);setError('');try{
   let {fileRequestId,isCheck:_isCheck,isCollateral:_isCollateral,checkVerification:_checkVerification,reviewPayment:_reviewPayment,originalReceived:_originalReceived,registryChecked:_registryChecked,...b}=draft;
+  if(b.priceOfferId){delete b.offerCode;delete b.offerAmount}
   if(reviewingCheck&&b.approved)b.checkEvidence='both';
   if(enteringCheck&&!file&&!b.fileId)throw Error('تصویر چک را انتخاب کنید یا با دوربین بگیرید.');
   if(b.mode==='rep_application_create')b.submitForReview=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value!=='draft';
@@ -164,6 +167,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
   else result=await send(salesApi,b);
   if(b.mode==='agent'&&file){const fd=new FormData();fd.set('metadata',JSON.stringify({id:fileRequestId,agentId:result.id||b.id,title:'پروانه کسب نماینده',confirmed:true}));fd.set('file',file);const uploaded=await dailyFormFetch('/api/sales/files',{method:'POST',body:fd}),fileResult=await uploaded.json() as any;if(!uploaded.ok)throw Error('پرونده نماینده ثبت شد اما بارگذاری پروانه کسب انجام نشد: '+(fileResult.error||'خطای فایل'));}
   if(result.automaticAccount?.mustChangePassword)setCredentials({username:result.automaticAccount.username,mobile:digits(b.mobile||''),name:b.contact||b.name});
+  if(b.mode==='order'&&b.priceOfferId)refreshOffers(v=>v+1);
   if(b.mode==='order'&&rep){setOrderList('open');setOrderProduct('');setSearch('');setView('orders');}
   setDraft(null);setQuote(null);setFile(null);
   if(b.mode==='consumer_create'){
@@ -592,7 +596,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
     {collateral.length?collateral.map((row:any)=><p key={row.id}><bdi>{row.data.reference}</bdi> · {money(row.data.amount)} · {salesStates[row.data.state]||row.data.state} · سررسید {date(row.data.checkDue)} {finance&&row.data.state==='pending'&&action('payment_review','بررسی ضمانت',{agentId:a.id,paymentId:row.id,revision:row.revision,isCheck:true,isCollateral:row.data.checkPurpose==='collateral',reviewPayment:row.data,originalReceived:!!row.data.checkVerification?.physical,registryChecked:!!row.data.checkVerification?.registry,registryNotGuarantee:!!row.data.checkVerification?.registryNotGuarantee,checkVerification:row.data.checkVerification})}</p>):<p>چک ضمانت جدیدی ثبت نشده است.</p>}</section>,
    credit:<section className="sales-partner-section"><h4>اعتبار خرید</h4>{credit?<dl className="sales-partner-metrics">{[['سقف ضمانت تأییدشده',credit.ceiling],['بدهی باز',credit.debt],['تعهد سفارش‌ها',credit.held],['وجه تخصیص‌نیافته',credit.cashCredit],['مانده قابل استفاده',credit.available]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}</dl>:<p>اطلاعات اعتبار دریافت نشده است.</p>}
     <p>سقف بدهی مصوب {money(a.data.creditLimit)} · مهلت خرید {n(a.data.termDays||0)} روز</p>{finance&&action('terms','ویرایش شرایط اعتباری',{agentId:a.id,revision:a.revision,creditLimit:a.data.creditLimit,termDays:a.data.termDays})}</section>,
-   sales:<section className="sales-partner-section"><h4>فروش و مرجوعی</h4>{writable&&(staff||rep)&&action('order','ثبت سفارش',{agentId:a.id,...(householdProfiles&&a.data.kind==='end_customer'?{salesChannel:'home_consumer'}:{})})}
+   sales:<section className="sales-partner-section"><h4>فروش و مرجوعی</h4>{writable&&!rep&&(data.roles.manager||data.roles.homeSales)&&a.data.active&&a.data.kind!=='referrer'&&<button type="button" className="btn" onClick={()=>onNavigate('sales','sales-view:offers:'+a.id)}>پیشنهاد قیمت</button>}{writable&&(staff||rep)&&action('order','ثبت سفارش',{agentId:a.id,...(householdProfiles&&a.data.kind==='end_customer'?{salesChannel:'home_consumer'}:{})})}
     {orders.map((o:any)=><p key={o.id}>{date(o.created)} · {o.data.deliveryOnly?'مانده ارسال':money(o.data.amount)} · {salesStates[o.data.state]||o.data.state}</p>)}
     {!orders.length&&<p>سفارشی ثبت نشده است.</p>}<button className="btn" onClick={()=>openBuyerOrders(a.id)}>پیگیری سفارش‌ها</button>
     {(staff||rep)&&action('return_request','درخواست مرجوعی',{agentId:a.id})}{agencyReturns.map((row:any)=><button key={row.id} className="btn" onClick={()=>onNavigate('sales-returns',row.id)}>مرجوعی · {date(row.created)}</button>)}{!agencyReturns.length&&<p>مرجوعی ثبت نشده است.</p>}
@@ -623,7 +627,8 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  {draft.mode==='rep_application_create'&&<><RepresentativePartyFields value={draft} onChange={(partyType,partyNumber)=>setDraft((d:any)=>({...d,partyType,partyNumber}))}/>{pick('kind','نوع خریدار',partnerKinds)}{field('name','نام خریدار یا مجموعه')}{field('contact','نام مسئول تماس')}{field('nationalId','کد ملی')}<BuyerIdentityWarning fields={draft}/>{field('mobile','شماره همراه')}{field('address','نشانی',false)}<ProvinceCityFields province={draft.province} city={draft.city} onChange={(province,city)=>setDraft((d:any)=>({...d,province,city}))}/></>}
  {draft.mode==='agency_contract'&&<>{field('number','شماره قرارداد')}{solar('start','شروع قرارداد')}{solar('end','پایان قرارداد')}<label className="field">فایل قرارداد<input required type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={e=>setFile(e.target.files?.[0]||null)}/></label></>}
  {!partnerDesk&&!rep&&draft.mode==='payment'&&<BuyerSelect key={draft.id} value={draft.agentId||''} onChange={v=>change('agentId',v)} choices={writableAgents.filter((a:any)=>a.data.kind!=='referrer').map((a:any)=>({id:a.id,name:a.data.name,detail:[({representative:partnerKinds.representative,reseller:'عامل',branch:'شعبه',end_customer:'مصرف‌کننده نهایی'} as Record<string,string>)[a.data.kind||'representative'],a.data.city,a.data.active===false?'غیرفعال':''].filter(Boolean).join(' · ')}))}/>}
- {!partnerDesk&&!rep&&draft.mode==='order'&&(()=>{
+ {draft.priceOfferId&&<div className="notice wide" role="status">پیشنهاد {draft.offerCode} برای {agentName(draft.agentId)} · مبلغ پیشنهادی {money(draft.offerAmount)}. قیمت روز، اعتبار و تعهدات قبلی در سفارش دوباره بررسی می‌شود. قبل از تأیید، اقلام و مبلغ سفارش را تطبیق دهید.{quote&&quote.amount!==draft.offerAmount&&<strong> مبلغ سفارش با پیشنهاد متفاوت است.</strong>}</div>}
+ {!partnerDesk&&!rep&&draft.mode==='order'&&!draft.priceOfferId&&(()=>{
    const buyers=homeConsumerOrder?consumers:homeTool?writableAgents.filter((a:any)=>a.data.kind!=='referrer'&&a.data.active!==false):writableAgents;
    if(data.roles.homeSales&&!data.roles.manager){
     return <BuyerSelect key={draft.id} value={draft.agentId||''} onChange={id=>change('agentId',id)}
@@ -732,6 +737,14 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
    {credentials.changed?<p>موبایل تماس عوض شده است. رمز قبلی تغییر نکرده و موبایل جدید رمز ورود نیست. در صورت نیاز از مدیریت کاربران رمز را بازنشانی کنید.</p>:<RepresentativeCredentials credentials={credentials} onClose={closeCredentials} inDialog/>}
   </DialogContent>
  </Dialog>;
+ if(view==='offers'&&staff&&!rep&&(data.roles.manager||data.roles.homeSales))return <section className="panel" dir="rtl">
+  {error&&!draft&&<p role="alert" className="notice error">{error}</p>}
+  {message&&<p role="status" className="notice">{message}</p>}
+  <PriceOffers key={targetId} data={data} initial={targetId.startsWith('sales-view:offers:')?targetId.slice('sales-view:offers:'.length):''} refresh={offersVersion}
+   send={send} reload={load} navigate={onNavigate} order={row=>begin('order',{priceOfferId:row.id,offerCode:row.data.code,offerAmount:row.data.amount,
+    agentId:row.data.agentId,items:row.data.lines.map(({productId,quantity})=>({productId,quantity})),...(row.data.kind==='end_customer'?{salesChannel:'home_consumer'}:{})})}/>
+  {!targetId&&<button type="button" className="btn" onClick={()=>setView('home')}>بازگشت به فروش</button>}{salesDialog}
+ </section>;
  if(partnerDesk)return <section className="panel sales-portal" dir="rtl"><div className="inside">
   {error&&!draft&&<p role="alert" className="notice error">{error}</p>}
   {message&&<p role="status" className="notice">{message}</p>}

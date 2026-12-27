@@ -1,3 +1,4 @@
+// price_offer is operational flow_entities data under both backup/reset scopes and the 0016 freeze. No new table.
 // expo_follow, expo_areas and expo_private use operational flow_entities under both reset scopes, backup and the existing 0016 maintenance freeze. No new tables.
 // as_office_supply requests and receipt evidence use operational flow_entities. Both scopes, backups and existing freeze triggers cover them and the associated inventory, service_lots and audit entries. No new tables.
 // finnotech_poll uses operational flow_entities with existing freeze, backup and reset. Encrypted provider settings stay in private-settings like the SMS panel.

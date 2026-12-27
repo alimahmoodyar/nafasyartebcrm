@@ -46,6 +46,7 @@ export function HomeSalesPartner({buyer,data,sections,original,commission,referr
    <div>{[d.province,d.city,d.contact,d.mobile,d.phone!==d.mobile?d.phone:''].filter(Boolean).join(' · ')}</div>
    <div className={referrer?'hs-figures hs-commission':'hs-figures'}>{figures.map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
    <div className="tools">
+    {!referrer&&writable&&d.active&&<button className="btn primary" type="button" onClick={()=>navigate('sales','sales-view:offers:'+id)}>پیشنهاد قیمت</button>}
     <button className="btn" type="button" aria-expanded={full} onClick={()=>expand(!full)}>{full?'بستن جزئیات':'مشخصات کامل و سوابق همکاری'}</button>
    </div>
    {full&&original}

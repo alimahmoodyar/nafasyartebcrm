@@ -1,4 +1,5 @@
 import {buyerEvents,reconcileBuyers} from '@/lib/sale-accounting';
+import {convertOffer} from '@/lib/price-offers';
 import {orderPreview} from '@/lib/sales-order-preview';
 import {buyerCredit,heldUnits,quotaFor,monthKey,liveOffer,isPartnerBuyer,publicTerms,remainder,requestView,type Demand} from '@/lib/partner-allocation';
 import {readyItems,availableDevices} from '@/lib/partner-queue';
@@ -357,6 +358,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   if(b.referrerId)await salesScope(u,req(b.referrerId));const negotiate=partner&&salesStaff(u)&&!salesRep(u);
   if(partner&&!negotiate&&(b.salesTerms||b.discountBps!=null))fail('فقط شرایط مصوب قابل انتخاب است.',403);
   const {preview,current:quote,allocations}=await orderPreview(own(),b,rows,negotiate);
+  if(b.priceOfferId!==undefined)stmts.push(await convertOffer(u,b,own(),now,guard));
   if(preview.quoteHash!==b.quoteHash)fail('پیش‌فاکتور تغییر کرده است. ماندهٔ تعهد و قیمت تازه را بررسی و تأیید کنید.',409);
   for(const productId of new Set([...preview.lines,...allocations].map(l=>l.productId))){
    const p:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(productId).first();

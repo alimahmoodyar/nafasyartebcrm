@@ -744,6 +744,10 @@
       "salesNetworkApi",
       "9e8640bf99db2568428c5556f28791c19b8073c21a6f870597bc266d86e38192"
     ],
+    "sales/offers": [
+      "offerApi",
+      "bcd0bc12be74f11dc51d97c1972bfc2b6703d916961a3304fac9c5f60888bf6a"
+    ],
     "sales/office": [
       "officeSalesApi",
       "31b0da57995522b652cff926c9caecda3f746a45af120b5d63c498aea83b9101"
@@ -766,7 +770,7 @@
     ],
     "sales": [
       "salesApi",
-      "1f4b06253d76a194a04f129d012ac7006bd9464642c6f5622305c6baa5eac61a"
+      "f5c83cf31bcb51c6a89a22c167f2cf76263811606e63745c4c0792f7c77cca4e"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -2010,6 +2014,10 @@
       "read",
       "129d1c872041c93b9daab2d5e9491d597a56292c47b5d36811a06d8d34671104"
     ],
+    "get_price_offers": [
+      "read",
+      "8f17997764a9eea753e322555530fed6f5853683bdc4d9b1d8e667eab8307ec5"
+    ],
     "get_pricing_workspace": [
       "read",
       "138671791e137c875755d27fa68ed5c316869bb487d214de7a78fd3bb3aabf73"
@@ -2670,6 +2678,10 @@
       "write",
       "81784c7eb8de7d5fdd06886118f6a11cda3ca17c74df3bfc07b92caa1c3cec7d"
     ],
+    "match_price_offer_buyer": [
+      "read",
+      "294f05ce878b367f3f0c16e16e47c5490a9c6cb2b0d33e656f13f808a0916b45"
+    ],
     "move_batch_stock": [
       "write",
       "74a5204ef8e088dbeb1214efbd260ac8afc534caddeb166aa26ba44965fb87cc"
@@ -2754,6 +2766,10 @@
       "read",
       "652d4cf423bd03e39849b5252ed69ef4413bfb1e4ef29c0192d6e85fb974e7c6"
     ],
+    "preview_price_offer": [
+      "read",
+      "97bf4695f356515e759f183588f72a230d80a0a06d59a6312492ebb640f06221"
+    ],
     "preview_role_assignment": [
       "read",
       "b04218271d40dc7182ee1d229caee3d6743f2447c7c1f240052b9513f779f786"
@@ -2785,6 +2801,10 @@
     "preview_test_stock_removal": [
       "read",
       "4f153e98a90bc9b603e15d9dd6ffe671289b72529770810c66e986219071e16c"
+    ],
+    "price_offer_apply": [
+      "write",
+      "910013669f3716f2ce7069ba1ecf757f07b19e412c5f756cca43551c6fa6e4d3"
     ],
     "print_asset_document": [
       "read",
@@ -3176,7 +3196,7 @@
     ],
     "sales_apply": [
       "write",
-      "b995429edeedacaf6547e5372b659b17fb02311fbb823257321a785a058d450d"
+      "887da592de8e6265aebf66891a3d93886c82bab0acfcbde96b6a2078c28ccfd7"
     ],
     "sales_bank_apply": [
       "write",

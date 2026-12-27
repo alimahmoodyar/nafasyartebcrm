@@ -1,1 +1,1 @@
-export const releaseNumber = 288;
+export const releaseNumber = 289;

@@ -38,6 +38,7 @@ export function salesNavigation({warehouseOnly,roles,bankAccess}:SalesNavigation
  ];
  return {main:[
   ...(rep||staff||finance?[['cutover',rep?'تطبیق سوابق من':'انتقال سوابق خریداران'] as SalesMenuItem]:[]),
+  ...(!rep&&staff&&(manager||roles.homeSales)?[['offers','پیشنهاد قیمت'] as SalesMenuItem]:[]),
   ...(rep||staff?[['new_order','ثبت فروش جدید'] as SalesMenuItem]:[]),
   ...(!rep&&staff&&roles.homeSales?[['consumer_order','فروش به مصرف‌کننده'] as SalesMenuItem]:[]),
   ...(leads&&roles.hospitalSales&&!manager?[['leads','سرنخ‌ها'] as SalesMenuItem]:leads?[['expo',manager?'مسیر فروش و پیگیری‌ها':'سرنخ‌های نمایشگاه'] as SalesMenuItem,['leads','سرنخ و فرصت فروش'] as SalesMenuItem]:[]),

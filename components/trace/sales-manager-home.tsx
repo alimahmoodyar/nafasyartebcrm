@@ -13,6 +13,7 @@ import './sales-manager-home.css';
 type Tool={group:string;title:string;icon:LucideIcon;description?:string;section:string;target:string};
 const sales=(group:string,view:string,title:string,icon:LucideIcon,description:string):Tool=>({group,section:'sales',target:'sales-view:'+view,title,icon,description});
 const tools:readonly Tool[]=[
+ sales('سفارش و تحویل','offers','پیشنهاد قیمت',Tag,'صدور و بررسی قیمت پیشنهادی خریداران'),
  sales('سفارش و تحویل','new_order','ثبت سفارش و پیش‌فاکتور',FilePlus,'ثبت فروش و محاسبه مبلغ سفارش'),
  sales('سفارش و تحویل','orders','بررسی و پیگیری سفارش‌ها',ListChecks,'بررسی فروش، وضعیت سفارش و تحویل'),
  {group:'سفارش و تحویل',section:'build-intake',target:'',title:'بررسی سفارش ساخت',icon:ClipboardCheck,description:'ثبت مشخصات و تأیید تجاری ساخت'},
