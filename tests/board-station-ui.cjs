@@ -5,7 +5,13 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const src=`import React from 'react'; import {createRoot} from 'react-dom/client';
  import {BoardTools} from './components/trace/board-job';
  import {FirmwarePanel} from './components/trace/firmware-panel';
+ import {OxygenStation} from './components/trace/oxygen-station';
  const role=location.search.slice(1);
+ window.legacyTest=()=>{
+  const node=document.createElement('div');document.body.appendChild(node);
+  const old=createRoot(node);old.render(<OxygenStation preview={false}/>);
+  window.endLegacy=()=>{old.unmount();node.remove()};
+ };
  createRoot(document.getElementById('root')).render(role==='firmware-engineer'?<FirmwarePanel demo={false} write={true} onSaved={()=>{}}/>:<BoardTools role={role} bank={()=>window.bank=true} users={()=>window.opened=true}/>);`;
  const id=path.resolve('stationFixture.tsx');
  const res=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('stationFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'stationFixture',formats:['iife'],name:'Fixture'}}});
@@ -95,7 +101,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     }
     if(blocked&&c.action!=='start')return route.fulfill({json:{agent,chip,usb,tool:true,phase:'busy',step:0,labErase,...blocked}});
     if(c.action==='start'){assert.equal(c.envelope,'sealed');assert.ok(c.run);lastRun=c.run;phase=failure?'failed':'pending'}
-    return route.fulfill({json:{stationVersion:reportedVersion,autoQueue:upgrade,managedModels,retryCapable:upgrade,labErase,retryLab,agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:retryLab?'busy':'idle',step:phase==='failed'?0:phase==='pending'?5:6,message:failure||(phase==='pending'?'ثبت رسید · HTTP 503 · سرور نتوانست درخواست را انجام دهد.':'')}});
+    return route.fulfill({json:{stationVersion:reportedVersion,swdKHz:400,swdReported:true,autoQueue:upgrade,managedModels,retryCapable:upgrade,labErase,retryLab,agent,chip:usb?chip:null,usb,tool:true,phase:lastRun&&c.run===lastRun?phase:retryLab?'busy':'idle',step:phase==='failed'?0:phase==='pending'?5:6,message:failure||(phase==='pending'?'ثبت رسید · HTTP 503 · سرور نتوانست درخواست را انجام دهد.':'')}});
    }
    if(url.port==='18742'&&url.pathname==='/printers')return route.abort();
    if(url.port==='18743'&&url.pathname==='/printers'){
@@ -196,12 +202,19 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    }
    if(role==='board-operator'){
     await page.locator('.hn-devices span[data-ok=true]').nth(3).waitFor();
+    assert.match(await page.locator('[data-swd]').innerText(),/STM32F030C8.*۶۴.*گزارش‌شده.*SWD 400 kHz/);
     assert.equal(await by('درخواست تأیید از مدیر').count(),0);await shot('operator-ready');
     assert.equal(actions.some(c=>c.action==='start'),false);
-    assert.equal(await page.locator('a[download]:not([href^="/board-station/1.0.14/HamNafasStationSetup.exe?"])').count(),0);
+    assert.equal(await page.locator('a[download]:not([href^="/board-station/1.0.16/HamNafasStationSetup.exe?"])').count(),0);
     await page.locator('[data-version-kind="board"] a[download]').waitFor();
     await by('سنسور اکسیژن').click();
-    await by('آزمون قدیمی R2.1 و تمرین').click();
+    await page.getByText(/هنوز نسخهٔ مجاز تولید سنسور/).waitFor();
+    assert.equal(await by('آزمایشی سنسور').count(),0);
+    assert.equal(await by('تمرین بدون برد').count(),0);
+    assert.equal(await by('آزمون قدیمی R2.1').count(),0);
+    assert.equal(await by('پروگرام با حفظ تنظیمات').count(),0);
+    await shot('oxygen-production-missing');
+    await page.evaluate(()=>window.legacyTest());
     const oxygen=page.locator('.hn-oxygen');
     const check=oxygen.getByText('بررسی دوبارهٔ اتصال');
     await oxygen.getByText('STM32F030K6',{exact:true}).first().waitFor();
@@ -272,30 +285,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     sensor='normal';await check.click();await oxygen.getByText(/فایل آزمایشی سازگار/).waitFor();
     await oxygen.getByText(/تراشهٔ ۳۲ کیلوبایتی شناسایی شد/).waitFor();
     const count=actions.length,requests=queries.length;
-    await by('تمرین بدون برد').click();await by('شروع پروگرام نمایشی').click();
-    const witness=oxygen.getByLabel('عدد شاهد (٪)'),stable=oxygen.getByRole('checkbox'),record=by('ثبت دستی نقطه');
-    await witness.waitFor({timeout:9000});
-    await witness.fill('102');await stable.check();assert.ok(await record.isDisabled());
-    await witness.fill('۲۰٫۹');assert.ok(await record.isDisabled());
-    for(const fault of ['unstable','source','saturated']){
-     await oxygen.locator('select').selectOption(fault);assert.ok(await record.isDisabled());
-    }
-    await oxygen.locator('select').selectOption('normal');
-    for(const [i,v] of ['۲۰٫۹','٧٤٫٩','94.8'].entries()){
-     await witness.fill(v);await stable.check();if(i===1)await shot('oxygen-manual');
-     await record.click();await by(i===2?'بازبینی سه نقطه':'رفتن به نقطهٔ بعدی').click();
-    }
-    await by('اصلاح').nth(1).click();await witness.fill('96');await stable.check();assert.ok(await record.isDisabled());
-    await witness.fill('75.2');await stable.check();await record.click();await by('بازبینی سه نقطه').click();
-    await shot('oxygen-review');
-    if(width===390)await oxygen.locator('select').selectOption('mismatch');
-    await by('شبیه‌سازی اعمال سه نقطه و ریست').click();await by('بازخوانی و تطبیق نمایشی').click();
-    await oxygen.getByText(width===390?/مقادیر بازخوانی‌شده/:/بازخوانی نمایشی مطابق/).waitFor();
-    await by('سوابق تمرین').click();await oxygen.locator('summary').click();await by('۷۵٫۲٪').waitFor();
-    await by('بازگشت').click();await by('سنسور بعدی').click();await by('O2-DEMO-002').waitFor();
+    assert.equal(await by('تمرین بدون برد').count(),0);
+    assert.equal(await by('شروع پروگرام نمایشی').count(),0);
     assert.equal(actions.length,count,JSON.stringify(actions.slice(count).map(x=>x.action)));assert.equal(queries.length,requests);assert.equal(calls.length,0);
-    console.log('PASS oxygen preflight, old agent, busy, denied, practice, edit, independent readback scenarios, no ticket/USB writes',width);
-    await by('آزمایشی').click();assert.equal(await page.locator('a[download]:not([href^="/board-station/1.0.14/HamNafasStationSetup.exe?"])').count(),0);
+    await page.evaluate(()=>window.endLegacy());
+    console.log('PASS oxygen preflight, old agent, busy, denied, no practice action, no ticket/USB writes',width);
+    await by('آزمایشی').click();assert.equal(await page.locator('a[download]:not([href^="/board-station/1.0.16/HamNafasStationSetup.exe?"])').count(),0);
     await page.locator('[data-version-kind="board"] a[download]').waitFor();
     const model=page.getByLabel('مدل دستگاه'),labButton=by('دریافت سریال و پروگرام آزمایشی');
     await model.selectOption('q');assert.ok(await labButton.isDisabled());
@@ -529,16 +524,16 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(actions.filter(a=>a.action==='start').length,3);
     upgrade=false;recycle=false;failure='';phase='idle';
     console.log('PASS SA10 unused reservation, consent, failure reason, recovery without another write',width);
-    reportedVersion='1.0.14';
+    reportedVersion='1.0.16';
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('[data-version-kind="board"] [data-state="ok"]').waitFor();
     await shot('station-versions');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/1.0.14/HamNafasStationSetup.exe?v=1.0.14-d28f545a');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.14-Full-x64.exe');
-    const packageFile=fs.readFileSync('public/board-station/1.0.14/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'d28f545aef4147bd296bb893fc8a1d11c65192b3263dc1c5763c63c84b2d33c5');
+    assert.equal(await installer.getAttribute('href'),'/board-station/1.0.16/HamNafasStationSetup.exe?v=1.0.16-03e7d189');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.16-Full-x64.exe');
+    const packageFile=fs.readFileSync('public/board-station/1.0.16/HamNafasStationSetup.exe');
+    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'03e7d1890d6f7d4d76458e468289ca90cc7b2f0b30307c045b31db91984080c1');
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');

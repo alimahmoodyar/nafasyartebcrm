@@ -41,7 +41,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(route.request().method()==='OPTIONS')return route.fulfill({headers});
    if(url.port==='8765'&&url.pathname==='/health')return route.fulfill({headers,json:{version:'0.2.3',readOnly:true}});
    if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({headers,json:{version:'1.2.3',office:['Fixture']}});
-   if(url.pathname==='/board-station/1.0.14/HamNafasStationSetup.exe'){
+   if(url.pathname==='/board-station/1.0.16/HamNafasStationSetup.exe'){
     return route.fulfill({body:'fixture',contentType:'application/octet-stream'});
    }
    unexpected.push(url.pathname);return route.abort();

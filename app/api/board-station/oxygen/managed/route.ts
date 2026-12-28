@@ -15,7 +15,7 @@ function ensure(ok:unknown,msg='مجوز این عملیات را ندارید.'
 function fail(e:unknown){return accessResponse(e)??Response.json({error:'پاسخ قطعی دریافت نشد. وضعیت را بررسی کنید.'},{status:503,headers})}
 type Release={id:string;version:string;name:string;hash:string;image:string};
 type Policy={revision:number;lab:Release[];production:Release|null};
-type Task={op:'program'|'connect'|'capture'|'finish'|'gain';index:number;reference:number;gain:number;generation:number;checksum:number;token:number;estimate:number};
+type Task={eraseUid?:string;op:'reflash'|'program'|'connect'|'capture'|'finish'|'gain';index:number;reference:number;gain:number;generation:number;checksum:number;token:number;estimate:number};
 type Grant={uid:string;by:string;run:string;revision:number;channel:string;release:Release;expires:number;task:Task};
 const stale='مجوز یا نسخه تغییر کرده است. فهرست را تازه کنید.';
 const legacy='firmware:187689a8b3e2efd4d70f137c6410b61c0b9d28756edc35a75d5580b6e4c6691e';
@@ -111,7 +111,7 @@ export async function GET(req:Request){
    return reply({more:rows.results.length>20,items:rows.results.slice(0,20).map(r=>{
     const {by,version,hash,channel,op,gain,points,status,detail}=JSON.parse(r.after);
     return {id:r.rowid,uid:r.target,at:r.at,by,version,hash,channel,op,gain,points,status:status||'نامشخص',detail,
-     canReport:role==='board-operator'&&user.userId===r.actor&&status==='ok'&&channel==='lab'&&op==='program'&&!r.report,
+     canReport:role==='board-operator'&&user.userId===r.actor&&status==='ok'&&channel==='lab'&&isProgramming(op)&&!r.report,
      report:r.report?JSON.parse(r.report):undefined};
    })});
   }
@@ -125,7 +125,10 @@ export async function GET(req:Request){
  }catch(e){return fail(e)}
 }
 
-function validTask(t:Task){
+function isProgramming(op:string){return op==='program'||op==='reflash'}
+function validTask(t:Task,uid:string){
+ if(t?.op==='reflash')return t.eraseUid===uid;
+ if(t?.eraseUid!==undefined)return false;
  if(!t||!['program','connect','capture','finish','gain'].includes(t.op))return false;
  if(t.op==='program'||t.op==='connect')return true;
  if(![t.generation,t.token,t.checksum].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=0xffffffff))return false;
@@ -137,7 +140,7 @@ async function station(key:string,uid:string,action:string,code:string){
  const row=await db.prepare("SELECT actor,after FROM access_audit WHERE id=? AND action='oxygen83_issue'").bind('o83-grant:'+key).first<{actor:string;after:string}>();
  ensure(row);
  const g:Grant=JSON.parse(row.after);
- ensure(g.uid===uid&&validUid(uid));
+ ensure(g.uid===uid&&validUid(uid)&&validTask(g.task,uid));
  const base={firmware:g.release.id,by:g.by,version:g.release.version,hash:g.release.hash,channel:g.channel,op:g.task.op,run:g.run};
  if(action==='receipt'){
   // A station may report an already consumed operation even after revocation.
@@ -153,7 +156,7 @@ async function station(key:string,uid:string,action:string,code:string){
  }
  ensure(g.expires>Date.now()&&exists(await policy(),g)&&await assigned(row.actor,'board-operator',key));
  if(action==='image'){
-  ensure(g.task.op==='program'&&await db.prepare('SELECT 1 FROM access_audit WHERE id=?').bind('o83-start:'+key).first());
+  ensure(isProgramming(g.task.op)&&await db.prepare('SELECT 1 FROM access_audit WHERE id=?').bind('o83-start:'+key).first());
   const {bytes,release}=await load(g.release.id,g.release.hash);
   ensure(release.image===g.release.image&&release.version===g.release.version&&g.expires>Date.now()&&await assigned(row.actor,'board-operator',key));
   await audit('o83-image:'+key,row.actor,uid,'oxygen83_download',base,g.revision);
@@ -185,7 +188,7 @@ export async function POST(req:Request){
    const row=await storage().prepare("SELECT id,after FROM access_audit WHERE rowid=? AND actor=? AND target=? AND action='oxygen83_result'").bind(job,a.userId,uid).first<{id:string;after:string}>();
    ensure(row);
    const r=JSON.parse(row.after);
-   ensure(r.channel==='lab'&&r.status==='ok'&&r.op==='program'&&r.hash===hash&&r.firmware);
+   ensure(r.channel==='lab'&&r.status==='ok'&&isProgramming(r.op)&&r.hash===hash&&r.firmware);
    const report={uid,hash,verdict,note,by:a.name,at:new Date().toISOString()};
    await audit('o83-report:'+row.id,a.userId,r.firmware,'oxygen83_test',report);
    return reply({ok:true});
@@ -209,8 +212,8 @@ export async function POST(req:Request){
   }
   const {agent,uid,run,task}=data;
   ensure(action==='issue'&&role==='board-operator'&&selected&&id!==legacy&&data.confirm===true);
-  ensure(task&&Object.keys(task).every(k=>['op','index','reference','gain','estimate','generation','checksum','token'].includes(k)));
-  ensure(typeof agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(agent)&&validUid(uid)&&typeof run==='string'&&/^[a-f0-9-]{36}$/.test(run)&&validTask(task));
+  ensure(task&&Object.keys(task).every(k=>['op','index','reference','gain','estimate','generation','checksum','token','eraseUid'].includes(k)));
+  ensure(typeof agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(agent)&&validUid(uid)&&typeof run==='string'&&/^[a-f0-9-]{36}$/.test(run)&&validTask(task,uid));
   const secret=await digest(crypto.randomUUID()+crypto.randomUUID()),key=await digest(secret);
   const pub=await crypto.subtle.importKey('jwk',{kty:'RSA',n:btoa(String.fromCharCode(...Uint8Array.from(agent.match(/../g)!,x=>parseInt(x,16)))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''),e:'AQAB'},{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
   const envelope=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,new TextEncoder().encode([secret,uid,'oxygen83'].join('|')));

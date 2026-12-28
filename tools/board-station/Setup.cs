@@ -12,8 +12,8 @@ using System.Windows.Forms;
 using HamNafas;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-[assembly: AssemblyVersion("1.0.14.0")]
-[assembly: AssemblyFileVersion("1.0.14.0")]
+[assembly: AssemblyVersion("1.0.16.0")]
+[assembly: AssemblyFileVersion("1.0.16.0")]
 
 class Setup {
  static readonly bool offline=Assembly.GetExecutingAssembly().GetManifestResourceNames().Contains("st.zip");

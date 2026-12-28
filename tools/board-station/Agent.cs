@@ -78,7 +78,7 @@ internal class Command {
  public uint? checksum {get;set;}
 }
 internal sealed class AgentService:ServiceBase {
- internal const string VersionTag="1.0.14";
+ internal const string VersionTag="1.0.16";
  const string url="http://127.0.0.1:18746/hn/";
  internal static string PrivateWork;
  readonly HttpListener listener=new HttpListener();
@@ -96,6 +96,7 @@ internal sealed class AgentService:ServiceBase {
  int sensorStep;
  OxygenSession calibration;
  Oxygen83 managed;
+ void CloseManaged(){if(managed!=null){managed.Dispose();managed=null;}}
  bool sensorProbe;
  internal static bool Trusted(string origin){
   return origin=="https://newcrm.nafasyar.com"||origin=="https://nafasyar-trace.dr-aliebrahimi1368.chatgpt.site";
@@ -127,7 +128,7 @@ internal sealed class AgentService:ServiceBase {
  protected override void OnStop(){
   listener.Close();if(retry!=null)retry.Dispose();
   for(int i=0;i<60;i++){
-   lock(gate)if(!busy)return;
+   lock(gate)if(!busy){CloseManaged();return;}
    RequestAdditionalTime(2000);Thread.Sleep(1000);
   }
  }
@@ -244,16 +245,17 @@ internal sealed class AgentService:ServiceBase {
   try{
    if(c.action=="o83-live"){
     Check.That(managed!=null,"جلسهٔ سنسور فعال نیست.");
-    return managed.Live();
+    try{return managed.Live();}
+    catch(OxygenFault e){return new {error=e.Message,fault=e.kind};}
    }
    var fields=store.Open(c.envelope,false,true);
    Check.That(fields[1]==sensor.uid,"سنسور عوض شده است.");
    var host=new Server(new Ticket{origin=origin,secret=fields[0],protocol="HN-O2-83"});
    var t=host.SensorPermit(sensor.uid,c.run);
    Check.That(t!=null&&t.uid==sensor.uid&&t.run==c.run,"مجوز سنسور تطابق ندارد.");
-   if(t.op=="program"||t.op=="connect"){
+   if(t.op=="program"||t.op=="reflash"||t.op=="connect"){
     sensorPhase="managed";calibration=null;
-    managed=new Oxygen83(t,()=>new OxygenPort());
+    CloseManaged();managed=new Oxygen83(t,sensor.swdKHz);
    }
    Check.That(managed!=null,"ابتدا اتصال را بررسی کنید.");
    return managed.Execute(t,()=>new Link().ProgramOxygen(t.uid,()=>host.SensorImage(t.uid),i=>{},t),r=>host.SensorReport(t.uid,r));
@@ -292,7 +294,7 @@ internal sealed class AgentService:ServiceBase {
    if(c.action=="oxygen-probe"||c.action=="oxygen-status"){
     Check.That(Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"شناسهٔ بررسی سنسور معتبر نیست.");
     if(c.action=="oxygen-probe"&&!busy&&!probe&&!sensorProbe&&pending==null){
-     sensorProbe=true;sensorRun=c.run;sensorOrigin=origin;sensor=null;calibration=null;managed=null;sensorPhase="ready";
+     sensorProbe=true;sensorRun=c.run;sensorOrigin=origin;sensor=null;calibration=null;CloseManaged();sensorPhase="ready";
      ThreadPool.QueueUserWorkItem(_=>{
       Connection found;
       try{found=Link.InspectOxygen(c.protocol=="HN-O2-83");}catch{found=new Connection{advice="بررسی سنسور ناموفق بود."};}
@@ -302,13 +304,14 @@ internal sealed class AgentService:ServiceBase {
     bool own=sensorRun==c.run&&origin==sensorOrigin&&!busy&&!probe&&pending==null;
     var result=own?sensor:null;
     return new {protocol="HN-O2-1",run=c.run,phase=!own?"busy":sensorProbe?"probing":"ready",
-     agent=store.agent,stationVersion=VersionTag,managed83=true,release="R2.1",calibration="R2-3PT",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
+     agent=store.agent,stationVersion=VersionTag,managed83=true,reflash83=true,release="R2.1",calibration="R2-3PT",tool=result!=null&&result.toolReady,usb=result!=null&&result.probeReady,
+     swdKHz=result==null?0:result.swdKHz,swdReported=result!=null&&result.swdReported,
      chip=result==null?null:result.uid,advice=result==null?null:result.advice};
    }
    if(sensorProbe&&c.action!="status"&&c.action!="probe")throw new InvalidDataException();
    if(sensorProbe)return new {agent=store.agent,stationVersion=VersionTag,tool=status.toolReady,usb=false,chip=(string)null,probe=false,phase="busy",busyReason="oxygen",step=0};
    if(c.action=="probe"&&!busy&&!probe){
-    sensorRun=null;sensor=null;
+    CloseManaged();sensorRun=null;sensor=null;
     probe=true;chip=null;
     ThreadPool.QueueUserWorkItem(_=>{
      Connection found;
@@ -317,7 +320,7 @@ internal sealed class AgentService:ServiceBase {
     });
    }else if(c.action=="start"){
     Check.That(!busy,"ایستگاه مشغول است.");
-    sensorRun=null;sensor=null;
+    CloseManaged();sensorRun=null;sensor=null;
     Check.That(!busy&&!probe&&chip!=null&&c.body!=null&&c.body.Length<=100&&
       (c.protocol==Check.Protocol||c.protocol==Check.Six)&&Regex.IsMatch(c.run??"",@"\A[a-f0-9-]{36}\z"),"درخواست قابل اجرا نیست.");
     var parts=store.Open(c.envelope);
@@ -333,6 +336,7 @@ internal sealed class AgentService:ServiceBase {
      labErase=true,managedModels=true,retryLab=!busy&&!probe&&UnfinishedLab(pending,origin,chip),
      busyReason=mine?null:BusyReason(busy,phase,pending),
      agent=store.agent,stationVersion=VersionTag,tool=status.toolReady,usb=status.probeReady,chip,probe,advice=status.advice,
+     swdKHz=chip==null?0:status.swdKHz,swdReported=chip!=null&&status.swdReported,
      phase=mine?phase:(busy||pending!=null?"busy":"idle"),step=mine?step:0,message=mine?message:""};
   }
  }
@@ -427,6 +431,7 @@ internal sealed class AgentService:ServiceBase {
   }catch{lock(gate){phase="failed";message=detail+" گزارش دریافت ناموفق در صف ارسال است.";}}
  }
  void Replay(object _){
+  lock(gate)if(!busy&&managed!=null)managed.ReleaseIdle();
   Pending p;
   lock(gate){
    if(busy||pending==null||(!pending.fetching&&pending.code==null))return;

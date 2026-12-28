@@ -36,6 +36,10 @@ class Tests {
    return mem;
   };
   Link.Emulator=cmd=>{
+   if(cmd!="-l st-link"&&!cmd.Contains(" freq=400 ")){
+    if(!cmd.Contains("mode=HOTPLUG -u 0x1FFFF7CC"))throw new Exception("controller changed rate");
+    return "RC1 Error: DEV_CONNECT_ERR";
+   }
    if(track){
     calls++;
     if(cmd=="-l st-link"&&otherProbe)return "ST-LINK SN : ABCDEF0123456789";
@@ -212,6 +216,71 @@ class Tests {
   Link.Emulator=null;Link.TestImage=null;
   Console.WriteLine("PASS preserve 8 KiB, update, double read, erase once, UID, serial, bad image, incomplete erase and retention failure");
  }
+ static void SpeedCases(){
+  string sn="ABCDEF778899",fault="";
+  int max=950,ids=0,lists=0;
+  bool oxygen=false;
+  var attempts=new System.Collections.Generic.List<int>();
+  Link.Emulator=cmd=>{
+   string line="ST-LINK SN : "+sn;
+   if(cmd=="-l st-link"){
+    lists++;
+    if(fault=="swap"&&lists>1)return "ST-LINK SN : NEW12345";
+    if(fault=="duplicate")return line+"\r\nST-LINK SN : Q";
+    return line;
+   }
+   if(!cmd.Contains("mode=HOTPLUG -u ")||cmd.Contains("-rst"))throw new Exception("unsafe search");
+   bool indexed=cmd.Contains(" index=0 ");
+   if(!indexed&&!cmd.Contains(" sn="+sn+" "))throw new Exception("selector");
+   int rate=Int32.Parse(cmd.Split(new[]{"freq="},StringSplitOptions.None)[1].Split(' ')[0]);
+   bool capacity=cmd.Contains("0x1FFFF7CC");
+   if(capacity)attempts.Add(rate);
+   if(!indexed&&fault=="index")return "RC1 Error: DEV_NO_STLINK";
+   if(rate>max)return "RC1 Error: DEV_CONNECT_ERR";
+   if(fault=="protected")return "RC1 Error: DEV_CONNECT_ERR protection";
+   byte[] data=capacity?new byte[]{(byte)(oxygen?32:64),0}:Enumerable.Range(1,12).Select(i=>(byte)i).ToArray();
+   if(!capacity){
+    ids++;
+    if(fault=="blank")Array.Clear(data,0,data.Length);
+    if(fault=="uid"&&ids==2)data[1]++;
+    if(fault=="partial"&&ids==2)data=new byte[3];
+   }
+   File.WriteAllBytes(cmd.Split('"')[1],data);
+   return (fault=="echo"?"ST-LINK SN : other":line)+"\r\nSWD freq : "+(rate==950?900:rate)+" KHz\r\nDevice ID : "+(oxygen?"0x444":"0x440");
+  };
+  Func<Connection> inspect=()=>{
+   attempts.Clear();ids=lists=0;
+   return Link.InspectTarget(true,()=>"usb",x=>{},oxygen,oxygen);
+  };
+  var first=inspect();
+  Check.That(first.uid==Simulation.Id&&first.swdKHz==900&&first.swdReported&&ids==2&&attempts.SequenceEqual(new[]{4000,1800,950}),"negotiation");
+  Check.That(inspect().uid==Simulation.Id&&attempts.SequenceEqual(new[]{950})&&ids==2,"preference");
+  File.WriteAllText(Directory.GetFiles(Link.RateDirectory,Check.Hash(Encoding.UTF8.GetBytes(sn))+".txt").Single(),"950 -rst");
+  Check.That(inspect().uid==Simulation.Id&&attempts.SequenceEqual(new[]{4000,1800,950}),"reject invalid preference");
+  oxygen=true;max=100;
+  Check.That(inspect().swdKHz==100&&attempts.SequenceEqual(new[]{950,4000,1800,400,100}),"stale preference");
+  Check.That(inspect().uid==Simulation.Id&&attempts.Single()==100,"sensor preference");
+  sn="BBAA002211FF";max=0;
+  Check.That(inspect().uid==null&&attempts.SequenceEqual(new[]{4000,1800,950,400,100}),"per probe cache / exhausted speeds");
+  fault="swap";Check.That(inspect().uid==null&&attempts.Count==1,"probe changed");
+  max=4000;
+  foreach(string f in new[]{"uid","blank","protected","echo","duplicate"}){
+   fault=f;Check.That(inspect().uid==null&&attempts.Count==(f=="duplicate"?0:1),"fail closed "+f);
+  }
+  fault="partial";Check.That(inspect().uid==Simulation.Id&&ids==4&&attempts.SequenceEqual(new[]{4000,1800}),"short UID read");
+  fault="";
+  foreach(string bad in new[]{"","A -rst","ABCDEF01 -w","??","a/b",new string('a',65)}){
+   sn=bad;Check.That(!inspect().probeReady&&attempts.Count==0,"invalid selector");
+  }
+  sn="Q";fault="index";
+  Check.That(inspect().uid==Simulation.Id&&attempts.Count==2&&lists==4,"single short serial fallback");
+  sn="Z";fault="";max=400;
+  Check.That(inspect().uid==Simulation.Id&&attempts.SequenceEqual(new[]{4000,1800,950,400})&&lists==4,"short serial SWD failure");
+  sn="Probe_3-A";fault="";max=4000;
+  Check.That(inspect().uid==Simulation.Id&&attempts.Single()==4000,"alternative serial");
+  Link.Emulator=null;
+  Console.WriteLine("PASS SWD rates, reported clock, preference, stale cache, isolation, short serial, invalid/duplicate probe, swap, UID, partial read, protected target");
+ }
  static void Reject(Action f){try{f();}catch(InvalidDataException){return;}throw new Exception("expected rejection");}
  static void OxygenBench(string path,bool modern=false){
   var bytes=File.ReadAllBytes(path);
@@ -221,10 +290,17 @@ class Tests {
   mem[0x6000]=17;mem[0x7801]=81;mem[0x7fff]=22;
   var uid=Enumerable.Range(1,12).Select(i=>(byte)i).ToArray();
   int writes=0,resets=0,seq=0,cap=32,last=0;
-  bool corrupt=false;
+  bool corrupt=false,loseWrite=false,partialErase=false,loseErase=false;
+  int erased=0;
   string temporary=null;
   Link.Emulator=cmd=>{
-   if(cmd=="-l st-link")return "ST-LINK SN : 1122334455667788";
+   if(cmd=="-l st-link")return modern?"ST-LINK SN : 1":"ST-LINK SN : 1122334455667788";
+   if(modern&&cmd.Contains(" sn=1 "))return "RC1 Error: DEV_NO_STLINK";
+   if(modern&&!cmd.Contains(" index=0 "))throw new Exception("unbound selector");
+   if(modern&&!cmd.Contains(" freq=100 ")){
+    if(!cmd.Contains("mode=HOTPLUG -u 0x1FFFF7CC"))throw new Exception("sensor changed rate");
+    return "RC1 Error: DEV_CONNECT_ERR";
+   }
    if(cmd.Contains(" -u ")){
     byte[] data;
     if(cmd.Contains("0x1FFFF7CC"))data=BitConverter.GetBytes((ushort)cap);
@@ -237,13 +313,19 @@ class Tests {
      if(data.Length==36)BitConverter.GetBytes(++seq).CopyTo(data,32);
     }
     File.WriteAllBytes(cmd.Split('"')[1],data);
+   }else if(cmd.EndsWith(" -e all")){
+    Check.That(modern&&t.op=="reflash"&&cmd.Contains("mode=NORMAL"),"unexpected mass erase");
+    erased++;mem=Enumerable.Repeat((byte)255,32768).ToArray();
+    if(loseErase)return "RC1 Error: erase failed";
+    if(partialErase)mem[32767]=1;
    }else if(cmd.Contains(" -w ")&&cmd.EndsWith("0x08000000 -v")){
     temporary=cmd.Split('"')[1];var code=File.ReadAllBytes(temporary);
     Check.That(code.Length==0x6000,"memory range");code.CopyTo(mem,0);writes++;
+    if(loseWrite)return "RC1 Error: download failed";
     if(corrupt)mem[0x7801]++;
    }else if(cmd.EndsWith(" -rst"))resets++;
    else throw new Exception("unexpected operation");
-   return modern?"Device ID : 0x444":"Device ID : 0x440";
+   return modern?"ST-LINK SN : 1\r\nDevice ID : 0x444":"Device ID : 0x440";
   };
   if(modern)Check.That(Link.InspectTarget(true,()=>"usb",x=>{},true,true).uid==Simulation.Id,"managed probe");
   Action go=()=>new Link().ProgramOxygen(Simulation.Id,()=>bytes,i=>last=i,t);
@@ -255,6 +337,27 @@ class Tests {
   if(modern){go();Check.That(writes==1&&resets==1,"same firmware");}
   mem[0]=0;corrupt=true;Reject(go);
   Check.That(writes==2&&resets==1&&!File.Exists(temporary),"bad retention");
+  mem[0]=0;corrupt=false;loseWrite=true;Reject(go);
+  Check.That(writes==3&&resets==1&&!File.Exists(temporary),"lost response must not replay");
+  Check.That(erased==0,"normal programming erased flash");
+  if(modern){
+   t.op="reflash";t.uid=Simulation.Id;loseWrite=false;
+   Reject(go);t.eraseUid="other";Reject(go);t.eraseUid=t.uid;
+   cap=64;Reject(go);cap=32;uid[0]=4;Reject(go);uid[0]=1;
+   bytes[1]^=1;Reject(go);bytes[1]^=1;
+   Check.That(erased==0&&writes==3,"wipe before authorization/image/identity");
+   loseErase=true;Reject(go);loseErase=false;
+   Check.That(erased==1&&writes==3&&resets==1,"lost erase repeated");
+   partialErase=true;Reject(go);partialErase=false;
+   Check.That(erased==2&&writes==3&&resets==1,"incomplete wipe");
+   loseWrite=true;Reject(go);loseWrite=false;
+   Check.That(erased==3&&writes==4&&resets==1,"lost write repeated");
+   // A separately confirmed operation must reflash even an identical image.
+   mem[0x7801]=29;go();
+   Check.That(erased==4&&writes==5&&resets==2&&last==6&&mem.Skip(0x6000).All(x=>x==255),"reflash not clean");
+   Console.WriteLine("PASS explicit reflash, missing and wrong UID, damaged HEX, lost erase, partial erase, lost write, fresh recovery");
+  }
+  Directory.Delete(Link.RateDirectory,true);
   Console.WriteLine((modern?"PASS R2.8":"PASS R2.1")+" real HEX, mock SWD, rejection, boundary, retention, reset, heartbeat, cleanup");
  }
  [STAThread] public static void Main(string[] args){
@@ -456,6 +559,9 @@ class Tests {
   calls=0;
   Check.That(StationDriver.Ensure(()=>calls>0,absent,()=>{calls++;return 259;},wait).ok,"staged with cable disconnected");
   Console.WriteLine("PASS automatic USB driver, staging, repair, cancellation, failure, restart, verification");
+  byte divisor;
+  Check.That(OxygenPort.Clock(400,out divisor)==240&&divisor==15&&OxygenPort.Clock(950,out divisor)==950&&divisor==3&&OxygenPort.Clock(100,out divisor)==100&&divisor==40,"V2 speeds");
+  SpeedCases();
   MemoryCases();
   var app=new Application();
   var noTool=Link.Inspect(false,()=>"در USB دیده شد",c=>{throw new Exception();});
@@ -480,7 +586,7 @@ class Tests {
    return "Device ID : 0x440";
   };
   var ok=Link.Inspect(true,()=>"USB",c=>{});
-  Check.That(ok.probeReady&&ok.uid==Simulation.Id&&reads==2,"read-only preflight");
+  Check.That(ok.probeReady&&ok.uid==Simulation.Id&&reads==3&&ok.swdKHz==400&&!ok.swdReported,"read-only preflight");
   Check.That(Link.InspectTarget(true,()=>"USB",c=>{},true).uid==null,"64KB is not an oxygen target");
   string device="0x440";
   Link.Emulator=cmd=>{
@@ -498,6 +604,7 @@ class Tests {
   new App().MemoryShot("erase.png",ok,true);new App().MemoryShot("keep.png",ok,false);
   Console.WriteLine("PASS missing tools, USB, duplicate probes, missing target, read-only preflight and swapped chip");
   Console.WriteLine("PASS WPF render");
+  Directory.Delete(Link.RateDirectory,true);
  }
 }
 }

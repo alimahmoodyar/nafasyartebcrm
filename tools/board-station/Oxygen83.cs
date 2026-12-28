@@ -7,15 +7,48 @@ using System.Security.Cryptography;
 
 namespace HamNafas {
 internal sealed class OxygenTask {
- public string op,uid,run,channel,hash,image;
+ public string op,uid,run,channel,hash,image,eraseUid;
  public uint generation,checksum,token,gain,reference,index;
  public double estimate;
 }
-internal sealed class Oxygen83 {
+internal sealed class Oxygen83:IDisposable {
  const uint Box=0x20000f00,Sign=0x33334f32;
  const string Changed="شناسه، نسخه یا جدول سنسور تغییر کرد. دوباره وصل شوید.";
  readonly OxygenTask session;
  readonly Func<IOxygenPort> open;
+ IOxygenPort port;
+ readonly Stopwatch idle=new Stopwatch();
+ int requested;
+ internal Oxygen83(OxygenTask start,int rate){
+  session=start;requested=rate>0?rate:950;open=()=>new OxygenPort(requested);
+ }
+ public void Dispose(){
+  var old=port;port=null;
+  if(old!=null)old.Dispose();
+ }
+ // Agent owns the operation lock. Release idle devices even if a tab vanishes.
+ internal void ReleaseIdle(){if(idle.ElapsedMilliseconds>10000)Dispose();}
+ IOxygenPort Acquire(bool verify){
+  // Back off only during read-only identification. Never repeat a command.
+  for(int attempt=0;;attempt++){
+   bool fresh=port==null;
+   try{
+    if(fresh)port=open();
+    idle.Restart();
+    Identity(port,fresh||verify);
+    return port;
+   }catch(OxygenFault e){
+    if(!fresh||e.kind!="swd"||requested<=100||attempt>=5)throw;
+    Drop(e);
+   }
+  }
+ }
+ void Drop(Exception e){
+  if(e is OxygenFault&&((OxygenFault)e).kind=="swd"){
+   requested=requested>1800?1800:requested>950?950:requested>480?480:requested>240?240:100;
+  }
+  Dispose();
+ }
  readonly Stopwatch clock=Stopwatch.StartNew();
  bool connected,uncertain;
  uint latest;
@@ -43,13 +76,14 @@ internal sealed class Oxygen83 {
     byte[] data=p.Read(Box,256);
     uint[] b=new uint[64];Buffer.BlockCopy(data,0,b,0,256);
     if(seq!=b[8]||seq!=U(p.Read(Box+32,4),0))continue;
-    Check.That(b[0]==Sign&&b[1]==3&&b[39]==0x52323854&&Check.Hex(data.Skip(8).Take(12).ToArray())==session.uid&&seq>=latest,Changed);
+    Check.That(b[0]==Sign&&b[1]==3&&b[39]==0x52323854&&Check.Hex(data.Skip(8).Take(12).ToArray())==session.uid,Changed);
+    if(seq<latest)throw new OxygenFault("session","شمارندهٔ سنسور از ابتدا شروع شد. وضعیت نقاط را بازخوانی کنید.");
     latest=seq;
     return b;
    }
    Thread.Sleep(25);
   }
-  throw new InvalidDataException("نمونهٔ تازه نرسید. اتصال را بررسی کنید.");
+  throw new OxygenFault("sample","ارتباط برقرار است ولی شمارهٔ نمونه تغییر نکرد. منتظر نمونهٔ تازه هستیم.");
  }
  static uint[] References(uint[] b){return new uint[]{b[23],b[29],b[35]};}
  static bool Ordered(uint[] b){
@@ -61,11 +95,22 @@ internal sealed class Oxygen83 {
   Check.That((b[9]&35)==0&&b[12]<=500&&b[61]==48,"دما یا ۴۸ نمونهٔ سنسور هنوز معتبر نیست.");
  }
  internal object Live(){
-  Check.That(connected&&clock.Elapsed.TotalMinutes<30,"اتصال را دوباره بررسی کنید.");
-  using(var p=open()){
-   Identity(p,false);
+  if(!connected||clock.Elapsed.TotalMinutes>=30||uncertain){
+   Dispose();
+   throw new OxygenFault("session","برای ادامه، همین سنسور را دوباره بازخوانی کنید.");
+  }
+  try{
+   var p=Acquire(false);
    var b=Read(p,latest);
-   return new {uid=session.uid,run=session.run,words=b,uncertain};
+   var v2=p as OxygenPort;
+   return new {uid=session.uid,run=session.run,words=b,uncertain,liveKHz=v2==null?0:v2.Speed};
+  }catch(Exception e){
+   Drop(e);
+   if(e is OxygenFault)throw;
+   if(e.Message==Changed||e.Message.Contains("نسخهٔ منتخب")){
+    connected=false;throw new OxygenFault("identity",e.Message);
+   }
+   throw new OxygenFault("usb",e is InvalidDataException?e.Message:"ارتباط USB با پروگرامر قطع شد.");
   }
  }
  uint[] Send(IOxygenPort p,uint[] b,uint op,uint a,uint x,uint y){
@@ -161,15 +206,18 @@ internal sealed class Oxygen83 {
   uint[] points=null;uint? gain=null;
   try{
    Check.That(t.run==session.run&&t.uid==session.uid&&t.channel==session.channel&&t.image==session.image&&t.hash==session.hash,Changed);
-   bool start=t.op=="program"||t.op=="connect";
+   bool erase=t.op=="reflash",programming=erase||t.op=="program";
+   bool start=programming||t.op=="connect";
+   Check.That(!erase||(t.uid!=null&&t.eraseUid==t.uid&&session.op==t.op),"مجوز پاک‌کردن این سنسور معتبر نیست.");
    Check.That(start||connected&&!uncertain&&clock.Elapsed.TotalMinutes<30,"پیش از ادامه، اتصال و وضعیت برد را دوباره بررسی کنید.");
-   if(t.op=="program"){uncertain=true;program();}
-   using(var p=open()){
-    Identity(p,true);
+   if(programming){uncertain=true;program();}
+   {
+    var p=Acquire(true);
     var b=Read(p);
     if(start){
+     if(erase)Check.That(b[5]==0&&b[6]==0,"پاک‌بودن جدول کالیبراسیون تأیید نشد.");
      uncertain=false;connected=true;clock.Restart();
-     detail=t.op=="program"?"برنامه و حفظ ۸ کیلوبایت تنظیمات تأیید شد.":"نسخهٔ نصب‌شده و اتصال همین سنسور تأیید شد.";
+     detail=erase?"پاک‌کردن کامل و پروگرام تأیید شد. سه نقطه را از ابتدا کالیبره کنید.":t.op=="program"?"برنامه و حفظ ۸ کیلوبایت تنظیمات تأیید شد.":"نسخهٔ نصب‌شده و اتصال همین سنسور تأیید شد.";
     }else{
      Ready(b);
      Check.That(t.generation==b[5]&&t.token==b[60]&&(t.op=="capture"||(t.op=="gain"?t.checksum==(b[38]&2047):t.checksum==b[38])),Changed);
@@ -195,8 +243,9 @@ internal sealed class Oxygen83 {
     }
    }
   }catch(Exception e){
+   Drop(e);
    status=saved?"partial":uncertain?"unknown":"failed";
-   detail=(saved?"سه نقطه ذخیره شد. ضریب تأیید نشد. ":"")+(e is InvalidDataException?e.Message:"ارتباط با سنسور قطع شد. وضعیت را بررسی کنید.");
+   detail=(saved?"سه نقطه ذخیره شد. ضریب تأیید نشد. ":"")+(e is InvalidDataException||e is OxygenFault?e.Message:"ارتباط با سنسور قطع شد. وضعیت را بررسی کنید.");
   }
   try{report(new {status,detail,gain,points});}catch{sync="رسید در هم‌نفس تأیید نشد. پیش از هر تکرار، سوابق را بررسی کنید.";}
   return new {uid=session.uid,run=session.run,status,detail,sync,uncertain};

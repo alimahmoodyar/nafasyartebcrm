@@ -36,11 +36,24 @@ for num, xs, refs, gain in [(0x111117,[1010,1610,1670],[2075,9250,9600],1011),
     if line.startswith('RESULT '):
      r=json.loads(line[7:])
      if op=='live':
+      if expect!='ok':
+       assert r.get('fault')==expect,r
+       return
       assert r['words'][8]==w(8) and r['uid']==uid
       return r['words']
      assert r['receipt']['status']==expect,(op,r,w(59),w(9),w(38),w(61))
      return r['receipt']
-    if line.startswith('R '):
+    if line=='ERASE':
+     assert op=='reflash' and data['eraseUid']==uid
+     # Simulate the verified application and blank settings after the CLI phase.
+     d['write'](0x08006000,bytes([255])*8192)
+     d['boot'](num)
+     settle(x)
+     send('OK')
+    elif line.startswith('R '):
+     if state.pop('usb',False):
+      send('drop')
+      continue
      _,a,n=line.split()
      a,n=int(a),int(n)
      if a==0x40015800:b=struct.pack('<I',0x444)
@@ -53,6 +66,9 @@ for num, xs, refs, gain in [(0x111117,[1010,1610,1670],[2075,9250,9600],1011),
      if state['late']:
       d['sample'](x,270)
       state['late']=False
+     if state.pop('before',False):
+      send('lost')
+      continue
      ops.append(fields[0])
      d['write'](0x20000fc0,struct.pack('<11I',*fields))
      d['call']('o2_service')
@@ -62,14 +78,37 @@ for num, xs, refs, gain in [(0x111117,[1010,1610,1670],[2075,9250,9600],1011),
   try:
    task('connect')
    task('live')
+   state['usb']=True
+   task('live','usb')
+   task('live')
+   task('live')
    state['corrupt']=True
    task('capture','failed',index=0,reference=refs[0])
    state['corrupt']=False
    assert not ops
+   state['late']=False
+   state['before']=True
+   task('capture','unknown',index=0,reference=refs[0])
+   task('capture','unknown',index=0,reference=refs[0])
+   assert not ops
+   task('connect')
+   assert task('live')[6]==0
    for j in [0,1,1,2]:
     x=xs[j]
     settle(x)
-    task('capture',index=j,reference=refs[j])
+    if j==1 and len(ops)==1:state['late']=True
+    if j in (0,2):
+     state['cut']=True
+     task('capture','unknown',index=j,reference=refs[j])
+     count=len(ops)
+     task('capture','unknown',index=j,reference=refs[j])
+     assert len(ops)==count
+     state['cut']=False
+     task('connect')
+     table=task('live')
+     assert table[48:51]==[1,j,refs[j]]
+     assert table[6]&(1<<j) and table[23+6*j]==refs[j]
+    else:task('capture',index=j,reference=refs[j])
    assert d['word'](6)==7 and ops==[1]*5,ops
    task('finish','failed',gain=1101,estimate=refs[-1]/100)
    assert ops==[1]*5
@@ -94,5 +133,12 @@ for num, xs, refs, gain in [(0x111117,[1010,1610,1670],[2075,9250,9600],1011),
    task('gain','unknown',gain=gain+1,estimate=refs[-1]/100)
    assert ops.count(5)==2 and banks==d['read'](0x08007800,2048)
    assert initial==d['read'](0x08006000,0x1400)
-   print('PASS ARM',uid,refs,gain,'partial recovery' if partial else 'single submit','restart, UID mismatch, late sample, no replay after lost reply')
+   state['cut']=False
+   x=xs[0]
+   task('reflash',eraseUid=uid)
+   b=task('live')
+   assert b[5]==0 and b[6]==0
+   task('capture',index=0,reference=refs[0])
+   assert task('live')[6]==1
+   print('PASS ARM, USB reconnect and calibration after reflash',uid,refs,gain,'partial recovery' if partial else 'single submit','disconnect before and after capture, readback, restart, UID mismatch, late sample, no replay after lost reply')
   finally:p.stdin.close()

@@ -113,3 +113,7 @@ Install the repository hook once per clone with `node scripts/install-mcp-hook.m
 4. Run `npm run test:mcp` on Node 22.13+ and the affected domain suites. Commit the reviewed inventory with the code. The local hook checks the outgoing source against the working tree and runs the normal integration test and sales workflow through MCP. It never writes the review file. Do not bypass the hook.
 
 The manifest records normalized route content, handler references, and discovered tool contracts including annotations. It detects drift, missing routes and dropped or altered tools. It cannot infer business semantics from UI-only or internal library changes. Add targeted tests for those changes and review coverage manually. Discovery counts do not measure granted permissions. Server roles and token scopes still apply. Existing browser-only credential management stays outside MCP.
+
+### Oxygen station 290
+
+The operator panel selects the production grant only. The existing read-only get_oxygen_station_releases view includes the separate reflash operation in authorized history. Destructive recovery requires an explicit UID confirmation in the physical station and a one-use grant. No remote device command or new MCP permission is exposed.

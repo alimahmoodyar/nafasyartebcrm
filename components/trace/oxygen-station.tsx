@@ -19,7 +19,7 @@ const samples=[20.4,73.3,92.4];
 function Devices({link,server,pending}:{link?:SensorLink;server:boolean;pending:boolean}){
  const rows=[
   [Monitor,'واسط ویندوز',link?.bridge?'در حال اجرا':'در دسترس نیست',link?.bridge],
-  [Usb,'ST-LINK / V2',link?.usb?'متصل':'اتصال تأیید نشد',link?.usb],
+  [Usb,'ST-LINK',link?.usb?'متصل':'اتصال تأیید نشد',link?.usb],
   [Cpu,link?.chip?'تراشهٔ سنسور · ۳۲KB':'تراشهٔ سنسور',link?.chip?.startsWith('O2-DEMO')?'نمونهٔ تمرینی':link?.chip?'شناسه ‌…'+link.chip.slice(-6):'شناسایی نشد',!!link?.chip],
   [Wifi,'هم‌نفس',server?'آنلاین':'ارتباط تأیید نشد',server]
  ] as const;
@@ -38,9 +38,9 @@ function Checklist({step}:{step:number}){
  </section>;
 }
 
-import {StationVersion} from './station-version';
+import {StationVersion,SwdStatus} from './station-version';
 export function OxygenStation({preview}:{preview:boolean}){
- const [demo,setDemo]=useState(preview);
+ const demo=preview;
  const [refresh,recheck]=useState(0);
  const [link,setLink]=useState<SensorLink>();
  const [server,setServer]=useState(false);
@@ -91,9 +91,10 @@ export function OxygenStation({preview}:{preview:boolean}){
  const calibrate=!preview&&!demo&&link?.calibration&&step===6&&!running;
  return <section className="hn-oxygen" aria-label="ایستگاه سنسور اکسیژن">
   <header><h3><Activity size={20}/> پروگرام و کالیبراسیون سنسور اکسیژن</h3>
-   {!preview&&!calibrate&&<button type="button" className="btn" disabled={running} onClick={()=>setDemo(v=>!v)}>{demo?'بازگشت به اتصال واقعی':'تمرین بدون برد'}</button>}</header>
+  </header>
   {demo?<Practice/>:<>
    <Devices link={link} server={server} pending={pending}/>
+   {!pending&&link?.chip&&<SwdStatus info={link} sensor/>}
    {!preview&&<StationVersion kind="board" installed={link?.stationVersion} connected={link?.bridge} checking={pending} locked={running||!!calibrate}/>}
    {calibrate?<Calibration link={link} finish={()=>{setStep(0);recheck(n=>n+1)}}/>:<>
    <Route stage={0}/>

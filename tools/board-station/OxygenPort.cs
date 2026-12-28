@@ -12,7 +12,29 @@ internal interface IOxygenPort:IDisposable {
  byte[] Read(uint address,int length);
  void Request(uint[] fields,uint token);
 }
+internal sealed class OxygenFault:IOException {
+ internal readonly string kind;
+ internal OxygenFault(string category,string message):base(message){kind=category;}
+}
 internal sealed class OxygenPort:IOxygenPort {
+ internal int Speed{get;private set;}
+ // ST-LINK/V2 debug API from J22. Select the nearest supported rate at
+ // or below the successful CLI request. Never report this as measured.
+ internal static int Clock(int requested,out byte divisor){
+  int[] rates={4000,1800,1200,950,480,240,125,100};
+  byte[] codes={0,1,2,3,7,15,31,40};
+  for(int i=0;i<rates.Length;i++)if(requested>=rates[i]){divisor=codes[i];return rates[i];}
+  divisor=0;return 0;
+ }
+ void SelectClock(int requested){
+  byte div;int rate=Clock(requested,out div);
+  if(rate==0)return;
+  var cmd=new byte[16];cmd[0]=0xf1;Send(cmd);
+  byte[] version=Receive(6);int v=(version[0]<<8)|version[1];
+  if(v>>12!=2||((v>>6)&63)<22)return;
+  cmd[0]=0xf2;cmd[1]=0x43;cmd[2]=div;Send(cmd);
+  if(Receive(2)[0]==0x80)Speed=rate;
+ }
  const uint RequestBase=0x20000fc0;
  const string Error="ارتباط مستقیم با ST-LINK/V2 برقرار نشد. درایور و اتصال را بررسی کنید.";
  SafeFileHandle file=null;
@@ -31,7 +53,9 @@ internal sealed class OxygenPort:IOxygenPort {
 #if STATION_TEST
  internal OxygenPort(bool simulation){Check.That(simulation,"No USB");}
 #endif
- internal OxygenPort(){
+ readonly bool managed;
+ internal OxygenPort(int requested=0){
+  managed=requested>0;
 #if STATION_TEST
   throw new InvalidOperationException("Hardware disabled in tests");
 #else
@@ -46,8 +70,11 @@ internal sealed class OxygenPort:IOxygenPort {
    Check.That(!file.IsInvalid&&WinUsb_Initialize(file,out usb),Error);
    uint timeout=1500;
    foreach(byte pipe in new byte[]{2,0x81})Check.That(WinUsb_SetPipePolicy(usb,pipe,3,4,ref timeout),Error);
+   if(requested>0)SelectClock(requested);
    var enter=new byte[16];enter[0]=0xf2;enter[1]=0x30;enter[2]=0xa3;
-   Send(enter);Check.That(Receive(2)[0]==0x80,Error);entered=true;
+   Send(enter);
+   if(Receive(2)[0]!=0x80){Check.That(managed,Error);throw new OxygenFault("swd","پروگرامر متصل است ولی ارتباط SWD با تراشه برقرار نشد.");}
+   entered=true;
   }catch{Dispose();throw;}
 #endif
  }
@@ -77,7 +104,7 @@ internal sealed class OxygenPort:IOxygenPort {
  }
  void Verify(){
   var status=new byte[16];status[0]=0xf2;status[1]=0x3b;
-  Send(status);Check.That(Receive(2)[0]==0x80,Error);
+  Send(status);if(Receive(2)[0]!=0x80){Check.That(managed,Error);throw new OxygenFault("swd","پاسخ تراشه روی SWD تأیید نشد. تغذیه و سیم‌های برد را بررسی کنید.");}
  }
  public byte[] Read(uint address,int size){
   Check.That((address&3)==0&&size>0&&size<=1024&&size%4==0,Error);

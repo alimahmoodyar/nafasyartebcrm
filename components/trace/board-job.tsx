@@ -6,7 +6,7 @@ import {latinDigits,formatDate} from '@/lib/persian-date';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 import './board-station.css';
-import {StationVersion,stationVersion} from './station-version';
+import {StationVersion,stationVersion,SwdStatus,type SwdInfo} from './station-version';
 import {boardLabel} from './board-label';
 import {OxygenDesk,OxygenHistory,OxygenPolicy} from './oxygen83';
 import {BoardManagement,LabResult,type LabRecord} from './board-management';
@@ -29,7 +29,7 @@ async function api<T>(query:Record<string,string>,data?:Record<string,string>):P
  if(!res.ok||!value)throw Error(value?.error||'پاسخ ایستگاه دریافت نشد. دوباره بررسی کنید.');
  return value;
 }
-type LocalState={stationVersion?:string;autoQueue?:boolean;managedModels?:boolean;beforeSerial?:boolean;retryCapable?:boolean;interruptedRef?:string;returned?:boolean;labErase?:boolean;retryLab?:boolean;busyReason?:string|null;agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
+type LocalState=SwdInfo&{stationVersion?:string;autoQueue?:boolean;managedModels?:boolean;beforeSerial?:boolean;retryCapable?:boolean;interruptedRef?:string;returned?:boolean;labErase?:boolean;retryLab?:boolean;busyReason?:string|null;agent:string;chip?:string;usb:boolean;tool:boolean;probe:boolean;advice?:string;phase:string;step:number;message?:string};
 type Sealed={body:string;serial:string;sealed:string;lab?:boolean;protocol:string;fingerprint:string};
 const endpoint='http://127.0.0.1:18746/hn/';
 async function local(action:'confirm-return'|'status'|'probe'|'start',run='',ticket?:Sealed):Promise<LocalState>{
@@ -99,13 +99,14 @@ function StationStatus({link,busy}:{link:ReturnType<typeof useStation>;busy:bool
  return <div className="hn-link" aria-live="polite">
  <div className="hn-devices">{[
  ['برنامهٔ ویندوز',s?'در پس‌زمینه':'در دسترس نیست',!!s],
- ['ST-LINK / V2',s?.usb?'شناسایی شد':'در انتظار اتصال',s?.usb],
+ ['ST-LINK',s?.usb?'شناسایی شد':'در انتظار اتصال',s?.usb],
  ['برد',s?.chip?'…'+s.chip.slice(-6):'در انتظار اتصال',!!s?.chip],
  ['هم‌نفس',online?'آنلاین':'آفلاین',online]
  ].map(([label,txt,ok])=><div key={String(label)}><strong>{label}</strong><span data-ok={!!ok}>{waiting&&!s?'در حال بررسی…':<>{ok?'✓ ':'! '}<bdi>{txt}</bdi></>}</span></div>)}</div>
  <StationVersion kind="board" installed={s?.stationVersion} checking={waiting&&!s} connected={!!s} managed={s?.managedModels} locked={busy||stationWorking(s)}/>
  {message&&<p className="notice">{message}</p>}
- {s?.advice&&<p>{s.advice}</p>}
+ {!waiting&&s?.chip&&<SwdStatus info={s}/>}
+ {!waiting&&s?.advice&&<p>{s.advice}</p>}
  <div className="tools">
  <button type="button" className="btn" disabled={waiting} onClick={link.check}>بررسی دوبارهٔ اتصال</button>
  </div>

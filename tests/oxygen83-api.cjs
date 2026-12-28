@@ -112,6 +112,18 @@ module.exports=async({db0,load,common,ctx,files,fw,bucket,agent,keys,set})=>{
    console.log('PASS Windows sensor client + local HTTP authorization, download, report');
   }finally{server.closeAllConnections();server.close()}
  }
+ set(operator);
+ for(const task of [{op:'reflash'},{op:'reflash',eraseUid:v},{op:'program',eraseUid:u}])await deny(act(issue,{task}));
+ const recovery=await ticket({task:{op:'reflash',eraseUid:u}});
+ await deny(recovery('image'));await deny(recovery('authorize',issue.run,v));
+ const authorized=await ok(recovery());assert.equal(authorized.op,'reflash');assert.equal(authorized.eraseUid,u);
+ await deny(recovery(),409);
+ assert.equal(await fw.sha256(await (await recovery('image')).arrayBuffer()),hash);
+ await deny(recovery('image'),409);
+ await ok(recovery('receipt',JSON.stringify({status:'unknown',detail:'lost cable'})));
+ const rec=(await ok(get(operator,'&history=1&uid='+u))).items[0];
+ assert.equal(rec.op,'reflash');assert.equal(rec.status,'unknown');assert(!rec.canReport);
+ console.log('PASS isolated recovery grant, UID, normal path separation, single-use, interrupted reflash audit');
  const open=await ticket();await ok(open());
  assert.equal((await ok(get(operator,'&history=1&uid='+u))).items[0].status,'نامشخص');
  const p=await change({...prod,role:'admin'},{id:alt});

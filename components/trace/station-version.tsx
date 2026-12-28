@@ -2,11 +2,18 @@ import {Download} from 'lucide-react';
 import './station-version.css';
 
 export const releases={
- board:{label:'واسط پروگرام',version:'1.0.14',url:'/board-station/1.0.14/HamNafasStationSetup.exe?v=1.0.14-d28f545a',file:'HamNafas-Station-1.0.14-Full-x64.exe'},
+ board:{label:'واسط پروگرام',version:'1.0.16',url:'/board-station/1.0.16/HamNafasStationSetup.exe?v=1.0.16-03e7d189',file:'HamNafas-Station-1.0.16-Full-x64.exe'},
  print:{label:'واسط چاپ',version:'1.2.4',url:'/label-printer/HamnafasPrintSetup-1.2.4.exe',file:''},
  support:{label:'واسط پشتیبانی',version:'1.0.0',url:'/online-support/HamNafasSupport-1.0.0.exe',file:''},
  finance:{label:'رابط مالی',version:'0.2.4',url:'/downloads/nafasyar-windows-bridge-0.2.4.zip',file:''}
 } as const;
+
+export type SwdInfo={swdKHz?:number;swdReported?:boolean};
+export function SwdStatus({info,sensor=false}:{info:SwdInfo;sensor?:boolean}){
+ const speed=info.swdKHz;
+ if(typeof speed!=='number'||!Number.isInteger(speed)||speed<1||speed>999999)return null;
+ return <span data-swd={speed}>تراشهٔ سازگار با <bdi>{sensor?'STM32F030K6':'STM32F030C8'}</bdi> · {sensor?'۳۲':'۶۴'} کیلوبایت · سرعت شناسایی {info.swdReported===true?'گزارش‌شده':'درخواستی'} <bdi dir="ltr">SWD {speed} kHz</bdi></span>;
+}
 
 export function stationVersion(raw:unknown){
  return typeof raw==='string'&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(raw)?raw:'';

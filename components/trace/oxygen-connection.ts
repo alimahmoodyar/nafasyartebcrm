@@ -1,7 +1,8 @@
 // Keep the sensor probe isolated from board tickets, serial allocation and the
 // board's "probe"/"start" commands. No firmware bytes pass through the browser.
-export type SensorLink = {
-  managed83?:boolean; stationVersion?:string; bridge:boolean; usb:boolean; chip?:string; run?:string; agent?:string; calibration?:boolean; problem?:string;
+import type {SwdInfo} from './station-version';
+export type SensorLink = SwdInfo & {
+  reflash83?:boolean; managed83?:boolean; stationVersion?:string; bridge:boolean; usb:boolean; chip?:string; run?:string; agent?:string; calibration?:boolean; problem?:string;
 };
 const protocol='HN-O2-1';
 function fields(data:unknown):Record<string,unknown>{
@@ -40,7 +41,9 @@ export async function probeSensor(signal:AbortSignal,managed=false):Promise<Sens
     if(data.phase!=='ready')throw Error();
     const usb=data.usb===true&&data.tool===true;
     if(usb&&typeof data.chip==='string'&&/^[a-f0-9]{24}$/.test(data.chip)&&!/^0+$|^f+$/.test(data.chip))
-      return {managed83:data.managed83===true,stationVersion,bridge:true,usb,chip:data.chip,run,calibration:data.calibration==='R2-3PT',agent:(managed?data.managed83===true:data.release==='R2.1')&&typeof data.agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(data.agent)?data.agent:undefined};
+      return {reflash83:data.reflash83===true,managed83:data.managed83===true,stationVersion,bridge:true,usb,chip:data.chip,run,
+        swdKHz:typeof data.swdKHz==='number'?data.swdKHz:undefined,swdReported:data.swdReported===true,
+        calibration:data.calibration==='R2-3PT',agent:(managed?data.managed83===true:data.release==='R2.1')&&typeof data.agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(data.agent)?data.agent:undefined};
     return {stationVersion,bridge:true,usb,problem:typeof data.advice==='string'&&data.advice?data.advice.slice(0,240):'اتصال سنسور تأیید نشد.'};
   }
   throw Error();

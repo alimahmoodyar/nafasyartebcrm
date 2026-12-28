@@ -10,7 +10,8 @@ using System.Management;
 namespace HamNafas {
 public sealed class Connection {
  public string tool="در حال بررسی",probe="در انتظار بررسی",board="در انتظار پروگرامر",uid,advice;
- public bool toolReady,probeReady;
+ public bool toolReady,probeReady,swdReported;
+ public int swdKHz;
 }
 #if BENCH_READBACK && !STATION_TEST
 #error BENCH_READBACK requires an isolated test client
@@ -76,10 +77,9 @@ public sealed class Link:IBoard {
    status.probe="جست‌وجو در USB…";update(status);
    link.Discover();
    status.probeReady=true;status.probe="شناسایی شد";status.board="خواندن تراشه…";update(status);
-   if(oxygen){
-    Check.That(BitConverter.ToUInt16(link.Read(0x1ffff7cc,2),0)==32,"ظرفیت تراشه با سنسور ۳۲ کیلوبایتی سازگار نیست.");
-    status.uid=link.Identity();
-   }else status.uid=link.ReadChip();
+   status.uid=link.Detect(oxygen);
+   status.swdReported=link.reported>0;
+   status.swdKHz=status.swdReported?link.reported:link.rate;
    status.board="تراشه شناسایی شد · "+status.uid.Substring(18);
   }catch(InvalidDataException e){status.advice=e.Message;}
    catch(Exception){
@@ -105,7 +105,7 @@ public sealed class Link:IBoard {
   order=job;
  }
  public static void ConfirmRelease(string digest){Check.That(Approved(digest),"فایل این سفارش برای پروگرام تأیید نشده است.");}
- sealed class Missing:IOException{}
+ sealed class Missing:IOException{public bool selector;}
  sealed class Uncertain:IOException{}
 #if STATION_TEST
  internal static Func<string,string> Emulator;
@@ -124,6 +124,7 @@ public sealed class Link:IBoard {
 #endif
  }
  string Run(string args){
+  if(search!=null&&search.ElapsedMilliseconds>=Budget)throw new IOException();
   string output;int status;
 #if STATION_TEST
   if(Emulator!=null){
@@ -139,14 +140,24 @@ public sealed class Link:IBoard {
    start.EnvironmentVariables["TEMP"]=start.EnvironmentVariables["TMP"]=WorkArea();
    using(var p=Process.Start(start)){
     var a=p.StandardOutput.ReadToEndAsync();var b=p.StandardError.ReadToEndAsync();
-    if(!p.WaitForExit(checking?8000:45000)){p.Kill();throw new InvalidDataException("زمان پاسخ تمام شد. وضعیت اتصال را بررسی کنید.");}
+    int timeout=checking?8000:45000;
+    if(search!=null)timeout=(int)Math.Max(1L,Math.Min(3500L,Budget-search.ElapsedMilliseconds));
+    if(!p.WaitForExit(timeout)){
+     p.Kill();
+     if(search!=null&&p.WaitForExit(1000))throw new IOException();
+     throw new InvalidDataException("زمان پاسخ تمام شد. وضعیت اتصال را بررسی کنید.");
+    }
     output=a.Result+"\n"+b.Result;status=p.ExitCode;
    }
   }
   if(status==0&&!Regex.IsMatch(output,@"(?im)\berror\s*[:(]|failed|no (debug probe|st-link) detected"))return output;
+  if(search!=null&&Regex.IsMatch(output,@"(?i)protection|unsupported|invalid address|unknown command|invalid device|wrong device"))
+   throw new InvalidDataException("نوع تراشه، حفاظت حافظه یا پشتیبانی ابزار ST را بررسی کنید.");
+  if(search!=null&&args.Contains(" sn=")&&Regex.IsMatch(output,@"(?i)invalid (st-link )?(serial number|sn)\b|no st-link with"))
+   throw new Missing{selector=true};
   if(args=="-l st-link" || (Regex.IsMatch(output,@"(?i)no (debug probe|st-link) detected|DEV_NO_STLINK|DEV_CONNECT_ERR")
     && !Regex.IsMatch(output,@"(?i)device\s+ID|download|memory programming|reset is performed|verifying|writing|erase")))
-   throw new Missing();
+   throw new Missing{selector=Regex.IsMatch(output,@"(?i)no (debug probe|st-link) detected|DEV_NO_STLINK")};
   Check.That(!Regex.IsMatch(output,@"(?i)invalid device|wrong device|unsupported|invalid address|protection|unknown command")
     && (!Regex.IsMatch(output,@"(?i)device\s+ID\s*:")||CorrectModel(output)),"نوع برد یا سطح دسترسی حافظه را بررسی کنید.");
   if(args.Contains(" -u "))throw new IOException();
@@ -158,29 +169,103 @@ public sealed class Link:IBoard {
  }
  bool k6;
  bool CorrectModel(string s){return Regex.IsMatch(s,k6?@"(?i)device\s+ID\s*:\s*0x0*444\b":@"(?i)device\s+ID\s*:\s*0x0*440\b");}
+ // Only a successful read-only handshake may select a speed. Keep that
+ // request fixed through erase, program, verification and reset.
+ static readonly int[] Rates={4000,1800,950,400,100};
+ const long Budget=20000;
+ Stopwatch search;
+ int rate,reported;
+ bool indexed;
+ const string SerialLine=@"(?im)^[ \t]*ST-LINK[ \t]+SN[ \t]*:[ \t]*([^\r\n]*?)[ \t]*\r?$";
+#if STATION_TEST
+ internal static string RateDirectory=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+#else
+ static string RateDirectory{get{return Path.Combine(WorkArea(),"swd-rate-v1");}}
+#endif
+ string RatePath{get{return Path.Combine(RateDirectory,Check.Hash(Encoding.UTF8.GetBytes(probe))+".txt");}}
+ int Preferred(){
+  try{
+   int value;
+   if(File.Exists(RatePath)&&Int32.TryParse(File.ReadAllText(RatePath),out value)&&Rates.Contains(value))return value;
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+  return 0;
+ }
+ void Remember(){
+  try{
+   Directory.CreateDirectory(RateDirectory);
+   File.WriteAllText(RatePath,rate.ToString(System.Globalization.CultureInfo.InvariantCulture));
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+ }
  void Discover(){
   var listing=Run("-l st-link");
-  var ids=Regex.Matches(listing,@"(?im)^\s*ST-LINK\s+SN\s*:\s*([0-9a-f]{8,48})\s*$");
+  var ids=Regex.Matches(listing,SerialLine);
+  Check.That(ids.Count<=1&&Regex.Matches(listing,@"(?i)ST-Link Probe \d+").Count<=1,"فقط یک پروگرامر متصل کنید.");
   if(ids.Count==0)throw new Missing();
-  Check.That(ids.Count==1&&Regex.Matches(listing,@"(?i)ST-Link Probe \d+").Count<=1,"فقط یک پروگرامر متصل کنید.");
   string sn=ids[0].Groups[1].Value;
+  Check.That(Regex.IsMatch(sn,@"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z"),"شناسهٔ پروگرامر معتبر نیست. اتصال و نسخهٔ ST-LINK را بررسی کنید.");
   Check.That(probe==null||probe==sn,"پروگرامر تغییر کرده است.");probe=sn;
+ }
+ string Detect(bool oxygen){
+  bool previous=checking;
+  int preferred=Preferred(),attempts=0;
+  checking=true;search=Stopwatch.StartNew();
+  try{
+   foreach(int speed in Rates.OrderByDescending(x=>x==preferred)){
+    if(search.ElapsedMilliseconds>=Budget)break;
+    if(attempts>0){
+     try{Discover();}catch(IOException){throw new InvalidDataException("ارتباط USB با پروگرامر قطع شد. اتصال را دوباره بررسی کنید.");}
+    }
+    attempts++;rate=speed;reported=0;
+    try{
+     try{Capacity(oxygen);}
+     catch(Missing ex){
+      // Some probes expose a short SN that the CLI cannot select by name.
+      // An index is allowed only for a single, rechecked, echoing probe.
+      if(!ex.selector||indexed||Regex.IsMatch(probe,@"\A[0-9a-fA-F]{8,48}\z"))throw;
+      indexed=true;Capacity(oxygen);
+     }
+     chip=Identity();
+     Same();
+     if(rate!=preferred)Remember();
+     return chip;
+    }catch(IOException){} // transport only. Invalid UID, model or size is terminal.
+   }
+   throw new InvalidDataException("تراشه در "+attempts+" سرعت SWD پاسخ پایدار نداد. تغذیه، زمین مشترک، سیم‌های SWDIO و SWCLK و اتصال کابل را بررسی کنید.");
+  }finally{search=null;checking=previous;}
+ }
+ void Capacity(bool oxygen){
+  Check.That(BitConverter.ToUInt16(Read(0x1ffff7cc,2),0)==(oxygen?32:64),
+    oxygen?"ظرفیت سنسور باید ۳۲ کیلوبایت باشد.":"ظرفیت برد باید ۶۴ کیلوبایت باشد.");
  }
  string Command(string cmd){
   bool flash=cmd.StartsWith("-w ")||cmd.StartsWith("-e "),read=cmd.StartsWith("-u ");
   var watch=Stopwatch.StartNew();
   for(int n=0;;n++){
    try{
-    if(cmd==""||n>=2){
+    if(n>=2){
      Discover();
-     if(cmd=="")return "";
      if(!read)Same();
     }
     Check.That(probe!=null,"پروگرامر شناسایی نشده است.");
-    var s=Run("-c port=SWD sn="+probe+" mode="+(flash?"NORMAL ":"HOTPLUG ")+cmd);
-    Check.That(CorrectModel(s),"شناسهٔ تراشه پشتیبانی نمی‌شود.");return s;
+    if(indexed&&n<2)Discover();
+    Check.That(rate>0,"سرعت اتصال به تراشه تأیید نشده است.");
+    string selector=indexed?"index=0":"sn="+probe;
+    var s=Run("-c port=SWD "+selector+" freq="+rate+" mode="+(flash?"NORMAL ":"HOTPLUG ")+cmd);
+    var echo=Regex.Matches(s,SerialLine);
+    Check.That((!indexed&&echo.Count==0)||(echo.Count==1&&echo[0].Groups[1].Value==probe),"شناسهٔ پروگرامر با اتصال اولیه تطبیق ندارد.");
+    Check.That(CorrectModel(s),k6?"تراشه با سنسور STM32F030K6 سازگار نیست.":"شناسهٔ تراشه پشتیبانی نمی‌شود.");
+    if(search!=null){
+     var match=Regex.Match(s,@"(?i)\bSWD\s+freq(?:uency)?\s*:\s*(\d{1,6})\s*kHz\b");
+     if(match.Success){
+      int value=Int32.Parse(match.Groups[1].Value);
+      if(value<=0||(reported!=0&&value!=reported))throw new IOException();
+      reported=value;
+     }
+    }
+    return s;
    }catch(Missing){
     if(checking)throw;
+    if(indexed&&!read)throw new InvalidDataException("اتصال پروگرامر قطع شد. وضعیت برد را دوباره بررسی کنید.");
     if(flash||n>=11||(n>=3&&watch.ElapsedMilliseconds>45000))
      throw new InvalidDataException("اتصال پروگرامر برقرار نشد. کابل را بررسی و همین سفارش را دوباره باز کنید.");
     Thread.Sleep(Math.Min(2400,(n+1)*500));
@@ -194,6 +279,7 @@ public sealed class Link:IBoard {
     Command(String.Format("-u 0x{0:X8} 0x{1:X} \"{2}\"",addr,size,path));
     var data=File.ReadAllBytes(path);
     if(data.Length==size)return data;
+    if(search!=null)throw new IOException();
    }catch(IOException){if(checking)throw;}
    finally{if(File.Exists(path))File.Delete(path);}
    if(n==4)throw new InvalidDataException("بازخوانی برد ناقص بود. اتصال را بررسی کنید.");
@@ -210,8 +296,9 @@ public sealed class Link:IBoard {
  }
  void Same(){Check.That(chip!=null&&Identity()==chip,"برد تغییر کرده است.");}
  public string Identify(){
-  Command("");
-  return ReadChip();
+  Discover();
+  if(chip==null)return Detect(false);
+  Capacity(false);Same();return chip;
  }
  internal const string OxygenHash="22694124a1c5f0664da7dccce85337a80edaf6246fd07e0b6f2e27d10a0619ca";
  internal OxygenSession ProgramOxygen(string uid,Func<byte[]> fetch,Action<int> progress,OxygenTask managed=null){
@@ -220,24 +307,26 @@ public sealed class Link:IBoard {
 #endif
   const int limit=0x6000;
   k6=managed!=null;
+  bool erase=k6&&managed.op=="reflash";
+  Check.That(!erase||(uid!=null&&managed.uid==uid&&managed.eraseUid==uid),"شناسهٔ سنسور با مجوز پاک‌کردن تطبیق ندارد.");
   checking=true; // Never rediscover or retry a write on a different target.
   Discover();
-  Check.That(BitConverter.ToUInt16(Read(0x1ffff7cc,2),0)==32,"ظرفیت سنسور باید ۳۲ کیلوبایت باشد.");
-  Check.That(uid!=null&&Identity()==uid,"سنسور عوض شده است.");
+  Check.That(uid!=null,"شناسهٔ سنسور معتبر نیست.");
   chip=uid;
+  Detect(true);
   progress(1);
   var file=fetch();
   var image=Check.Image(file,managed==null?OxygenHash:managed.hash,limit).Take(limit).ToArray();
   Check.That((managed==null?file.Length==61317:Check.Hash(image)==managed.image)&&Word(image,0)<=0x20000f00,"فایل سنسور تأیید نشد.");
   var before=Read(0x08000000,32768);
   Same();progress(2);
-  if(managed!=null){
+  if(managed!=null&&!erase){
    // Do not reset a recognized sensor with pending calibration points.
    if(before.Take(limit).SequenceEqual(image)){progress(6);return null;}
    var live=Read(0x20000f00,32);
    Check.That((Word(live,0)!=0x33334f32&&Word(live,0)!=0x32334f32)||Word(live,24)==0,"ثبت موقت باز است. ابتدا وضعیت سه نقطه را بررسی کنید.");
   }
-  if(!before.Take(limit).SequenceEqual(image)){
+  if(erase||!before.Take(limit).SequenceEqual(image)){
    string fn=Path.Combine(WorkArea(),Guid.NewGuid().ToString("N")+".bin");
    try{
     using(var writer=new FileStream(fn,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
@@ -246,6 +335,15 @@ public sealed class Link:IBoard {
     }
     using(var hold=new FileStream(fn,FileMode.Open,FileAccess.Read,FileShare.Read)){
      Check.That(File.ReadAllBytes(fn).SequenceEqual(image),"محتوای فایل سنسور تغییر کرده است.");
+     if(erase){
+      // Only a separate, consumed reflash grant can reach this point.
+      // Both the HEX and its full application image have already been checked.
+      Discover();Capacity(true);Same();
+      Command("-e all");
+      Same();before=Read(0x08000000,32768);
+      Check.That(before.All(x=>x==255),"پاک‌شدن کامل حافظه تأیید نشد. نوشتن برنامه شروع نشد.");
+      Discover();
+     }
      Same();Command("-w \""+fn+"\" 0x08000000 -v");
     }
    }finally{if(File.Exists(fn))File.Delete(fn);}
@@ -276,10 +374,6 @@ public sealed class Link:IBoard {
    Thread.Sleep(350);
   }
   throw new InvalidDataException("فایل تطبیق شد، ولی پاسخ زندهٔ همین سنسور پس از ریست تأیید نشد.");
- }
- string ReadChip(){
-  Check.That(BitConverter.ToUInt16(Read(0x1ffff7cc,2),0)==64,"ظرفیت تراشه با مدل برد یکسان نیست.");
-  return chip=Identity();
  }
  static uint Word(byte[] b,int offset){return BitConverter.ToUInt32(b,offset);}
  byte[] lastReply;

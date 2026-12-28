@@ -1,8 +1,11 @@
 'use client';
+import {Trash2,RefreshCw,Activity} from 'lucide-react';
+import {StationVersion,SwdStatus} from './station-version';
 import {useEffect,useRef,useState} from 'react';
 import {probeSensor,type SensorLink} from './oxygen-connection';
-import {OxygenStation} from './oxygen-station';
 import './oxygen83.css';
+import {OxygenHealthPanel} from './oxygen-health-panel';
+import './oxygen-health.css';
 
 type Role='admin'|'technical'|'board-operator';
 type Channel='production'|'lab';
@@ -12,7 +15,7 @@ type Policy={revision:number;production:Version|null;lab:Version[]};
 type Item={report?:TestResult;canReport?:boolean;hash:string;id:number;uid:string;version:string;channel:Channel;by:string;at:string;op:string;status:string;gain?:number;points?:number[];detail?:string};
 type Catalog={items:Version[];policy:Policy;more:boolean};
 const names={production:'تولید',lab:'آزمایشی'};
-const actions:Record<string,string>={approve:'فعال‌سازی',revoke:'لغو مجوز',connect:'اتصال',program:'پروگرام',capture:'ثبت موقت',gain:'تغییر ضریب',finish:'ثبت نهایی'};
+const actions:Record<string,string>={approve:'فعال‌سازی',revoke:'لغو مجوز',connect:'اتصال',program:'پروگرام',reflash:'پاک‌کردن کامل و پروگرام مجدد',capture:'ثبت موقت',gain:'تغییر ضریب',finish:'ثبت نهایی'};
 const results:Record<string,string>={ok:'موفق',failed:'ناموفق',partial:'فقط سه نقطه تأیید شد',unknown:'نیاز به بررسی'};
 const fmt=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
 const endpoint='/api/board-station/oxygen/managed';
@@ -142,76 +145,142 @@ class Preview {
   return Math.max(20.8,Math.min(98,base/10+smooth((base/10-85)/(3-2*smooth((t-25)/2.9)))*(thermal(t)-thermal(t0))));
  }
 }
-type Reply={uid:string;run:string;words:number[];uncertain?:boolean;status?:string;error?:string;detail?:string;sync?:string};
+class LinkFault extends Error{
+ constructor(readonly kind:string,message:string){super(message)}
+}
+type Reply={liveKHz?:number;fault?:string;uid:string;run:string;words:number[];uncertain?:boolean;status?:string;error?:string;detail?:string;sync?:string};
 async function bridge(link:SensorLink,action:string,envelope?:string,signal?:AbortSignal){
  const res=await fetch('http://127.0.0.1:18746/hn/',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
   signal:signal||AbortSignal.timeout(150000),headers:{'Content-Type':'application/json','X-HamNafas':'1'},
   body:JSON.stringify({run:link.run,action,protocol:'HN-O2-83',envelope})});
- if(!res.ok)throw Error('پاسخ ایستگاه تأیید نشد. اتصال و سوابق را بررسی کنید.');
+ if(!res.ok)throw new LinkFault(res.status===409?'session':'station','پاسخ ایستگاه تأیید نشد. اتصال و سوابق را بررسی کنید.');
  const r:Reply=await res.json();
- if(r.error)throw Error(r.error);
- if(r.uid!==link.chip||r.run!==link.run)throw Error('شناسهٔ سنسور یا نوبت تغییر کرد.');
+ if(r.error)throw new LinkFault(r.fault||'station',r.error);
+ if(r.uid!==link.chip||r.run!==link.run)throw new LinkFault('identity','شناسهٔ سنسور یا نوبت تغییر کرد.');
  return r;
 }
 const normalize=(s:string)=>s.trim().replace(/[۰-۹٠-٩]/g,x=>String(x.charCodeAt(0)%16)).replace(/[٫،,]/g,'.');
 const percent=(x?:number)=>x===undefined?'—':x.toFixed(1)+'٪';
 const labels=['هوای محیط','نزدیک ۹۰٪','نزدیک ۹۵٪'];
+const newMeter=()=>({times:[] as number[],errors:0,reads:0,recovered:0,consecutive:0,speed:0,seq:0,lastFault:''});
 type Frame={words:number[];at:number;pred?:number;chart:number[][]};
-function Bench({policy,versions,channel,refresh,freeze}:{freeze:(x:boolean)=>void;policy:Policy;versions:Version[];channel:Channel;refresh:()=>void}){
- const [id,choose]=useState(versions[0].id),v=versions.find(x=>x.id===id)!;
+function Bench({policy,refresh}:{policy:Policy;refresh:()=>void}){
+ const channel='production',v=policy.production?.version==='R2.1'?null:policy.production;
+ const [diagnostic,diagnose]=useState<SensorLink>(),[online,connect]=useState(true);
+ useEffect(()=>{
+  const update=()=>connect(navigator.onLine);
+  update();window.addEventListener('online',update);window.addEventListener('offline',update);
+  return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)};
+ },[]);
  const [link,setLink]=useState<SensorLink>(),[busy,lock]=useState(false),[active,start]=useState(false);
  const [note,notify]=useState(''),[error,warn]=useState(''),[frame,set]=useState<Frame>();
  const [values,change]=useState(['','','']),[gain,type]=useState('100.0'),[ok,confirm]=useState(false);
  const monitor=useRef<Promise<void>|null>(null),writing=useRef(false),attempt=useRef(0);
+ const [failure,fail]=useState(''),[review,hold]=useState(false),[waiting,awaitFresh]=useState(false);
+ const [erase,askErase]=useState(false),[eraseOK,ackErase]=useState(false);
+ const [now,tick]=useState(Date.now);
+ const meter=useRef(newMeter()),preview=useRef(new Preview()),history=useRef<number[][]>([]);
+ const interrupted=useRef<{index:number;reference:number;token:number;generation:number}|null>(null);
+ const stats=meter.current,times=stats.times,age=frame?Math.max(0,now-frame.at):0;
+ const stale=!!failure||waiting||review||age>1300||!active;
+ const rate=times.length>1&&age<1500?((times.length-1)*1000/Math.max(1,times[times.length-1]-times[0])).toFixed(1):'—';
+ useEffect(()=>{
+  if(!link)return;
+  const timer=setInterval(()=>tick(Date.now()),250);
+  return ()=>clearInterval(timer);
+ },[link]);
  const b=frame?.words,pred=frame?.pred,manual=normalize(gain),g=/^\d{2,3}(\.\d)?$/.test(manual)?Math.round(Number(manual)*10):0;
  const valid=g>=900&&g<=1100;
  const pending=!!b&&ordered(b),saved=!!b&&model(b);
- const ready=!!b&&b[12]<=500&&!(b[9]&35)&&!b[58]&&b[61]===48;
+ const ready=!stale&&!busy&&!!b&&b[12]<=500&&!(b[9]&35)&&!b[58]&&b[61]===48;
  const matches=!!b&&values.every((x,j)=>!x.trim()||Number(normalize(x))===b[23+j*6]/100);
- const reason=!b?'در انتظار نمونهٔ زنده':b[6]===7&&!pending?
+ const reason=busy?'در حال بازخوانی از برد':stale?'ثبت تا دریافت نمونهٔ تازه متوقف است.':!b?'در انتظار نمونهٔ زنده':b[6]===7&&!pending?
   (b[23]>=b[29]||b[29]>=b[35]?'شاهدها باید از هوا تا نقطهٔ بالا بیشتر شوند.':
   'سیگنال '+((b[25]|0)>=(b[31]|0)?'هوا و میانی':'میانی و بالا')+' به ترتیب خلوص افزایش نیافته. پس از پایداری، ردیف مربوط را دوباره ثبت کنید.'):
   !pending&&!saved?'سه نقطه را تکمیل کنید.':!matches?'ردیف ویرایش‌شده را ثبت یا پاک کنید.':
   !ready?'دما و ۴۸ نمونهٔ معتبر را بررسی کنید.':pred===undefined?'در حال محاسبهٔ پیش‌نمایش':
   !valid?'ضریب ۹۰ تا ۱۱۰ با یک رقم اعشار وارد کنید.':!(pending&&g===1000)&&(pred<=20.8||pred>=98)?'خلوص قبل از ضریب به کف یا سقف رسیده است.':'';
+ function resetLive(){
+  meter.current=newMeter();preview.current=new Preview();history.current=[];
+  fail('');hold(false);awaitFresh(false);interrupted.current=null;askErase(false);ackErase(false);
+ }
  function clear(){
-  attempt.current++;setLink(undefined);start(false);set(undefined);warn('');notify('');change(['','','']);type('100.0');confirm(false);
+  resetLive();
+  attempt.current++;diagnose(undefined);setLink(undefined);start(false);set(undefined);warn('');notify('');change(['','','']);type('100.0');confirm(false);
  }
  async function scan(){
   if(writing.current)return;
   clear();lock(true);const n=attempt.current;
   try{
    const next=await probeSensor(AbortSignal.timeout(33000),true);
+   if(n!==attempt.current)return;
+   diagnose(next);
    if(!next.chip)throw Error(next.problem||'تراشه شناسایی نشد.');
    if(!next.managed83||!next.agent)throw Error('واسط ایستگاه ۱٫۰٫۱۴ یا جدیدتر را از تنظیمات ایستگاه نصب کنید.');
    if(n===attempt.current)setLink(next);
-  }catch(e){warn(err(e))}finally{lock(false)}
+  }catch(e){
+   if(n===attempt.current){
+    diagnose(prev=>prev??{bridge:false,usb:false});
+    warn(e instanceof Error&&e.name==='Error'&&e.message?e.message:'واسط ویندوز پاسخ نداد. سرویس، درایور و دسترسی شبکهٔ محلی را بررسی کنید.');
+   }
+  }finally{lock(false)}
  }
- useEffect(()=>{freeze(busy||!!b?.[6]);return ()=>freeze(false)},[busy,b?.[6],freeze]);
  const initialize=useRef(true);
  useEffect(()=>{
-  if(!active||!link||busy)return;
-  const simulation=new Preview(),chart:number[][]=[];
+  if(!active||!link||busy||review)return;
   let stopped=false,timer:ReturnType<typeof setTimeout>;
+  const m=meter.current;
+  const schedule=(delay:number)=>{timer=setTimeout(()=>{if(!stopped&&!writing.current)monitor.current=poll()},delay)};
   const poll=async()=>{
+   const started=Date.now();
    try{
     const r=await bridge(link,'o83-live',undefined,AbortSignal.timeout(6000));
     if(stopped||writing.current)return;
     const w=r.words;
-    if(r.uncertain||!Array.isArray(w)||w.length!==64||w[39]!==0x52323854)throw Error('وضعیت سنسور نیاز به بررسی دوباره دارد.');
+    if(r.uncertain)throw new LinkFault('session','نتیجهٔ ثبت قبلی قطعی نیست.');
+    if(!Array.isArray(w)||w.length!==64||w[39]!==0x52323854||!w.every(Number.isSafeInteger)||!w[8])
+     throw new LinkFault('sample','نمونهٔ دریافتی معتبر نیست.');
+    if(m.seq&&w[8]<m.seq)throw new LinkFault('session','شمارندهٔ سنسور از ابتدا شروع شد.');
+    if(w[8]===m.seq)throw new LinkFault('sample','شمارهٔ نمونه تغییر نکرد.');
+    const at=Date.now(),gap=m.seq?w[8]-m.seq:1;
+    if(m.consecutive){m.recovered++;m.consecutive=0;m.times=[]}
+    m.seq=w[8];m.reads++;m.speed=r.liveKHz||0;
+    m.times.push(at);while(m.times.length>1&&m.times[0]<at-4000)m.times.shift();
     if(initialize.current&&model(w)){type(((w[38]&2047)/10).toFixed(1));initialize.current=false}
-    const p=simulation.push(w);
+    const check=interrupted.current;
+    if(check){
+     const valid=w[5]===check.generation&&w[60]!==check.token&&w[58]===0&&w[59]===0&&
+      w[48]===1&&w[49]===check.index&&w[50]===check.reference&&
+      (w[6]&(1<<check.index))!==0&&w[23+6*check.index]===check.reference;
+     notify(valid?'نقطهٔ '+labels[check.index]+' روی همین سنسور بازخوانی و تأیید شد.':'');
+     if(!valid)warn('ثبت نقطهٔ '+labels[check.index]+' تأیید نشد. فرمان تکرار نشد. ردیف را بررسی کنید.');
+     interrupted.current=null;
+    }
+    const p=preview.current.push(w),chart=history.current;
     if(p!==undefined){chart.push([w[18]/10,p]);if(chart.length>170)chart.shift()}
-    set({words:w,pred:p,at:Date.now(),chart:[...chart]});
-    timer=setTimeout(()=>{monitor.current=poll()},90);
-   }catch(e){if(!stopped&&!writing.current){set(undefined);start(false);confirm(false);notify('');setLink(undefined);warn(err(e))}}
+    fail('');awaitFresh(false);tick(at);set({words:w,pred:p,at,chart:[...chart]});
+    // One outstanding read. Account for the time spent waiting for the MCU.
+    schedule(Math.max(20,(gap>1?55:100)-(at-started)));
+   }catch(e){
+    if(stopped||writing.current)return;
+    const kind=e instanceof LinkFault?e.kind:'station';
+    if(kind==='identity'){clear();warn(err(e));return}
+    const message=e instanceof LinkFault?e.message:'واسط ویندوز پاسخ نداد. اجرای سرویس را بررسی کنید.';
+    m.errors++;m.consecutive++;m.lastFault=message;
+    fail(message);
+    if(kind==='session'){hold(true);return}
+    schedule(Math.min(3000,200*Math.pow(2,Math.min(m.consecutive-1,4))));
+   }
   };
   monitor.current=poll();
   return ()=>{stopped=true;clearTimeout(timer)};
- },[link,active,busy]);
+ },[link,active,busy,review]);
  async function act(op:string,index=0){
-  if(writing.current||busy||!link)return;
-  const begin=op==='program'||op==='connect',capture=op==='capture';
+  if(writing.current||busy||!link||!v)return;
+  const wipe=op==='reflash',begin=wipe||op==='program'||op==='connect',capture=op==='capture';
+  if(wipe&&(active||!link.reflash83||!erase||!eraseOK||!link.chip))return;
+  if(erase&&!wipe)return;
+  if(wipe){askErase(false);ackErase(false)}
   if(!begin&&(!frame||Date.now()-frame.at>1300||!ready)){warn('نمونه تازه نیست. وضعیت اتصال را بررسی کنید.');return}
   if(!begin&&!capture&&reason)return;
   const raw=normalize(values[index]),reference=capture?Math.round(Number(raw)*100):0;
@@ -219,88 +288,146 @@ function Bench({policy,versions,channel,refresh,freeze}:{freeze:(x:boolean)=>voi
    warn('هوای محیط ۱۸ تا ۲۳ و خلوص اکسیژن ۸۰ تا ۹۸ با حداکثر دو رقم اعشار وارد کنید.');return;
   }
   if(op==='gain'&&b&&(b[38]&2047)===g){warn('');notify('همین ضریب روی برد فعال است. نوشتن تکرار نشد.');return}
-  const task={op,index,reference,gain:valid?g:1000,estimate:pred||0,generation:b?.[5]||0,checksum:b?(op==='gain'?b[38]&2047:b[38]):0,token:b?.[60]||0};
+  const task={op,...(wipe?{eraseUid:link.chip}:{}),index,reference,gain:valid?g:1000,estimate:pred||0,generation:b?.[5]||0,checksum:b?(op==='gain'?b[38]&2047:b[38]):0,token:b?.[60]||0};
   writing.current=true;lock(true);warn('');notify(actions[op]+' و بازخوانی از سنسور در جریان است. کابل را جدا نکنید.');
-  let dispatched=false;
+  let dispatched=false,target=link;
   try{
    await monitor.current;
+   if(begin&&(review||wipe||active)){
+    const check=await probeSensor(AbortSignal.timeout(33000),true);
+    if(!check.chip)throw Error(check.problem||'تراشه شناسایی نشد.');
+    if(check.chip!==link.chip||check.agent!==link.agent||!check.managed83||wipe&&!check.reflash83)
+     throw new LinkFault('identity','شناسهٔ سنسور یا ایستگاه تغییر کرد. هیچ فرمانی ارسال نشد.');
+    target=check;setLink(check);
+   }
+   if(!begin&&(!frame||Date.now()-frame.at>1300))throw Error('نمونه تازه نیست. دوباره بررسی کنید.');
    const ticket=await api<{envelope:string}>('board-operator','',{action:'issue',revision:policy.revision,channel,id:v.id,hash:v.hash,
-    uid:link.chip,agent:link.agent,run:link.run,confirm:true,task});
+    uid:target.chip,agent:target.agent,run:target.run,confirm:true,task});
+   if(!begin&&(!frame||Date.now()-frame.at>1300))throw Error('دریافت مجوز طول کشید. فرمانی به سنسور ارسال نشد.');
    dispatched=true;
-   const result=await bridge(link,'o83-execute',ticket.envelope);
-   set(undefined);
+   const result=await bridge(target,'o83-execute',ticket.envelope);
    if(result.status==='ok'){
     notify(result.detail||'بازخوانی انجام شد.');
-    if(begin){initialize.current=true;confirm(false);start(true)}
+    if(begin){
+     if(wipe){resetLive();set(undefined);change(['','','']);type('100.0')}
+     initialize.current=!frame||wipe;confirm(false);hold(false);fail('');start(true);
+     meter.current.seq=0;meter.current.times=[];preview.current=new Preview();
+    }
     if(op==='finish'||op==='gain'){initialize.current=false;change(['','',''])}
     if(capture){initialize.current=false;change(values.map((s,i)=>i===index?(reference/100).toFixed(2):s));type('100.0')}
    }else{
     notify('');warn([result.detail,result.sync].filter(Boolean).join(' ')||'نتیجه تأیید نشد.');
     if(result.status==='partial'){initialize.current=false;change(['','',''])}
-    if(begin)confirm(false);
-    if(result.uncertain||result.status==='unknown'){start(false);setLink(undefined);confirm(false)}
+    if(begin){confirm(false);if(active||wipe)hold(true)}
+    if(result.uncertain||result.status==='unknown'){
+     if(capture)interrupted.current={index,reference,token:task.token,generation:task.generation};
+     hold(true);confirm(false);
+    }
    }
    if(result.sync&&result.status==='ok')warn(result.sync);
   }catch(e){
-   notify('');warn(err(e)+(dispatched?' نتیجه قطعی نیست. قبل از تکرار، اتصال و سوابق را بررسی کنید.':''));
-   if(dispatched){start(false);set(undefined);setLink(undefined);confirm(false)}
-  }finally{writing.current=false;lock(false)}
+   if(e instanceof LinkFault&&e.kind==='identity'){clear();warn(e.message);return}
+   if(begin&&(active||wipe))hold(true);
+   const why=e instanceof TypeError||e instanceof DOMException?
+    dispatched?'پاسخ واسط ویندوز نرسید.':'ارتباط با ایستگاه یا هم‌نفس برقرار نشد. فرمان ارسال نشد.':err(e);
+   notify('');warn(why+(dispatched?' نتیجه قطعی نیست. قبل از تکرار، اتصال و سوابق را بررسی کنید.':''));
+   if(dispatched){
+    if(capture)interrupted.current={index,reference,token:task.token,generation:task.generation};
+    hold(true);confirm(false);
+   }
+  }finally{
+   if(dispatched)awaitFresh(true);
+   writing.current=false;lock(false);
+  }
  }
  const chart=frame?.chart||[],range=chart.flatMap(([y,p])=>[y,scaled(p,valid?g:1000)]);
  const lo=Math.min(...range)-.25,hi=Math.max(...range)+.25;
+ const device=link??diagnostic,scanning=busy&&!link;
+ const state=!device?(scanning?'در حال بررسی…':'بررسی نشده'):null;
+ const interruptedLink=active&&(!!failure||review||age>1300&&!busy);
+ const devices=[
+  ['برنامهٔ ویندوز',state??(device?.bridge?'در پس‌زمینه':'در دسترس نیست'),device?.bridge],
+  ['ST-LINK',state??(interruptedLink?'نیاز به بررسی':device?.usb?'شناسایی شد':'در انتظار اتصال'),device?.usb&&!interruptedLink],
+  ['تراشهٔ سنسور',state??(interruptedLink?'نیاز به بازخوانی':device?.chip?'…'+device.chip.slice(-6):'در انتظار اتصال'),!!device?.chip&&!interruptedLink],
+  ['هم‌نفس',online?'مجوز دریافت شد':'آفلاین',online]
+ ] as const;
  return <>
- <div className="ox-row"><label>نسخهٔ مجاز <select disabled={busy||!!link} value={id} onChange={e=>choose(e.target.value)}>{versions.map(a=><option key={a.id} value={a.id}>{a.name} · {a.version}</option>)}</select></label>
- <button className="btn" disabled={busy||!!b?.[6]} onClick={refresh}>تازه‌سازی مجوزها</button>
- <button className="btn" disabled={busy||!!b?.[6]} onClick={scan}>{!link?'شناسایی سنسور':active?'سنسور بعدی':'بررسی دوبارهٔ اتصال'}</button></div>
- {link&&<div className="ox-row"><bdi>{link.chip}</bdi><span>ایستگاه {link.stationVersion}</span>
- {!active&&<button className="btn" disabled={busy} onClick={()=>act('connect')}>اتصال به نسخهٔ نصب‌شده</button>}</div>}
- {link&&!active&&<div className="ox-row"><label><input type="checkbox" style={{width:'auto',display:'inline-block',verticalAlign:'middle'}} checked={ok} disabled={busy} onChange={e=>confirm(e.target.checked)}/> سنسور روی میز و جدا از دستگاه و بیمار است. پروگرام {v.version} را تأیید می‌کنم.</label>
+ <div className="hn-link" aria-label="وضعیت اتصال سنسور">
+ <div className="hn-devices" aria-live="polite">{devices.map(([label,txt,up])=><div key={label}><strong>{label}</strong>
+ <span data-ok={!!up}>{up?'✓ ':''}<bdi>{txt}</bdi></span></div>)}</div>
+ <StationVersion kind="board" installed={device?.stationVersion} checking={scanning} connected={device?.bridge} hint={!device?'پس از شناسایی سنسور':undefined} locked={busy||active||erase}/>
+ </div>
+ <div className="ox-row">{v?<strong>نسخهٔ مجاز تولید · {v.name} · <bdi>{v.version}</bdi></strong>:<strong>هنوز نسخهٔ مجاز تولید سنسور تعیین نشده است. فقط بررسی اتصال در دسترس است.</strong>}
+ <button className="btn" disabled={busy||erase||!!b?.[6]} onClick={refresh}>تازه‌سازی مجوزها</button>
+ <button className="btn" disabled={busy||erase||!!b?.[6]} onClick={scan}>{!link?'شناسایی سنسور':active?'سنسور بعدی':'بررسی دوبارهٔ اتصال'}</button></div>
+ {link&&<div className="ox-row"><bdi>{link.chip}</bdi><span>ایستگاه {link.stationVersion}</span><SwdStatus info={link} sensor/>
+ {v&&!active&&!review&&<button className="btn" disabled={busy||erase} onClick={()=>act('connect')}>اتصال به نسخهٔ نصب‌شده</button>}</div>}
+ {link?.swdKHz&&!active?<small>برای بازخوانی و کالیبراسیون زنده پس از پروگرام، از <bdi dir="ltr">ST-LINK/V2</bdi> استفاده کنید.</small>:null}
+ {v&&link&&!active&&!erase&&!review&&<div className="ox-row"><label><input type="checkbox" style={{width:'auto',display:'inline-block',verticalAlign:'middle'}} checked={ok} disabled={busy} onChange={e=>confirm(e.target.checked)}/> سنسور روی میز و جدا از دستگاه و بیمار است. پروگرام {v.version} را تأیید می‌کنم.</label>
  <button className="btn primary" disabled={!ok||busy} onClick={()=>act('program')}>پروگرام با حفظ تنظیمات</button></div>}
+ {v&&link&&link.reflash83&&!erase&&!active&&<div className="ox-recover">
+ <button type="button" className="btn" disabled={busy} onClick={()=>{ackErase(false);askErase(true)}}><Trash2 size={18} aria-hidden="true"/>پاک‌کردن کامل و پروگرام مجدد</button>
+ <small>برای بازیابی سنسوری که پروگرام آن نیمه‌کاره مانده است.</small></div>}
+ {v&&link&&erase&&<div className="ox-danger" role="group" aria-label="تأیید پاک‌کردن کامل">
+ <strong>پاک‌کردن کامل حافظهٔ سنسور <bdi>{link.chip}</bdi></strong>
+ <p>تمام ۳۲ کیلوبایت حافظه، شامل برنامه، تنظیمات، سه نقطه و ضریب پاک می‌شود. بدون نسخهٔ پشتیبان امکان بازگردانی نیست. سپس نسخهٔ {v.version} در مسیر {names[channel]} نصب می‌شود و کالیبراسیون تازه لازم است.</p>
+ <label><input type="checkbox" checked={eraseOK} onChange={e=>ackErase(e.target.checked)}/> شناسه را بررسی کردم. سنسور روی میز و جدا از دستگاه و بیمار است. حذف همهٔ تنظیمات را تأیید می‌کنم.</label>
+ <div className="ox-row"><button type="button" className="btn" onClick={()=>{ackErase(false);askErase(false)}}>انصراف</button>
+ <button type="button" className="btn ox-wipe" disabled={!eraseOK||busy} onClick={()=>act('reflash')}><Trash2 size={18} aria-hidden="true"/>تأیید پاک‌کردن و پروگرام همین سنسور</button></div></div>}
+ {link&&(review||active&&failure)&&!erase&&<div className="ox-row ox-review">
+ <strong>ثبت متوقف است. ابتدا وضعیت همین سنسور را بخوانید.</strong>
+ <button className="btn" disabled={busy} onClick={()=>act('connect')}><RefreshCw size={17} aria-hidden="true"/>بازخوانی همین سنسور</button></div>}
  {note&&<p className="ox-note" role="status">{note}</p>}{error&&<p role="alert">{error}</p>}
- {active&&b&&<>
+ {link&&active&&<div className="ox-health" data-stale={stale||busy}>
+ <div className="ox-row"><strong><Activity size={17} aria-hidden="true"/>{busy?'خواندن زنده موقتاً متوقف است':review?'نیاز به بازخوانی':failure?'تلاش برای اتصال مجدد':waiting||!frame?'در انتظار نمونهٔ تازه':stale?'دریافت با تأخیر':'ارتباط پایدار'}</strong>
+ <span>سرعت تنظیم‌شدهٔ زنده <bdi dir="ltr">{stats.speed?'SWD '+stats.speed+' kHz':'—'}</bdi></span>
+ <span>دریافت <bdi>{rate}</bdi> نمونه/ثانیه</span>
+ <span>آخرین نمونه {frame?(age<1000?age+' میلی‌ثانیه پیش':(age/1000).toFixed(1)+' ثانیه پیش'):'—'}</span>
+ <span>خطای خواندن {stats.errors} از {stats.reads+stats.errors} ({stats.errors?(stats.errors*100/(stats.reads+stats.errors)).toFixed(1):0}٪)</span>
+ <span>بازیابی {stats.recovered} بار</span></div>
+ {failure&&<div>{failure}</div>}
+ {!failure&&stats.lastFault&&<small>آخرین خطا · {stats.lastFault}</small>}
+ {frame&&(stale||busy)&&<strong>اعداد زیر آخرین نمونهٔ قبلی‌اند. ثبت تا دریافت نمونهٔ تازه متوقف است.</strong>}
+ </div>}
+ {active&&b&&<div data-oxygen-readout="" data-stale={stale||busy}>
  <div className="ox-read"><span>نمونه {b[8]}</span><span>لوله {(b[12]/10).toFixed(1)}°</span><span>محیط {(b[13]/10).toFixed(1)}°</span><span>خام {((b[17]|0)/100).toFixed(2)}٪</span><span>قبل از اصلاح {percent(((b[47]>>>16)&32767)/10)}</span><span>{b[61]} از ۴۸</span></div>
+ <OxygenHealthPanel key={link?.run} words={b} at={frame!.at} paused={stale||busy}/>
  <small>بعد از پایداری گاز، شاهد را وارد کنید و Enter بزنید. ثبت مجدد فقط همان ردیف را جایگزین می‌کند.</small>
  {labels.map((label,j)=><div className="ox-point" key={label}>
  <label htmlFor={'o83-'+j}>{label}</label>
- <input id={'o83-'+j} dir="ltr" inputMode="decimal" autoComplete="off" disabled={busy} value={values[j]} onChange={e=>change(values.map((s,i)=>i===j?e.target.value:s))}
+ <input id={'o83-'+j} dir="ltr" inputMode="decimal" autoComplete="off" disabled={busy||erase||review} value={values[j]} onChange={e=>change(values.map((s,i)=>i===j?e.target.value:s))}
  onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(!e.repeat)act('capture',j)}}}/>
- <button className="btn" disabled={busy||!ready} onClick={()=>act('capture',j)}>ثبت نقطه</button>
- <span>{b[6]&(1<<j)||!b[6]&&b[5]?<>{b[6]?'موقت':'ذخیره‌شده'} · {(b[23+j*6]/100).toFixed(2)}٪ · {(b[22+j*6]/10).toFixed(1)}° · سیگنال <bdi>{((b[25+6*j]|0)/256).toFixed(2)}</bdi></>:'منتظر ثبت'}</span>
+ <button className="btn" disabled={busy||erase||!ready} onClick={()=>act('capture',j)}>ثبت نقطه</button>
+ <span>{review&&interrupted.current?.index===j?'نیاز به بازخوانی':b[6]&(1<<j)||!b[6]&&b[5]?<>{b[6]?'موقت':'ذخیره‌شده'} · {(b[23+j*6]/100).toFixed(2)}٪ · {(b[22+j*6]/10).toFixed(1)}° · سیگنال <bdi>{((b[25+6*j]|0)/256).toFixed(2)}</bdi></>:'منتظر ثبت'}</span>
  </div>)}
  <div className="ox-metrics">{['خلوص با ضریب ۱۰۰','پیش‌نمایش دستی','خروجی واقعی برد','ضریب روی برد'].map((s,i)=><div key={s}>{s}<strong dir="ltr">{[percent(pred),percent(pred!==undefined&&valid?scaled(pred,g):undefined),percent(b[18]/10),saved?((b[38]&2047)/10).toFixed(1):'—'][i]}</strong></div>)}</div>
- <fieldset disabled={busy||!pending&&!saved} className="ox-slide" dir="ltr">
+ <fieldset disabled={busy||erase||stale||!pending&&!saved} className="ox-slide" dir="ltr">
  <legend dir="rtl">ضریب دستی · گام ۰٫۱</legend>
  <input aria-label="ضریب دستی" inputMode="decimal" value={gain} onChange={e=>type(e.target.value)}/>
  <button className="btn" onClick={()=>type((Math.max(900,g-1)/10).toFixed(1))}>−</button>
  <input type="range" min="900" max="1100" step="1" value={valid?g:1000} aria-label="تنظیم ضریب" onChange={e=>type((+e.target.value/10).toFixed(1))}/>
  <button className="btn" onClick={()=>type((Math.min(1100,g+1)/10).toFixed(1))}>+</button></fieldset>
  <div className="ox-row"><span>{reason||(pending?'پیش‌نمایش تخمینی است. تا تأیید نهایی برق را قطع نکنید.':'تغییر ضریب، سه نقطه را تغییر نمی‌دهد.')}</span>
- <button className="btn primary" disabled={busy||!!reason} onClick={()=>act(pending?'finish':'gain')}>{!saved?'تأیید نهایی سه نقطه و ضریب':'تأیید ضریب'} {valid?(g/10).toFixed(1):''}</button></div>
+ <button className="btn primary" disabled={busy||erase||!!reason} onClick={()=>act(pending?'finish':'gain')}>{!saved?'تأیید نهایی سه نقطه و ضریب':'تأیید ضریب'} {valid?(g/10).toFixed(1):''}</button></div>
  {chart.length>1&&<svg role="img" aria-label="خروجی واقعی نارنجی و پیش‌نمایش سبز" viewBox="0 0 640 86" preserveAspectRatio="none">
  {[0,1].map(i=><polyline key={i} fill="none" stroke={i?'#007967':'#bb6708'} strokeWidth="2" strokeDasharray={i?'':'5 3'}
  points={chart.map(([y,p],j)=>[j*640/(chart.length-1),82-78*((i?scaled(p,valid?g:1000):y)-lo)/(hi-lo)].join(',')).join(' ')}/>)}</svg>}
- </>}
+ </div>}
  </>;
 }
 export function OxygenDesk({preview}:{preview:boolean}){
- const [p,set]=useState<Policy>(),[channel,select]=useState<Channel>('production'),[legacy,old]=useState(false);
- const [error,warn]=useState(''),[tick,refresh]=useState(0),[locked,lock]=useState(false);
+ const [p,set]=useState<Policy>();
+ const [error,warn]=useState(''),[tick,refresh]=useState(0);
  useEffect(()=>{
   if(preview)return;
   let active=true;set(undefined);warn('');
-  api<Catalog>('board-operator').then(x=>{if(active){set(x.policy);select(x.policy.production?'production':'lab')}}).catch(e=>{if(active)warn(err(e))});
+  api<Catalog>('board-operator').then(x=>{if(active)set(x.policy)}).catch(e=>{if(active)warn(err(e))});
   return ()=>{active=false};
  },[preview,tick]);
- if(preview)return <OxygenStation preview/>;
- const versions=channel==='production'?(p?.production?[p.production]:[]):p?.lab.filter(v=>v.version!=='R2.1')||[];
+ if(preview)return <p>پروگرام سنسور فقط در ایستگاه واقعی مسئول پروگرام در دسترس است.</p>;
  return <><section className="ox83" dir="rtl">
  <div className="ox-row"><h3>پروگرام و کالیبراسیون سنسور اکسیژن</h3><bdi>STM32F030K6 · ۸٫۳</bdi></div>
- {error&&<p role="alert">{error}</p>}
- {p&&<div className="ox-row"><div className="tools">{(['production','lab'] as const).map(key=><button key={key} className={'btn '+(channel===key&&!legacy?'primary':'')} disabled={locked} onClick={()=>{select(key);old(false)}}>{names[key]} سنسور</button>)}
- <button className="btn" disabled={locked} onClick={()=>old(!legacy)}>{legacy?'بازگشت به پنل ۸٫۳':p.lab.some(a=>a.version==='R2.1')?'آزمون قدیمی R2.1 و تمرین':'تمرین بدون برد'}</button></div></div>}
- {legacy?<OxygenStation preview={!p?.lab.some(a=>a.version==='R2.1')}/>:versions.length&&p?
- <Bench key={channel+tick} policy={p} versions={versions} channel={channel} refresh={()=>refresh(tick+1)} freeze={lock}/>:<>
- {p&&<p>نسخهٔ {names[channel]} سازگار با پنل ۸٫۳ مجاز نشده است.</p>}
- <button className="btn" onClick={()=>refresh(tick+1)}>بررسی مجوزها</button></>}
+ {error&&<><p role="alert">{error}</p><button className="btn" onClick={()=>refresh(tick+1)}>بررسی مجوزها</button></>}
+ {p&&<Bench key={tick} policy={p} refresh={()=>refresh(tick+1)}/>}
  </section><OxygenHistory role="board-operator"/></>;
 }
