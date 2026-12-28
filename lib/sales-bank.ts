@@ -43,7 +43,8 @@ const statementPublic=(s:any)=>{const {objectKey,...data}=s.data;return {...s,da
 export async function readSalesBank(actor:Session){
  const roles=await salesBankRoles(actor),all=await bankEntities();
  const today=dayAt();
- return {today,roles:{manage:roles.manage,bank:roles.bank},canImport:roles.canImport,canAssign:roles.salesFinance,canResolve:roles.salesFinance,agents:all.filter(a=>(a.type==='sales_agent'||a.type==='as_agent'&&a.data.domain==='home')&&a.data.kind!=='referrer').map(minimalAgent),accounts:all.filter(approvedAccount).map(a=>accountPublic(a,roles.bank)),terminals:all.filter(r=>r.type==='sales_bank_terminal'),...(roles.bank?{coverage:bankCoverage(all,today),statements:all.filter(r=>r.type==='sales_bank_statement').map(statementPublic),rows:all.filter(r=>r.type==='sales_bank_row').map(r=>({...r,assessment:bankMatch(r,all)})),payments:all.filter(r=>r.type==='sales_payment'&&r.data.method==='bank'&&r.data.state==='pending').map(r=>({id:r.id,revision:r.revision,data:{agentId:r.data.agentId,day:r.data.day,amount:r.data.amount,reference:r.data.reference,receivingAccountId:r.data.receivingAccountId||'',state:r.data.state}}))}: {})};
+ const destinationRequests=roles.salesFinance?all.filter(r=>r.type==='sales_destination_request'&&r.data.state==='pending').map(r=>({agentId:r.data.agentId,requestedAt:r.data.requestedAt})):[];
+ return {today,destinationRequests,roles:{manage:roles.manage,bank:roles.bank},canImport:roles.canImport,canAssign:roles.salesFinance,canResolve:roles.salesFinance,agents:all.filter(a=>(a.type==='sales_agent'||a.type==='as_agent'&&a.data.domain==='home')&&a.data.kind!=='referrer').map(minimalAgent),accounts:all.filter(approvedAccount).map(a=>accountPublic(a,roles.bank)),terminals:all.filter(r=>r.type==='sales_bank_terminal'),...(roles.bank?{coverage:bankCoverage(all,today),statements:all.filter(r=>r.type==='sales_bank_statement').map(statementPublic),rows:all.filter(r=>r.type==='sales_bank_row').map(r=>({...r,assessment:bankMatch(r,all)})),payments:all.filter(r=>r.type==='sales_payment'&&r.data.method==='bank'&&r.data.state==='pending').map(r=>({id:r.id,revision:r.revision,data:{agentId:r.data.agentId,day:r.data.day,amount:r.data.amount,reference:r.data.reference,receivingAccountId:r.data.receivingAccountId||'',state:r.data.state}}))}: {})};
 }
 export async function downloadSalesBankStatement(actor:Session,id:string){
  if(!(await salesBankRoles(actor)).bank)fail('دسترسی به بایگانی بانک لازم است.',403);
@@ -140,6 +141,11 @@ export async function applySalesBank(actor:Session,b:any){
   const receivingAccountIds=b.receivingAccountIds.map((id:unknown)=>account(sreq(id)).id);
   target=agent.id;
   put(target,agent.type,{...agent.data,receivingAccountIds},agent);
+  if(receivingAccountIds.length&&agent.type==='sales_agent'){
+   for(const pending of all.filter(r=>r.type==='sales_destination_request'&&r.data.agentId===target&&r.data.state==='pending')){
+    put(pending.id,pending.type,{...pending.data,state:'assigned',resolvedAt:now},pending);
+   }
+  }
  }else if(b.mode==='terminal'){
   const old=b.terminalId?all.find(r=>r.id===b.terminalId&&r.type==='sales_bank_terminal'):null;if(b.terminalId&&!old)fail('اتصال ترمینال پیدا نشد.',404);
   if(b.revision!==(old?.revision||0))fail('نسخه اتصال پوز تغییر کرده؛ تازه‌سازی کنید.',409);

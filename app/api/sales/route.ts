@@ -44,12 +44,12 @@ import {dayAt,addDay,memberId} from '@/lib/duties';
 import {salesRoles,salesActions,salesHelp,salesAccounts,salesCheckPosition,salesSecuredCredit,salesTargetProgress,salesMilestones,salesProxyModes,salesOrderProgress,rial,total} from '@/lib/sales-contract';
 import {cutoverAvailability} from '@/lib/sales-cutover-progress';
 import {cutoverOperation} from '@/lib/sales-cutover';
-import {salesFail as fail,salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead,salesScope,salesLock,salesRows,salesEntity,salesQuote,salesSubmission,salesPaymentSubmission,salesDelivery,publicSalesFile,sreq as req,stxt as txt,money,integer,arr,sday} from '@/lib/sales';
+import {salesFail as fail,salesRep,salesManager,salesStaff,salesFinance,salesRead,salesWarehouse,salesViewer,salesReportRead,salesScope,salesLock,salesRows,salesEntity,salesBasePrice,salesQuote,salesSubmission,salesPaymentSubmission,salesDelivery,publicSalesFile,sreq as req,stxt as txt,money,integer,arr,sday} from '@/lib/sales';
 import {salesIdentityConflict,canAccessSalesApplication,enrollmentRecord,enrollmentActions,enrollmentExpert,prepareSalesEnrollment,readSalesEnrollment,salesAccountScope,pendingSalesEnrollments} from '@/lib/sales-representative-enrollment';
 
 import {syncSalesTasks} from '@/lib/sales-tasks';
 
-import {custodyConditions,custodyKinds,heldSalesCustody,publicSalesCustody} from '@/lib/sales-custody';
+import {custodyConditions,heldSalesCustody,publicSalesCustody} from '@/lib/sales-custody';
 const json=(d:any,status=200)=>Response.json(d,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 async function dbReceivingAccounts(){
  const db=storage(),test=trainingContext.getStore();
@@ -85,8 +85,17 @@ async function get(request:Request){try{
  const links=await salesLinkWorkspace(storage(),u,agents,orderBuyers);
  const companyBankAccounts=salesStaff(u)||salesFinance(u)||salesRep(u)?await dbReceivingAccounts():[];
  const receivingAccounts=companyBankAccounts.filter(account=>!salesRep(u)||agents.some(agent=>!usesAssignedSalesAccounts(agent.data.kind)||agent.data.receivingAccountIds?.includes(account.id)));
- const bankTitles=new Map(companyBankAccounts.map(account=>[account.id,account.title]));
  const products=(await storage().prepare("SELECT id,payload FROM records WHERE kind='product'").all()).results.map((r:any)=>{const p=JSON.parse(r.payload);return {id:r.id,code:p.code,name:p.name||p.model||p.code,model:p.model||'',status:p.status,productionMode:productProductionMode(p)};});
+ const buyer=salesRep(u)?agents.find(a=>a.id===own):undefined;
+ if(buyer&&buyer.data.active&&usesAssignedSalesAccounts(buyer.data.kind)){
+  for(const product of products){
+   if(product.status&&product.status!=='فعال')continue;
+   const price=salesBasePrice(all,product.id,buyer.data.kind||'representative',today,buyer.id);
+   Object.assign(product,{buyerUnitPrice:price?.unitPrice??null});
+  }
+ }
+ const destinationPending=!!buyer&&rows.some(r=>r.type==='sales_destination_request'&&r.data.agentId===buyer.id&&r.data.state==='pending');
+ const bankTitles=new Map(companyBankAccounts.map(account=>[account.id,account.title]));
  const bankRowsById=new Map(rows.filter(row=>row.type==='sales_bank_row').map(row=>[row.id,row.data]));
  const bankPeriods=salesRep(u)?coveredBankPeriods(all):new Map();
  const accounts=agents.map(a=>{const account=salesAccounts(rows,a.id,today);const publicReturn=(r:any)=>{if(!r.data.workflowVersion)return r;const {agentId,invoiceId,state,deviceIds,serials,amount,reason,workflowVersion}=r.data;return {...r,data:{agentId,invoiceId,state,deviceIds,serials,amount,reason,workflowVersion}};};return {agentId:a.id,...account,payments:account.payments.map(payment=>{
@@ -113,7 +122,7 @@ async function get(request:Request){try{
  const cutovers=rows.filter(x=>x.type==='sales_cutover'&&(salesRep(u)?['buyer','finance','approved'].includes(x.data.state):salesFinance(u)||salesStaff(u))).map(x=>salesRep(u)?{...x,data:{...x.data,history:undefined,scheduleHistory:undefined,reason:undefined}}:x);
  const officeConfigured=!!(homeExpert&&!trainingContext.getStore()&&await storage().prepare("SELECT id FROM flow_entities WHERE type='material_warehouse' AND (json_extract(data,'$.officeSourceId')<>'' OR json_extract(data,'$.directOffice')=1 OR json_extract(data,'$.postalSales')=1) AND COALESCE(json_extract(data,'$.deletedAt'),'')=''").first());
  const cutoverFree=!salesRep(u)&&salesStaff(u)?await cutoverAvailability(storage(),cutovers):{};
- return json({officeConfigured,cutoverFree,cutovers,partnerRequests,quotaPolicies,quotaPeriod:monthKey(new Date().toISOString()),registrationDirectory,applications,canLinkServiceDomains:links.canLinkServiceDomains,serviceAgentChoices:links.serviceAgentChoices,receivingAccounts,custody:publicSalesCustody(all,ids,bankTitles),custodyRecalls:agents.filter(a=>a.data.custodyRecall).map(a=>({agentId:a.id,...a.data.custodyRecall,revision:a.revision})),templates:all.filter(r=>r.type==='sales_template').map(t=>salesRep(u)?{...t,data:publicTerms(t.data)}:t),allocationPlans:accounts.flatMap(a=>a.credits.map(c=>({agentId:a.agentId,creditId:c.id,...allocationPlan(all,a.agentId,c.id,today)}))),today,me:u.userId,meName:u.name,roles:{hospitalSales:!salesManager(u)&&((u.actingRole||u.profileReview)?.id==='hospital-sales'||(!u.actingRole&&!u.profileReview&&u.permissions.roleAssignment?.roles.includes('hospital_sales'))),homeSales:homeExpert,createConsumer:homeExpert&&!own&&!u.profileReview?.buyerId,buildIntake:buildIntakeRoles(u).sales,leads:!trainingContext.getStore()&&!u.permissions.serviceAgentId&&!u.permissions.hospitalCenterId&&salesStaff(u),agent:salesRep(u),manager:salesManager(u),staff:salesStaff(u),viewer:salesViewer(u),reportRead:salesReportRead(u),finance:salesFinance(u),warehouse:salesWarehouse(u)},agents:links.agents.map((a,i)=>({...representativePublic(a,salesManager(u)),canOperate:(salesStaff(u)||salesFinance(u)||salesRep(u))&&canOperate[i]})),products,members,goals:rows.filter(r=>r.type==='sales_goal'&&r.data.state==='active').map(g=>({...g,progress:goalProgress(g,rows,today)})),prices:rows.filter(r=>r.type==='sales_price'),targets:rows.filter(r=>r.type==='sales_target').map(t=>({...t,progress:salesTargetProgress(t,rows,today)})),orders:rows.filter(r=>r.type==='sales_order').map(o=>salesRep(u)?{...o,data:{...o.data,salesTerms:publicTerms(o.data.salesTerms)}}:o),accounts,openings:rows.filter(r=>r.type==='sales_opening'),files:rows.filter(r=>r.type==='sales_file').map(publicSalesFile),deliveries,pipeline,tasks,reports:{products:reportProducts,netSales:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.amount)-total(returns,r=>r.data.amount)),collections:String(total(rows.filter(r=>r.type==='sales_payment'&&!r.data.openingId).flatMap(r=>r.data.financialEvents||[]),e=>e.delta)),discounts:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.discount)),returns:String(total(returns,r=>r.data.amount))},help:salesHelp});
+ return json({officeConfigured,cutoverFree,cutovers,partnerRequests,quotaPolicies,quotaPeriod:monthKey(new Date().toISOString()),registrationDirectory,applications,canLinkServiceDomains:links.canLinkServiceDomains,serviceAgentChoices:links.serviceAgentChoices,receivingAccounts,destinationPending,custody:publicSalesCustody(all,ids,bankTitles),custodyRecalls:agents.filter(a=>a.data.custodyRecall).map(a=>({agentId:a.id,...a.data.custodyRecall,revision:a.revision})),templates:all.filter(r=>r.type==='sales_template').map(t=>salesRep(u)?{...t,data:publicTerms(t.data)}:t),allocationPlans:accounts.flatMap(a=>a.credits.map(c=>({agentId:a.agentId,creditId:c.id,...allocationPlan(all,a.agentId,c.id,today)}))),today,me:u.userId,meName:u.name,roles:{hospitalSales:!salesManager(u)&&((u.actingRole||u.profileReview)?.id==='hospital-sales'||(!u.actingRole&&!u.profileReview&&u.permissions.roleAssignment?.roles.includes('hospital_sales'))),homeSales:homeExpert,createConsumer:homeExpert&&!own&&!u.profileReview?.buyerId,buildIntake:buildIntakeRoles(u).sales,leads:!trainingContext.getStore()&&!u.permissions.serviceAgentId&&!u.permissions.hospitalCenterId&&salesStaff(u),agent:salesRep(u),manager:salesManager(u),staff:salesStaff(u),viewer:salesViewer(u),reportRead:salesReportRead(u),finance:salesFinance(u),warehouse:salesWarehouse(u)},agents:links.agents.map((a,i)=>({...representativePublic(a,salesManager(u)),canOperate:(salesStaff(u)||salesFinance(u)||salesRep(u))&&canOperate[i]})),products,members,goals:rows.filter(r=>r.type==='sales_goal'&&r.data.state==='active').map(g=>({...g,progress:goalProgress(g,rows,today)})),prices:rows.filter(r=>r.type==='sales_price'),targets:rows.filter(r=>r.type==='sales_target').map(t=>({...t,progress:salesTargetProgress(t,rows,today)})),orders:rows.filter(r=>r.type==='sales_order').map(o=>salesRep(u)?{...o,data:{...o.data,salesTerms:publicTerms(o.data.salesTerms)}}:o),accounts,openings:rows.filter(r=>r.type==='sales_opening'),files:rows.filter(r=>r.type==='sales_file').map(publicSalesFile),deliveries,pipeline,tasks,reports:{products:reportProducts,netSales:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.amount)-total(returns,r=>r.data.amount)),collections:String(total(rows.filter(r=>r.type==='sales_payment'&&!r.data.openingId).flatMap(r=>r.data.financialEvents||[]),e=>e.delta)),discounts:String(total(invoices.filter(i=>!i.data.openingId),i=>i.data.discount)),returns:String(total(returns,r=>r.data.amount))},help:salesHelp});
  }catch(e){return accessResponse(e)||json({error:'دریافت فروش انجام نشد.'},503)}}
 async function post(request:Request,retry=true):Promise<Response>{try{
  checkOrigin(request);const u=await liveSalesUser(await requireAccess()),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128000))),db=storage(),id=req(b.id,80),mode=req(b.mode),now=new Date().toISOString(),today=dayAt();
@@ -126,7 +135,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  if(!/^[0-9a-f-]{36}$/i.test(id)||b.confirmed!==true||!(Object.hasOwn(salesActions,mode)||Object.hasOwn(enrollmentActions,mode)))fail('شناسه عملیات و تأیید صریح لازم است.');
  if(trainingContext.getStore()?.salesBankTest&&(mode!=='payment'||b.method!=='bank'||b.fileId||b.cashOrderId||b.checkInvoiceId))fail('در این آزمون فقط اعلام واریز بانکی مجاز است.',403);
  const enrollment=Object.hasOwn(enrollmentActions,mode);
- const allowed=mode==='partner_quota'?salesManager(u)&&!salesRep(u):mode==='consumer_create'?!salesRep(u)&&!u.profileReview?.buyerId&&await enrollmentExpert(db,u):enrollment?(['rep_enrollment_submit','rep_enrollment_save','rep_application_create'].includes(mode)?await enrollmentExpert(db,u):salesManager(u)):mode==='custody_return'?salesManager(u)||salesFinance(u):mode.startsWith('custody_')?salesManager(u):mode==='check_disposition_request'?salesRep(u):['check_disposition_review','order_finance_review'].includes(mode)?salesFinance(u):['agent','price','target'].includes(mode)?salesManager(u):['terms','invoice','payment_review','check_status','allocate','payment_reverse','return_review','opening_review'].includes(mode)?salesFinance(u):mode==='branch_release'?salesManager(u)||salesFinance(u):mode==='return_receive'?salesWarehouse(u):['order_review','order_progress','opening'].includes(mode)?salesStaff(u)||mode==='opening'&&salesFinance(u):salesRep(u)||salesStaff(u)||salesFinance(u);
+ const allowed=mode==='destination_request'?salesRep(u)&&!u.profileReview&&!trainingContext.getStore():mode==='partner_quota'?salesManager(u)&&!salesRep(u):mode==='consumer_create'?!salesRep(u)&&!u.profileReview?.buyerId&&await enrollmentExpert(db,u):enrollment?(['rep_enrollment_submit','rep_enrollment_save','rep_application_create'].includes(mode)?await enrollmentExpert(db,u):salesManager(u)):mode==='custody_return'?salesManager(u)||salesFinance(u):mode.startsWith('custody_')?salesManager(u):mode==='check_disposition_request'?salesRep(u):['check_disposition_review','order_finance_review'].includes(mode)?salesFinance(u):['agent','price','target'].includes(mode)?salesManager(u):['terms','invoice','payment_review','check_status','allocate','payment_reverse','return_review','opening_review'].includes(mode)?salesFinance(u):mode==='branch_release'?salesManager(u)||salesFinance(u):mode==='return_receive'?salesWarehouse(u):['order_review','order_progress','opening'].includes(mode)?salesStaff(u)||mode==='opening'&&salesFinance(u):salesRep(u)||salesStaff(u)||salesFinance(u);
  if(!allowed||mode==='return_request'&&!salesRep(u)&&!salesStaff(u))fail('مجوز این مرحله فروش را ندارید.',403);
  const agent=['rep_application_create','consumer_create','partner_quota'].includes(mode)?null:enrollment?await enrollmentRecord(db,u,req(b.agentId)):mode==='price'&&!b.agentId?null:mode==='agent'&&!b.agentId?null:await salesScope(u,req(b.agentId));
  if(agent?.data.kind==='referrer'&&['payment','opening','invoice','order'].includes(mode))fail('عامل معرف حساب پورسانت دارد؛ ثبت خرید یا دریافت وجه خرید مجاز نیست.');
@@ -225,6 +234,13 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   const role=salesRep(u)?'buyer':salesFinance(u)&&(!salesStaff(u)||['approve','return'].includes(b.decision))?'finance':'staff';
   target=await cutoverOperation({db,rows,buyer:own(),actor:u.userId,role,body:b,today,now,put,
    guardOrder:(oid,version)=>guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND type='sales_order' AND revision=?)",oid,version)});
+ }else if(mode==='destination_request'){
+  const buyer=own();
+  if(!buyer.data.active||!usesAssignedSalesAccounts(buyer.data.kind)||buyer.id!==u.permissions.salesAgentId)fail('فقط خریدار فعال می‌تواند برای خودش درخواست ثبت کند.',403);
+  if(Object.keys(b).some(k=>!['mode','id','agentId','confirmed'].includes(k)))fail('اطلاعات اضافی در درخواست حساب مجاز نیست.');
+  if((await dbReceivingAccounts()).some(a=>buyer.data.receivingAccountIds?.includes(a.id)))fail('حساب مقصد موجود است. فهرست را تازه کنید.',409);
+  if(rows.some(r=>r.type==='sales_destination_request'&&r.data.agentId===buyer.id&&r.data.state==='pending'))fail('درخواست قبلی در حال بررسی است. فهرست را تازه کنید.',409);
+  put(id,'sales_destination_request',{agentId:buyer.id,state:'pending',requestedAt:now});
  }else if(mode==='partner_quota'){
   if(!salesManager(u)||salesRep(u))fail('فقط مدیر فروش می‌تواند سهمیه را تعیین کند.',403);
   const productId=req(b.productId),key='quota:'+productId;
@@ -312,19 +328,14 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   const buyer=own();
   if(!usesAssignedSalesAccounts(buyer.data.kind))fail('پرونده نماینده یا عامل فروش لازم است.');
   const recall=buyer.data.custodyRecall,held=heldSalesCustody(rows,buyer.id);
-  if(mode==='custody_issue'){
-   if(!buyer.data.active||recall?.state==='open')fail('تا پایان جمع‌آوری، تحویل امانت جدید مجاز نیست.',409);
-   const handedDay=sday(b.day),kind=req(b.custodyKind),serial=txt(b.serial||'',200),quantity=integer(b.quantity,1,10000);
-   if(!Object.hasOwn(custodyKinds,kind)||kind==='pos'||handedDay>today||serial&&quantity!==1||kind==='demo'&&!serial)fail('نوع کالا، تعداد و تاریخ تحویل معتبر لازم است. دستگاه دمو باید سریال داشته باشد.');
-   if(serial&&rows.some(row=>(row.type==='sales_custody_item'||row.type==='sales_bank_terminal')&&!row.data.returnedDay&&bankCode(row.data.serial||'')===bankCode(serial)))fail('کالای این سریال هنوز در امانت است.',409);
-   put(id,'sales_custody_item',{agentId:buyer.id,kind,name:req(b.name),serial,quantity,handedDay,issueReference:req(b.reference,300)});
-  }else if(mode==='custody_recall'||mode==='custody_cancel_recall'){
+  if(mode==='custody_recall'||mode==='custody_cancel_recall'){
    revision(buyer);target=buyer.id;
    if(mode==='custody_cancel_recall'&&recall?.state!=='open'||mode==='custody_recall'&&(!buyer.data.active||!held.length||recall?.state==='open'))fail('وضعیت پرونده برای این اقدام معتبر نیست.',409);
    put(target,buyer.type,{...buyer.data,custodyRecall:mode==='custody_recall'?{state:'open',requestedDay:today}:{...recall,state:'cancelled',closedDay:today}},buyer);
   }else{
    const item=held.find(row=>row.id===b.custodyId);
    if(!item)fail('امانت باز در پروندهٔ این نماینده پیدا نشد.',404);
+   if(item.data.loanId)fail('دریافت این امانت فقط از مسیر انبار مجاز است.',403);
    const pos=item.type==='sales_bank_terminal';
    if(pos?!salesFinance(u):!salesManager(u))fail('دریافت پوز را مالی فروش و دریافت سایر امانت‌ها را مدیر فروش ثبت می‌کند.',403);
    revision(item);
@@ -626,6 +637,7 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   const draft=mode==='rep_enrollment_save'||(mode==='rep_application_create'&&b.submitForReview!==true);
   await recordDailyForm(db,u,dailyWorkFormKey('buyer',target),draft).catch(()=>{});
  }
+ if(mode==='destination_request')return json({saved:true,id:target});
  await drainAccountingQueue().catch(()=>{});
  let followupPending=false;if(!trainingContext.getStore()?.salesBankTest)try{await syncSalesTasks();if(b.leadId)await syncLeadTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followupPending=true;}return json({saved:true,id:target,followupPending,automaticAccount,...(bankPaymentState?{bankPaymentState}:{})});
  }catch(e){return accessResponse(e)||json({error:/constraint|SQLITE|D1/i.test(String(e))?'اطلاعات هم‌زمان تغییر کرده است؛ فهرست را تازه و نتیجه را بررسی کنید.':'ثبت انجام نشد؛ ورودی‌ها را بررسی کنید.'},409)}}

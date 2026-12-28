@@ -61,7 +61,7 @@ export const roleProfiles:RoleProfile[]=[
  {id:'sales',title:'فروش',group:'نقش‌های مرتبط',operational:true,workflowRoles:['sales'],links:[link('مأموریت‌های کاری','personnel','missions:'),link('سفارش فروش و درخواست ارسال','sales'),link('ظرفیت‌سنجی گازهای بیمارستانی','oxygen-capacity')],gaps:[]},
  {id:'home-sales',title:homeSalesTitle,group:'فروش',operational:true,workflowRoles:['sales'],buyerScope:'optional',links:[link('مأموریت‌های کاری','personnel','missions:'),
   salesLink('فروش به مصرف‌کننده','consumer_order'),salesLink('انتقال سوابق خریداران','cutover'),salesLink('پیشنهاد قیمت','offers'),salesLink('ثبت فروش و پیش‌فاکتور','new_order'),salesLink('پیگیری سفارش‌ها','orders'),
-  salesLink('خریداران و نمایندگان','profiles'),salesLink('سرنخ‌های نمایشگاه','expo'),salesLink('سرنخ‌ها و فرصت‌ها','leads'),salesLink('ثبت و پیگیری تماس‌ها','calls'),
+  salesLink('خریداران و نمایندگان','profiles'),salesLink('امانت‌های نمایندگان','custody'),salesLink('سرنخ‌های نمایشگاه','expo'),salesLink('سرنخ‌ها و فرصت‌ها','leads'),salesLink('ثبت و پیگیری تماس‌ها','calls'),
   link('مرجوعی دستگاه','sales-returns'),salesLink('گزارش و پیگیری فروش','home'),
   salesLink('اهداف و تخفیف پلکانی','targets'),salesLink('فایل‌های فروش و آموزش','resources')
  ],gaps:[]},

@@ -66,6 +66,7 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  if(process.argv.includes('--line-opening')){
   return require('./line-opening.cjs')({load,sql,context,catalog,base,actor,member,admin,staff,fulfillment,post,request,seed,entity,now});
  }
+ if(process.argv.includes('--loans'))return require('./representative-loans.cjs')({load,sql,context,catalog,base,actor,member,admin,staff,manager,viewer,finance,warehouse,rep,other,a,b,post,get,request,seed,entity,now,op});
  if(process.argv.includes('--finished-opening')){
   return require('./finished-opening.cjs')({load,sql,context,catalog,base,actor,member,admin,staff,order,fulfillment,post,request,seed,entity,now});
  }

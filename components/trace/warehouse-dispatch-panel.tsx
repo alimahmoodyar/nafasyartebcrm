@@ -1,4 +1,5 @@
 "use client";
+import {LoanDeskToggle} from './representative-loans';
 import {ProductExits} from './product-exits';
 import {RefreshButton} from './refresh-button';
 import {useEffect,useRef,useState} from 'react';
@@ -17,7 +18,7 @@ export function WarehouseDispatchPanel({demo,user,central=false,onSaved,onNaviga
  const saved=()=>{void load();onSaved()};
  if(demo)return <p className="notice">برای مشاهده سفارش‌ها وارد اطلاعات شرکت شوید.</p>;
  return <section aria-label="سفارش‌های باز"><h2 style={{marginBottom:16}}>سفارش‌های باز</h2><div className="tools" style={{justifyContent:'space-between',marginBottom:16}}>{!targetId&&<label className="field">دسته‌بندی<select value={category} onChange={e=>{setSelected(null);setSupplyOffset(0);setCategory(e.target.value)}}><option value="">همه سفارش‌های باز</option>{Object.entries(dispatchCategories).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}<RefreshButton retry={!!error} type="button" className="btn" disabled={loading} onRefresh={()=>load()} /></div>
- {central&&!user.isAdmin&&!targetId&&category==='product'&&<ProductExits user={user} workspace={workspace} onSaved={saved}/>}
+ {central&&!user.isAdmin&&!targetId&&category==='product'&&<><ProductExits user={user} workspace={workspace} onSaved={saved}/>{!demo&&!user.profileReview&&!user.rolePreview&&user.permissions.warehouseResponsibilities?.some(g=>g.role==='inventory')&&<LoanDeskToggle key={workspace} desk="warehouse" workspace={workspace} onSaved={saved}/>}</>}
  {!targetId&&!loading&&(moreSupply||supplyOffset>0)&&<div className="tools">تأمین انبار خدمات خانگی<button className="btn" disabled={!supplyOffset} onClick={()=>setSupplyOffset(n=>n-30)}>قبلی</button><button className="btn" disabled={!moreSupply} onClick={()=>setSupplyOffset(n=>n+30)}>بعدی</button></div>}
  {error&&<p className="notice error" role="alert">{error}</p>}{loading&&<p role="status">در حال دریافت سفارش‌ها…</p>}{!loading&&!error&&!rows.length&&<p className="empty">سفارش بازی در این دسته وجود ندارد.</p>}
  {!!rows.length&&<div className="as-table warehouse-dispatch-table"><table aria-label="فهرست سفارش‌های باز"><thead><tr>{['سفارش / تاریخ','دسته','مقصد','اقلام','مرحله',''].map((v,i)=><th key={i}>{v}</th>)}</tr></thead><tbody>{rows.map(r=><tr data-pair-row={JSON.stringify(r.id)} key={r.id}><td><bdi>{r.reference}</bdi><p className="subtle">{r.created?formatDate(r.created):'—'}</p></td><td>{dispatchCategories[r.category]}</td><td>{r.destination||'—'}</td><td>{r.lines.map((l,i)=><p key={i}>{l.name} {l.code&&<bdi dir="ltr">({l.code})</bdi>} · {l.quantity.toLocaleString('fa-IR')} {l.unit}</p>)}</td><td>{r.state}</td><td><button data-pair-open="warehouse-dispatch-panel:6e8caf9e220e" className="btn" type="button" onClick={()=>setSelected(r)}>بررسی و انجام</button></td></tr>)}</tbody></table></div>}

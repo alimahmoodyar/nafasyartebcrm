@@ -102,7 +102,7 @@ const {users,call,visit,original,load}=require('./expo-followup.cjs');
     await dialog.getByRole('combobox',{name:'خریدار',exact:true}).fill('خلیلی');
     await dialog.getByRole('option').filter({hasText:'خلیلی'}).click();
    }
-   const product=dialog.getByRole('combobox',{name:'محصول',exact:true});
+   const product=dialog.getByRole(rep?'searchbox':'combobox',{name:'محصول',exact:true});
    await product.fill('اورفلو');await product.press('Enter');
    const count=dialog.getByLabel(rep?/تعداد دستگاه ردیف/:/^تعداد$/).first();
    await count.fill('۳');

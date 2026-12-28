@@ -106,7 +106,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   };
   const hit=async (label,file)=>{await button(label).first().click();await inspect(file)};
   await home();await check('dashboard');
-  assert.equal(await tiles.count(),14);
+  assert.equal(await tiles.count(),15);
   const searchBox=page.getByLabel('جست‌وجوی خریدار',{exact:true});
   await searchBox.fill('۰۹۱۲۰۰۰۰۰۰۰');await page.getByText('۱ نتیجه').waitFor();await check('phone');
   await searchBox.fill('بدون نتیجه');assert.equal(await button('اطلاعات هویتی').count(),0);
@@ -125,10 +125,11 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.evaluate(()=>window.setState({tasks:[],count:0}));await page.getByText('کاری در انتظار اقدام نیست.').waitFor();await check('empty');
   await page.evaluate(()=>window.setState({}));await button('بازگشت به خانهٔ من').click();assert.equal(await route(),'home');await home();
   const routes=new Set();
-  for(let i=0;i<14;i++){
+  for(let i=0;i<15;i++){
    await tiles.nth(i).click();
    const key=await route();assert(key&&!routes.has(key));routes.add(key);
    await inspect(key.replace('sales-view:','').replaceAll(':','-'));
+   if(key==='sales-view:custody')await page.getByLabel('نماینده یا عامل فروش',{exact:false}).first().waitFor();
    if(key==='sales-view:consumer_order'){
     await page.getByLabel('موبایل مشتری').fill('09000000000');
     await page.getByText('مشتری قبلاً ثبت شده است').waitFor();

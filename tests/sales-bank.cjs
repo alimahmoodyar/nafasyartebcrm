@@ -278,10 +278,14 @@ async function verifyWorkbookExtraction(tools,principal){
  const repRecord=async user=>{const response=await context.run(user,()=>sales.GET(request('/api/sales')));assert.equal(response.status,200,await response.clone().text());return response.json();};
  const agentForm=active=>body('agent',{agentId:'buyer-b',revision:entity('buyer-b').revision,active,name:'Buyer B',kind:'representative',address:'Testing address'});
  const issue=body('custody_issue',{agentId:'buyer-b',custodyKind:'demo',name:'Trial concentrator',serial:'DEMO-001',quantity:1,day:today,reference:'ISSUE-1'});
- await post(sales,'/api/sales',issue,other,403);
- await post(sales,'/api/sales',issue,manager);
+ await post(sales,'/api/sales',issue,other,400);
+ await post(sales,'/api/sales',issue,manager,400);
  const misc=body('custody_issue',{agentId:'buyer-b',custodyKind:'equipment',name:'Demo accessories',quantity:2,day:today,reference:'ISSUE-2'});
- await post(sales,'/api/sales',misc,manager);
+ // Preserve records created before the approval workflow, including partial returns.
+ for(const item of [issue,misc]){
+  const {name,serial,quantity,agentId,custodyKind:kind,day:handedDay,reference:issueReference}=item;
+  sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'sales_custody_item',?,1,?,?)").run(item.id,JSON.stringify({name,serial,quantity,agentId,kind,handedDay,issueReference}),now,now);
+ }
  await post(sales,'/api/sales',agentForm(false),manager,409);
  const start=body('custody_recall',{agentId:'buyer-b',revision:entity('buyer-b').revision,notes:'Collect assets before closure'});
  await post(sales,'/api/sales',start,manager);

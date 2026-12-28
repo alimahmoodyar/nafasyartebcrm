@@ -1,0 +1,30 @@
+.rep-products,.rep-dest{min-width:0;container-type:inline-size}
+.rep-products h3,.rep-dest p{margin:0}
+.rep-products .rep-dest-title,.rep-dest .rep-dest-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.rep-products .rep-dest-title span,.rep-products small{color:#486176;font-size:12px}
+.rep-search{position:relative}
+.rep-search>svg{position:absolute;top:50%;right:12px;transform:translateY(-50%);color:#516b81;pointer-events:none}
+.rep-products .rep-search input{padding-right:40px;width:100%;height:44px}
+.rep-catalog,.rep-dest .rep-dest-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:10px;border:0;margin:12px 0;padding:0;min-width:0}
+.rep-catalog article,.rep-dest-list label{border:1px solid #d5e0eb;border-radius:12px;background:white;padding:12px;display:flex;gap:10px;overflow-wrap:anywhere;min-width:0}
+.rep-catalog article{flex-direction:column;font-size:14px;line-height:1.75}
+.rep-catalog article.is-chosen,.rep-dest-list .is-chosen{border-color:#16825c;background:#f1fbf6}
+.rep-product-id{display:flex;gap:10px;align-items:center}
+.rep-product-id small,.rep-dest-list span{display:block}
+.rep-photo{display:grid;place-items:center;flex:none;width:52px;height:52px;background:#eef4f9;color:#647e94;border-radius:9px}
+.rep-photo>*{grid-area:1/1}
+.rep-photo .material-thumbnail,.rep-photo img{width:52px;height:52px;background:white;object-fit:contain}
+.rep-price{font-size:12px;color:#466076}
+.rep-price b{display:block;font-size:15px;color:#133853}
+.rep-catalog article .btn{width:100%;min-height:41px;margin-top:auto;color:#06623f;background:#e2f5ee;border-color:#c4e6d9}
+.rep-catalog article .btn:hover,.rep-catalog article .btn:focus-visible{background:#087550;color:white}
+.rep-products .rep-purchase-row{align-items:center;margin-top:8px}
+.rep-products .rep-purchase-row>.btn{justify-self:start}
+.rep-dest{border:1px solid #d5e0eb;background:#f8fafc;padding:14px;border-radius:12px;overflow-wrap:anywhere}
+.rep-dest p{margin-block:8px}
+.rep-dest-list legend{font-size:14px;padding-bottom:10px}
+.rep-dest-list label{align-items:start;line-height:2;font-size:14px;cursor:pointer}
+.rep-dest .rep-dest-list input{width:18px;height:18px;flex:none;margin-top:5px;accent-color:#147451}
+.rep-dest-list bdi{direction:ltr;display:inline-block;max-width:100%}
+.rep-dest [role=alert]{color:#a12717}
+@container(max-width:355px){.rep-products .rep-purchase-row{grid-template-columns:minmax(0,1fr)}.rep-dest .btn{width:100%}}

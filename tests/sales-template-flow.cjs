@@ -167,6 +167,13 @@ async function expectQuote(templateId, rate, cashBps, months, agentId = 'buyer-r
   assert.equal(quoted.baseDiscountBps, rate);
   assert.equal(quoted.lines[0].discountBps, rate);
   assert.equal(quoted.lines[0].unitPrice, unitPrice);
+  if(['buyer-representative','buyer-reseller'].includes(agentId)){
+    const reader=actor('library-'+agentId.slice(6),['agent'],{salesAgentId:agentId});
+    const response=await context.run(reader,()=>sales.GET(new Request(base+'/api/sales')));
+    assert.equal(response.status,200);
+    const product=(await response.json()).products.find(p=>p.id===quoted.lines[0].productId);
+    assert.equal(product.buyerUnitPrice,unitPrice,'Catalog must show the buyer-specific unit price before discounts');
+  }
   const unitNet = BigInt(unitPrice) * BigInt(10000 - rate) / 10000n;
   assert.equal(quoted.lines[0].unitNet, String(unitNet));
   assert.equal(quoted.amount, String(2n * unitNet));

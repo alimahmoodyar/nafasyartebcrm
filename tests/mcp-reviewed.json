@@ -720,6 +720,10 @@
       "salesCallsApi",
       "1baad5790a46642b7438ba2f0f4e2071a3ee4cb0985cd202e4bf114b32ebdcc5"
     ],
+    "sales/custody": [
+      "loansApi",
+      "328c4e1d3e923b8d641bf3a44fda023cb8b108c1da201bc01401b575541d6134"
+    ],
     "sales/exhibitions": [
       "exhibitionSalesApi",
       "436fbb77331bc06521dd35fcf00430671f8ddd5cd1e5c40a88183627ef4284f3"
@@ -770,7 +774,7 @@
     ],
     "sales": [
       "salesApi",
-      "f5c83cf31bcb51c6a89a22c167f2cf76263811606e63745c4c0792f7c77cca4e"
+      "89a1ca83ff0115dc014171873ab3a46406aebe311b6eeb124b669366baad1866"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -2138,6 +2142,10 @@
       "read",
       "bb5cb1ccfb72aef1253d244cbe1aaccb38665579dd4bd5252cc337eb6b472302"
     ],
+    "get_representative_loans": [
+      "read",
+      "60c9b7f0bac2373d9bf823289f2262281716221268aa55f27831c85009391560"
+    ],
     "get_representative_locations": [
       "read",
       "4eb20d5fdfe7f5dd7ee02fafb38a13405ee0dd27f60cd3715979784784509989"
@@ -2160,11 +2168,11 @@
     ],
     "get_sales": [
       "read",
-      "0c1a17ca3771d97dfcbe1372160c777dbb227d136115ce498dc3444e582946dc"
+      "b69e279f9b8fc8053360a4772534795c8dd5a69b0764e9e776f8405b9fece2d4"
     ],
     "get_sales_bank": [
       "read",
-      "bce2e5e2587a6b8d2ac60a65e1e74ddac6ac2b54a7731252a85ed1a069d0552f"
+      "5d8f5fb461fb5979993aab1781b380aa4dc4e7ba89d7248e307d4505f236ae2b"
     ],
     "get_sales_buyer_assignments": [
       "read",
@@ -3022,6 +3030,10 @@
       "write",
       "430480def8a8c80f8b3832610f8835394756facbf3543e1c01ccc302510bdc19"
     ],
+    "representative_loan_apply": [
+      "write",
+      "fe02679447d3c08e06a2403889e7144af4103d55631977adb66270b36b6baca1"
+    ],
     "request_delivery_extension": [
       "write",
       "4e1458ebe79236f85492fa899a01267ecf5ccf76da1274745f37b7250b4c4e89"
@@ -3204,7 +3216,7 @@
     ],
     "sales_apply": [
       "write",
-      "887da592de8e6265aebf66891a3d93886c82bab0acfcbde96b6a2078c28ccfd7"
+      "314319dfd6acb08375494cba614a25e539b2bdeab2012556d2f31b4ffdc9865a"
     ],
     "sales_bank_apply": [
       "write",

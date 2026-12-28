@@ -9,6 +9,7 @@ import './home-sales.css';
 
 const shortcuts=[
  ['sales-view:profiles','خریداران و نمایندگان',Store],
+ ['sales-view:custody','امانت‌های نمایندگان',ArrowLeftRight],
  ['sales-view:offers','پیشنهاد قیمت',BriefcaseBusiness],
  ['sales-view:new_order','ثبت سفارش و پیش‌فاکتور',FilePlus],
  ['sales-view:consumer_order','فروش مستقیم به مصرف‌کننده',ShoppingBag],

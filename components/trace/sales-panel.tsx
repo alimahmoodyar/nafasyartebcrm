@@ -1,5 +1,6 @@
 'use client';
 import {ProductSelect} from './material-select';
+import {RepresentativeCatalog,DestinationPicker} from './representative-pickers';
 import {ProductThumbnail} from './material-thumbnail';
 import {HomeSalesPartner} from './home-sales-partner';
 import {OfficeSales} from '@/components/trace/office-sales';
@@ -17,6 +18,7 @@ import {RepresentativeIdentityPanel} from './representative-identity-panel';
 import {ReceiptAttachment} from './receipt-attachment';
 import {ScanLine,CircleCheck,ClipboardList,Clock,History,Search,ShoppingCart,TriangleAlert,Wallet} from 'lucide-react';
 import {CartonSerials} from './carton-serials';
+import {LoanDesk} from './representative-loans';
 import {custodyConditions,custodyKinds} from '@/lib/sales-custody';
 import {RefreshButton} from './refresh-button';
 import {BuyerSelect} from './buyer-select';
@@ -109,8 +111,8 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  useEffect(()=>{if(targetId&&!targetId.startsWith('sales-view:')&&!Object.hasOwn(representativeEntries,targetId)){if(targetId.startsWith('lead:')){setSelected('');setView('leads')}else if(targetId.startsWith('account:')){setSelected(targetId.slice('account:'.length));setView('account')}else if(targetId.startsWith('order:')){setSelected('');setView('orders')}else{setSelected(targetId);setView('orders')}}},[targetId]);
  const representativeEntry=data?.roles.agent&&Object.hasOwn(representativeEntries,targetId)
   ?representativeEntries[targetId as keyof typeof representativeEntries]:null;
- const change=(k:string,v:any)=>{if((k==='agentId'||k==='method')&&draft?.[k]!==v){setFile(null);}setDraft((d:any)=>({...d,[k]:v,...(d.mode==='order'&&k==='items'&&JSON.stringify((d.items||[]).map((i:any)=>i.productId))!==JSON.stringify((v||[]).map((i:any)=>i.productId))?{salesTerms:undefined}:{}),...(k==='agentId'&&d.agentId!==v?{salesTerms:undefined,referrerId:undefined,cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID(),invoiceId:'',deviceIds:[],...(d.requestSource?{requestSource:{...d.requestSource,contactName:'',reference:''}}:{})}:{}),...(k==='method'&&d.method!==v?{cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID()}:{}),...(k==='invoiceId'?{deviceIds:[]}:{}),...(k==='result'?{receiptFileId:'',fileRequestId:crypto.randomUUID()}:{}),}));if(draft?.mode==='order'&&!data?.roles.agent)setQuote(null);};
- const begin=(mode:string,extra:any={})=>{if(mode==='agent'&&extra.linkedServiceAgents?.length){const link=extra.linkedServiceAgents[0];extra={serviceDomain:link.domain,linkedServiceAgentId:link.id,linkedServiceRevision:link.revision,...extra};}setError('');setQuote(null);setFile(null);setDraft({mode,id:crypto.randomUUID(),confirmed:true,agentId:(selected&&data?.agents.find((a:any)=>a.id===selected)?.canOperate!==false?selected:'')||(mode==='payment'?'':data?.agents.find((a:any)=>a.canOperate!==false)?.id||''),active:true,approved:true,day:localDay(),basis:'net',method:'bank',creditLimit:'0',termDays:0,ownerId:'',financeId:'',items:[{productId:'',quantity:1}],tiers:[{threshold:'',discountBps:100}],productIds:[],fileRequestId:crypto.randomUUID(),...(!data?.roles.agent&&[...salesProxyModes.filter(m=>m!=='payment'),'receipt'].includes(mode)?{requestSource:{channel:'phone',contactName:'',day:localDay(),reference:''}}:{}),...extra});};
+ const change=(k:string,v:any)=>{if((k==='agentId'||k==='method')&&draft?.[k]!==v){setFile(null);setDestinationError('');}setDraft((d:any)=>({...d,[k]:v,...(d.mode==='order'&&k==='items'&&JSON.stringify((d.items||[]).map((i:any)=>i.productId))!==JSON.stringify((v||[]).map((i:any)=>i.productId))?{salesTerms:undefined}:{}),...(k==='agentId'&&d.agentId!==v?{salesTerms:undefined,referrerId:undefined,cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID(),invoiceId:'',deviceIds:[],...(d.requestSource?{requestSource:{...d.requestSource,contactName:'',reference:''}}:{})}:{}),...(k==='method'&&d.method!==v?{cashOrderId:'',checkInvoiceId:'',receivingAccountId:'',bank:'',fileId:'',fileRequestId:crypto.randomUUID()}:{}),...(k==='invoiceId'?{deviceIds:[]}:{}),...(k==='result'?{receiptFileId:'',fileRequestId:crypto.randomUUID()}:{}),}));if(draft?.mode==='order'&&!data?.roles.agent)setQuote(null);};
+ const begin=(mode:string,extra:any={})=>{setDestinationError('');if(mode==='agent'&&extra.linkedServiceAgents?.length){const link=extra.linkedServiceAgents[0];extra={serviceDomain:link.domain,linkedServiceAgentId:link.id,linkedServiceRevision:link.revision,...extra};}setError('');setQuote(null);setFile(null);setDraft({mode,id:crypto.randomUUID(),confirmed:true,agentId:(selected&&data?.agents.find((a:any)=>a.id===selected)?.canOperate!==false?selected:'')||(mode==='payment'?'':data?.agents.find((a:any)=>a.canOperate!==false)?.id||''),active:true,approved:true,day:localDay(),basis:'net',method:'bank',creditLimit:'0',termDays:0,ownerId:'',financeId:'',items:[{productId:'',quantity:1}],tiers:[{threshold:'',discountBps:100}],productIds:[],fileRequestId:crypto.randomUUID(),...(!data?.roles.agent&&[...salesProxyModes.filter(m=>m!=='payment'),'receipt'].includes(mode)?{requestSource:{channel:'phone',contactName:'',day:localDay(),reference:''}}:{}),...extra});};
  useEffect(()=>{
   if(!representativeEntry)return;
   setView(representativeEntry.view);
@@ -119,7 +121,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  const directView=data?.roles.staff&&targetId.split(':')[1]==='calls'?'calls':data?directSalesView(targetId,{...data,bankAccess}):'';
  useEffect(()=>{
   if(!directView)return;
-  setSelected(directView==='profiles'?targetId.slice('sales-view:profiles:'.length):directView==='custody'?targetId.split(':')[2]||'':'');
+  setSelected(directView==='profiles'?targetId.slice('sales-view:profiles:'.length):directView==='custody'?targetId.slice('sales-view:custody:'.length):'');
   setDraft(null);setQuote(null);setFile(null);setError('');
   setView(directView==='new_order'?'orders':directView==='new_payment'?'account':directView);
   if(directView==='new_order')begin('order',{agentId:data.roles.homeSales&&!data.roles.manager?'':data.agents.find((a:any)=>a.canOperate!==false)?.id||''});
@@ -142,7 +144,37 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
   :companyReceivingAccounts;
  const paymentAccountChoices=Object.fromEntries(paymentAccounts.map((account:any)=>[account.id,account.title+(account.number?' — '+account.number:'')]));
  if(draft?.paymentId&&draft.receivingAccountId&&!paymentAccountChoices[draft.receivingAccountId])paymentAccountChoices[draft.receivingAccountId]=(draft.bank||'حساب قبلی')+' (حساب ثبت‌شده روی پرداخت)';
- const paymentDestination=draft?.receivingAccountId||(!draft?.paymentId&&assignedPaymentAccounts?paymentAccounts[0]?.id:'')||'';
+ const newAssigned=assignedPaymentAccounts&&draft?.mode==='payment'&&draft.method==='bank'&&!draft.paymentId&&!roleBankTest;
+ const paymentDestination=newAssigned
+  ?(paymentAccounts.length===1?paymentAccounts[0].id:paymentAccounts.some((a:any)=>a.id===draft.receivingAccountId)?draft.receivingAccountId:'')
+  :draft?.receivingAccountId||(!draft?.paymentId&&assignedPaymentAccounts?paymentAccounts[0]?.id:'')||'';
+ const [destinationError,setDestinationError]=useState('');
+ const [requestBusy,setRequestBusy]=useState(false);
+ const [requestToken,setRequestToken]=useState<{buyer:string;id:string}>();
+ async function refreshDestinations(){
+  setRequestBusy(true);setDestinationError('');
+  try{
+   const r=await fetch(salesApi,{cache:'no-store'}),next=await r.json() as any;
+   const buyer=next.agents?.find((a:any)=>a.id===paymentBuyer.id);
+   if(!r.ok||!buyer||!Array.isArray(next.receivingAccounts)||next.me!==data.me)throw Error();
+   setData((old:any)=>old?.me===next.me?{...old,receivingAccounts:next.receivingAccounts,destinationPending:next.destinationPending,
+    agents:old.agents.map((a:any)=>a.id===buyer.id?buyer:a)}:old);
+   setRequestToken(undefined);setError('');
+  }catch{setDestinationError('دریافت حساب‌های مقصد انجام نشد. دوباره تلاش کنید.')}
+  finally{setRequestBusy(false)}
+ }
+ async function requestDestination(){
+  if(requestBusy||busy)return;
+  setRequestBusy(true);setDestinationError('');
+  const agentId=paymentBuyer.id,id=requestToken&&requestToken.buyer===agentId?requestToken.id:crypto.randomUUID();
+  setRequestToken({buyer:agentId,id});
+  try{
+   const reply=await send(salesApi,{id,mode:'destination_request',agentId,confirmed:true});
+   if(!reply.saved)throw Error();
+   setData((old:any)=>old?.me===data.me?{...old,destinationPending:true}:old);setRequestToken(undefined);setError('');
+  }catch(e){setDestinationError('ثبت درخواست تأیید نشد. برای بررسی وضعیت، فهرست را تازه کنید.')}
+  finally{setRequestBusy(false)}
+ }
  const paymentAccount=paymentAccounts.find((account:any)=>account.id===paymentDestination);
  async function save(e:React.FormEvent){e.preventDefault();if(busy||!checkReady||receiptPhotoPending||partnerOrder&&(!quote||!orderCanQuote||quote.requestKey!==requestKey))return;setBusy(true);setError('');try{
   let {fileRequestId,isCheck:_isCheck,isCollateral:_isCollateral,checkVerification:_checkVerification,reviewPayment:_reviewPayment,originalReceived:_originalReceived,registryChecked:_registryChecked,...b}=draft;
@@ -151,7 +183,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
   if(enteringCheck&&!file&&!b.fileId)throw Error('تصویر چک را انتخاب کنید یا با دوربین بگیرید.');
   if(b.mode==='rep_application_create')b.submitForReview=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value!=='draft';
   if(b.mode==='payment'&&b.method==='bank'){
-   if(assignedPaymentAccounts&&!paymentDestination&&!b.paymentId)throw Error('مالی باید ابتدا حساب مقصد را به این خریدار تخصیص دهد.');
+   if(assignedPaymentAccounts&&!b.paymentId&&(!paymentDestination||newAssigned&&(requestBusy||destinationError)))throw Error('حساب مقصد معتبر را انتخاب کنید.');
    b.receivingAccountId=paymentDestination;
   }
   if(b.mode==='agent'){const domains=data.canLinkServiceDomains||[];const canLink=domains.includes(b.serviceDomain||b.linkedServiceAgents?.[0]?.domain||domains[0]||'home')&&(!b.serviceRepresentation?(b.linkedServiceAgents||[]).every((a:any)=>domains.includes(a.domain)):true);b=representativeLinkPayload(b,'sales',canLink);}
@@ -320,26 +352,27 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  </>}
 </>;
  const custody=(buyerId:string)=>{
-  const items=(data.custody||[]).filter((row:any)=>row.data.agentId===buyerId);
+  const showLoans=!demo&&!roleBankTest&&(staff||data.roles.manager||rep)&&(view==='custody'||representativeDashboard);
+  const items=(data.custody||[]).filter((row:any)=>row.data.agentId===buyerId&&(!showLoans||!row.data.managedLoan));
   const recall=(data.custodyRecalls||[]).find((row:any)=>row.agentId===buyerId);
   const buyer=data.agents.find((a:any)=>a.id===buyerId),open=items.some((row:any)=>!row.data.returnedDay);
   const canIssue=data.roles.manager&&buyer?.data.active&&['representative','reseller'].includes(buyer.data.kind||'representative');
   const label=rep?'کالاهای امانی من':'کالاهای امانی نماینده';
   return <section className="flow-card" aria-label={label}><h3>{label}</h3>
+   {showLoans?<LoanDesk key={buyerId} agentId={buyerId} onSaved={load}/>:!demo&&!roleBankTest&&(staff||rep||data.roles.manager)&&<button type="button" className="btn" onClick={()=>onNavigate('sales','sales-view:custody:'+buyerId)}>گردش امانت</button>}
    {recall?.state==='open'&&<p className="notice">جمع‌آوری امانت‌ها در جریان است. درخواست {date(recall.requestedDay)} ثبت شد.</p>}
    {recall?.state==='completed'&&<p>جمع‌آوری امانت‌ها در {date(recall.closedDay)} کامل شد.</p>}
    {canIssue&&<div className="tools">
     {recall?.state==='open'?action('custody_cancel_recall','لغو درخواست جمع‌آوری',{agentId:buyerId,revision:buyer.revision}):<>
-     {action('custody_issue','ثبت تحویل کالای امانی',{agentId:buyerId,custodyKind:'demo',quantity:1})}
      {open&&action('custody_recall','شروع جمع‌آوری امانت‌ها',{agentId:buyerId,revision:buyer.revision})}
     </>}
    </div>}
-   {!items.length?<p className="empty">کالای امانی ثبت نشده است.</p>:<div className="sales-table"><table><thead><tr><th>کالا و مشخصات</th><th>تحویل</th><th>وضعیت</th>{!rep&&<th>اقدام</th>}</tr></thead><tbody>{items.map((row:any)=>{
+   {!items.length?(showLoans?null:<p className="empty">کالای امانی ثبت نشده است.</p>):<div className="sales-table"><table><thead><tr><th>کالا و مشخصات</th><th>تحویل</th><th>وضعیت</th>{!rep&&<th>اقدام</th>}</tr></thead><tbody>{items.map((row:any)=>{
     const item=row.data,remaining=item.quantity-item.returnedQuantity;
     return <tr data-pair-row={JSON.stringify(row.id)} key={row.id}><td><strong>{item.name}</strong>{item.kind!=='pos'&&<div>{custodyKinds[item.kind]}</div>}<div>سریال <bdi>{item.serial||'—'}</bdi></div>{item.kind==='pos'&&<div>پایانه <bdi>{item.terminalCode}</bdi> · {item.bankName||'بانک ثبت نشده'} · {item.provider}</div>}</td>
      <td>{date(item.handedDay)} · {n(item.quantity)} عدد{item.issueReference&&<div>مرجع <bdi>{item.issueReference}</bdi></div>}</td>
      <td>{item.returnedDay?'برگشت کامل در '+date(item.returnedDay):n(remaining)+' عدد نزد نماینده'}{item.returns.length>0&&<details><summary>سوابق برگشت</summary>{item.returns.map((entry:any,index:number)=><p key={index}>{date(entry.day)} · {n(entry.quantity)} عدد · {custodyConditions[entry.condition]} · <bdi>{entry.reference}</bdi></p>)}</details>}</td>
-     {!rep&&<td>{!item.returnedDay&&(item.kind==='pos'?finance:data.roles.manager)&&action('custody_return','ثبت دریافت امانت',{agentId:buyerId,custodyId:row.id,revision:row.revision,quantity:remaining,remaining,condition:'good'})}</td>}</tr>;
+     {!rep&&<td>{!item.returnedDay&&!item.managedLoan&&(item.kind==='pos'?finance:data.roles.manager)&&action('custody_return','ثبت دریافت امانت',{agentId:buyerId,custodyId:row.id,revision:row.revision,quantity:remaining,remaining,condition:'good'})}</td>}</tr>;
    })}</tbody></table></div>}
   </section>;
  };
@@ -641,13 +674,16 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  {draft.mode==='consumer_create'&&<>{field('name','نام و نام خانوادگی مشتری')}{field('mobile','شماره همراه مشتری')}
   <ProvinceCityFields required cityRequired province={draft.province} city={draft.city} onChange={(province,city)=>setDraft((d:any)=>({...d,province,city}))}/>{field('address','نشانی تحویل')}</>}
  {draft.mode==='agent'&&<>{(!draft.agentId||!data.agents.find((a:any)=>a.id===draft.agentId)?.data.partyType)&&<RepresentativePartyFields optional={!!draft.agentId} value={draft} onChange={(partyType,partyNumber)=>setDraft((d:any)=>({...d,partyType,partyNumber}))}/>}{field('name','نام خریدار / نماینده / عامل / شعبه')}{pick('kind','نوع خریدار',{representative:partnerKinds.representative,reseller:'عامل فروش',branch:'شعبه',end_customer:'مصرف‌کننده نهایی',referrer:'عامل معرف / پورسانتی'})}{field('contact','نام مسئول تماس',false)}{!draft.agentId&&<>{field('nationalId','کد ملی')}{field('mobile','شماره موبایل (رمز اولیه)')}</>}{field('phone','شماره ثابت (اختیاری)',false)}{field('address','نشانی')}<ProvinceCityFields required={!!draft.serviceRepresentation&&!(draft.linkedServiceAgentId??draft.linkedServiceAgents?.find((a:any)=>a.domain===draft.serviceDomain)?.id)&&(data.canLinkServiceDomains||[]).includes(draft.serviceDomain||data.canLinkServiceDomains?.[0]||'home')} province={draft.province||''} city={draft.city||''} disabled={busy} onChange={(province,city)=>setDraft((d:any)=>({...d,province,city}))}/>{(['representative','reseller'].includes(draft.kind||'representative')||!!draft.linkedServiceAgents?.length)&&<RepresentativeLinksFields origin="sales" value={draft} onChange={setDraft} serviceDomains={data.canLinkServiceDomains||[]} serviceChoices={data.serviceAgentChoices||[]} disabled={busy}/>}{<label className="field wide">پروانه کسب (اختیاری)<input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={e=>setFile(e.target.files?.[0]||null)}/></label>}{check('active','پرونده فعال است')}<p className="notice wide">قیمت و شرایط فروش در این فرم ثبت نمی‌شود؛ الگوی همان کالا و نوع خریدار هنگام ثبت سفارش اعمال خواهد شد.</p></>}
- {draft.mode==='custody_issue'&&<>{pick('custodyKind','نوع کالا',Object.fromEntries(Object.entries(custodyKinds).filter(([key])=>key!=='pos')))}{field('name','نام کالا')}{field('serial','شماره سریال',draft.custodyKind==='demo')}{number('quantity','تعداد',1,10000)}{solar('day','تاریخ تحویل')}{field('reference','شماره یا مرجع تحویل')}{field('notes','توضیح اختیاری',false)}</>}
  {draft.mode==='custody_return'&&<>{number('quantity','تعداد تحویل‌گرفته‌شده',1,draft.remaining)}{solar('day','تاریخ دریافت')}{pick('condition','وضعیت هنگام دریافت',custodyConditions)}{field('reference','شماره یا مرجع دریافت')}{field('notes','توضیح اختیاری',false)}</>}
  {['custody_recall','custody_cancel_recall'].includes(draft.mode)&&<><p className="wide">{draft.mode==='custody_recall'?'برای اقلام نزد نماینده، کار پیگیری در کارتابل مسئول ثبت می‌شود.':'اقلام ثبت‌شده همچنان در فهرست امانت‌های نماینده دیده می‌شوند.'}</p>{note()}</>}
  {draft.mode==='terms'&&<>{field('creditLimit','سقف بدهی مجاز، ریال',true,true)}{number('termDays','مهلت خرید، روز',0,365)}{note()}</>}
  {draft.mode==='target'&&<>{field('title','عنوان طرح تخفیف')}{solar('start','شروع دوره')}{solar('end','پایان دوره')}{pick('basis','مبنای محاسبه',{net:'مبلغ خالص فاکتور',units:'تعداد دستگاه'})}<div className="wide"><p>محصولات مشمول (بدون انتخاب: همه محصولات)</p>{data.products.map((p:any)=><label className="flow-check" key={p.id}><input type="checkbox" checked={draft.productIds.includes(p.id)} onChange={e=>change('productIds',e.target.checked?[...draft.productIds,p.id]:draft.productIds.filter((v:string)=>v!==p.id))}/>{p.name}</label>)}</div><div className="wide">{draft.tiers.map((t:any,i:number)=><div className="formgrid" key={i}><label className="field">آستانه {draft.basis==='units'?'تعداد':'ریال'}<NumberInput fieldKey={"threshold"} required inputMode="numeric" value={t.threshold} onChange={e=>setRow('tiers',i,'threshold',digits(e.target.value))}/></label><label className="field">درصد تخفیف<NumberInput fieldKey={"discountBps"} required type="number" min="0" max="90" step="0.01" value={t.discountBps/100} onChange={e=>setRow('tiers',i,'discountBps',Math.round(Number(e.target.value)*100))}/></label><button data-pair-open="sales-panel:961b83b8c009" className="btn" type="button" disabled={draft.tiers.length===1} onClick={()=>change('tiers',draft.tiers.filter((_:any,j:number)=>i!==j))}>حذف پلکان</button></div>)}<button data-pair-open="sales-panel:00aa9d493381" className="btn" type="button" onClick={()=>change('tiers',[...draft.tiers,{threshold:'',discountBps:100}])}>افزودن پلکان</button></div>{note()}</>}
  {partnerOrder&&<div className="rep-purchase wide">
   <div>
+   {usesAssignedSalesAccounts(orderBuyer?.data.kind)?<RepresentativeCatalog key={draft.id}
+    products={orderProducts} items={basket} quote={currentQuote} money={money}
+    hasPrior={productId=>commitmentSplit(orderBuyer?.id||'',[{productId,quantity:1}],data?.cutovers||[],data?.orders||[],heldByOrder).commitments.length>0}
+    onItems={items=>change('items',items)}/>:<>
    <h3>اقلام درخواست</h3>
    {draft.items.map((row:any,i:number)=>{
     const line=currentQuote?.lines.find((l:any)=>l.productId===row.productId);
@@ -664,6 +700,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
     </div>;
    })}
    <button type="button" className="btn" disabled={draft.items.length>=30} onClick={()=>change('items',[...draft.items,{productId:'',quantity:1}])}>افزودن کالا</button>
+   </>}
    <div className="formgrid">{field('customerReference','شماره درخواست (اختیاری)',false)}{field('notes','توضیح سفارش (اختیاری)',false)}</div>
    {agreementNotice}{!orderCanQuote&&orderTermsPanel}
    <p>مقصد ثبت‌شده · {currentQuote?.recipient?.address||orderBuyer?.data.address||'—'}</p>
@@ -704,7 +741,11 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  {draft.mode==='order_progress'&&<>{pick('milestone','مرحله',salesMilestones)}{solar('promisedDay','موعد جدید تحویل')}{note()}</>}
  {draft.mode==='invoice'&&data.orders.find((o:any)=>o.id===draft.orderId)?.data.partnerAllocation&&<p className="notice wide">تأیید مجوز خروج به ارزش {money(draft.amount)} · فاکتور و سررسید هر محموله هنگام تحویل فیزیکی به تدارکات ثبت می‌شود.</p>}
  {draft.mode==='invoice'&&!data.orders.find((o:any)=>o.id===draft.orderId)?.data.partnerAllocation&&<>{data.orders.find((o:any)=>o.id===draft.orderId)?.data.dispatchPaymentDays!==undefined?<p className="notice wide">سررسید ماندهٔ هر محموله از تاریخ ثبت خروج همان محموله محاسبه می‌شود.</p>:data.orders.find((o:any)=>o.id===draft.orderId)?.data.salesTerms&&<p className="notice wide">شرایط مصوب مدیر روی فاکتور اعمال می‌شود؛ تاریخ اقساط از امروز محاسبه می‌شود.</p>}{field('reference','شماره فاکتور / مرجع حسابداری')}<p className="notice wide">مبلغ فاکتور: {money(draft.amount)} · جمع اقساط باید دقیقاً همین مبلغ باشد.</p><div className="wide" hidden={data.orders.some((o:any)=>o.id===draft.orderId&&(o.data.salesTerms||o.data.dispatchPaymentDays!==undefined))}>{draft.installments.map((p:any,i:number)=><div className="formgrid" key={i}><SolarDate label={'سررسید قسط '+n(i+1)} value={p.due} onChange={v=>setRow('installments',i,'due',v)}/><label className="field">مبلغ، ریال<NumberInput fieldKey={"amount"} required value={p.amount} inputMode="numeric" onChange={e=>setRow('installments',i,'amount',digits(e.target.value))}/></label><button data-pair-open="sales-panel:a3ccbd1a2495" type="button" className="btn" disabled={draft.installments.length===1} onClick={()=>change('installments',draft.installments.filter((_:any,j:number)=>i!==j))}>حذف</button></div>)}<button data-pair-open="sales-panel:ff4507b7d4bd" type="button" className="btn" onClick={()=>change('installments',[...draft.installments,{due:data.today,amount:''}])}>افزودن قسط</button></div>{!data.orders.find((o:any)=>o.id===draft.orderId)?.data.securedPolicy&&<>{check('creditException','استثنای سقف اعتبار یا بدهی معوق را تأیید می‌کنم')}{draft.creditException&&field('exceptionReason','دلیل و مرجع اجازه استثنا')}</>}{field('notes','یادداشت مالی',false)}</>}
- {draft.mode==='payment'&&<>{draft.method==='check'&&pick('checkPurpose','کاربرد چک',{payment:'پرداخت فاکتور',collateral:'ضمانت اعتبار'})}{!roleBankTest&&draft.checkPurpose!=='collateral'&&<PaymentLink draft={draft} orders={data.orders} invoices={data.accounts.find((a:any)=>a.agentId===draft.agentId)?.invoices||[]} onChange={change}/>}{!roleBankTest&&pick('method','روش پرداخت',{bank:'واریز بانکی',cash:'نقد با رسید',check:'چک'})}{field('amount','مبلغ، ریال',true,true)}{solar('day','تاریخ پرداخت / تحویل چک')}{(draft.method==='check'||draft.method==='bank'&&!assignedPaymentAccounts&&!paymentDestination)&&field('bank','بانک')}{draft.method==='bank'&&<><label className="field">حساب مقصد شرکت<select required={Object.keys(paymentAccountChoices).length>0&&!draft.paymentId} value={paymentDestination} onChange={e=>change('receivingAccountId',e.target.value)}><option value="">انتخاب حساب مقصد</option>{Object.entries(paymentAccountChoices).map(([id,label])=><option key={id} value={id}>{String(label)}</option>)}</select></label>{paymentAccount&&<p className="notice wide"><strong>{paymentAccount.title}</strong>{paymentAccount.number&&<> · شماره حساب <bdi>{paymentAccount.number}</bdi></>}{paymentAccount.iban&&<> · شبا <bdi>{paymentAccount.iban}</bdi></>}{paymentAccount.cardNumber&&<> · شماره کارت <bdi>{paymentAccount.cardNumber}</bdi></>}</p>}{assignedPaymentAccounts&&!Object.keys(paymentAccountChoices).length&&!draft.paymentId&&<p className="notice wide">مالی هنوز حساب مقصدی برای این خریدار تخصیص نداده است.</p>}</>}{field('reference',draft.method==='check'?'شناسه چک':draft.method==='bank'?'کد رهگیری':'شماره رسید',draft.method!=='bank'||assignedPaymentAccounts)}{draft.method==='check'&&solar('checkDue','سررسید چک')}{field('notes','توضیح پرداخت',false)}{!roleBankTest&&files(draft.agentId).length>0&&<label className="field">انتخاب رسید قبلاً بارگذاری‌شده<select value={draft.fileId||''} onChange={e=>change('fileId',e.target.value)}><option value="">بارگذاری فایل جدید</option>{files(draft.agentId).map((f:any)=><option key={f.id} value={f.id}>{f.data.title} · {f.data.filename}</option>)}</select></label>}<p className="notice wide">اعلام پرداخت یا تحویل چک هنوز بدهی را کم نمی‌کند. واریز دارای حساب مقصد، تاریخ، مبلغ، کد رهگیری ثبت‌شده با گردش بانک کنترل می‌شود؛ تطبیق قطعی وصول و تخصیص به فاکتور را ثبت می‌کند. موارد مبهم برای بررسی مالی می‌ماند.</p></>}
+ {draft.mode==='payment'&&<>{draft.method==='check'&&pick('checkPurpose','کاربرد چک',{payment:'پرداخت فاکتور',collateral:'ضمانت اعتبار'})}{!roleBankTest&&draft.checkPurpose!=='collateral'&&<PaymentLink draft={draft} orders={data.orders} invoices={data.accounts.find((a:any)=>a.agentId===draft.agentId)?.invoices||[]} onChange={change}/>}{!roleBankTest&&pick('method','روش پرداخت',{bank:'واریز بانکی',cash:'نقد با رسید',check:'چک'})}{field('amount','مبلغ، ریال',true,true)}{solar('day','تاریخ پرداخت / تحویل چک')}{(draft.method==='check'||draft.method==='bank'&&!assignedPaymentAccounts&&!paymentDestination)&&field('bank','بانک')} {newAssigned?<DestinationPicker key={draft.id+paymentBuyer.id} accounts={paymentAccounts} value={paymentDestination}
+   onChange={id=>{change('receivingAccountId',id);setError('')}} assigned={!!paymentBuyer.data.receivingAccountIds?.length}
+   pending={rep&&data.destinationPending} error={destinationError} busy={busy||requestBusy}
+   refresh={refreshDestinations} request={rep&&paymentBuyer.canOperate!==false&&paymentBuyer.data.active?requestDestination:undefined}/>
+   :draft.method==='bank'&&<><label className="field">حساب مقصد شرکت<select required={Object.keys(paymentAccountChoices).length>0&&!draft.paymentId} value={paymentDestination} onChange={e=>change('receivingAccountId',e.target.value)}><option value="">انتخاب حساب مقصد</option>{Object.entries(paymentAccountChoices).map(([id,label])=><option key={id} value={id}>{String(label)}</option>)}</select></label>{paymentAccount&&<p className="notice wide"><strong>{paymentAccount.title}</strong>{paymentAccount.number&&<> · شماره حساب <bdi>{paymentAccount.number}</bdi></>}{paymentAccount.iban&&<> · شبا <bdi>{paymentAccount.iban}</bdi></>}{paymentAccount.cardNumber&&<> · شماره کارت <bdi>{paymentAccount.cardNumber}</bdi></>}</p>}{assignedPaymentAccounts&&!Object.keys(paymentAccountChoices).length&&!draft.paymentId&&<p className="notice wide">مالی هنوز حساب مقصدی برای این خریدار تخصیص نداده است.</p>}</>}{field('reference',draft.method==='check'?'شناسه چک':draft.method==='bank'?'کد رهگیری':'شماره رسید',draft.method!=='bank'||assignedPaymentAccounts)}{draft.method==='check'&&solar('checkDue','سررسید چک')}{field('notes','توضیح پرداخت',false)}{!roleBankTest&&files(draft.agentId).length>0&&<label className="field">انتخاب رسید قبلاً بارگذاری‌شده<select value={draft.fileId||''} onChange={e=>change('fileId',e.target.value)}><option value="">بارگذاری فایل جدید</option>{files(draft.agentId).map((f:any)=><option key={f.id} value={f.id}>{f.data.title} · {f.data.filename}</option>)}</select></label>}<p className="notice wide">اعلام پرداخت یا تحویل چک هنوز بدهی را کم نمی‌کند. واریز دارای حساب مقصد، تاریخ، مبلغ، کد رهگیری ثبت‌شده با گردش بانک کنترل می‌شود؛ تطبیق قطعی وصول و تخصیص به فاکتور را ثبت می‌کند. موارد مبهم برای بررسی مالی می‌ماند.</p></>}
  {!roleBankTest&&draft.mode==='payment'&&draft.method==='bank'&&!draft.fileId&&<fieldset className="field wide">
   <legend>عکس یا فایل رسید (اختیاری، تا ۱۰ مگابایت)</legend>
   <ReceiptAttachment onEditingChange={setReceiptEditing} key={draft.id} file={file} disabled={busy} allowPdf onChange={next=>{change('fileRequestId',crypto.randomUUID());setFile(next)}}/>
@@ -728,7 +769,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  {draft.mode==='account'&&<>{field('name','نام کاربر')}{field('username','نام کاربری دلخواه')}<label className="field">رمز اولیه<input type="password" autoComplete="new-password" required minLength={10} maxLength={128} value={draft.password||''} onChange={e=>change('password',e.target.value)}/></label><p className="notice wide">این حساب فقط اطلاعات همین نماینده را می‌بیند. رمز را فقط در این فرم وارد کنید؛ در گفتگو ثبت نکنید.</p></>}
  {draft.mode==='reserve'&&<><p className="notice wide">{productName(draft.productId)} · باقیمانده سفارش {n(draft.remaining)} دستگاه. سریال آزاد واقعی به ترتیب دریافت انبار رزرو می‌شود.</p>{number('count','تعداد این حواله',1,Math.min(100,draft.remaining))}{field('notes','توضیح حواله',false)}</>}
  {draft.mode==='receipt'&&<>{!rep&&<label className="field wide">مستند دریافت نماینده / مغایرت همین محموله (PDF یا تصویر، تا ۱۰ مگابایت)<input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" required={!draft.receiptFileId} onChange={e=>{setFile(e.target.files?.[0]||null);setDraft((d:any)=>({...d,receiptFileId:'',fileRequestId:crypto.randomUUID()}))}}/></label>}{draft.items?.length&&draft.items.every((item:any)=>item.deviceId)?<CartonSerials items={draft.items.filter((item:any)=>!draft.receivedDeviceIds?.includes(item.deviceId))} selected={draft.deviceIds} onChange={deviceIds=>setDraft((d:any)=>({...d,deviceIds,result:deviceIds.length===d.items.filter((item:any)=>!d.receivedDeviceIds?.includes(item.deviceId)).length?'complete':'shortage',receiptFileId:'',fileRequestId:crypto.randomUUID()}))}/>:number('packages','تعداد بسته دریافت‌شده',1,10000)}{solar('day','تاریخ دریافت')}{pick('result','نتیجه',{complete:'کامل و سالم',shortage:'کسری',damage:'آسیب‌دیدگی'})}{rep?field('notes','توضیح',false):note()}</>}
- </div>{error&&<p role="alert" className="notice error">{error}</p>}<div className="tools">{reviewingCheck&&<button className="btn" type="button" onClick={()=>change('approved',!draft.approved)}>{draft.approved?'رد درخواست':'بازگشت به بررسی'}</button>}{!partnerOrder&&<button type="submit" className="btn primary" disabled={!checkReady||busy||receiptPhotoPending||draft.mode==='order'&&(!orderCanQuote||rial(quote?.credit?.overdue)>BigInt(0))}>{busy?'در حال ثبت…':reviewingCheck?(draft.approved?'تأیید نهایی ضمانت':'ثبت رد درخواست'):draft.mode==='rep_application_create'?'ارسال به مدیر فروش':draft.mode==='order'&&!quote?'محاسبه و نمایش پیش‌فاکتور':'تأیید و ثبت'}</button>}{draft.mode==='rep_application_create'&&<button className="btn" type="submit" formNoValidate value="draft" disabled={busy||!draft.name?.trim()||!draft.kind}>ذخیره پیش‌نویس</button>}<button data-pair-open="sales-panel:089384ea34c2" type="button" className="btn" disabled={busy} onClick={()=>setDraft(null)}>انصراف</button></div></fieldset></form>}</DialogContent></Dialog>;
+ </div>{error&&<p role="alert" className="notice error">{error}</p>}<div className="tools">{reviewingCheck&&<button className="btn" type="button" onClick={()=>change('approved',!draft.approved)}>{draft.approved?'رد درخواست':'بازگشت به بررسی'}</button>}{!partnerOrder&&<button type="submit" className="btn primary" disabled={!checkReady||busy||receiptPhotoPending||newAssigned&&(!paymentDestination||requestBusy||!!destinationError)||draft.mode==='order'&&(!orderCanQuote||rial(quote?.credit?.overdue)>BigInt(0))}>{busy?'در حال ثبت…':reviewingCheck?(draft.approved?'تأیید نهایی ضمانت':'ثبت رد درخواست'):draft.mode==='rep_application_create'?'ارسال به مدیر فروش':draft.mode==='order'&&!quote?'محاسبه و نمایش پیش‌فاکتور':'تأیید و ثبت'}</button>}{draft.mode==='rep_application_create'&&<button className="btn" type="submit" formNoValidate value="draft" disabled={busy||!draft.name?.trim()||!draft.kind}>ذخیره پیش‌نویس</button>}<button data-pair-open="sales-panel:089384ea34c2" type="button" className="btn" disabled={busy} onClick={()=>setDraft(null)}>انصراف</button></div></fieldset></form>}</DialogContent></Dialog>;
  const closeCredentials=()=>setCredentials(null);
  const credentialsDialog=credentials&&<Dialog open onOpenChange={open=>{if(!open)closeCredentials()}}>
   <DialogContent dir="rtl" className="modal sm:max-w-2xl">
@@ -852,7 +893,7 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
  </section>}
  {!data.warehouseOnly&&view==='profiles'&&buyerDirectory}
 
- {view==='custody'&&!representativeDashboard&&<>{!rep&&<label className="field">نماینده یا عامل فروش<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">انتخاب کنید</option>{data.agents.filter((a:any)=>['representative','reseller'].includes(a.data.kind||'representative')).map((a:any)=><option key={a.id} value={a.id}>{a.data.name}</option>)}</select></label>}{(rep?data.agents[0]?.id:selected)&&custody(rep?data.agents[0].id:selected)}</>}
+ {view==='custody'&&!representativeDashboard&&<>{!demo&&!selected&&data.roles.manager&&<LoanDesk onSaved={load}/>}{!rep&&<label className="field">نماینده یا عامل فروش<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">انتخاب کنید</option>{data.agents.filter((a:any)=>['representative','reseller'].includes(a.data.kind||'representative')).map((a:any)=><option key={a.id} value={a.id}>{a.data.name}</option>)}</select></label>}{(rep?data.agents[0]?.id:selected)&&custody(rep?data.agents[0].id:selected)}</>}
  {representativeDashboard&&rep&&data.agents[0]&&custody(data.agents[0].id)}
  {!representativeTracking&&!group&&help}
  {representativeDashboard&&rep&&['representative','reseller'].includes(data.agents[0]?.data.kind)&&<RepresentativeResources/>}

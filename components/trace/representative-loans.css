@@ -1,0 +1,17 @@
+.loan-toggle,.loan-desk{margin-block:12px;min-width:0;max-width:100%}
+.loan-desk{border:1px solid #cfe0e7;border-radius:14px;padding:14px;color:#163b50;background:#f6fafb;overflow-wrap:anywhere;line-height:1.9}
+.loan-desk header,.loan-desk .tools,.loan-desk .loan-check{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.loan-desk header{justify-content:space-between}
+.loan-desk article,.loan-desk form{padding:14px;background:white;border-radius:10px;border:1px solid #d5e4ea;margin-top:12px}
+.loan-desk p{margin:6px 0;font-size:.92rem}
+.loan-desk .loan-state,.loan-desk .loan-done{background:#dff5ea;color:#07563e;border-radius:10px;padding:4px 10px;font-size:.88rem}
+.loan-desk .pending,.loan-desk .sent,.loan-desk .collecting,.loan-desk .loan-hint{background:#fff4db;color:#714414}
+.loan-desk .revision,.loan-desk .rejected{background:#fce7e6;color:#872923}
+.loan-desk .loan-hint{padding:10px;border-radius:8px}
+.loan-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:12px 0}
+.loan-fields label,.loan-fields fieldset{display:grid;min-width:0;margin:0;gap:4px}
+.loan-fields :is(input,textarea,select){min-width:0;width:100%;border:1px solid #a9c5d3;border-radius:8px;padding:7px;min-height:44px;background:white;color:#163b50;font:inherit}
+.loan-desk .loan-check{margin-block:12px}
+.loan-desk .loan-check input{width:20px;height:20px}
+.loan-desk .btn{white-space:normal;height:auto;min-height:42px}
+@media(max-width:540px){.loan-desk,.loan-desk article,.loan-desk form{padding:9px}.loan-desk .tools{width:100%}.loan-desk .btn{flex:1 1 130px}}
