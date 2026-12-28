@@ -1,0 +1,42 @@
+.product-exits{margin-block:12px;min-width:0;max-width:100%;direction:rtl}
+.product-exits .px-body{margin-block:10px;padding:clamp(10px,2vw,20px);border:1px solid #d5e1ea;border-radius:14px;background:#f6fafc;color:#15364d}
+.product-exits :is(nav,.px-tools,.px-actions,form,article header){display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.product-exits :is(.px-tools,.px-actions,article header){justify-content:space-between}
+.product-exits .px-tools{margin-block:12px}
+.product-exits nav{margin-bottom:16px;gap:6px}
+.product-exits nav button{border:1px solid #d1e0e7;background:white;color:#204360;font:inherit;border-radius:9px;padding:8px 14px;cursor:pointer}
+.product-exits nav button[aria-pressed=true]{background:#106651;color:#fff;border-color:#106651}
+.product-exits article{padding:14px;margin-top:10px;background:white;border-radius:12px;border:1px solid #d7e3ec;overflow-wrap:anywhere}
+.product-exits article header span,.product-exits .px-success{color:#095d47;background:#def6ec;padding:4px 10px;border-radius:8px}
+.product-exits article small{display:block;color:#52677a;font-size:.88em}
+.product-exits article p{margin-block:8px}
+.product-exits [role=alert]{color:#a53617}
+.product-exits .px-actions{margin-top:12px}
+.product-exits form{align-items:end;min-width:0}
+.product-exits :is(input:not([type=checkbox]),select){min-height:42px;width:100%;max-width:100%;border:1px solid #b9cfdd;background:white;border-radius:8px;padding:6px 10px;color:#183852;font:inherit}
+.product-exits :is(.px-tools,form)>input{flex:1 1 175px;min-width:0}
+.product-exits .px-tools input{max-width:400px}
+.product-exits .px-new{margin:14px 0}
+.product-exits form label{flex:1 1 150px;min-width:0}
+.product-exits label input[type=checkbox]{vertical-align:middle}
+@media(max-width:600px){
+ .product-exits nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .product-exits nav button{padding:8px 2px}
+ .product-exits form,.product-exits .px-actions{display:grid;width:100%;grid-template-columns:minmax(0,1fr)}
+ .product-exits article{padding:10px}
+}
+
+@media(max-width:850px){
+ .warehouse-stock .finished-balances :is(table,tbody){display:block;width:100%;min-width:0}
+ .warehouse-stock .finished-balances thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .warehouse-stock .finished-balances tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+ .warehouse-stock .finished-balances tr>td:not(.warehouse-stock__number){grid-column:1/-1;width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+ .warehouse-stock .finished-balances .warehouse-stock__table tr>td{padding:9px 5px}
+ .warehouse-stock .finished-balances tr>td.warehouse-stock__number{width:auto;min-width:0;padding:7px 0;background:#f1f7fc}
+ .finished-balances td.warehouse-stock__number:before{display:block;color:#385463;font-size:12px;font-weight:400;white-space:normal}
+ .finished-balances td.warehouse-stock__number:nth-child(3):before{content:'فیزیکی'}
+ .finished-balances td.warehouse-stock__number:nth-child(4):before{content:'رزرو فروش'}
+ .finished-balances td.warehouse-stock__number:nth-child(5):before{content:'آزاد'}
+ .warehouse-stock .finished-balances .warehouse-stock__actions{justify-content:center;flex-wrap:wrap}
+ .warehouse-stock .finished-balances .warehouse-stock__detail-heading{flex-wrap:wrap;gap:6px}
+}

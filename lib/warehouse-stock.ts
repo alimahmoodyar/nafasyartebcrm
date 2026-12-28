@@ -38,7 +38,10 @@ export function groupWarehouseStock(entries:any[]){
   const key=JSON.stringify([e.kind,...identity,e.unit||'']);
   let group=groups.get(key);
   if(!group){group={key,grouped:true,kind:e.kind,name:e.name,itemCode:e.itemCode,unit:e.unit,passport:e.passport?{...e.passport,lot:[]}:undefined,quantity:0,usable:0,pending:0,rejected:0,reserved:0,available:0,entries:[],lotCount:0};groups.set(key,group);}
-  const quality=e.quality||stockQuality(e.warehouse,e.quantity,undefined,e.row);group.quantity+=e.quantity;group.usable+=quality.usable;group.pending+=quality.pending;group.rejected+=quality.rejected;group.reserved+=e.reserved||0;group.available+=Math.max(0,quality.usable-(e.reserved||0));group.entries.push({...e,quality});
+  const quality=e.quality||stockQuality(e.warehouse,e.quantity,undefined,e.row);group.quantity+=e.quantity;group.usable+=quality.usable;group.pending+=quality.pending;group.rejected+=quality.rejected;group.reserved+=e.reserved||0;
+  const available=e.kind==='product'&&e.warehouse==='finished'&&e.available!=null?e.available:Math.max(0,quality.usable-(e.reserved||0));
+  group.available+=available;
+  group.entries.push(e.kind==='product'&&e.warehouse==='finished'?{...e,quality,available}:{...e,quality});
  }
  for(const group of groups.values()){
   group.lotCount=new Set(group.entries.map((e:any)=>e.row.id)).size;

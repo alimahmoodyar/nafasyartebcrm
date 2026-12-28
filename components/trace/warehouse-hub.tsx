@@ -3,6 +3,7 @@ import {KeeperDossier} from './warehouse-dossier';
 import {DuplicateCleanup} from './duplicate-cleanup';
 import {WorkflowScanButton} from './workflow-scan-button';
 import {WarehouseSupplyPanel} from './warehouse-supply-panel';
+import {ProductExits} from './product-exits';
 import {WarehouseDispatchPanel} from './warehouse-dispatch-panel';
 import {WarehouseHistoryPanel} from './warehouse-history-panel';
 import {WarehouseOperations} from './warehouse-operations';
@@ -104,7 +105,8 @@ export function WarehouseHub({user,records,demo,onSaved,onOpen,onNavigate,target
    </div>}
    {taskOverview&&<>{choices.map(item=><div data-pair-row={JSON.stringify(item.key)} key={item.key}>{render(item)}</div>)}</>}
    {group==='operations'&&<WarehouseOperations key={leaf+focus+workspace} workspace={workspace} entries={choices} initial={active} renderSource={render} demo={demo} onSaved={onSaved}/>}
-   {group==='dispatch'&&<WarehouseDispatchPanel key={focus+workspace} workspace={workspace} targetId={focus} demo={demo} user={user} onSaved={onSaved} onNavigate={onNavigate}/>}
+   {group==='dispatch'&&<WarehouseDispatchPanel central={central} key={focus+workspace} workspace={workspace} targetId={focus} demo={demo} user={user} onSaved={onSaved} onNavigate={onNavigate}/>}
+   {!demo&&user.isAdmin&&active?.key==='warehouses'&&<ProductExits user={user} onSaved={onSaved}/>}
    {group!=='operations'&&group!=='dispatch'&&active&&render(active)}
   </ProgramWorkspace>}
   {!available.length&&<p className="notice">برای این حساب کار مجازی در انبار تعریف نشده است.</p>}

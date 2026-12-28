@@ -968,6 +968,10 @@
       "warehouseMovementsApi",
       "f07401b3b7b49f9bf8aab4570d2f62f48d0b98d273c77e60d7123ddf8a5171f8"
     ],
+    "warehouse/product-exits": [
+      "warehouseProductExitsApi",
+      "e4ce7b2002467326d287af9d66b9466aee1255a249a18e4af13a00df07afc632"
+    ],
     "warehouse": [
       "warehouseWorkspaceApi",
       "be2433063af225b8226ff282a1f8ac292487db246a7fda4c1393a810ab8bc6c4"
@@ -978,7 +982,7 @@
     ],
     "warehouse/stock": [
       "warehouseStockApi",
-      "4428c5a1753b14c459560bd066600151d25dbbf7873114734ddcefd1b7bdb731"
+      "7710d5cdb1f35c4672af78bf6d5d45749470fe7e41858004d8c193e8b6c3073a"
     ],
     "worker-inventory": [
       "workerInventoryApi",
@@ -2410,6 +2414,10 @@
       "read",
       "8613b8115a5c3f821a7e18d1c97a089d2be4a88a66bdb7e1908f25e9dc5d3ef7"
     ],
+    "get_warehouse_product_exits": [
+      "read",
+      "8de002a0680423535f021590c0577263971e616794c0fc16388ca6e8ad5afd01"
+    ],
     "get_warehouse_receipt_report": [
       "read",
       "fcae67ca3d274e2da698c896c4855769388cb021e0f2fa7d98aea90c0bceafe6"
@@ -2420,7 +2428,7 @@
     ],
     "get_warehouse_stock": [
       "read",
-      "3f5934172b6772e52d54a06f6ae9b94befeebf811ace17d919e82bc6a082e479"
+      "8673d55d902caff0830f9695f1b9c9e29661a0bb855ba35b59b75a17ee15292a"
     ],
     "get_warehouse_workspace": [
       "read",
@@ -3681,6 +3689,10 @@
     "warehouse_movement_apply": [
       "write",
       "c1a5690681f903eb31493df44cece235dd6cdacf98cd513f67012b41cdd847b9"
+    ],
+    "warehouse_product_exit": [
+      "write",
+      "8e5391404764507091f0fee8032e848b56db74709c27205e2d70dd46035a4094"
     ],
     "worker_inventory_apply": [
       "write",
