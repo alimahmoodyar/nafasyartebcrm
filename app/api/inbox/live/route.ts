@@ -1,5 +1,5 @@
 import {AccessError,accessResponse} from '@/lib/authorization';
-import {checkInboxMailbox,inboxMailbox,requireInboxAccess} from '@/lib/inbox';
+import {checkInboxPair,checkInboxMailbox,inboxMailbox,requireInboxAccess} from '@/lib/inbox';
 import {directCursorId,directMailboxCursorId,watchDirectChat} from '@/lib/direct-chat-live';
 import {storage} from '@/lib/storage';
 
@@ -16,6 +16,7 @@ export async function GET(request:Request) {
     if((!all&&(!peer||peer===me||peer.length>200))||!Number.isSafeInteger(previous)||previous< -1)
       throw new AccessError('درخواست گفت‌وگو معتبر نیست.',400);
     // An idle badge needs fewer indexed checks. A local write still wakes it immediately.
+    if(!all)await checkInboxPair(me,peer!);
     const idle=all&&params.get('mode')==='badge';
     const cursor=await watchDirectChat(storage(),all?directMailboxCursorId(me):directCursorId(me,peer!),previous,request.signal,idle?4:6,idle?3000:900);
     return Response.json({cursor,...(all?{scope:'mailbox'}:{})},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});

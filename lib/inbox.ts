@@ -1,5 +1,5 @@
 import {isUnscopedRepresentative,storedAccessPermissions} from './permissions';
-import {salesScope,salesStaff,salesFinance} from './sales';
+import {inboxPairSql,internalPositionMember,visibleThread} from './inbox-privacy';
 import {storage} from './storage';
 import {AccessError,can,realSession,session} from './authorization';
 import {memberId,taskAccess} from './duties';
@@ -14,7 +14,10 @@ export async function inboxIdentity(u:Session){const id=await memberId(u);if(id)
 // Operational notices still use the authenticated account. Interactive previews use a separate mailbox.
 const profileAddress=(id:string)=>'@profile:'+id;
 type InboxSession=Session & {inboxChannel?:'direct'|'history';directAccountFromPreview?:boolean};
-const representativeInboxProfiles=new Set(['sales','home-sales','sales-manager','sales-finance','logistics','home-service']);
+export async function checkInboxPair(me:string,peer:string){
+ if(!await storage().prepare(`SELECT 1 WHERE ${inboxPairSql('?','?')}`).bind(me,peer).first())
+  throw new AccessError('گفت‌وگو یافت نشد.',404);
+}
 export async function requireInboxAccess(request?:Request):Promise<InboxSession>{
  const user=await session();
  if(user.permissions.hospitalCenterId)throw new AccessError('این حساب فقط به پنل مرکز بیمارستانی دسترسی دارد.',403);
@@ -49,38 +52,32 @@ export async function inboxMailbox(u:Session){
 export function checkInboxMailbox(expected:unknown,actual:string){
  if(expected!=null&&expected!==actual)throw new AccessError('صندوق پیام عوض شده است. صفحه را دوباره باز کنید.',409);
 }
-async function readInboxPeople(u:InboxSession,onlyId?:string,firstPage=false){
+async function readInboxPeople(u:InboxSession,me:string,onlyId?:string,firstPage=false){
  const db=storage();
  const memberQuery="SELECT m.id,m.name,m.unit,m.permissions,(SELECT f.revision FROM flow_entities f WHERE f.type='account_profile' AND f.id='profile:'||CASE WHEN EXISTS(SELECT 1 FROM password_accounts a WHERE a.member_id=m.id) THEN 'local:'||m.id ELSE m.subject END AND COALESCE(json_extract(f.data,'$.image'),'')<>'') AS hasPhoto FROM app_members m WHERE m.status='active'";
- const members=onlyId!==undefined?db.prepare(memberQuery+' AND m.id=?').bind(onlyId):db.prepare(memberQuery+' ORDER BY m.name,m.id'+(firstPage&&(u.isAdmin||(!u.permissions.serviceAgentId&&!u.permissions.salesAgentId))?' LIMIT 26':''));
+ const filtered=memberQuery+' AND '+inboxPairSql('?','m.id');
+ const members=onlyId!==undefined?db.prepare(filtered+' AND m.id=?').bind(me,onlyId):
+  db.prepare(filtered+' ORDER BY m.name,m.id'+(firstPage&&!u.permissions.serviceAgentId?' LIMIT 26':'')).bind(me);
  const [memberRows,owner]=await Promise.all([
   members.all(),
-  onlyId===undefined||onlyId==='@owner'?db.prepare("SELECT (SELECT f.revision FROM flow_entities f WHERE f.type='account_profile' AND f.id='profile:'||i.subject AND COALESCE(json_extract(f.data,'$.image'),'')<>'') AS hasPhoto FROM app_identity i WHERE i.id='owner'").first<{hasPhoto:number}>():null
+  !u.permissions.salesAgentId&&(onlyId===undefined||onlyId==='@owner')?db.prepare("SELECT (SELECT f.revision FROM flow_entities f WHERE f.type='account_profile' AND f.id='profile:'||i.subject AND COALESCE(json_extract(f.data,'$.image'),'')<>'') AS hasPhoto FROM app_identity i WHERE i.id='owner'").first<{hasPhoto:number}>():null
  ]);
  let users=memberRows.results as any[];
- if(!u.isAdmin&&u.permissions.serviceAgentId)users=users.filter(r=>{const p=storedAccessPermissions(r.permissions);return !p.serviceAgentId&&p.serviceRoles?.some((x:string)=>['manager','coordinator'].includes(x))&&p.serviceDomains?.some((x:string)=>u.permissions.serviceDomains?.includes(x));});
- if(!u.isAdmin&&u.permissions.salesAgentId){
-  await salesScope(u,u.permissions.salesAgentId);
-  users=users.filter(r=>{
-   const p=storedAccessPermissions(r.permissions),actor={isAdmin:false,permissions:p} as Session;
-   if(p.salesAgentId||p.serviceAgentId||p.hospitalCenterId)return false;
-   const roles=p.roleAssignment?.roles;
-   const hospitalSalesOnly=roles?.includes('hospital_sales')&&!roles.some(role=>['sales','home_sales','sales_manager','sales_manager_assistant'].includes(role));
-   return salesStaff(actor)&&!hospitalSalesOnly||salesFinance(actor)||p.transportRoles?.includes('manager')||
-    p.serviceDomains?.includes('home')&&p.serviceRoles?.some(role=>['manager','coordinator','support','intake'].includes(role));
-  });
- }
+ if(!u.isAdmin&&u.permissions.serviceAgentId&&!u.permissions.salesAgentId)users=users.filter(r=>{const p=storedAccessPermissions(r.permissions);return !p.serviceAgentId&&p.serviceRoles?.some((x:string)=>['manager','coordinator'].includes(x))&&p.serviceDomains?.some((x:string)=>u.permissions.serviceDomains?.includes(x));});
  const photoUrl=(id:string,revision:number)=>'/api/inbox?avatar='+encodeURIComponent(id)+(u.inboxChannel==='direct'?'&channel=direct&v='+revision:'');
  const people=users.map(({id,name,unit,hasPhoto})=>({id,name,unit,avatarUrl:hasPhoto?photoUrl(id,hasPhoto):null}));
 
  if(owner)people.unshift({id:'@owner',name:'مدیر سامانه',unit:'مدیریت',avatarUrl:owner.hasPhoto?photoUrl('@owner',owner.hasPhoto):null});
  return people;
 }
-export async function accountInboxDirectory(u:InboxSession,firstPage=false){
- const db=storage();
- const [me,people,positionRows,assignedRows]=await Promise.all([
-  inboxIdentity(u),readInboxPeople(u,undefined,firstPage),
-  db.prepare("SELECT * FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1 ORDER BY created,id").all(),
+export async function accountInboxDirectory(u:InboxSession,firstPage=false,mailboxId?:string){
+ const db=storage(),me=mailboxId??await inboxIdentity(u);
+ const [people,positionRows,assignedRows]=await Promise.all([
+  readInboxPeople(u,me,undefined,firstPage),
+  db.prepare(`SELECT p.id,p.data,EXISTS(
+   SELECT 1 FROM json_each(p.data,'$.members') item JOIN app_members m ON m.id=item.value
+   WHERE NOT (${internalPositionMember})
+  ) AS hasCustomer FROM flow_entities p WHERE p.type='position' AND json_extract(p.data,'$.active')=1 ORDER BY p.created,p.id`).all(),
   u.inboxChannel==='direct'?db.prepare(`SELECT m.id AS memberId,json_extract(b.value,'$.profileId') AS profileId
    FROM app_members m JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment'
    JOIN json_each(a.data,'$.bindings') b WHERE m.status='active'
@@ -90,7 +87,7 @@ export async function accountInboxDirectory(u:InboxSession,firstPage=false){
     WHERE value='home_sales')`).all():{results:[]}
  ]);
  const allowedPeople=new Set(people.map(person=>person.id));
- const positions=positionRows.results.map(inboxDecode).filter((r:any)=>!u.permissions.serviceAgentId||r.data.members.some((id:string)=>allowedPeople.has(id))).map((r:any)=>({
+ const positions=positionRows.results.map(inboxDecode).filter((r:any)=>(!u.permissions.serviceAgentId&&!r.hasCustomer)||r.data.members.some((id:string)=>allowedPeople.has(id))).map((r:any)=>({
   id:r.id,name:r.data.name===legacyHomeSalesTitle?homeSalesTitle:r.data.name,
   unit:r.data.unit,members:r.data.members.filter((id:string)=>allowedPeople.has(id))
  }));
@@ -115,15 +112,16 @@ export async function inboxDirectory(u:InboxSession,firstPage=false){
  const mailbox=await inboxMailbox(u);
  if(u.inboxChannel==='history')return {me:mailbox.id,mailboxName:mailbox.name,profileTitle:mailbox.profileTitle,people:[],positions:[]};
  if(!u.profileReview){
-  const directory=await accountInboxDirectory(u,firstPage);
+  const directory=await accountInboxDirectory(u,firstPage,mailbox.id);
   if(u.inboxChannel==='direct')return {...directory,mailboxName:mailbox.name,profileTitle:null,positions:[]};
   const internal=!u.permissions.salesAgentId&&!u.permissions.serviceAgentId&&!u.permissions.hospitalCenterId;
   const roles=internal?roleProfiles.filter(p=>!['sales-representative','home-service-representative'].includes(p.id)&&p.operational&&'@role:'+p.id!==mailbox.id).map(p=>({id:'@role:'+p.id,name:p.title,unit:'صندوق نقش',avatarUrl:null,positions:['صندوق نقش']})):[];
   if(internal){
+   const allowedIds=new Set(directory.people.map(person=>person.id));
    const bindings=(await storage().prepare("SELECT m.id,m.name,m.permissions,b.value AS binding FROM app_members m JOIN flow_entities a ON a.id='member-role-assignment:'||m.id AND a.type='member_role_assignment' JOIN json_each(a.data,'$.bindings') b WHERE m.status='active' AND json_extract(b.value,'$.profileId') IN ('sales-representative','home-service-representative')").all()).results;
    for(const row of bindings as {id:string;name:string;permissions:string;binding:string}[]){
     const b=JSON.parse(row.binding),p=storedAccessPermissions(row.permissions),agent=b.profileId==='sales-representative'?p.salesAgentId:p.serviceAgentId;
-    if(!agent||agent!==b.agentId)continue;
+    if(!agent||agent!==b.agentId||!allowedIds.has(row.id))continue;
     const title=roleProfiles.find(role=>role.id===b.profileId)!.title;
     roles.push({id:'@role:'+b.profileId+':'+row.id,name:row.name+' · '+title,unit:'صندوق نقش',avatarUrl:null,positions:[title]});
    }
@@ -131,14 +129,16 @@ export async function inboxDirectory(u:InboxSession,firstPage=false){
   return {...directory,people:[...directory.people,...roles],me:mailbox.id,mailboxName:mailbox.name,profileTitle:mailbox.profileTitle};
  }
  const people=roleProfiles
-  .filter(p=>profileAddress(p.id)!==mailbox.id&&(u.profileReview?.id!=='sales-representative'||representativeInboxProfiles.has(p.id)))
+  .filter(p=>profileAddress(p.id)!==mailbox.id
+   &&(u.profileReview?.id!=='sales-representative'||p.id==='sales-manager')
+   &&(p.id!=='sales-representative'||u.profileReview?.id==='sales-manager'))
   .map(p=>({id:profileAddress(p.id),name:p.title,unit:'آزمایشی'}));
  return {me:mailbox.id,mailboxName:mailbox.name,profileTitle:mailbox.profileTitle,people,positions:[]};
 }
 export async function inboxContactAvatar(u:InboxSession,id:string){
  // Use the same directory permission filters but look up only the requested photo.
  const directory=u.inboxChannel==='direct'&&!u.profileReview&&!u.mailboxRole
-  ?{profileTitle:null,people:(await Promise.all([readInboxPeople(u,id),inboxIdentity(u)]))[0]}
+  ?{profileTitle:null,people:await readInboxPeople(u,await inboxIdentity(u),id)}
   :await inboxDirectory(u);
  if(directory.profileTitle||!directory.people.some(p=>p.id===id&&'avatarUrl' in p&&p.avatarUrl))throw new AccessError('عکس مخاطب در دسترس نیست.',404);
  const db=storage();
@@ -151,10 +151,10 @@ export async function inboxContactAvatar(u:InboxSession,id:string){
 }
 export async function inboxRecipientDirectory(u:InboxSession,id:unknown,mailbox:Awaited<ReturnType<typeof inboxMailbox>>){
  if(u.inboxChannel!=='direct'||u.profileReview||u.mailboxRole)return inboxDirectory(u);
- const people=typeof id==='string'&&id.length<=200?await readInboxPeople(u,id):[];
+ const people=typeof id==='string'&&id.length<=200?await readInboxPeople(u,mailbox.id,id):[];
  return {me:mailbox.id,mailboxName:mailbox.name,profileTitle:null,people,positions:[]};
 }
-export async function positionMembers(id:string){const p:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='position' AND json_extract(data,'$.active')=1").bind(id).first();if(!p)return [];const ids=JSON.parse(p.data).members||[];const active=(await storage().prepare("SELECT id FROM app_members WHERE status='active'").all()).results as any[];return ids.filter((id:string)=>active.some(a=>a.id===id));}
+export async function positionMembers(id:string){const p:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='position' AND json_extract(data,'$.active')=1").bind(id).first();if(!p)return [];const ids=JSON.parse(p.data).members||[];const active=(await storage().prepare(`SELECT m.id FROM app_members m WHERE m.status='active' AND ${internalPositionMember}`).all()).results as any[];return ids.filter((id:string)=>active.some(a=>a.id===id));}
 const legacyDirect=(data:any)=>[data.sender,data.recipientId].some(value=>typeof value==='string'&&value.startsWith('@role:'));
 const matchesInboxChannel=(u:InboxSession,data:any)=>!u.inboxChannel||data.kind==='message'&&data.recipientType==='person'&&(u.inboxChannel==='history'?legacyDirect(data):!legacyDirect(data));
 export async function conversationFiles(user:InboxSession,query:URLSearchParams){
@@ -165,6 +165,7 @@ export async function conversationFiles(user:InboxSession,query:URLSearchParams)
   throw new AccessError('درخواست سابقهٔ پیوست معتبر نیست.',400);
  if(!matchesInboxChannel(user,{sender:me,recipientId:peer,kind:'message',recipientType:'person'}))
   throw new AccessError('گفت‌وگو یافت نشد.',404);
+ await checkInboxPair(me,peer);
  const sql=`SELECT f.id,f.created,
   json_extract(f.data,'$.thread') AS thread,json_extract(f.data,'$.filename') AS filename,
   json_extract(f.data,'$.authorName') AS authorName,json_extract(f.data,'$.byteSize') AS byteSize
@@ -179,7 +180,7 @@ export async function conversationFiles(user:InboxSession,query:URLSearchParams)
  const files=page.slice(0,100),last=files.at(-1);
  return {files,next:page.length>100&&last?{before:last.created,beforeId:last.id}:null};
 }
-export async function inboxAccess(id:string,u:InboxSession,knownMailbox?:Awaited<ReturnType<typeof inboxMailbox>>){const [entry,mailbox]=await Promise.all([storage().prepare("SELECT * FROM flow_entities WHERE id=? AND type='inbox_thread'").bind(id).first(),knownMailbox||inboxMailbox(u)]),row=inboxDecode(entry),me=mailbox.id;if(!row||!matchesInboxChannel(u,row.data))throw new AccessError('گفت‌وگو یافت نشد.',404);const d=row.data,recipients=d.recipientType==='position'?await positionMembers(d.recipientId):[d.recipientId];if(d.sender!==me&&!recipients.includes(me))throw new AccessError('گفت‌وگو یافت نشد.',404);const responsible=d.recipientType==='person'?d.recipientId:recipients.includes(d.assignee)?d.assignee:'';return {...row,me,mailboxName:mailbox.name,profileTitle:mailbox.profileTitle,isSender:d.sender===me,isRecipient:recipients.includes(me),responsible,canWork:recipients.includes(me)&&responsible===me};}
+export async function inboxAccess(id:string,u:InboxSession,knownMailbox?:Awaited<ReturnType<typeof inboxMailbox>>){const [entry,mailbox]=await Promise.all([storage().prepare(`SELECT t.* FROM flow_entities t WHERE t.id=? AND t.type='inbox_thread' AND ${visibleThread}`).bind(id).first(),knownMailbox||inboxMailbox(u)]),row=inboxDecode(entry),me=mailbox.id;if(!row||!matchesInboxChannel(u,row.data))throw new AccessError('گفت‌وگو یافت نشد.',404);const d=row.data,recipients=d.recipientType==='position'?await positionMembers(d.recipientId):[d.recipientId];if(d.sender!==me&&!recipients.includes(me))throw new AccessError('گفت‌وگو یافت نشد.',404);const responsible=d.recipientType==='person'?d.recipientId:recipients.includes(d.assignee)?d.assignee:'';return {...row,me,mailboxName:mailbox.name,profileTitle:mailbox.profileTitle,isSender:d.sender===me,isRecipient:recipients.includes(me),responsible,canWork:recipients.includes(me)&&responsible===me};}
 export async function inboxLink(u:Session,link:any){if(!link?.id||!link?.section)return null;const db=storage();if(link.reminderKind){const {reminderSources}=await import('./reminder-sources'),{reminderNavigation}=await import('./reminder-contract');if(!Object.hasOwn(reminderNavigation,link.reminderKind)||!(await reminderSources(u,link.reminderKind,link.id)).some(r=>r.id===link.id))throw new AccessError('دسترسی پرونده مرتبط ندارید.',404);return {section:reminderNavigation[link.reminderKind],id:link.id,reminderKind:link.reminderKind};}if(link.section==='tasks'&&link.id.startsWith('receipt-note:'))await (await import('./receipt-observations')).receiptObservationAccess(u,link.id.slice('receipt-note:'.length));else if(link.section==='tasks')await taskAccess(link.id,u);else if(link.section==='assets'){await (await import('./assets')).assetAccess(u,link.id);}else if(link.section==='transport'){await (await import('./transport')).transportAccess(u,link.id);}else if(link.section==='after-sales'){await (await import('./after-sales')).caseAccess(link.id,u);}else if(link.section==='sourcing'){if(!u.isAdmin&&!u.permissions.supplyRoles?.length)throw new AccessError('دسترسی ندارید.',403);if(!await db.prepare("SELECT id FROM flow_entities WHERE id=? AND type='sourcing_plan'").bind(link.id).first())throw new AccessError('برنامه یافت نشد.',404);}else{const r:any=await db.prepare('SELECT kind FROM records WHERE id=?').bind(link.id).first();if(!r||r.kind!==link.section||!can(u,r.kind,'read'))throw new AccessError('دسترسی پرونده ندارید.',404);}return {section:link.section,id:link.id};}
 export const inboxClosed=(state:string)=>['completed','closed','cancelled'].includes(state);
 export async function inboxState(thread:string,me:string){const row:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='inbox_state'").bind('inbox-state:'+thread+':'+me).first();return row?JSON.parse(row.data):{readRevision:0,snoozeUntil:''};}
@@ -203,7 +204,7 @@ function directThreadFilter(channel:'direct'|'history'){
  const roleAddress="(json_extract(t.data,'$.sender') LIKE '@role:%' OR json_extract(t.data,'$.recipientId') LIKE '@role:%')";
  return ` WHERE t.type='inbox_thread' AND json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person'
   AND (json_extract(t.data,'$.sender')=? OR json_extract(t.data,'$.recipientId')=?)
-  AND ${channel==='history'?'':'NOT '}${roleAddress}`;
+  AND ${channel==='history'?'':'NOT '}${roleAddress} AND ${visibleThread}`;
 }
 const directSeen="COALESCE(own.data->>'$.readRevision',0)";
 // Count stored incoming messages. For older messages without a sent revision,
@@ -250,14 +251,14 @@ export async function inboxList(u:InboxSession,requestsOnly=false){
   CASE WHEN json_extract(t.data,'$.kind')='message' AND json_extract(t.data,'$.recipientType')='person' THEN ${directUnreadCount} END AS directUnread
   FROM flow_entities t
   LEFT JOIN flow_entities own ON own.id='inbox-state:'||t.id||':'||? AND own.type='inbox_state'
-  WHERE t.type='inbox_thread' AND (json_extract(t.data,'$.sender')=?
+  WHERE t.type='inbox_thread' AND ${visibleThread} AND (json_extract(t.data,'$.sender')=?
   OR (json_extract(t.data,'$.recipientType')='person' AND json_extract(t.data,'$.recipientId')=?)
-  OR (json_extract(t.data,'$.recipientType')='position' AND EXISTS(SELECT 1 FROM flow_entities p,json_each(p.data,'$.members') m
-  WHERE p.type='position' AND p.id=json_extract(t.data,'$.recipientId') AND json_extract(p.data,'$.active')=1 AND m.value=?)))`;
+  OR (json_extract(t.data,'$.recipientType')='position' AND EXISTS(SELECT 1 FROM flow_entities p,json_each(p.data,'$.members') member JOIN app_members m ON m.id=member.value
+  WHERE ${internalPositionMember} AND p.type='position' AND p.id=json_extract(t.data,'$.recipientId') AND json_extract(p.data,'$.active')=1 AND m.id=?)))`;
  const rows=(await db.prepare(query+channel+openRequests+' ORDER BY t.updated DESC,t.id LIMIT 301').bind(me,me,me,me,me).all()).results;
  if(!rows.length)return {threads:[],limited:false};
  const positions=(await db.prepare("SELECT id,data FROM flow_entities WHERE type='position' AND json_extract(data,'$.active')=1").all()).results as any[];
- const active=(await db.prepare("SELECT id FROM app_members WHERE status='active'").all()).results as any[];
+ const active=(await db.prepare(`SELECT m.id FROM app_members m WHERE m.status='active' AND ${internalPositionMember}`).all()).results as any[];
  const threads=[];
  for(const row of rows.slice(0,300)){
   const t=inboxDecode(row),d=t.data,p=positions.find(p=>p.id===d.recipientId);

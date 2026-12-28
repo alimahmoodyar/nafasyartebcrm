@@ -70,6 +70,9 @@ module.exports=async({seller,manager,sales,quoteApi,offers,request,context,all,e
    const end=days=>new Date(addDay(dayAt(),days-1)+'T12:00Z').toLocaleDateString('fa-IR');
    const checkUntil=async days=>assert.ok((await page.locator('.po-summary').first().innerText()).includes(end(days)));
    assert.equal(await validity.inputValue(),'7');assert.equal(await validity.locator('option').count(),30);
+   const preview=await page.locator('.po-summary').first().locator('..').innerText();
+   assert.doesNotMatch(preview,/نقدی|تسویه مانده|برنامه پرداخت تولید/);
+   assert.match(preview,/تعهدی بابت تأمین یا تحویل کالا ایجاد نمی‌کند/);
    assert.match(await page.locator('.po-total').innerText(),/۱٬۹۰۰٬۰۰۰/);await checkUntil(7);await snap('preview');
    const issueDays=width===1280?7:30;
    for(const days of [1,30]){
@@ -79,6 +82,7 @@ module.exports=async({seller,manager,sales,quoteApi,offers,request,context,all,e
    await snap('month');await validity.selectOption(String(issueDays));await product();
    await page.getByLabel('تعداد',{exact:true}).fill('3');assert.equal(await button('صدور پیشنهاد قیمت').count(),0);
    await product();await button('صدور پیشنهاد قیمت').click();await button('چاپ / PDF').first().waitFor();
+   assert.match(await page.locator('.po article').first().innerText(),/نقدی ۳۰٪.*تسویه مانده طی ۴۵ روز/);
    await snap('issued');
    await page.evaluate(()=>{window.print=()=>{window.logoReady=document.querySelector('.po-print img')?.naturalWidth>0;window.printed=document.querySelector('.po-print')?.innerText;window.copy=document.querySelector('.po-print').cloneNode(true)}});
    await button('چاپ / PDF').first().click();await page.waitForFunction(()=>window.printed);
@@ -93,6 +97,8 @@ module.exports=async({seller,manager,sales,quoteApi,offers,request,context,all,e
    assert.match(await paper.locator('.po-parties').innerText(),/بحرینی/);
    assert.deepEqual(await paper.locator('.po-sums bdi').allTextContents(),['۲٬۰۰۰٬۰۰۰','۱۰۰٬۰۰۰','۱٬۹۰۰٬۰۰۰']);
    assert.match(await paper.locator('.po-disclaimer').innerText(),/تعهدی/);
+   assert.doesNotMatch(await paper.innerText(),/نقدی|تسویه مانده|برنامه پرداخت تولید/);
+   assert.equal(await paper.locator('.po-settlement p').count(),1);
    const pdf=await page.pdf({format:'A4',printBackground:true,preferCSSPageSize:true});assert.equal(pdf.subarray(0,4).toString(),'%PDF');
    if(process.env.SHOTS)fs.writeFileSync(path.join(process.env.SHOTS,'proposal-'+width+'.pdf'),pdf);
    if(width===1280){

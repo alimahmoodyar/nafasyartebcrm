@@ -134,17 +134,18 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const representativePreview=profileSession(admin,'sales-representative',[]);
  const representativeDirectory=await get(representativePreview,'','&view=directory');
  assert.equal(representativeDirectory.status,200);
- assert.ok(representativeDirectory.data.people.some(p=>p.id==='@profile:logistics'));
- assert.ok(representativeDirectory.data.people.some(p=>p.id==='@profile:home-service'));
- assert.ok(!representativeDirectory.data.people.some(p=>p.id==='@profile:quality'));
- assert.ok(!representativeDirectory.data.people.some(p=>['@profile:hospital-sales','@profile:hospital-service'].includes(p.id)));
- const representativeMessage={id:crypto.randomUUID(),mode:'create',recipientType:'person',recipientId:'@profile:logistics',kind:'message',priority:'normal',title:'Preview message',body:'Preview only',expectedMailbox:representativeDirectory.data.me};
+ // This isolated demo has no assigned expert.
+ assert.deepEqual(representativeDirectory.data.people.map(p=>p.id),['@profile:sales-manager']);
+ const representativeMessage={id:crypto.randomUUID(),mode:'create',recipientType:'person',recipientId:'@profile:sales-manager',kind:'message',priority:'normal',title:'Preview message',body:'Preview only',expectedMailbox:representativeDirectory.data.me};
  assert.equal((await post(representativePreview,{...representativeMessage,recipientId:'@profile:quality'})).status,400);
  const hospitalPreview=profileSession(admin,'hospital-sales',[]);
  const previousHospitalMessage=await post(hospitalPreview,{...representativeMessage,id:crypto.randomUUID(),expectedMailbox:'@profile:hospital-sales',recipientId:representativeDirectory.data.me});
- assert.equal(previousHospitalMessage.status,200);
- assert.equal((await get(representativePreview,previousHospitalMessage.data.threadId)).status,200);
- assert.equal((await act(representativePreview,previousHospitalMessage.data.threadId,'reply')).status,403);
+ assert.equal(previousHospitalMessage.status,400);
+ const legacyId=crypto.randomUUID();
+ seed(legacyId,'inbox_thread',{kind:'message',sender:'@profile:hospital-sales',recipientType:'person',recipientId:representativeDirectory.data.me});
+ assert.equal((await get(representativePreview,legacyId)).status,404);
+ assert.equal((await act(representativePreview,legacyId,'reply')).status,404);
+ assert.ok(entity(legacyId));
  assert.equal((await post(representativePreview,representativeMessage)).status,200);
  assert.equal((await get(admin,representativeMessage.id)).status,404);
  const storeBox=(await get(store,'','&view=directory')).data;
@@ -455,6 +456,7 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const repeated=await Promise.all([directPost(a,'personal',retryPayload),directPost(a,'personal',retryPayload)]);
  assert.deepEqual(repeated.map(response=>response.status),[200,200]);
  assert.equal((await get(a,retryPayload.id,'&channel=direct')).data.messages.length,1);
+ await require('./inbox-customer-privacy.cjs')({load,sql,db,user,seed,entity,run,request,api,files,get,post,act,upload,unread,directPost,receiptFor,admin,a,agent,coord,objects});
  sql.exec("UPDATE reset_control SET phase='maintenance'");
  const frozenId=crypto.randomUUID();
  try{

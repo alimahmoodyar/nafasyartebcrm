@@ -1,3 +1,4 @@
+import {inboxPrivacyGuard} from '@/lib/inbox-privacy';
 import {readMailboxCursor,advanceDirectCursor,changedDirectCursors,wakeDirectChat} from '@/lib/direct-chat-live';
 import {checkOrigin,accessResponse,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
@@ -156,6 +157,7 @@ export async function POST(request:Request){
   // The sender has seen this exact action; other participants stay unread.
   statements.push(db.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'inbox_state',?,1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,revision=flow_entities.revision+1,updated=excluded.updated").bind('inbox-state:'+target+':'+me,JSON.stringify({readRevision:(t?.revision||0)+1,snoozeUntil:''}),now,now));
  }
+ statements.unshift(inboxPrivacyGuard(db,id,d));
  const cursors=changedDirectCursors(d,me);
  statements.push(...cursors.map(cursor=>advanceDirectCursor(db,cursor,now)));
  try{

@@ -117,5 +117,9 @@ module.exports=async({load,sql,actor,member,admin,manager,staff,viewer,finance,w
  assert.equal((await preview('d')).amount,'3920000');assert.equal((await preview('a')).amount,a.amount);
  assert.equal(sql.prepare('PRAGMA foreign_key_check').all().length,0);
  console.log('PASS price offers: class prices, assignments, draft enrollment, authority, MCP, idempotency, expiry, order guards, isolation');
- if(process.argv.includes('--browser'))await require('./price-offers-browser.cjs')({seller,manager,sales,quoteApi,offers,request,context,all,entity,load});
+ if(process.argv.includes('--browser')){
+  sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.cashBps',3000,'$.days',45),revision=revision+1 WHERE id='t-representative'").run();
+  assert.deepEqual((await preview('a')).terms,{cashBps:3000,days:45});
+  await require('./price-offers-browser.cjs')({seller,manager,sales,quoteApi,offers,request,context,all,entity,load});
+ }
 };

@@ -1,3 +1,4 @@
+import {inboxPrivacyGuard} from '@/lib/inbox-privacy';
 import {advanceDirectCursor,changedDirectCursors,wakeDirectChat} from '@/lib/direct-chat-live';
 import {scheduleInboxRecipientNotification} from '@/lib/inbox-web-push';
 import {directAttachmentLimit,validDirectFilename} from '@/lib/inbox-contract';
@@ -76,6 +77,7 @@ export async function POST(request:Request){let key='',id='';try{
  const count:any=await db.prepare("SELECT COUNT(*) n FROM flow_entities WHERE type='inbox_file' AND json_extract(data,'$.thread')=?").bind(thread).first();if(count.n>=100)throw new AccessError('حداکثر ۱۰۰ پیوست در هر گفت‌وگو.',400);
  const reply=await prepareInboxReply(db,u,t?.data||prepared.data,replyToMessageId);
  key='inbox-files/'+id+'/'+crypto.randomUUID();await firmwareBucket().put(key,buffer,{httpMetadata:{contentType:'application/octet-stream'},sha256:hash});const now=new Date().toISOString(),f={thread,objectKey:key,filename:file.name,byteSize:buffer.byteLength,sha256:hash,author:mailbox.id,authorName:mailbox.name,created:now,purpose,audioMime,durationMs,originRecipient:recipientId,...(reply?{replyToMessageId:reply.quote.messageId}:{})},sentRevision=(t?.revision||0)+1,checks=inboxReplyGuards(db,id,thread,reply),body=purpose==='voice'?'پیام صوتی':'پیوست: '+file.name;
+ checks.push(inboxPrivacyGuard(db,id,conversation));
  if(t)checks.push(db.prepare('UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?) THEN guard ELSE 0 END WHERE id=?').bind(thread,t.revision,id));
  else checks.push(...inboxCreateGuards(db,id,'person',recipientId));
  if(!mailbox.profileTitle&&mailbox.id!=='@owner')checks.push(db.prepare("UPDATE inventory_operations SET guard=CASE WHEN EXISTS(SELECT 1 FROM app_members WHERE id=? AND status='active') THEN guard ELSE 0 END WHERE id=?").bind(mailbox.id,id));

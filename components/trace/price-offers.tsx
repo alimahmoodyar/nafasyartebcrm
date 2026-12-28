@@ -18,7 +18,7 @@ const disclaimer='این پیش‌فاکتور صرفاً جهت اعلام قی
 type Row={productId:string;quantity:number};
 type Proposal={agentId:string;kind:string;name:string;city?:string;phone?:string;day:string;until:string;amount:string;discount:string;terms:{cashBps:number;days:number}|null;productionTerms:string;approval:boolean;hash:string;lines:(Row&{name:string;model:string;unitNet:string;net:string;unitPrice:string;discountBps:number})[]};
 type RecordRow={id:string;revision:number;buyerType:string;data:Proposal&{creator:string;code:string;seller:string;state:'pending'|'issued'|'converted'|'rejected'}};
-function Summary({d}:{d:Proposal}){
+function Summary({d,internal=false}:{d:Proposal;internal?:boolean}){
  return <div className="po-summary">
   <div className="po-heading"><strong>{d.name} · {partnerKinds[d.kind]}</strong><span>از {date(d.day)} تا پایان {date(d.until)}</span></div>
   <div>{[d.city,d.phone].filter(Boolean).join(' · ')}</div>
@@ -29,8 +29,8 @@ function Summary({d}:{d:Proposal}){
    <b>{money(l.net)} ریال</b>
   </div>)}</div>
   <div className="po-total"><span>جمع قابل پرداخت</span><strong>{money(d.amount)} ریال</strong></div>
-  {d.terms&&<div>نقدی {(d.terms.cashBps/100).toLocaleString('fa-IR')}٪ {d.terms.cashBps<10000?' · تسویه مانده طی '+d.terms.days.toLocaleString('fa-IR')+' روز':''}</div>}
-  {d.productionTerms&&<div>برنامه پرداخت تولید · {d.productionTerms}</div>}
+  {internal&&d.terms&&<div>نقدی {(d.terms.cashBps/100).toLocaleString('fa-IR')}٪ {d.terms.cashBps<10000?' · تسویه مانده طی '+d.terms.days.toLocaleString('fa-IR')+' روز':''}</div>}
+  {internal&&d.productionTerms&&<div>برنامه پرداخت تولید · {d.productionTerms}</div>}
  </div>
 }
 function PrintCopy({row}:{row:RecordRow}){
@@ -71,8 +71,6 @@ function PrintCopy({row}:{row:RecordRow}){
    <div className="po-settlement">
     <div><strong>شرایط پیشنهاد</strong>
      <p>اعتبار قیمت تا پایان {date(d.until)}</p>
-     {d.terms&&<p>پرداخت نقدی {(d.terms.cashBps/100).toLocaleString('fa-IR')}٪{d.terms.cashBps<10000?'، تسویه مانده طی '+d.terms.days.toLocaleString('fa-IR')+' روز':''}</p>}
-     {d.productionTerms&&<p>{d.productionTerms}</p>}
     </div>
     <div className="po-sums">
      <div>جمع ناخالص<bdi>{gross.toLocaleString('fa-IR')}</bdi></div>
@@ -220,7 +218,7 @@ export function PriceOffers({data,initial,reload,send,navigate,order,refresh}:Pr
     const d=row.data,expired=d.until<result.day,open=d.state==='issued'&&!expired;
     const label=d.state==='converted'?'تبدیل شده به سفارش':d.state==='rejected'?'رد شده':expired?'منقضی':d.state==='pending'?'منتظر مدیر فروش':'منتظر پاسخ مشتری';
     return <article key={row.id}><div className="po-heading"><bdi>{d.code}</bdi><span>{d.seller}</span><b>{label}</b></div>
-     <Summary d={d}/>
+     <Summary d={d} internal/>
      <div className="tools">
       {open&&<button type="button" className="btn" onClick={()=>print(row)}><Printer size={16}/>چاپ / PDF</button>}
       {open&&(row.buyerType!=='sales_agent'?<button className="btn" type="button" onClick={()=>navigate('sales','sales-view:profiles:'+d.agentId)}>تکمیل پرونده خریدار</button>:
