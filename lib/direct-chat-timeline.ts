@@ -1,11 +1,11 @@
 type Entry={id:string;created:string;sentRevision?:number};
 
-// Compare instants only. Network transit and retries can span the server sample.
-// The device is a cross-check, never an authority for persisted timestamps.
-export function chatClockMismatch(utc:string|undefined,started:number,received:number){
- const server=utc?Date.parse(utc):NaN;
- return Number.isFinite(server)&&received>=started&&
-  (server<started-120000||server>received+120000);
+// Only provisional rows need a clock. Confirmed rows always use the stored instant.
+export function chatServerClock(utc:string|undefined){
+ const at=utc?Date.parse(utc):NaN;
+ if(!Number.isFinite(at))return;
+ const sampled=performance.now();
+ return ()=>new Date(at+performance.now()-sampled).toISOString();
 }
 
 // Revision is local to one thread. Use a non-decreasing merge key per stream

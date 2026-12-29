@@ -1,13 +1,13 @@
 'use client';
 import {cartableUrl,directInboxUrl} from '@/lib/cartable-url';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {Check,CheckCheck,Paperclip,Search,ArrowRight,FileText,MessageCircle,Reply,X} from 'lucide-react';
 import {VoiceMessageRecorder} from './voice-message-recorder';
 import {formatDate} from '@/lib/persian-date';
 import {directAttachmentLimit,validDirectFilename,inboxQuotableMessage,inboxQuotableThread,inboxReplyExcerpt,type InboxReplyQuote} from '@/lib/inbox-contract';
 import {ConversationAttachments} from './conversation-attachments';
 import {DirectInboxRequestError,directInboxRequest,followDirectMailbox} from '@/lib/direct-inbox-request';
-import {chatClockMismatch,orderedChatTimeline} from '@/lib/direct-chat-timeline';
+import {chatServerClock,orderedChatTimeline} from '@/lib/direct-chat-timeline';
 import './direct-message-reply.css';
 
 type Contact={id:string;name:string;active:boolean;positions?:string[];avatarUrl?:string|null};
@@ -15,7 +15,7 @@ type Thread={contentVersion?:string;id:string;title:string;kind:string;recipient
 type Message={messageRevision?:number;editedAt?:string;id:string;author:string;authorName?:string;created:string;body:string;mode:string;sentRevision?:number;replyTo?:InboxReplyQuote};
 type SendPayload={id:string;body:string;expectedMailbox:string;replyToMessageId?:string} & (
  {mode:'reply';threadId:string;revision:number}|{mode:'create';recipientId:string;recipientType:'person';kind:'message';priority:'normal';title:string});
-type Outgoing={payload:SendPayload;recipient:string;created:string;quote:InboxReplyQuote|null;status:'sending'|'sent'|'failed'|'queued';attempt?:number;next?:number;error?:string};
+type Outgoing={payload:SendPayload;recipient:string;created:string;serverCreated?:string;quote:InboxReplyQuote|null;status:'sending'|'sent'|'failed'|'queued';attempt?:number;next?:number;error?:string};
 type Conversation={accountId?:string;me:string;thread:Thread;messages:Message[];nextOffset:number|null;peerReadRevision:number;files:{id:string;filename:string;purpose?:string;audioMime?:string;byteSize?:number;durationMs?:number}[]};
 type IncomingThread={id:string;peer:string;revision:number;unread:number};
 type Mailbox={accountId?:string;liveCursor?:number;serverNowUtc?:string;me:string;threads:Thread[];limited:boolean;directAccountName?:string};
@@ -50,8 +50,9 @@ function ContactIdentity({contact,onPhoto,unread=0,status}:{contact:Contact;stat
   <span><strong><span dir="auto">{contact.name}</span>{unread>0&&<span className="direct-chat-unread" aria-hidden="true">{unread.toLocaleString('fa-IR')}</span>}</strong>{title&&<small>{title}</small>}{status}</span>
  </span>;
 }
+type RefreshRef=React.Ref<()=>Promise<void>>;
 type OnRead=(threadId:string,revision:number)=>void;
-export function DirectMessages({workspace='',visible=true,onVisiblePeer,onRead,incomingVersion=0,incomingThreads=[],accountId}:{accountId?:string;incomingThreads?:IncomingThread[];workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead;incomingVersion?:number}={}){
+export function DirectMessages({refreshRef,workspace='',visible=true,onVisiblePeer,onRead,incomingVersion=0,incomingThreads=[],accountId}:{refreshRef?:RefreshRef;accountId?:string;incomingThreads?:IncomingThread[];workspace?:string;visible?:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead;incomingVersion?:number}={}){
  const [history,setHistory]=useState(false),[available,setAvailable]=useState(false);
  useEffect(()=>{
   const abort=new AbortController();
@@ -62,7 +63,7 @@ export function DirectMessages({workspace='',visible=true,onVisiblePeer,onRead,i
   return()=>abort.abort();
  },[workspace]);
  return <>{available&&<div className="tools"><button type="button" className="btn" onClick={()=>setHistory(value=>!value)}>{history?'بازگشت به پیام‌های مستقیم':'سوابق پیام‌های صندوق نقش'}</button></div>}
- <DirectInbox key={JSON.stringify([workspace,history])} workspace={workspace} history={history} panelVisible={visible} onVisiblePeer={onVisiblePeer} onRead={history?undefined:onRead} incomingVersion={incomingVersion} incomingThreads={incomingThreads} accountId={accountId}/></>;
+ <DirectInbox refreshRef={refreshRef} key={JSON.stringify([workspace,history])} workspace={workspace} history={history} panelVisible={visible} onVisiblePeer={onVisiblePeer} onRead={history?undefined:onRead} incomingVersion={incomingVersion} incomingThreads={incomingThreads} accountId={accountId}/></>;
 }
 type ChatPhoto={src:string;title:string};
 function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
@@ -73,7 +74,7 @@ function PhotoViewer({photo,onClose}:{photo:ChatPhoto;onClose:()=>void}){
   <img src={photo.src} alt={photo.title}/>
  </dialog>;
 }
-function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomingVersion,incomingThreads,accountId}:{accountId?:string;incomingThreads:IncomingThread[];workspace:string;history:boolean;panelVisible:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead;incomingVersion:number}){
+function DirectInbox({refreshRef,workspace,history,panelVisible,onVisiblePeer,onRead,incomingVersion,incomingThreads,accountId}:{refreshRef?:RefreshRef;accountId?:string;incomingThreads:IncomingThread[];workspace:string;history:boolean;panelVisible:boolean;onVisiblePeer?:(peer:string)=>void;onRead?:OnRead;incomingVersion:number}){
  const [photo,setPhoto]=useState<ChatPhoto|null>(null);
  function showProfilePhoto(contact:Contact){
   if(contact.avatarUrl)setPhoto({src:contact.avatarUrl,title:'عکس پروفایل '+contact.name});
@@ -84,7 +85,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
  const post=(body:object)=>request<{threadId:string}>('/api/inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
 
- const [clockMismatch,setClockMismatch]=useState(false);
+ const serverNow=useRef<ReturnType<typeof chatServerClock>>(undefined);
  const [box,setBox]=useState<Mailbox|null>(null),[directory,setDirectory]=useState<Contact[]>([]),[contactId,setContactId]=useState(''),[query,setQuery]=useState(''),[body,setBody]=useState(''),[details,setDetails]=useState<Conversation[]>([]),[limit,setLimit]=useState(2),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [fullDirectory,setFullDirectory]=useState(false),[moreContacts,setMoreContacts]=useState(false),[contactLimit,setContactLimit]=useState(24);
  const [listError,setListError]=useState(''),[peopleError,setPeopleError]=useState(''),[threadError,setThreadError]=useState('');
@@ -159,14 +160,13 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   const controller=new AbortController();
   const result=(async()=>{
    try{
-   const started=Date.now();
    const result=await request<Mailbox>(history?'/api/inbox':'/api/inbox?sync=1',{signal:controller.signal,priority:'high'});
    if(typeof result?.me!=='string'||!Array.isArray(result.threads))throw new DirectInboxRequestError('فهرست گفتگوها از سرور کامل دریافت نشد.',undefined,true);
    if(accountId&&result.accountId&&accountId!==result.accountId)throw new DirectInboxRequestError('حساب فعال تغییر کرده است.',409);
    if(version===refreshVersion.current){
     lastCursor.current=result.liveCursor;
     connect(navigator.onLine===false?'offline':'online');
-    setClockMismatch(chatClockMismatch(result.serverNowUtc,started,Date.now()));
+    serverNow.current=chatServerClock(result.serverNowUtc);
     hasMailbox.current=true;listFailures.current=0;setBox(result);setListError('');
     if(recoverDetails.current&&!activeReads.current.size){recoverDetails.current=false;setDetailRetry(value=>value+1);}
    }
@@ -187,6 +187,23 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   onVisiblePeer?.(panelVisible&&!history?contactId:'');
   return ()=>onVisiblePeer?.('');
  },[panelVisible,history,contactId,onVisiblePeer]);
+ const [directoryRefresh,reloadDirectory]=useState(0);
+ const rereadLatest=useRef('');
+ useImperativeHandle(refreshRef,()=>async()=>{
+  if(!panelVisible)return;
+  if(navigator.onLine===false){connect('offline');return}
+  const selected=contactRef.current;
+  reloadDirectory(v=>v+1);
+  try{
+   await refresh(true);
+   if(selected&&selected===contactRef.current){
+    rereadLatest.current=selected;
+    setDetailRetry(v=>v+1);
+   }
+  }catch(e){
+   if(!(e instanceof DOMException&&e.name==='AbortError'))setListError((e as Error).message);
+  }
+ });
  const directoryCache=useRef({key:'',at:0});
  useEffect(()=>{
   let active=true;
@@ -194,7 +211,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   const failed=(e:Error)=>{if(active)setPeopleError(e.message)};
   const controller=new AbortController();
   let directoryPending=false;
-  const cacheKey=JSON.stringify([retryVersion,fullDirectory]);
+  const cacheKey=JSON.stringify([retryVersion,fullDirectory,directoryRefresh]);
   const refreshContacts=async(force=false)=>{
    if(history||directoryPending||(!force&&directoryCache.current.key===cacheKey&&Date.now()-directoryCache.current.at<60000))return;
    directoryPending=true;
@@ -212,7 +229,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   document.addEventListener('visibilitychange',wake);
   const timer=setInterval(wake,15000);
   return()=>{active=false;controller.abort();clearInterval(timer);window.removeEventListener('focus',wake);window.removeEventListener('online',wake);window.removeEventListener('nafasyar-profile-photo-changed',photoChanged);document.removeEventListener('visibilitychange',wake)};
- },[retryVersion,fullDirectory,history,panelVisible]);
+ },[retryVersion,fullDirectory,history,panelVisible,directoryRefresh]);
  useEffect(()=>{
   if(!panelVisible)return;
   let lastWake=-Infinity;
@@ -278,9 +295,11 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   const key=(id:string)=>JSON.stringify([me,id]);
   const current=new Map(detailCache.current.filter(d=>d.me===me).map(d=>[d.thread.id,d]));
   const cached=(t:ReadTarget)=>current.get(t.id)||recent.current.get(key(t.id));
+  const manual=!!contactId&&rereadLatest.current===contactId;
+  rereadLatest.current='';
   const pending=requested.filter(t=>{
    const saved=cached(t)?.thread;
-   return legacyMailbox||!saved||saved.revision<targetRevision(t)||(saved.revision===t.revision&&saved.contentVersion!==t.contentVersion);
+   return (manual&&t===requested[0])||legacyMailbox||!saved||saved.revision<targetRevision(t)||(saved.revision===t.revision&&saved.contentVersion!==t.contentVersion);
   });
   const known=visible.flatMap(t=>cached(t)||[]);
   setDetails(known);setLoading(pending.length>0);setThreadError('');
@@ -554,7 +573,8 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
     }
    }catch{}
   }
-  const row:Outgoing={payload,recipient,created:previous?.created||new Date().toISOString(),quote,status:'sending',attempt:automatic?previous?.attempt||0:0};
+  // Keep the device timestamp only for the existing local outbox expiry and retry order.
+  const row:Outgoing={payload,recipient,serverCreated:previous?.serverCreated??serverNow.current?.(),created:previous?.created||new Date().toISOString(),quote,status:'sending',attempt:automatic?previous?.attempt||0:0};
   const durable=persist(row);
   if(!durable&&navigator.onLine===false){
    setError('ذخیرهٔ پیام در این مرورگر ممکن نشد. متن را تا اتصال مجدد نگه دارید.');return;
@@ -604,8 +624,8 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
     const revision=sentPayload.mode==='reply'?sentPayload.revision+1:1;
     if(existing&&existing.revision>=revision)return current;
     const thread:Thread=existing||(target?.id===threadId?target:null)||{id:threadId,title:contact.name,kind:'message',recipientType:'person',
-     sender:box.me,senderName:box.directAccountName||'',recipientId:contact.id,recipientName:contact.name,isSender:true,state:'open',updated:row.created,revision,peerReadRevision:0,unread:false};
-    return {...current,threads:[{...thread,revision,updated:row.created,lastMessage:text.slice(0,160),unread:false},...current.threads.filter(t=>t.id!==threadId)]};
+     sender:box.me,senderName:box.directAccountName||'',recipientId:contact.id,recipientName:contact.name,isSender:true,state:'open',updated:row.serverCreated??'',revision,peerReadRevision:0,unread:false};
+    return {...current,threads:[{...thread,revision,updated:serverNow.current?.()??row.serverCreated??thread.updated,lastMessage:text.slice(0,160),unread:false},...current.threads.filter(t=>t.id!==threadId)]};
    });
    void refresh(true).catch(()=>{});
    window.dispatchEvent(new Event('hamnafas-messenger-changed'));
@@ -683,7 +703,6 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
    if(threads.length>limit)setLimit(limit+8);
   });
  }
- const clockWarning=clockMismatch&&<p className="notice error direct-clock-warning" role="status">ساعت هم‌نفس و این دستگاه بیش از دو دقیقه اختلاف دارند. ممکن است زمان پیام‌ها دقیق نباشد.</p>;
  const status=!history&&<span role="status" className={'direct-connection '+connection}>
   {connection==='online'?'متصل':connection==='offline'?'ارتباط قطع است':'در حال اتصال…'}
  </span>;
@@ -691,7 +710,6 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
   {photo&&<PhotoViewer photo={photo} onClose={()=>setPhoto(null)}/>}
   <div className="direct-chat-brand"><img src="/brand/nafasyar-icon.svg" alt=""/><strong>نفس‌یار</strong><span>{history?'سوابق صندوق نقش':'پیام‌های مستقیم'}</span>{!contact&&status}</div>
   {box?.directAccountName&&<p className="notice">پیام‌های مستقیم با حساب «{box.directAccountName}» خوانده و ارسال می‌شوند.</p>}
-  {!contact&&clockWarning}
   {(error||threadError||listError||peopleError)&&<p className="notice error" role="alert">{error||threadError||listError||peopleError} <button type="button" className="btn" onClick={()=>{setError('');setRetryVersion(v=>v+1)}}>تلاش دوباره</button></p>}
   <div className={'inbox-layout direct-chat'+(contact?' has-thread':'')}>
    <aside className="inbox-list"><h3>گفت‌وگوها</h3><label className="field">جست‌وجوی نام یا نقش<input placeholder="جست‌وجوی همکار…" type="search" value={query} onChange={event=>{setQuery(event.target.value);setContactLimit(24);if(event.target.value.trim())setFullDirectory(true)}}/></label>
@@ -702,7 +720,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
       <button data-pair-open="direct-messages:397ee31dba32" data-pair-item={JSON.stringify([c.id])} type="button" className="chat-thread-hit" aria-label={unread?c.name+'، '+unread.toLocaleString('fa-IR')+' پیام خوانده‌نشده':c.name} aria-pressed={c.id===contactId} onClick={()=>select(c.id)}></button>
       <ContactIdentity contact={c} onPhoto={showProfilePhoto} unread={unread}/>
       {items[0]?.lastMessage&&<span className="direct-chat-preview">{items[0].lastMessage}</span>}
-      {items[0]&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}
+      {items[0]?.updated&&<small>{formatDate(items[0].updated)} · {clock.format(new Date(items[0].updated))}</small>}
      </div>;
     })}
     {(ordered.length>contactLimit||moreContacts)&&<button type="button" className="btn" onClick={()=>{setFullDirectory(true);setContactLimit(n=>n+24)}}>مخاطب‌های بیشتر</button>}
@@ -751,7 +769,6 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
     {draggingFiles&&canAttach&&<div className="direct-chat-drop" role="status">فایل‌ها را اینجا رها کنید</div>}
     {!contact?<div className="empty direct-chat-empty"><MessageCircle size={52}/><h3>گفت‌وگو با همکاران</h3><p>برای شروع، یک مخاطب انتخاب کنید.</p></div>:<>
      <header><button data-pair-open="direct-messages:47b176ac5e26" type="button" className="btn inbox-back" aria-label="بازگشت به مخاطب‌ها" onClick={()=>select('')}><ArrowRight size={22}/></button><h3><ContactIdentity contact={contact} onPhoto={showProfilePhoto} status={status}/></h3><button type="button" className="btn chat-icon" title="پیوست‌های گفت‌وگو" aria-label="پیوست‌های گفت‌وگو" disabled={voiceActive||!box?.me} onClick={()=>setArchiveOpen(true)}><FileText size={20}/></button><button type="button" className="btn chat-icon direct-chat-search-toggle" aria-label="جست‌وجو در پیام‌ها" aria-expanded={showSearch} onClick={()=>{setShowSearch(!showSearch);setMessageQuery('')}}><Search size={20}/></button></header>{archiveOpen&&box?.me&&<ConversationAttachments key={box.me+':'+contact.id} name={contact.name} archiveUrl={route('/api/inbox/files?peer='+encodeURIComponent(contact.id)+'&mailbox='+encodeURIComponent(box.me))} fileBase={route('/api/inbox/files')} onClose={()=>setArchiveOpen(false)}/>}
-     {clockWarning}
      {showSearch&&<label className="direct-message-search">جست‌وجو در پیام‌های بارگذاری‌شده<input type="search" value={messageQuery} placeholder="متن پیام یا نام فایل…" onChange={e=>setMessageQuery(e.target.value)}/></label>}
      {pasteEnabled&&<button type="button" ref={pasteButton} popover="manual" onClick={()=>void pasteFromMenu()}
       style={{position:'fixed',inset:'auto',margin:0,width:136,height:48,borderRadius:12,border:'1px solid #d5dfe9',background:'white',color:'#105f4c',fontWeight:700,fontFamily:'inherit',boxShadow:'0 4px 18px #17314b30',cursor:'pointer'}}>چسباندن</button>}
@@ -810,7 +827,7 @@ function DirectInbox({workspace,history,panelVisible,onVisiblePeer,onRead,incomi
       })}
       {localRows.map(row=><div key={row.payload.id} className="direct-chat-row own"><article className="inbox-message own">
        {row.quote&&<ReplyExcerpt quote={row.quote}/>}<p>{row.payload.body}</p>
-       <small><time dateTime={row.created}>{clock.format(new Date(row.created))}</time>{row.status==='failed'||row.status==='queued'?<span role="status"> · {row.error||'ارسال تأیید نشد.'}</span>:<MessageReceipt state={row.status}/>}</small>
+       <small>{row.serverCreated&&Number.isFinite(Date.parse(row.serverCreated))&&<time dateTime={row.serverCreated}>{clock.format(new Date(row.serverCreated))}</time>}{row.status==='failed'||row.status==='queued'?<span role="status"> · {row.error||'ارسال تأیید نشد.'}</span>:<MessageReceipt state={row.status}/>}</small>
        {(row.status==='queued'||row.status==='failed')&&<button type="button" className="btn" disabled={busy} onClick={()=>{forget(row.payload.id);setOutgoing(rows=>rows.filter(r=>r!==row))}}>حذف از صف</button>}
        {row.status==='failed'&&<button type="button" className="btn" disabled={busy||voiceActive} onClick={()=>void send(row)}>ارسال دوباره</button>}
       </article></div>)}

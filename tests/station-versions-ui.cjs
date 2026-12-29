@@ -4,7 +4,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
 (async()=>{
  const vite=await import(require('url').pathToFileURL(require.resolve('vite')));
  const src=`import React from 'react'; import {createRoot} from 'react-dom/client';
- import {StationVersion,releases} from './components/trace/station-version';
+ import {InstallerSource,StationVersion,releases} from './components/trace/station-version';
  import {FinanceBridge} from './components/trace/finance-bridge';
  createRoot(document.querySelector('main')).render(<>
  <StationVersion kind="board" installed="1.0.9"/>
@@ -14,7 +14,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  <StationVersion kind="board" installed="1.0.8" locked/>
  <StationVersion kind="support" installed="not-a-version"/>
  <StationVersion kind="print" installed="1.2.3"/>
- <FinanceBridge/></>);`;
+ <InstallerSource/><FinanceBridge/></>);`;
  const id=path.resolve('versionsFixture.tsx');
  const res=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('versionsFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'versionsFixture',formats:['iife'],name:'Fixture'}}});
  const out=(Array.isArray(res)?res[0]:res).output;
@@ -41,7 +41,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(route.request().method()==='OPTIONS')return route.fulfill({headers});
    if(url.port==='8765'&&url.pathname==='/health')return route.fulfill({headers,json:{version:'0.2.3',readOnly:true}});
    if(url.port==='18743'&&url.pathname==='/printers')return route.fulfill({headers,json:{version:'1.2.3',office:['Fixture']}});
-   if(url.pathname==='/board-station/1.0.16/HamNafasStationSetup.exe'){
+   if(url.pathname==='/api/board-station/installer'){
+    if(url.searchParams.has('status'))return route.fulfill({json:{ready:false}});
+    if(route.request().method()==='POST'){assert.ok(process.env.HN_BOARD_SETUP);return route.fulfill({json:{ready:url.searchParams.get('part')==='4'}})}
     return route.fulfill({body:'fixture',contentType:'application/octet-stream'});
    }
    unexpected.push(url.pathname);return route.abort();
@@ -56,7 +58,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   for(const n of [3,4])assert.equal(await board.nth(n).locator('a').count(),0);
   assert.match(await page.locator('[data-version-kind=support]').innerText(),/نامشخص/);
   for(const href of await page.locator('.hn-version-strip a').evaluateAll(nodes=>nodes.map(a=>a.pathname))){
-   assert.ok(fs.existsSync('public'+href),href);
+   assert.ok(href==='/api/board-station/installer'?fs.existsSync('app'+href+'/route.ts'):fs.existsSync('public'+href),href);
   }
   assert.equal(downloads,0);
   const event=page.waitForEvent('download');
@@ -70,6 +72,14 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.ok(await page.locator('.hn-version-strip').evaluateAll(nodes=>nodes.every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1)));
   const shot=async(name)=>{if(process.env.QA_IMAGES)await page.screenshot({path:path.join(process.env.QA_IMAGES,name+'-'+width+'.png')})};
   await page.evaluate(()=>scrollTo(0,0));await shot('versions');
+  const source=page.getByLabel('انتخاب و ثبت نصاب خصوصی ۱٫۰٫۱۷');
+  await source.setInputFiles({name:'invalid.exe',mimeType:'application/octet-stream',buffer:Buffer.from('bad')});
+  await page.getByText(/فقط نصاب کامل/).waitFor();
+  if(process.env.HN_BOARD_SETUP){
+   await source.setInputFiles(process.env.HN_BOARD_SETUP);
+   await page.getByText(/آمادهٔ دانلود است/).waitFor({timeout:30000});
+   assert.equal(await source.count(),0);
+  }
   await finance.scrollIntoViewIfNeeded();await shot('finance');
   await page.getByText('قطع و پاک‌کردن',{exact:true}).click();
   assert.match(await finance.innerText(),/نامشخص/);

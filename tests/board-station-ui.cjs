@@ -115,6 +115,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    }
    if(url.port==='18743'&&url.pathname==='/jobs'){prints.push(route.request().postDataJSON());if(loseJobReply)return route.abort();return route.fulfill({json:{queued:true}})}
    if(url.pathname==='/api/firmware')return route.fulfill({json:{records:[{id:'firmware:x',created:'2026-12-16T13:00:00Z',kind:'firmware',data:{name:'برد آزمایشی',version:'DEMO',deviceModel:'PERSIA',board:'STM32F030C8',fileHash:'a'.repeat(64),fileName:'Test.hex',fileUploadedAt:'2026-12-16T12:00:00Z',fileSize:'42051'}}]}});
+   if(url.pathname==='/api/board-station/installer'&&url.searchParams.has('status'))return route.fulfill({json:{ready:true}});
    if(url.pathname==='/api/board-station/oxygen/managed')return route.fulfill({json:{policy:{revision:1,lab:[{version:'R2.1'}],production:null},items:[]}});
    if(url.pathname==='/api/board-station/oxygen'){
     queries.push(url.searchParams);
@@ -208,7 +209,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.match(await page.locator('[data-swd]').innerText(),/STM32F030C8.*۶۴.*گزارش‌شده.*SWD 400 kHz/);
     assert.equal(await by('درخواست تأیید از مدیر').count(),0);await shot('operator-ready');
     assert.equal(actions.some(c=>c.action==='start'),false);
-    assert.equal(await page.locator('a[download]:not([href^="/board-station/1.0.16/HamNafasStationSetup.exe?"])').count(),0);
+    assert.equal(await page.locator('a[download]:not([href^="/api/board-station/installer?"])').count(),0);
     await page.locator('[data-version-kind="board"] a[download]').waitFor();
     await by('سنسور اکسیژن').click();
     await page.getByText(/هنوز نسخهٔ مجاز تولید سنسور/).waitFor();
@@ -293,7 +294,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(actions.length,count,JSON.stringify(actions.slice(count).map(x=>x.action)));assert.equal(queries.length,requests);assert.equal(calls.length,0);
     await page.evaluate(()=>window.endLegacy());
     console.log('PASS oxygen preflight, old agent, busy, denied, no practice action, no ticket/USB writes',width);
-    await by('آزمایشی').click();assert.equal(await page.locator('a[download]:not([href^="/board-station/1.0.16/HamNafasStationSetup.exe?"])').count(),0);
+    await by('آزمایشی').click();assert.equal(await page.locator('a[download]:not([href^="/api/board-station/installer?"])').count(),0);
     await page.locator('[data-version-kind="board"] a[download]').waitFor();
     const model=page.getByLabel('مدل دستگاه'),labButton=by('دریافت سریال و پروگرام آزمایشی');
     await model.selectOption('q');assert.ok(await labButton.isDisabled());
@@ -527,16 +528,15 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(actions.filter(a=>a.action==='start').length,3);
     upgrade=false;recycle=false;failure='';phase='idle';
     console.log('PASS SA10 unused reservation, consent, failure reason, recovery without another write',width);
-    reportedVersion='1.0.16';
+    reportedVersion='1.0.17';
     await by('تنظیمات ایستگاه').click();
     const installer=page.locator('a[download][href*="board-station"]');
     await page.locator('[data-version-kind="board"] [data-state="ok"]').waitFor();
     await shot('station-versions');
     await page.locator('a[download][href*="HamnafasPrintSetup-1.2.4.exe"]').waitFor();
-    assert.equal(await installer.getAttribute('href'),'/board-station/1.0.16/HamNafasStationSetup.exe?v=1.0.16-03e7d189');
-    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.16-Full-x64.exe');
-    const packageFile=fs.readFileSync('public/board-station/1.0.16/HamNafasStationSetup.exe');
-    assert.equal(require('node:crypto').createHash('sha256').update(packageFile).digest('hex'),'03e7d1890d6f7d4d76458e468289ca90cc7b2f0b30307c045b31db91984080c1');
+    assert.equal(await installer.getAttribute('href'),'/api/board-station/installer?v=1.0.17-1bc90f01');
+    assert.equal(await installer.getAttribute('download'),'HamNafas-Station-1.0.17-Full-x64.exe');
+    assert.ok(fs.readFileSync('app/api/board-station/installer/route.ts','utf8').includes('1bc90f018870f1778883dd51776870d09169715e6a5233f40b4612b7df4d1fd5'));
     await page.getByText(/نصب درایور ST-LINK خودکار است/).waitFor();
     await page.getByLabel('چاپگر لیبل').selectOption({label:'Zebra GX430t (USB007)'});
     await shot('settings');

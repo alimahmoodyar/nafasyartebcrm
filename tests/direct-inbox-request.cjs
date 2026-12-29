@@ -11,17 +11,18 @@ let respond,requests=[];
 vm.runInNewContext(source,{exports:exportsObject,AbortController,URL,Headers,window,document,navigator,URLSearchParams,
  setTimeout,clearTimeout,fetch:async(url,options)=>{requests.push({url,options});return respond(options);}});
 const {directInboxRequest}=exportsObject;
-const timeline={};
+const timeline={};let elapsed=111;
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/direct-chat-timeline.ts','utf8'),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
-}).outputText,{exports:timeline});
-const {chatClockMismatch,orderedChatTimeline}=timeline;
-const check=Date.parse('2026-12-14T19:27:51Z');
-assert.equal(chatClockMismatch('2026-12-14T15:57:52Z',check,check+3000),true);
-assert.equal(chatClockMismatch('2026-12-14T19:30:00Z',check,check+3000),true);
-assert.equal(chatClockMismatch('2026-12-14T22:57:52+03:30',check,check+3000),false);
-assert.equal(chatClockMismatch(undefined,check,check+3000),false);
-assert.equal(chatClockMismatch('broken',check,check+3000),false);
+}).outputText,{exports:timeline,performance:{now:()=>elapsed}});
+const {chatServerClock,orderedChatTimeline}=timeline;
+const sample=chatServerClock('2026-12-14T22:57:52+03:30');
+assert.equal(sample(),'2026-12-14T19:27:52.000Z');
+elapsed+=81000;
+assert.equal(sample(),'2026-12-14T19:29:13.000Z');
+assert.equal(chatServerClock('2026-12-14T00:01:00Z')(),'2026-12-14T00:01:00.000Z');
+assert.equal(chatServerClock(undefined),undefined);
+assert.equal(chatServerClock('broken'),undefined);
 const threads=[
  {thread:{id:'a'},messages:[{id:'a3',created:'19:18',sentRevision:3},{id:'a1',created:'19:05'},{id:'a2',created:'19:40',sentRevision:2}]},
  {thread:{id:'b'},messages:[{id:'b1',created:'19:20',sentRevision:83},{id:'b2',created:'19:58',sentRevision:84}]}

@@ -78,7 +78,7 @@ const standalone=createRoot(document.getElementById('root')!);standalone.render(
  await wait(()=>document.querySelector('.inbox-conversation header .direct-chat-identity small')?.textContent==='مسئول فروش محصولات خانگی');
  check(contact().parentElement!.querySelector('.direct-chat-identity small')?.textContent==='مسئول فروش محصولات خانگی','Assigned title appears below the contact name');
  const skewNotice=()=>document.querySelector('.direct-messenger .direct-clock-warning[role="status"]')?.textContent?.includes('ساعت هم‌نفس');
- check(skewNotice(),'clock mismatch warning is visible');
+ check(!skewNotice(),'device clock drift must not display a warning');
  const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;
  function typeMessage(value:string){
   setter.call(textarea,value);textarea.dispatchEvent(new Event('input',{bubbles:true}));
@@ -100,6 +100,8 @@ const standalone=createRoot(document.getElementById('root')!);standalone.render(
  const receipt=()=>[...document.querySelectorAll('.inbox-message')].find(el=>el.querySelector('p')?.textContent==='پیام آزمایشی رابط')?.querySelector<HTMLElement>('.direct-message-receipt');
  const tick=receipt();
  check(tick?.dataset.state==='sending'&&tick.querySelector('svg.lucide-check')&&!messages.some(m=>m.body==='پیام آزمایشی رابط'),'one gray tick before server acknowledgement');
+ const provisional=tick!.parentElement!.querySelector('time')!.dateTime;
+ check(Math.abs(Date.parse(provisional)-(Date.now()-clockDelay))<15000,'pending message time must follow the server sample');
  const gray=getComputedStyle(tick!).color;
  holdDetail=true;
  releaseSend!();await wait(()=>receipt()?.dataset.state==='sent'&&releaseDetail);
@@ -129,7 +131,7 @@ const standalone=createRoot(document.getElementById('root')!);standalone.render(
  const previousDetails=countDetails(),previousDirectory=countDirectory();
  window.dispatchEvent(new Event('focus'));peerReadRevision=thread.revision;notifyPeer();
  await wait(()=>receipt()?.dataset.state==='read');
- check(!skewNotice(),'clock warning clears on next mailbox refresh');
+ check(!skewNotice(),'clock warning remains absent after another server snapshot');
  check(!ownAction('ویرایش')&&!ownAction('حذف'),'read messages have no edit or delete actions');
  check(countDetails()===previousDetails&&countDirectory()===previousDirectory,'focus and read receipts must not download unchanged contacts or message history');
  check(receipt()?.querySelector('svg.lucide-check-check')&&getComputedStyle(receipt()!).color==='rgb(8, 118, 201)','two blue ticks only with the recipient read receipt');

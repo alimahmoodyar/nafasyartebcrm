@@ -192,6 +192,10 @@
       "batches",
       "4af4e5183f8e6d0b8c8c3b341434610f84840f541659133f893b4a9bf0593289"
     ],
+    "board-station/installer": [
+      "interactive private transfer of one pinned Windows installer for station users only",
+      "314b38027aa8b2f94cca94061983466aa81b144c9111e577856012296ab167ea"
+    ],
     "board-station/oxygen/managed": [
       "managedOxygen",
       "dff9567a616411be2e8c5256ce4c2b44fa7978f23dd270ed45c9f771ebe8cbf6"

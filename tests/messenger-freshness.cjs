@@ -49,7 +49,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      calls.push(opts.method||'GET');
      return Response.json({},{headers:{'X-Hamnafas-Release':String(window.nextVersion)}});
     }
-    const now=new Date().toISOString();
+    const now=new Date(Date.now()+9*3600000).toISOString();
     const common={accountId:'local:alice',me:'alice',liveCursor:rev};
     const thread={id:'one',revision:rev,kind:'message',recipientType:'person',sender:'alice',isSender:true,recipientId:'bob',recipientName:'سارا احمدی',updated:now,peerReadRevision:0,unread:false};
     if(url.pathname.endsWith('/live')){
@@ -60,6 +60,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      });
      return Response.json({scope:'mailbox',cursor:rev});
     }
+    if(p.get('view')==='directory')calls.push('directory');
     if(p.get('view')==='directory')return Response.json({...common,people:[{id:'bob',name:'سارا احمدی',positions:['مسئول فروش']}]});
     if(p.get('view')==='availability')return Response.json({available:false});
     if(p.get('view')==='unread-count'){
@@ -95,7 +96,14 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const session=await page.evaluate(()=>calls.filter(v=>['GET','POST'].includes(v)));
   assert.equal(session.at(-1),'GET');assert(session.includes('POST'));
   await page.locator('.workspace-messenger').click();
-  await page.locator('button[data-pair-item]').first().click();
+  const dialog=page.locator('.workspace-messenger-dialog[open]');
+  const close=dialog.getByRole('button',{name:'بستن پیام‌رسان'});
+  const refresh=dialog.getByRole('button',{name:'به‌روزرسانی پیام‌رسان'});
+  await dialog.locator('button[data-pair-item]').first().waitFor();
+  assert.deepEqual(await dialog.boundingBox(),{x:0,y:0,width,height:820});
+  assert.equal(await dialog.getByText('ساعت هم‌نفس',{exact:false}).count(),0);
+  await snap('list');
+  await dialog.locator('button[data-pair-item]').first().click();
   await page.getByText('پیام 1',{exact:true}).first().waitFor();
   await page.locator('textarea').fill('پیش‌نویس پیام');
   await page.waitForTimeout(200);
@@ -130,7 +138,22 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.equal(await page.locator('textarea').inputValue(),'پیش‌نویس پیام');
   assert.equal(await page.locator('#draft').inputValue(),'draft');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.evaluate(()=>{calls.length=0});
+  await refresh.click();
+  await page.waitForFunction(()=>calls.includes('directory')&&calls.includes('list')&&calls.includes('badge')&&calls.includes('recent:high'));
+  await page.waitForFunction(()=>!document.querySelector('.workspace-messenger-refresh').disabled);
+  assert.equal(await dialog.getByText('ساعت هم‌نفس',{exact:false}).count(),0);
+  assert.equal(await dialog.locator('textarea').inputValue(),'پیش‌نویس پیام');
+  await snap('refreshed');
+  await close.click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await page.locator('#draft').inputValue(),'draft');
+  assert(await page.locator('.workspace-messenger').evaluate(el=>document.activeElement===el));
+  await page.locator('.workspace-messenger').click();
+  assert.equal(await dialog.locator('textarea').inputValue(),'پیش‌نویس پیام');
+  assert.equal(await page.locator('#draft').inputValue(),'draft');
   assert.deepEqual(errors,[]);
+  console.log('PASS fullscreen, server time, refresh, draft retention and close',width);
   await page.close();
  }
  }finally{await browser.close()}

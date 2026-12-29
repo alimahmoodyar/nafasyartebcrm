@@ -1,6 +1,6 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Minus} from 'lucide-react';
+import {RefreshCw,X} from 'lucide-react';
 import {directInboxUrl} from '@/lib/cartable-url';
 import {directInboxRequest,followDirectMailbox} from '@/lib/direct-inbox-request';
 import {DirectMessages} from './direct-messages';
@@ -100,6 +100,14 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
    if(!await syncBadge.current?.())throw Error('Badge read incomplete');
   },healthy=>{badgeHealthy.current=healthy});
  },[accountId,workspace,open,position?.me,position?.accountId]);
+ const refreshRef=useRef<(()=>Promise<void>)|null>(null);
+ const [refreshing,setRefreshing]=useState(false);
+ async function reloadMessenger(){
+  if(refreshing||!refreshRef.current)return;
+  setRefreshing(true);
+  try{await Promise.all([refreshRef.current(),syncBadge.current?.()])}
+  finally{setRefreshing(false)}
+ }
  const trigger=useRef<HTMLButtonElement>(null);
  const dialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{
@@ -117,10 +125,14 @@ export function MessengerLauncher({workspace,accountId}:{workspace:string;accoun
    const r=event.currentTarget.getBoundingClientRect();
    if(event.clientX<r.left||event.clientX>=r.right||event.clientY<r.top||event.clientY>=r.bottom)event.currentTarget.close();
   }} onClose={()=>{if(!dialog.current?.open){setPanelState('minimized');trigger.current?.focus({preventScroll:true});}}}>
-   <header><button type="button" autoFocus className="btn workspace-messenger-close" aria-label="کوچک‌سازی پیام‌رسان" title="کوچک‌سازی پیام‌رسان" onClick={()=>dialog.current?.close()}><Minus size={40} strokeWidth={2.2} aria-hidden="true"/></button>
+   <header>
+    <div className="messenger-actions">
+     <button type="button" autoFocus className="btn workspace-messenger-close" aria-label="بستن پیام‌رسان" title="بستن پیام‌رسان" onClick={()=>dialog.current?.close()}><X size={23} aria-hidden="true"/></button>
+     <button type="button" className="btn workspace-messenger-refresh" aria-label="به‌روزرسانی پیام‌رسان" title="به‌روزرسانی پیام‌رسان" disabled={refreshing} aria-busy={refreshing} onClick={reloadMessenger}><RefreshCw size={19} aria-hidden="true"/><span>{refreshing?'در حال به‌روزرسانی…':'به‌روزرسانی'}</span></button>
+    </div>
     <MessengerDeviceNotifications key={accountId} accountId={accountId} onEnabled={()=>void syncMessengerBadge(unread)}/>
    </header>
-   <div className="workspace-messenger-content"><DirectMessages workspace={workspace} visible={open} onVisiblePeer={rememberPeer} onRead={markThreadRead} incomingVersion={incomingVersion} incomingThreads={unreadThreads} accountId={accountId}/></div>
+   <div className="workspace-messenger-content"><DirectMessages refreshRef={refreshRef} workspace={workspace} visible={open} onVisiblePeer={rememberPeer} onRead={markThreadRead} incomingVersion={incomingVersion} incomingThreads={unreadThreads} accountId={accountId}/></div>
   </dialog>}
  </>;
 }

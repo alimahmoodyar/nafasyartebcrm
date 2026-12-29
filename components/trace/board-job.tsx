@@ -6,7 +6,7 @@ import {latinDigits,formatDate} from '@/lib/persian-date';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 import './board-station.css';
-import {StationVersion,stationVersion,SwdStatus,type SwdInfo} from './station-version';
+import {InstallerSource,StationVersion,stationVersion,SwdStatus,type SwdInfo} from './station-version';
 import {boardLabel} from './board-label';
 import {OxygenDesk,OxygenHistory,OxygenPolicy} from './oxygen83';
 import {BoardManagement,LabResult,type LabRecord} from './board-management';
@@ -193,6 +193,7 @@ function Installer({enabled=true,manual=false}:{enabled?:boolean;manual?:boolean
  },[enabled,attempt,manual]);
  return <div style={{width:'100%'}}>
   <StationVersion kind="board" installed={state?.stationVersion} connected={!!state} checking={checking} managed={state?.managedModels} locked={stationWorking(state)} hint={!enabled?'پیش‌نمایش':manual&&!attempt?'برای این رایانه بررسی کنید':undefined}/>
+  {manual&&enabled&&<InstallerSource/>}
   {enabled&&<button type="button" className="btn" disabled={checking} onClick={()=>retry(i=>i+1)}>بررسی نسخهٔ واسط</button>}
  </div>;
 }

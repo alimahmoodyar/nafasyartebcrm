@@ -89,6 +89,7 @@ The catalog returned by `tools/list` is the authoritative typed tool inventory:
 - Versioned QC templates, device QC reports and attachments.
 - Daily/weekly financial report catalog, period files, results/questions/answers/closure.
 - User administration and LLM profile administration.
+- The private Windows station installer at `/api/board-station/installer` is browser-only. Only the administrator can supply the pinned 1.0.17 package. Station operators, technical staff and administrators can download it. No device action or firmware record is involved.
 - Batch, firmware, QC and finance uploads/downloads. Binary upload is base64; downloads are chunks up to 64 KiB. Existing file-size/type/checksum validators remain authoritative.
 
 Browser-only actions (opening a tab, local window selection, downloading a file to a particular computer, physical printing) are not remote server functions. Print returns HTML. Excel import accepts parsed rows. Use paginated records for JSON export. Windows accounting bridge control and warranty-code generation are not implemented server functions and are not claimed as tools. Connection-token creation/revocation is intentionally in the authenticated admin UI, not a tool that could grant further credentials to an agent.
