@@ -481,6 +481,7 @@ async function roleOnly(){
  console.log('PASS role-only access, preview denied, retired enrollment, missing history error, schema',legacy?'0046':'current');
 }
 async function run(){
+ if(process.env.HN_O213_HEX)return require('./oxygen213-api.cjs')({db0,load,common,ctx,files,fw,bucket,agent,keys,set:(id,t=false,v=false,p=false)=>{current=id;training=t;preview=v;profileReview=p}});
  if(process.env.HN_O83_HEX)return require('./oxygen83-api.cjs')({db0,load,common,ctx,files,fw,bucket,agent,keys,set:(id,t=false,v=false,p=false)=>{current=id;training=t;preview=v;profileReview=p}});
  if(process.env.HN_LAB_D1)return require('./board-station-lab-d1.cjs')({db0,db,rules,post,agent,unwrap,image,sha,fw});
  if(process.env.HN_SA5_HEX)return testFive(process.env.HN_SA5_HEX);

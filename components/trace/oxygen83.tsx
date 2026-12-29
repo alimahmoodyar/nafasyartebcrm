@@ -15,7 +15,7 @@ type Policy={revision:number;production:Version|null;lab:Version[]};
 type Item={report?:TestResult;canReport?:boolean;hash:string;id:number;uid:string;version:string;channel:Channel;by:string;at:string;op:string;status:string;gain?:number;points?:number[];detail?:string};
 type Catalog={items:Version[];policy:Policy;more:boolean};
 const names={production:'تولید',lab:'آزمایشی'};
-const actions:Record<string,string>={approve:'فعال‌سازی',revoke:'لغو مجوز',connect:'اتصال',program:'پروگرام',reflash:'پاک‌کردن کامل و پروگرام مجدد',capture:'ثبت موقت',gain:'تغییر ضریب',finish:'ثبت نهایی'};
+const actions:Record<string,string>={auto213:'کالیبراسیون خودکار',redo213:'کالیبراسیون مجدد',erase213:'پاک‌سازی و نصب',approve:'فعال‌سازی',revoke:'لغو مجوز',connect:'اتصال',program:'پروگرام',reflash:'پاک‌کردن کامل و پروگرام مجدد',capture:'ثبت موقت',gain:'تغییر ضریب',finish:'ثبت نهایی'};
 const results:Record<string,string>={ok:'موفق',failed:'ناموفق',partial:'فقط سه نقطه تأیید شد',unknown:'نیاز به بررسی'};
 const fmt=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
 const endpoint='/api/board-station/oxygen/managed';
@@ -415,6 +415,64 @@ function Bench({policy,refresh}:{policy:Policy;refresh:()=>void}){
  </div>}
  </>;
 }
+type NativeState={phase:'opening'|'open'|'request'|'authorizing'|'working'|'closed';run:string;job:string;uid:string;op:string;agent:string;notice?:string;results:number;error?:string};
+async function desktop(action:string,run:string,more:object={}){
+ const res=await fetch('http://127.0.0.1:18746/hn/',{method:'POST',cache:'no-store',redirect:'error',
+  headers:{'Content-Type':'application/json','X-HamNafas':'1'},signal:AbortSignal.timeout(5000),
+  body:JSON.stringify({protocol:'HN-O2-213',action:'o213-'+action,run,...more})});
+ if(!res.ok)throw Error('واسط ویندوز ۱٫۰٫۱۷ همراه پنل ۲.۱۳ را بررسی کنید.');
+ const data:NativeState=await res.json();
+ if(data.error)throw Error(data.error);
+ if(data.run!==run)throw Error('جلسهٔ پنل تغییر کرده است.');
+ return data;
+}
+function NativeDesk({version,revision}:{version:Version;revision:number}){
+ const [active,setActive]=useState(false),[message,show]=useState(''),[error,warn]=useState('');
+ const [state,set]=useState<NativeState>();
+ const mounted=useRef(true);
+ useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[]);
+ async function open(){
+  if(active)return;
+  const run=crypto.randomUUID();
+  setActive(true);warn('');show('در حال اتصال به واسط ویندوز…');set(undefined);
+  try{
+   const initial=await desktop('open',run);
+   if(!mounted.current||initial.phase!=='opening')return;
+   show('در انتظار باز شدن پنجرهٔ ۲.۱۳ در ویندوز…');
+   window.location.href='hn-o213://open/'+run;
+   while(mounted.current){
+    await new Promise(resolve=>setTimeout(resolve,750));
+    if(!mounted.current)break;
+    const s=await desktop('state',run);
+    if(!mounted.current)break;
+    set(s);
+    if(s.phase==='closed'){show('پنجره بسته شد.');break}
+    if(s.phase==='opening')continue;
+    show(s.phase==='working'?'عملیات در پنجرهٔ سنسور در حال انجام است.':'پنل ویندوز باز است. مراحل را در همان پنجره دنبال کنید.');
+    if(s.phase==='request'){
+     let envelope='';
+     try{
+      warn('');
+      const task=s.op==='erase213'?{op:s.op,eraseUid:s.uid}:{op:s.op};
+      const ticket=await api<{envelope:string}>('board-operator','',{action:'issue',channel:'production',revision,
+       id:version.id,hash:version.hash,confirm:true,agent:s.agent,uid:s.uid,run:s.job,task});
+      envelope=ticket.envelope;
+     }catch(e){warn(err(e))}
+     if(mounted.current)await desktop('grant',run,{body:s.job,envelope});
+    }
+   }
+  }catch(e){show('');warn(e instanceof TypeError?'ارتباط با واسط ویندوز برقرار نشد. بستهٔ ایستگاه ۱٫۰٫۱۷ را بررسی کنید.':err(e))}
+  finally{setActive(false)}
+ }
+ return <>
+  <div className="ox-row"><strong>نسخهٔ مجاز تولید · <bdi>R2.13</bdi></strong>
+   <button type="button" className="btn primary" disabled={active} onClick={open}>باز کردن پنل ۲.۱۳</button></div>
+  <p>پنجرهٔ کالیبراسیون روی همین رایانه باز می‌شود. برای دریافت مجوز و ثبت نتیجه، این صفحه را باز نگه دارید.</p>
+  {message&&<p role="status">{message}</p>}
+  {state?.notice&&<p role="status"><bdi>{state.uid}</bdi> · {state.notice}</p>}
+  {error&&<p role="alert">{error}</p>}
+ </>;
+}
 export function OxygenDesk({preview}:{preview:boolean}){
  const [p,set]=useState<Policy>();
  const [error,warn]=useState(''),[tick,refresh]=useState(0);
@@ -425,9 +483,10 @@ export function OxygenDesk({preview}:{preview:boolean}){
   return ()=>{active=false};
  },[preview,tick]);
  if(preview)return <p>پروگرام سنسور فقط در ایستگاه واقعی مسئول پروگرام در دسترس است.</p>;
+ const native=p?.production?.version==='R2.13'?p.production:null;
  return <><section className="ox83" dir="rtl">
- <div className="ox-row"><h3>پروگرام و کالیبراسیون سنسور اکسیژن</h3><bdi>STM32F030K6 · ۸٫۳</bdi></div>
+ <div className="ox-row"><h3>پروگرام و کالیبراسیون سنسور اکسیژن</h3><bdi>STM32F030K6 · {native?'۲.۱۳':'۸٫۳'}</bdi></div>
  {error&&<><p role="alert">{error}</p><button className="btn" onClick={()=>refresh(tick+1)}>بررسی مجوزها</button></>}
- {p&&<Bench key={tick} policy={p} refresh={()=>refresh(tick+1)}/>}
+ {p&&(native?<NativeDesk version={native} revision={p.revision}/>:<Bench key={tick} policy={p} refresh={()=>refresh(tick+1)}/>)}
  </section><OxygenHistory role="board-operator"/></>;
 }

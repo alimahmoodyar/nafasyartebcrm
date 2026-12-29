@@ -15,7 +15,10 @@ function ensure(ok:unknown,msg='مجوز این عملیات را ندارید.'
 function fail(e:unknown){return accessResponse(e)??Response.json({error:'پاسخ قطعی دریافت نشد. وضعیت را بررسی کنید.'},{status:503,headers})}
 type Release={id:string;version:string;name:string;hash:string;image:string};
 type Policy={revision:number;lab:Release[];production:Release|null};
-type Task={eraseUid?:string;op:'reflash'|'program'|'connect'|'capture'|'finish'|'gain';index:number;reference:number;gain:number;generation:number;checksum:number;token:number;estimate:number};
+type Task={eraseUid?:string;op:'reflash'|'program'|'connect'|'capture'|'finish'|'gain'|'auto213'|'redo213'|'erase213';index:number;reference:number;gain:number;generation:number;checksum:number;token:number;estimate:number};
+const hex213='17eb0fad31114648305044278ff6b60f73c2bc1cd23cfe6422e5043151e5ea4b';
+const image213='c1ae11de1dd42be653f7101f89e4d510de91c3c91b3a5bf076c140bdcaf87a15';
+const native213=(v:Release)=>v.version==='R2.13'&&v.hash===hex213&&v.image===image213;
 type Grant={uid:string;by:string;run:string;revision:number;channel:string;release:Release;expires:number;task:Task};
 const stale='مجوز یا نسخه تغییر کرده است. فهرست را تازه کنید.';
 const legacy='firmware:187689a8b3e2efd4d70f137c6410b61c0b9d28756edc35a75d5580b6e4c6691e';
@@ -46,10 +49,11 @@ function allowed(p:Policy,channel:string){
  return channel==='lab'?p.lab:channel==='production'&&p.production?[p.production]:[];
 }
 function compatible(id:string,v:string,hash:string){
+ if(v==='R2.13'||hash===hex213)return v==='R2.13'&&hash===hex213&&id!==legacy;
  return id===legacy?v==='R2.1'&&hash===legacyHash:/^R2\.(?:[89]|[1-9]\d+)(?:\.\d+)?$/.test(v)&&hash!==legacyHash;
 }
 // HN-O2-83 contract: 24 KiB application, K6 mailbox v3, settings above the image.
-async function imageHash(bytes:Uint8Array){
+async function imageHash(bytes:Uint8Array,native:boolean){
  const a=new Uint8Array(0x6000).fill(255),used=new Set<number>();
  let upper=0;
  const err='آدرس یا ساختار HEX با بخش برنامهٔ سنسور سازگار نیست.';
@@ -67,6 +71,11 @@ async function imageHash(bytes:Uint8Array){
  }
  const v=new DataView(a.buffer),sp=v.getUint32(0,true),pc=v.getUint32(4,true)-0x08000001;
  ensure(sp>0x20000000&&sp<=0x20000f00&&sp%8===0&&pc>=8&&pc%2===0&&used.has(pc)&&Array.from({length:8},(_,i)=>used.has(i)).every(Boolean),err,400);
+ if(native){
+  const hash=await sha256(a);
+  ensure(hash===image213,'تصویر برنامه با R2.13 تطابق ندارد.',400);
+  return hash;
+ }
  const tags=new Set([0x52323854,0x33334f32,0x20000f00]);
  for(let i=0;i<=a.length-4;i+=4)tags.delete(v.getUint32(i,true));
  ensure(!tags.size,'شناسه‌های پروتکل کالیبراسیون ۸٫۳ در فایل پیدا نشد.',400);
@@ -80,7 +89,7 @@ async function load(id:string,hash:string){
  const bytes=await obj.arrayBuffer();
  ensure(bytes.byteLength===file.byte_size&&await sha256(bytes)===hash,stale,409);
  try{validateIntelHex(new Uint8Array(bytes),file.filename)}catch{throw new AccessError('ساختار فایل HEX معتبر نیست.',400)}
- const release:Release={id,version:d.version,name:d.name,hash,image:id===legacy?'':await imageHash(new Uint8Array(bytes))};
+ const release:Release={id,version:d.version,name:d.name,hash,image:id===legacy?'':await imageHash(new Uint8Array(bytes),hash===hex213)};
  return {bytes,release};
 }
 const exists=(p:Policy,g:Grant)=>p.revision===g.revision&&allowed(p,g.channel).some(v=>v.id===g.release.id&&v.hash===g.release.hash&&v.image===g.release.image);
@@ -126,7 +135,12 @@ export async function GET(req:Request){
 }
 
 function isProgramming(op:string){return op==='program'||op==='reflash'}
-function validTask(t:Task,uid:string){
+function validTask(t:Task,uid:string,v:Release,channel:string){
+ if(v.version==='R2.13'||v.hash===hex213){
+  return native213(v)&&channel==='production'&&!!t&&(
+   t.op==='erase213'?t.eraseUid===uid&&Object.keys(t).length===2:
+   (t.op==='auto213'||t.op==='redo213')&&Object.keys(t).length===1);
+ }
  if(t?.op==='reflash')return t.eraseUid===uid;
  if(t?.eraseUid!==undefined)return false;
  if(!t||!['program','connect','capture','finish','gain'].includes(t.op))return false;
@@ -140,13 +154,25 @@ async function station(key:string,uid:string,action:string,code:string){
  const row=await db.prepare("SELECT actor,after FROM access_audit WHERE id=? AND action='oxygen83_issue'").bind('o83-grant:'+key).first<{actor:string;after:string}>();
  ensure(row);
  const g:Grant=JSON.parse(row.after);
- ensure(g.uid===uid&&validUid(uid)&&validTask(g.task,uid));
+ ensure(g.uid===uid&&validUid(uid)&&validTask(g.task,uid,g.release,g.channel));
+ const native=native213(g.release);
  const base={firmware:g.release.id,by:g.by,version:g.release.version,hash:g.release.hash,channel:g.channel,op:g.task.op,run:g.run};
  if(action==='receipt'){
   // A station may report an already consumed operation even after revocation.
-  ensure(g.expires+180000>=Date.now()&&await db.prepare("SELECT 1 FROM access_audit WHERE id=? AND target=?").bind('o83-start:'+key,uid).first());
+  ensure((native||g.expires+180000>=Date.now())&&await db.prepare("SELECT 1 FROM access_audit WHERE id=? AND target=?").bind('o83-start:'+key,uid).first());
   const r=JSON.parse(code);
   ensure(['ok','failed','partial','unknown'].includes(r.status)&&typeof r.detail==='string'&&r.detail.length<=500);
+  if(native){
+   const success=r.status==='ok', calibrated=success&&g.task.op!=='erase213';
+   ensure(r.status!=='partial'&&r.gain==null&&(calibrated?
+    Array.isArray(r.points)&&r.points.length===2&&r.points[0]===2100&&r.points[1]===9600:r.points==null));
+   if(success)ensure(await db.prepare("SELECT 1 FROM access_audit WHERE id=? AND target=?").bind('o83-image:'+key,uid).first());
+   const record={...base,status:r.status,detail:r.detail,points:r.points};
+   const prior=await db.prepare("SELECT after FROM access_audit WHERE id=?").bind('o83-result:'+key).first<{after:string}>();
+   if(prior)ensure(prior.after===JSON.stringify(record),stale,409);
+   else await audit('o83-result:'+key,row.actor,uid,'oxygen83_result',record);
+   return reply({ok:true});
+  }
   if(r.status==='ok'&&['finish','gain'].includes(g.task.op)){
    ensure(r.gain===g.task.gain&&Array.isArray(r.points)&&r.points.length===3&&r.points.every((x:number,i:number)=>Number.isInteger(x)&&x>=1800&&x<=9800&&(!i||x>r.points[i-1])));
   }
@@ -156,7 +182,7 @@ async function station(key:string,uid:string,action:string,code:string){
  }
  ensure(g.expires>Date.now()&&exists(await policy(),g)&&await assigned(row.actor,'board-operator',key));
  if(action==='image'){
-  ensure(isProgramming(g.task.op)&&await db.prepare('SELECT 1 FROM access_audit WHERE id=?').bind('o83-start:'+key).first());
+  ensure((native||isProgramming(g.task.op))&&await db.prepare('SELECT 1 FROM access_audit WHERE id=?').bind('o83-start:'+key).first());
   const {bytes,release}=await load(g.release.id,g.release.hash);
   ensure(release.image===g.release.image&&release.version===g.release.version&&g.expires>Date.now()&&await assigned(row.actor,'board-operator',key));
   await audit('o83-image:'+key,row.actor,uid,'oxygen83_download',base,g.revision);
@@ -213,10 +239,10 @@ export async function POST(req:Request){
   const {agent,uid,run,task}=data;
   ensure(action==='issue'&&role==='board-operator'&&selected&&id!==legacy&&data.confirm===true);
   ensure(task&&Object.keys(task).every(k=>['op','index','reference','gain','estimate','generation','checksum','token','eraseUid'].includes(k)));
-  ensure(typeof agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(agent)&&validUid(uid)&&typeof run==='string'&&/^[a-f0-9-]{36}$/.test(run)&&validTask(task,uid));
+  ensure(typeof agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(agent)&&validUid(uid)&&typeof run==='string'&&/^[a-f0-9-]{36}$/.test(run)&&validTask(task,uid,selected,channel));
   const secret=await digest(crypto.randomUUID()+crypto.randomUUID()),key=await digest(secret);
   const pub=await crypto.subtle.importKey('jwk',{kty:'RSA',n:btoa(String.fromCharCode(...Uint8Array.from(agent.match(/../g)!,x=>parseInt(x,16)))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''),e:'AQAB'},{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
-  const envelope=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,new TextEncoder().encode([secret,uid,'oxygen83'].join('|')));
+  const envelope=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,new TextEncoder().encode([secret,uid,native213(selected)?'oxygen213':'oxygen83'].join('|')));
   await bindAdminTicket(a,key);
   const g:Grant={by:a.name,uid,run,channel,revision,release:selected,expires:Date.now()+90000,task};
   await audit('o83-grant:'+key,a.userId,uid,'oxygen83_issue',g,revision);

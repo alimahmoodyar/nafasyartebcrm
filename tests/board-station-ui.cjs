@@ -16,7 +16,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const id=path.resolve('stationFixture.tsx');
  const res=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('stationFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'stationFixture',formats:['iife'],name:'Fixture'}}});
  const out=(Array.isArray(res)?res[0]:res).output;
- const js=out.find(x=>x.type==='chunk').code;
+ const bundle=out.find(x=>x.type==='chunk').code;
+ // Never invoke an installed OS protocol handler from a browser fixture.
+ const js=process.env.HN_O213_UI?bundle.replace(/window\.location\.href\s*=\s*(?=["']hn-o213:)/g,'window.fixtureURL = '):bundle;
+ if(process.env.HN_O213_UI)assert(js.includes('window.fixtureURL = '));
  const postcss=require(require.resolve('postcss',{paths:[require.resolve('@tailwindcss/postcss')]}));
  const globalCSS=fs.readFileSync('app/globals.css','utf8').replace('@import "tailwindcss";','@import "tailwindcss" source(none);')+
  '\n@source "../components/ui";\n@source "../components/trace/firmware-panel.tsx";\n@source "../components/trace/board-job.tsx";';
@@ -49,7 +52,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    parent.lastLabel={text:document.body.textContent,svg:!!document.querySelector('svg'),html:document.documentElement.outerHTML,
     count:pages.length,identical:pages.every(p=>p.outerHTML===pages[0].outerHTML)};
   }});
-  const o83=process.env.HN_O83_UI?require('./oxygen83-ui.cjs')(page,width):null;
+  const o83=process.env.HN_O213_UI?require('./oxygen213-ui.cjs')(page,width):process.env.HN_O83_UI?require('./oxygen83-ui.cjs')(page,width):null;
   await page.route('**/*',route=>{
    if(o83?.matches(route.request()))return o83.reply(route);
    const url=new URL(route.request().url());

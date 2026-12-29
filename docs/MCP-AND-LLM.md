@@ -117,3 +117,7 @@ The manifest records normalized route content, handler references, and discovere
 ### Oxygen station 290
 
 The operator panel selects the production grant only. The existing read-only get_oxygen_station_releases view includes the separate reflash operation in authorized history. Destructive recovery requires an explicit UID confirmation in the physical station and a one-use grant. No remote device command or new MCP permission is exposed.
+
+### Oxygen station R2.13
+
+The existing get_oxygen_station_releases tool uses the same role-scoped GET for the new production version and two-point history (auto213, redo213, erase213). No new MCP command, grant or scope. The native panel requires the attended station. Decisions, UID-bound tickets, the private image, device operations and receipts remain on the existing interactive path. Covered by the MCP integration harness and the isolated oxygen213 API and panel fixtures.

@@ -12,10 +12,39 @@ using System.Windows.Forms;
 using HamNafas;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-[assembly: AssemblyVersion("1.0.16.0")]
-[assembly: AssemblyFileVersion("1.0.16.0")]
+[assembly: AssemblyVersion("1.0.17.0")]
+[assembly: AssemblyFileVersion("1.0.17.0")]
 
 class Setup {
+ static void Panel(string dir,bool test){
+  using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("panel213.zip")){
+   if(stream==null)return;
+   var root=Path.Combine(dir,"O213");
+   Directory.CreateDirectory(root);
+   if((File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0)throw new IOException();
+   using(var zip=new ZipArchive(stream,ZipArchiveMode.Read)){
+    foreach(var item in zip.Entries){
+     var name=Path.GetFullPath(Path.Combine(root,item.FullName));
+     if(!name.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+     Directory.CreateDirectory(Path.GetDirectoryName(name));
+     for(var parent=Path.GetDirectoryName(name);parent!=root;parent=Path.GetDirectoryName(parent))
+      if((File.GetAttributes(parent)&FileAttributes.ReparsePoint)!=0)throw new IOException();
+     if(File.Exists(name)&&(File.GetAttributes(name)&FileAttributes.ReparsePoint)!=0)throw new IOException();
+     item.ExtractToFile(name,true);
+    }
+   }
+   var python=Path.Combine(root,@"Runtime\pythonw.exe");
+   var launcher=Path.Combine(root,"bridge.pyw");
+   if(!File.Exists(python)||!File.Exists(launcher)||!File.Exists(Path.Combine(root,@"Panel-2.13.0\Panel.pyw")))throw new InvalidDataException();
+   if(test)return;
+   using(var key=Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@"Software\Classes\hn-o213")){
+    key.SetValue("","URL:HamNafas oxygen 2.13");
+    key.SetValue("URL Protocol","");
+    using(var cmd=key.CreateSubKey(@"shell\open\command"))
+     cmd.SetValue("","\""+python+"\" -I -B \""+launcher+"\" \"%1\"");
+   }
+  }
+ }
  static readonly bool offline=Assembly.GetExecutingAssembly().GetManifestResourceNames().Contains("st.zip");
  static void InstallTools(string dir){
   if(!offline)return;
@@ -79,6 +108,7 @@ class Setup {
   Directory.CreateDirectory(vault,security);Directory.SetAccessControl(vault,security);
   var target=Extract(dir);
   InstallTools(dir);
+  Panel(dir,test);
   return target;
  }
  static void CheckPackage(){
@@ -109,7 +139,7 @@ class Setup {
     var prompt=new ProcessStartInfo(Application.ExecutablePath){UseShellExecute=true,Verb="runas"};
     using(var p=Process.Start(prompt)){p.WaitForExit();return p.ExitCode;}
    }
-   if(MessageBox.Show("سرویس پس‌زمینهٔ پروگرام هم‌نفس و درایور ST-LINK نصب شوند؟\nپروگرام در حال انجام نباشد. برنامهٔ قدیمی را ببندید و پروگرامر را از USB جدا کنید.","نصب ایستگاه برد ۱٫۰٫۱۳",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
+   if(MessageBox.Show("سرویس پس‌زمینهٔ پروگرام هم‌نفس و متعلقات ایستگاه نصب شوند؟\nپروگرام در حال انجام نباشد. برنامهٔ قدیمی را ببندید و پروگرامر را از USB جدا کنید.","نصب ایستگاه برد ۱٫۰٫۱۷",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return 0;
    var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"HamNafasBoard");
    var exists=ServiceController.GetServices().Any(x=>x.ServiceName==Service);
    if(exists){

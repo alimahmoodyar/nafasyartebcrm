@@ -45,10 +45,10 @@ internal sealed class Store {
   else rsa=new RSACng(CngKey.Import(Read(key),CngKeyBlobFormat.GenericPrivateBlob));
   agent=Check.Hex(rsa.ExportParameters(false).Modulus);
  }
- internal string[] Open(string envelope,bool oxygen=false,bool managed=false){
+ internal string[] Open(string envelope,bool oxygen=false,bool managed=false,bool native213=false){
   var values=Encoding.ASCII.GetString(rsa.Decrypt(Convert.FromBase64String(envelope),RSAEncryptionPadding.OaepSHA256)).Split('|');
   Check.That(values.Length==3&&Regex.IsMatch(values[0],@"\A[a-f0-9]{64}\z")&&Regex.IsMatch(values[1],@"\A[a-f0-9]{24}\z")
-    &&(managed?values[2]=="oxygen83":oxygen?values[2]=="oxygen-r21":(values[2]=="keep"||values[2]=="erase"||Regex.IsMatch(values[2],@"\Aretry:[0-9]{6}\z"))),"مجوز ایستگاه معتبر نیست.");
+    &&(native213?values[2]=="oxygen213":managed?values[2]=="oxygen83":oxygen?values[2]=="oxygen-r21":(values[2]=="keep"||values[2]=="erase"||Regex.IsMatch(values[2],@"\Aretry:[0-9]{6}\z"))),"مجوز ایستگاه معتبر نیست.");
   return values;
  }
  internal void Save(Pending p){Put(path,Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(p)));}
@@ -77,8 +77,8 @@ internal class Command {
  public uint? generation {get;set;}
  public uint? checksum {get;set;}
 }
-internal sealed class AgentService:ServiceBase {
- internal const string VersionTag="1.0.16";
+internal sealed partial class AgentService:ServiceBase {
+ internal const string VersionTag="1.0.17";
  const string url="http://127.0.0.1:18746/hn/";
  internal static string PrivateWork;
  readonly HttpListener listener=new HttpListener();
@@ -263,6 +263,7 @@ internal sealed class AgentService:ServiceBase {
   finally{lock(gate){busy=false;}}
  }
  object Handle(Command c,string origin){
+  if(c.protocol=="HN-O2-213")return NativePanel(c,origin);
   if(c.action=="o83-live"||c.action=="o83-execute")return Managed(c,origin);
   if(c.action=="confirm-return")return ConfirmReturn(c,origin);
   if(c.action=="oxygen-live"||c.action=="oxygen-capture"||c.action=="oxygen-commit")return Calibration(c,origin);

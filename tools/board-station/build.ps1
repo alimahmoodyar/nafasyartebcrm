@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Out,[switch]$WithSt)
+param([Parameter(Mandatory=$true)][string]$Out,[switch]$WithSt,[string]$PanelRoot,[string]$Runtime)
 $ErrorActionPreference='Stop'
 $Out=[IO.Path]::GetFullPath($Out)
 [IO.Directory]::CreateDirectory($Out)|Out-Null
@@ -18,6 +18,7 @@ try {
  }
  [IO.File]::WriteAllLines("$Out\reviewed.txt",[string[]](@($hashes)+@($trialHashes)))
  $argsBase=@("/resource:$Out\reviewed.txt,reviewed.txt",'/nologo','/codepage:65001','/platform:x64','/optimize+',"/lib:$fx\WPF",'/r:System.Security.dll,System.ServiceProcess.dll,PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Management.dll','/resource:Window.xaml,Window.xaml','/resource:..\..\public\brand\hamnafas-192.png,logo.png','Station.cs','Agent.cs','StationDriver.cs','Link.cs','OxygenPort.cs','OxygenSession.cs','Oxygen83.cs','App.cs')
+ $argsBase+='Oxygen213.cs'
  $serviceArgs=@($argsBase | Where-Object {$_ -ne 'App.cs' -and $_ -notmatch ',(Window\.xaml|logo\.png)$'})
  & $compiler /target:winexe /main:HamNafas.AgentService "/out:$Out\HamNafasStation.exe" @serviceArgs
  if($LASTEXITCODE){throw 'compile'}
@@ -48,6 +49,10 @@ try {
    }
   }finally{$archive.Dispose()}
   $extra=@("/resource:$zip,st.zip")
+ }
+ if($PanelRoot){
+  & "$PSScriptRoot\pack213.ps1" -PanelRoot $PanelRoot -Runtime $Runtime -Out $Out
+  $extra+="/resource:$Out\panel213.zip,panel213.zip"
  }
  & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /r:System.ServiceProcess.dll,System.Windows.Forms.dll,System.Management.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll "/resource:$Out\HamNafasStation.exe,station.exe" "/out:$Out\HamNafasStationSetup.exe" @extra Setup.cs StationDriver.cs
  if($LASTEXITCODE){throw 'installer compile'}
