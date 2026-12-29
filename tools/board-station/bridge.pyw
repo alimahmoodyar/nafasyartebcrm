@@ -26,6 +26,167 @@ def panel_files(root):
     return folder
 
 
+# Offline prompts are observers only. The Tk thread never waits for a sound
+# device, a file, or the end of an announcement.
+class VoiceGuide:
+    def __init__(self):
+        from queue import SimpleQueue
+        self.commands = SimpleQueue()
+        try:
+            threading.Thread(target=self._worker, daemon=True).start()
+        except RuntimeError:
+            self.commands = None
+
+    def say(self, *clips, replace=False):
+        if self.commands is not None:
+            self.commands.put((replace, clips))
+
+    def close(self):
+        if self.commands is not None:
+            self.commands.put(None)
+
+    def _worker(self):
+        try:
+            import ctypes as c
+            play = c.WinDLL('winmm').PlaySoundW
+            play.argtypes = [c.c_wchar_p, c.c_void_p, c.c_uint]
+            play.restype = c.c_int
+            self._stream(play, Path(__file__).resolve().parent / 'voice-fa')
+        except Exception:
+            # The isolated runtime can be used without audio support.
+            self.commands = None
+
+    def _stream(self, play, folder):
+        import time
+        import wave
+        from queue import Empty
+        pending = []
+        end = None
+        while True:
+            try:
+                cmd = self.commands.get(timeout=None if end is None else max(0, end-time.monotonic()))
+                if cmd is None or cmd[0]:
+                    pending.clear()
+                    if end is not None:
+                        play(None, None, 0)
+                        end = None
+                if cmd is None:
+                    return
+                pending.extend(cmd[1])
+            except Empty:
+                end = None
+            while pending and end is None:
+                path = str(folder / f'{pending.pop(0):02}.wav')
+                try:
+                    with wave.open(path, 'rb') as wav:
+                        seconds = wav.getnframes() / wav.getframerate()
+                    # SND_FILENAME | SND_ASYNC | SND_NODEFAULT
+                    if play(path, None, 0x20003):
+                        end = time.monotonic() + seconds + 0.12
+                except (OSError, EOFError, wave.Error, ValueError):
+                    continue
+
+
+# Pinned desk.py stages -> clip numbers (program, air, switch, high, save, verified).
+PHASE_AUDIO = {1: 3, 2: 4, 3: 5, 4: 6, 5: 7, 6: 8}
+
+
+def failure_prompts(stage, message, mode):
+    if message == 'پروگرامر هدف را از فهرست انتخاب کنید':
+        return (16,)
+    if message == 'پروگرامر با شناسه یکتا پیدا نشد':
+        return (1,)
+    if message.startswith(('مشکوک به اختلال مسیر صوتی', 'سه پرش برگشتی', 'افت پایدار بیش از')):
+        return (14,)
+    lost = any(s in message for s in ('قطع USB', 'ارتباط قطع شد', 'پاسخ USB از ST-LINK',
+                                      'اتصال به ST-LINK انتخابی برقرار نشد', 'ارتباط با تراشه برقرار نشد'))
+    if stage == 5:
+        return (15, 12) if lost else (15,)
+    if lost:
+        return (1,) if not mode else (12,)
+    return ()
+
+
+def with_voice(base, unknown):
+    class GuidedDesk(base):
+        def __init__(self, *args, **kwargs):
+            self.voice = VoiceGuide()
+            self.spoken = set()
+            self.failed_stage = None
+            super().__init__(*args, **kwargs)
+            self.root.bind('<Destroy>', self._close_voice, add='+')
+
+        def _close_voice(self, event):
+            if event.widget is self.root:
+                self.voice.close()
+
+        def reset(self):
+            self.spoken.clear()
+            self.voice.say(replace=True)
+            super().reset()
+
+        def ready(self, erased=False):
+            super().ready(erased)
+            if self.busy or self.mode == 'live':
+                return
+            if self.can_start:
+                self.voice.say(2)
+            elif str(self.buttons['redo']['state']) == 'normal':
+                self.voice.say(11)
+
+        def action(self, mode):
+            if (mode != 'erase' or self.busy or self.checking or
+                    str(self.buttons['erase']['state']) != 'normal'):
+                return super().action(mode)
+            # Speak only while the original confirmation is open.
+            clips = (10, 9) if isinstance(self.board, unknown) else (10,)
+            self.voice.say(*clips, replace=True)
+            try:
+                return super().action(mode)
+            finally:
+                self.voice.say(replace=True)
+
+        def close(self):
+            self.voice.say(replace=True)
+            return super().close()
+
+        def press(self):
+            if self.busy:
+                self.voice.say(replace=True)
+            return super().press()
+
+        def step(self, i, progress):
+            if i == 7:
+                self.failed_stage = self.stage
+            super().step(i, progress)
+
+        def drain(self):
+            super().drain()
+            if self.failed_stage is not None:
+                # The original drain sets the explanation after the error step.
+                clips = failure_prompts(self.failed_stage, self.note['text'], self.mode)
+                if clips != (14,) or 14 not in self.spoken:
+                    self.voice.say(*clips, replace=True)
+                self.failed_stage = None
+
+        def display(self, i, note, kw):
+            super().display(i, note, kw)
+            if self.mode == 'live' or (self.stop.is_set() and i != 6):
+                return
+            # One announcement per phase, even on repeated frames/retries.
+            if i in PHASE_AUDIO and i not in self.spoken:
+                self.spoken.add(i)
+                self.voice.say(PHASE_AUDIO[i], replace=i in (3, 5))
+            warning = kw.get('warning')
+            if warning and 14 not in self.spoken:
+                self.spoken.add(14)
+                self.voice.say(14)
+            elif note == 'روند سیگنال هنوز پایدار نیست' and (i, 13) not in self.spoken:
+                self.spoken.add((i, 13))
+                self.voice.say(13)
+    return GuidedDesk
+
+
 class Session:
     def __init__(self, pipe):
         self.pipe = pipe
@@ -64,9 +225,9 @@ class Session:
                 path.write_bytes(base64.b64decode(reply, validate=True))
                 probe.image()
                 result = fn()
-        except Exception:
+        except Exception as error:
             try:
-                self.ask('UNKNOWN')
+                self.ask('FAILED' if op in ('erase213','install213') and 'تطبیق برنامه ناموفق' in str(error) else 'UNKNOWN')
             except (OSError, ValueError):
                 pass
             raise
@@ -84,16 +245,53 @@ class Session:
         original_run, base = desk.run, desk.Probe
         session = self
 
-        def run(port, board, *args, **kwargs):
-            op = 'redo213' if kwargs.get('recalibrate') is not None else 'auto213'
-            return session.execute(op, board, lambda: original_run(port, board, *args, **kwargs))
+        def run(port, board, stop, publish, *args, **kwargs):
+            blank = board.empty
+            op = 'redo213' if kwargs.get('recalibrate') is not None else ('install213' if blank else 'auto213')
+
+            def observed(stage, message, **data):
+                # station.run publishes this board only after verify_install.
+                if blank and stage == 2 and 'board' in data:
+                    if data['board'].uid != board.uid or session.ask('INSTALLED') != b'OK':
+                        raise ValueError('تأیید ثبت محلی نصب نرسید. وضعیت سنسور را بررسی کنید.')
+                publish(stage, message, **data)
+
+            return session.execute(op, board, lambda: original_run(port, board, stop, observed, *args, **kwargs))
+
+        import probe
+
+        class UnknownFirmware(probe.Board):
+            # Only a complete, successfully inspected sensor can reach this path.
+            # No entry in PREVIOUS and no implicit installation or calibration.
+            name = 'نسخه ناشناخته'
+            needs_erase_offer = True
+
+            def allow(self):
+                raise probe.Stop('نسخه ناشناخته است. ابتدا پاک‌سازی و نصب را تأیید کنید.')
+
+            def allow_erase(self):
+                # Preserve the pinned panel's identity and protection checks
+                # independently of the display name for unknown applications.
+                probe.serial(self.sn)
+                probe.check(len(self.uid) == 12 and self.uid not in (bytes(12), b'\xff'*12)
+                            and len(self.settings) == 8192, 'هویت سنسور تأیید نشد')
+                probe.check(self.options[:2] == b'\xaa\x55' and self.options[8::2] == b'\xff'*4,
+                            'حفاظت حافظه مانع عملیات است')
 
         class ManagedProbe(base):
+            def inspect(self):
+                board = super().inspect()
+                if board.app in (probe.HASH, probe.BLANK) or board.app in probe.PREVIOUS:
+                    return board
+                return UnknownFirmware(board.uid, board.sn, board.app, board.settings,
+                                       board.options, board.factory)
+
             def erase_install(self, board, stop, confirmation):
                 erase = super().erase_install
                 return session.execute('erase213', board, lambda: erase(board, stop, confirmation))
 
         desk.run, desk.Probe = run, ManagedProbe
+        desk.Desk = with_voice(desk.Desk, UnknownFirmware)
 
 
 def connect(run):

@@ -17,6 +17,10 @@ try{
   Add-PanelEntry $path "Panel-2.13.0/$name"
  }
  Add-PanelEntry $launcher 'bridge.pyw'
+ foreach($n in 1..16){
+  $clip="voice-fa/"+$n.ToString('00')+".wav"
+  Add-PanelEntry (Join-Path $PSScriptRoot $clip) $clip
+ }
  foreach($name in @('pythonw.exe','python314.dll','python3.dll','python314.zip','vcruntime140.dll','vcruntime140_1.dll','LICENSE.txt')){
   Add-PanelEntry (Join-Path $Runtime $name) "Runtime/$name"
  }

@@ -3,7 +3,7 @@ import {Download} from 'lucide-react';
 import './station-version.css';
 
 export const releases={
- board:{label:'واسط پروگرام',version:'1.0.18',url:'/api/board-station/installer?v=1.0.18-5c957ef3',file:'HamNafas-Station-1.0.18-Full-x64.exe'},
+ board:{label:'واسط پروگرام',version:'1.0.19',url:'/api/board-station/installer?v=1.0.19-3c7455fb',file:'HamNafas-Station-1.0.19-Full-x64.exe'},
  print:{label:'واسط چاپ',version:'1.2.4',url:'/label-printer/HamnafasPrintSetup-1.2.4.exe',file:''},
  support:{label:'واسط پشتیبانی',version:'1.0.0',url:'/online-support/HamNafasSupport-1.0.0.exe',file:''},
  finance:{label:'رابط مالی',version:'0.2.4',url:'/downloads/nafasyar-windows-bridge-0.2.4.zip',file:''}
@@ -53,8 +53,8 @@ export function InstallerSource(){
   lock(true);
   try{
    report('در حال بررسی فایل نصب…');
-   if(file.size!==33788928||Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).map(n=>n.toString(16).padStart(2,'0')).join('')!=='5c957ef3d5cf522fa53d41206639e5f24cb41eb5fe946a44bfe822cc2ee6cf62'){
-    report('فقط نصاب کامل تأییدشدهٔ ۱٫۰٫۱۸ قابل ثبت است.');return;
+   if(file.size!==37121024||Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))).map(n=>n.toString(16).padStart(2,'0')).join('')!=='3c7455fb614ddecbb308d4bbe6fdc25b4424f259d283e1a044dad76015a37ad2'){
+    report('فقط نصاب کامل تأییدشدهٔ ۱٫۰٫۱۹ قابل ثبت است.');return;
    }
    const chunk=8388608;
    for(let i=0;i*chunk<file.size;i++){
@@ -62,11 +62,11 @@ export function InstallerSource(){
     const r=await fetch(url+'&part='+i,{method:'POST',body:file.slice(i*chunk,(i+1)*chunk)});
     if(!r.ok||(await r.json() as {ready:boolean}).ready!==((i+1)*chunk>=file.size))throw Error();
    }
-   show(false);report('نصاب ۱٫۰٫۱۸ آمادهٔ دانلود است.');
+   show(false);report('نصاب ۱٫۰٫۱۹ آمادهٔ دانلود است.');
   }catch{report('ارسال کامل نشد. همان نصاب را دوباره انتخاب کنید.')}
   finally{lock(false)}
  }
- return <>{needed&&<label className="btn">انتخاب و ثبت نصاب خصوصی ۱٫۰٫۱۸
+ return <>{needed&&<label className="btn">انتخاب و ثبت نصاب خصوصی ۱٫۰٫۱۹
   <input hidden type="file" accept=".exe" disabled={busy} onChange={event=>{
    const file=event.target.files?.[0];event.target.value='';if(file)void upload(file);
   }}/></label>}{message&&<p role="status">{message}</p>}</>;

@@ -72,7 +72,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert.ok(await page.locator('.hn-version-strip').evaluateAll(nodes=>nodes.every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth+1&&el.getBoundingClientRect().left>=-1)));
   const shot=async(name)=>{if(process.env.QA_IMAGES)await page.screenshot({path:path.join(process.env.QA_IMAGES,name+'-'+width+'.png')})};
   await page.evaluate(()=>scrollTo(0,0));await shot('versions');
-  const source=page.getByLabel('انتخاب و ثبت نصاب خصوصی ۱٫۰٫۱۸');
+  const source=page.getByLabel('انتخاب و ثبت نصاب خصوصی ۱٫۰٫۱۹');
   await source.setInputFiles({name:'invalid.exe',mimeType:'application/octet-stream',buffer:Buffer.from('bad')});
   await page.getByText(/فقط نصاب کامل/).waitFor();
   if(process.env.HN_BOARD_SETUP){

@@ -5,17 +5,18 @@ import {boundedBody,firmwareBucket} from '@/lib/firmware-storage';
 import {sha256} from '@/lib/firmware';
 
 // This is the Windows installer only. No user-selected keys, firmware or device access.
-const digest='5c957ef3d5cf522fa53d41206639e5f24cb41eb5fe946a44bfe822cc2ee6cf62';
-const size=33788928, chunk=8388608;
+const digest='3c7455fb614ddecbb308d4bbe6fdc25b4424f259d283e1a044dad76015a37ad2';
+const size=37121024, chunk=8388608;
 const parts=[
- 'e35b75616a8dbd852a995477b89f984e96058b376f12c745e06b7fc6911a73bf',
- '6e44b5b7965d1f0ff6532b91abcf378e8a91460547ff116ce755191029791ab5',
- '1ff3009d32a2b50ef82a7f618f69956834ea8f42eb33155cd8a55c011033188c',
- 'd83e481bda32765f3efe113f654a8dbe67a2e6944a09545e8cbbcf5c82b13629',
- '092999e079a4817698a86cd36b7eaa7e2d5a8d62e86e7267737c26e642780a7a'
+ '34c8ff8f9cf9c4356c5a06eb631c40906504e64cfda2145b0838956ab14b4e43',
+ '819ceb8475c97e6b6fd78b2c8b653c7e80624d72035a97adde149179016861d7',
+ '456e264ba49c0b427c4c568b3c2cccccf1c30a3abb5619b6bca0df21026702f9',
+ '7dacccb9e4b6fa7ff927de9a84b9d8dfb1abccd4fb12bb0a73dff05ffc354c08',
+ 'be878dfcf2f91e87807fb7bd2ee9732dc07c76e8d5555e7905d6f963967f437a'
 ];
-const current={version:'1.0.18',size,digest};
-const previous={version:'1.0.17',size:33787392,digest:'1bc90f018870f1778883dd51776870d09169715e6a5233f40b4612b7df4d1fd5'};
+const current={version:'1.0.19',size,digest};
+const previous={version:'1.0.18',size:33788928,digest:'5c957ef3d5cf522fa53d41206639e5f24cb41eb5fe946a44bfe822cc2ee6cf62'};
+const legacy={version:'1.0.17',size:33787392,digest:'1bc90f018870f1778883dd51776870d09169715e6a5233f40b4612b7df4d1fd5'};
 const key=(i:number,pkg=current)=>'private-installers/board/'+pkg.version+'/'+pkg.digest+'/part-'+i;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const failure=(err:unknown)=>accessResponse(err)??Response.json({error:'دریافت بسته ممکن نشد.'},{status:503,headers});
@@ -37,7 +38,7 @@ async function authorize(adminOnly:boolean){
  .bind(local?u.userId.slice(6):u.userId).first();
  if(!found)throw denied;
 }
-const incomplete=()=>new AccessError('نصاب ۱٫۰٫۱۸ هنوز آماده نیست. به مدیر سامانه اطلاع دهید.',409);
+const incomplete=()=>new AccessError('نصاب ۱٫۰٫۱۹ هنوز آماده نیست. به مدیر سامانه اطلاع دهید.',409);
 async function assemble(last?:Uint8Array,pkg=current){
  const {size,digest}=pkg;
  const data=new Uint8Array(size);
@@ -53,13 +54,14 @@ async function assemble(last?:Uint8Array,pkg=current){
 export async function GET(req:Request){
  try{
   const query=new URL(req.url).searchParams,status=query.has('status');
-  // Keep the 1.0.17 download pinned for existing bookmarks and cached pages.
-  const pkg=query.get('v')==='1.0.17-1bc90f01'?previous:current;
+  // Keep old installer links pinned when an operator still has a cached page.
+  const v=query.get('v');
+  const pkg=v==='1.0.17-1bc90f01'?legacy:v==='1.0.18-5c957ef3'?previous:current;
   await authorize(status);
   if(status){
    // The small final part is written only after verifying the complete package.
    const last=await firmwareBucket().get(key(parts.length-1,pkg));
-   const lastHash=pkg===previous?'5e29d0dc4a1ccdd029ae8edaf5ea741644a6408ae39aa2c0a086cd9f8a5c9b71':parts.at(-1);
+   const lastHash=pkg===previous?'092999e079a4817698a86cd36b7eaa7e2d5a8d62e86e7267737c26e642780a7a':pkg===legacy?'5e29d0dc4a1ccdd029ae8edaf5ea741644a6408ae39aa2c0a086cd9f8a5c9b71':parts.at(-1);
    return Response.json({ready:!!last&&await sha256(await last.arrayBuffer())===lastHash},{headers});
   }
   return new Response(await assemble(undefined,pkg),{headers:{...headers,'Content-Type':'application/octet-stream',

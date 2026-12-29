@@ -2,10 +2,10 @@
 const fs=require('node:fs'),ts=require('typescript'),assert=require('node:assert/strict');
 const db=new (require('node:sqlite').DatabaseSync)(':memory:');
 const hash=b=>require('node:crypto').createHash('sha256').update(b instanceof ArrayBuffer?new Uint8Array(b):b).digest('hex');
-const setup=process.env.HN_BOARD_SETUP?fs.readFileSync(process.env.HN_BOARD_SETUP):Buffer.alloc(33788928,42);
+const setup=process.env.HN_BOARD_SETUP?fs.readFileSync(process.env.HN_BOARD_SETUP):Buffer.alloc(37121024,42);
 const path='app/api/board-station/installer/route.ts',chunk=8388608;
 let code=fs.readFileSync(path,'utf8');
-assert.equal(setup.length,33788928);
+assert.equal(setup.length,37121024);
 const chunks=Array.from({length:5},(_,i)=>setup.subarray(i*chunk,(i+1)*chunk));
 const expected=[hash(setup),...chunks.map(hash)];
 if(!process.env.HN_BOARD_SETUP){
@@ -29,7 +29,7 @@ for(const [id,role] of [['a','board-operator'],['b','technical'],['c','sales'],[
 }
 const objects=new Map();
 const bucket={get(k){const b=objects.get(k);return b?{size:b.length,arrayBuffer:()=>b.slice().buffer}:null},
- put(k,b){assert.ok(k.startsWith('private-installers/board/1.0.18/'+expected[0]+'/part-'));objects.set(k,b.slice());writes++}};
+ put(k,b){assert.ok(k.startsWith('private-installers/board/1.0.19/'+expected[0]+'/part-'));objects.set(k,b.slice());writes++}};
 const imports={'@/lib/authorization':auth,'@/lib/storage':{storage:()=>({prepare:q=>({bind:id=>({first:()=>db.prepare(q).get(id)})})})},
  '@/lib/firmware':{sha256:hash},'cloudflare:workers':{env:{BUCKET:bucket}},'./training-context':{trainingContext:{getStore:()=>training}}};
 imports['@/lib/training-context']=imports['./training-context'];
@@ -59,17 +59,23 @@ const post=(i,body=chunks[i],from=origin)=>route.POST(new Request(base+'?part='+
   user=a;
   if(user!==admin){assert.equal((await post(4)).status,403);assert.equal((await get('?status=1')).status,403)}
   const r=await get();assert.equal(r.status,200);assert.equal(r.headers.get('Cache-Control'),'private, no-store');
-  assert.match(r.headers.get('Content-Disposition'),/HamNafas-Station-1.0.18-Full-x64.exe/);
+  assert.match(r.headers.get('Content-Disposition'),/HamNafas-Station-1.0.19-Full-x64.exe/);
   assert.equal(hash(new Uint8Array(await r.arrayBuffer())),expected[0]);
  }
- if(process.env.HN_PREVIOUS_SETUP){
+ for(const [fixture,version,tag] of [
+  [process.env.HN_PREVIOUS_SETUP,'1.0.18','5c957ef3'],
+  [process.env.HN_LEGACY_SETUP,'1.0.17','1bc90f01']
+ ]){
+  if(!fixture)continue;
   user=admin;
-  const legacy=fs.readFileSync(process.env.HN_PREVIOUS_SETUP);
-  for(let i=0;i<5;i++)objects.set('private-installers/board/1.0.17/'+hash(legacy)+'/part-'+i,Uint8Array.from(legacy.subarray(i*chunk,(i+1)*chunk)));
-  assert.equal((await (await get('?v=1.0.17-1bc90f01&status=1')).json()).ready,true);
-  const old=await get('?v=1.0.17-1bc90f01');
+  const legacy=fs.readFileSync(fixture);
+  for(let i=0;i<5;i++)objects.set('private-installers/board/'+version+'/'+hash(legacy)+'/part-'+i,Uint8Array.from(legacy.subarray(i*chunk,(i+1)*chunk)));
+  const url='?v='+version+'-'+tag;
+  assert.equal((await (await get(url+'&status=1')).json()).ready,true);
+  const old=await get(url);
   assert.equal(old.status,200);assert.equal(hash(new Uint8Array(await old.arrayBuffer())),hash(legacy));
-  assert.match(old.headers.get('Content-Disposition'),/1\.0\.17-/);
+  assert.ok(old.headers.get('Content-Disposition').includes(version+'-'));
+  console.log('PASS pinned legacy download',version);
  }
  objects.values().next().value[0]^=1;assert.equal((await get()).status,409);
  assert.equal(writes,5);console.log('PASS installer',process.env.HN_BOARD_SETUP?'actual':'synthetic','RBAC, origin, interrupted, replay, full hash, corruption');

@@ -2,6 +2,7 @@
 import {Trash2,RefreshCw,Activity} from 'lucide-react';
 import {StationVersion,SwdStatus} from './station-version';
 import {useEffect,useRef,useState} from 'react';
+import {localDay,parseCalendarDay,persianDigits,solarDateText} from '@/lib/persian-date';
 import {probeSensor,type SensorLink} from './oxygen-connection';
 import './oxygen83.css';
 import {OxygenHealthPanel} from './oxygen-health-panel';
@@ -15,7 +16,7 @@ type Policy={revision:number;production:Version|null;lab:Version[]};
 type Item={report?:TestResult;canReport?:boolean;hash:string;id:number;uid:string;version:string;channel:Channel;by:string;at:string;op:string;status:string;gain?:number;points?:number[];detail?:string};
 type Catalog={items:Version[];policy:Policy;more:boolean};
 const names={production:'تولید',lab:'آزمایشی'};
-const actions:Record<string,string>={auto213:'کالیبراسیون خودکار',redo213:'کالیبراسیون مجدد',erase213:'پاک‌سازی و نصب',approve:'فعال‌سازی',revoke:'لغو مجوز',connect:'اتصال',program:'پروگرام',reflash:'پاک‌کردن کامل و پروگرام مجدد',capture:'ثبت موقت',gain:'تغییر ضریب',finish:'ثبت نهایی'};
+const actions:Record<string,string>={install213:'نصب روی تراشهٔ خام',auto213:'کالیبراسیون خودکار',redo213:'کالیبراسیون مجدد',erase213:'پاک‌سازی و نصب',approve:'فعال‌سازی',revoke:'لغو مجوز',connect:'اتصال',program:'پروگرام',reflash:'پاک‌کردن کامل و پروگرام مجدد',capture:'ثبت موقت',gain:'تغییر ضریب',finish:'ثبت نهایی'};
 const results:Record<string,string>={ok:'موفق',failed:'ناموفق',partial:'فقط سه نقطه تأیید شد',unknown:'نیاز به بررسی'};
 const fmt=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
 const endpoint='/api/board-station/oxygen/managed';
@@ -52,6 +53,46 @@ function TestForm({job,done}:{job:Item;done:()=>void}){
  <button className="btn" disabled={busy||!verdict||verdict!=='pass'&&!note.trim()} onClick={submit}>ثبت نتیجهٔ آزمون</button>
  {error&&<p role="alert">{error}</p>}</div>;
 }
+const metrics=[['sensors','کل سنسورها'],['programmed','پروگرام موفق'],['failed','پروگرام ناموفق'],['calibrated','کالیبره‌شده'],['unfinished','نیمه‌کاره']] as const;
+type Counts=Record<typeof metrics[number][0],number>;
+type SummaryPage={items:(Counts&{day:string;name:string})[];totals?:Counts;more:boolean};
+const faDay=new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeZone:'Asia/Tehran'});
+function OxygenSummary(){
+ const today=localDay(),initial=persianDigits(solarDateText(today));
+ const [open,toggle]=useState(false),[from,start]=useState(initial),[to,end]=useState(initial),[operator,type]=useState('');
+ const [query,apply]=useState({from:today,to:today,operator}),[page,move]=useState(0);
+ const [data,set]=useState<SummaryPage>(),[error,warn]=useState('');
+ useEffect(()=>{
+  if(!open)return;
+  let active=true;set(undefined);warn('');
+  api<SummaryPage>('admin','&summary=1&'+new URLSearchParams({...query,offset:String(19*page)}))
+   .then(x=>{if(active)set(x)}).catch(e=>{if(active)warn(err(e))});
+  return ()=>{active=false};
+ },[open,page,query]);
+ return <details className="ox83 ox-production" onToggle={e=>toggle(e.currentTarget.open)}>
+  <summary>گزارش تولید سنسور اکسیژن</summary>
+  <form onSubmit={e=>{e.preventDefault();
+   const a=parseCalendarDay(from),b=parseCalendarDay(to);
+   if(!a||!b||a>b){warn('تاریخ شروع و پایان را به ترتیب وارد کنید. نمونه ۱۴۰۵/۱۰/۰۸');return}
+   move(0);apply({from:a,to:b,operator:operator.trim()})}}>
+   <label>از تاریخ شمسی<input placeholder="۱۴۰۵/۱۰/۰۱" dir="ltr" required value={from} onChange={e=>start(e.target.value)}/></label>
+   <label>تا تاریخ شمسی<input placeholder="۱۴۰۵/۱۰/۰۸" dir="ltr" required value={to} onChange={e=>end(e.target.value)}/></label>
+   <label>اپراتور<input placeholder="همهٔ اپراتورها" maxLength={120} value={operator} onChange={e=>type(e.target.value)}/></label>
+   <button type="submit" className="btn primary">نمایش گزارش</button>
+  </form>
+  <p>{faDay.format(new Date(query.from))} تا {faDay.format(new Date(query.to))} · به وقت تهران · {query.operator||'همهٔ اپراتورها'}</p>
+  {error?<p role="alert">{error}</p>:!data?<p role="status">در حال دریافت گزارش…</p>:<>
+   {data.totals&&<div className="ox-counts">{metrics.map(([k,label])=><div key={k}><span>{label}</span><strong>{data.totals![k].toLocaleString('fa-IR')}</strong></div>)}</div>}
+   {data.items.length?<table><thead><tr><th>روز و اپراتور</th>{metrics.map(([k,label])=><th key={k}>{label}</th>)}</tr></thead>
+    <tbody>{data.items.map((row,i)=><tr key={i}><th scope="row">{row.name}<small>{faDay.format(new Date(row.day))}</small></th>
+     {metrics.map(([k,label])=><td key={k}><span>{label}</span>{row[k].toLocaleString('fa-IR')}</td>)}</tr>)}</tbody></table>
+    :<p>در این بازه سابقه‌ای با این مشخصات نرسیده است.</p>}
+   <Pager page={page} move={move} more={data.more}/>
+  </>}
+  <small>هر شناسه در هر ستون یک بار شمرده می‌شود. نیمه‌کاره یعنی آخرین وضعیت در این بازه هنوز به تأیید کالیبراسیون نرسیده و شکست قطعی پروگرام هم ثبت نشده است.</small>
+  <small>گزارش فقط شامل نتایج رسیده است. برای عملیات آفلاین زمان رایانهٔ ایستگاه و برای سوابق قبلی زمان ثبت سرور ملاک است. نصب‌های قدیمی بدون رسید جداگانه در آمار پروگرام نمی‌آیند.</small>
+ </details>;
+}
 export function OxygenHistory({role}:{role:Role}){
  const [open,toggle]=useState(false),[query,type]=useState(''),[uid,search]=useState(''),[page,move]=useState(0),[tick,refresh]=useState(0);
  const [data,set]=useState<{items:Item[];more:boolean}>(),[error,warn]=useState('');
@@ -62,7 +103,7 @@ export function OxygenHistory({role}:{role:Role}){
    .then(x=>{if(active)set(x)}).catch(e=>{if(active)warn(err(e))});
   return ()=>{active=false};
  },[open,page,role,uid,tick]);
- return <details className="ox83" onToggle={e=>toggle(e.currentTarget.open)}><summary>سوابق سنسور اکسیژن</summary>
+ return <>{role==='admin'&&<OxygenSummary/>}<details className="ox83" onToggle={e=>toggle(e.currentTarget.open)}><summary>سوابق سنسور اکسیژن</summary>
  <div className="ox-row"><input dir="ltr" aria-label="شناسه کامل سنسور" placeholder="شناسه کامل سنسور" value={query} onChange={e=>type(e.target.value)}/>
  <button className="btn" onClick={()=>{move(0);search(query.trim().toLowerCase());refresh(tick+1)}}>جست‌وجو و به‌روزرسانی</button></div>
  {error?<p role="alert">{error}</p>:!data?<p>در حال دریافت…</p>:<>
@@ -72,7 +113,7 @@ export function OxygenHistory({role}:{role:Role}){
  <div>{results[v.status]||v.status} {v.points&&<> · شاهدها <bdi>{v.points.map(n=>(n/100).toFixed(2)).join(' / ')}</bdi></>}
  {v.gain!=null&&<> · ضریب {(v.gain/10).toFixed(1)}</>}</div><small>{v.detail}</small>
  {v.report?<Result value={v.report}/>:v.canReport?<TestForm job={v} done={()=>refresh(tick+1)}/>:null}</article>)}
- <Pager page={page} move={move} more={data.more}/></>}</details>;
+ <Pager page={page} move={move} more={data.more}/></>}</details></>;
 }
 export function OxygenPolicy({role,channel}:{role:'admin'|'technical';channel:Channel}){
  const [open,toggle]=useState(false),[page,move]=useState(0),[tick,refresh]=useState(0),[data,set]=useState<Catalog>();
@@ -415,12 +456,12 @@ function Bench({policy,refresh}:{policy:Policy;refresh:()=>void}){
  </div>}
  </>;
 }
-type NativeState={phase:'opening'|'open'|'request'|'authorizing'|'working'|'closed';run:string;job:string;uid:string;op:string;agent:string;notice?:string;results:number;error?:string};
+type NativeState={multi213?:boolean;operatorName?:string;minutes?:number;phase:'opening'|'open'|'request'|'authorizing'|'working'|'closed';run:string;job:string;uid:string;op:string;agent:string;notice?:string;results:number;error?:string};
 async function desktop(action:string,run:string,more:object={}){
  const res=await fetch('http://127.0.0.1:18746/hn/',{method:'POST',cache:'no-store',redirect:'error',
   headers:{'Content-Type':'application/json','X-HamNafas':'1'},signal:AbortSignal.timeout(5000),
   body:JSON.stringify({protocol:'HN-O2-213',action:'o213-'+action,run,...more})});
- if(!res.ok)throw Error('واسط ویندوز ۱٫۰٫۱۸ همراه پنل ۲.۱۳ را بررسی کنید.');
+ if(!res.ok)throw Error('واسط ویندوز ۱٫۰٫۱۹ همراه پنل ۲.۱۳ را بررسی کنید.');
  const data:NativeState=await res.json();
  if(data.error)throw Error(data.error);
  if(data.run!==run)throw Error('جلسهٔ پنل تغییر کرده است.');
@@ -448,26 +489,30 @@ function NativeDesk({version,revision}:{version:Version;revision:number}){
     set(s);
     if(s.phase==='closed'){show('پنجره بسته شد.');break}
     if(s.phase==='opening')continue;
-    show(s.phase==='working'?'عملیات در پنجرهٔ سنسور در حال انجام است.':'پنل ویندوز باز است. مراحل را در همان پنجره دنبال کنید.');
+    show(s.multi213&&(s.phase==='request'||s.phase==='authorizing')?'در انتظار مجوز اولیه و برنامهٔ سنسور…':
+     s.phase==='working'?'عملیات در پنجرهٔ سنسور در حال انجام است.':'پنل ویندوز باز است. مراحل را در همان پنجره دنبال کنید.');
     if(s.phase==='request'){
      let envelope='';
      try{
       warn('');
       const task=s.op==='erase213'?{op:s.op,eraseUid:s.uid}:{op:s.op};
-      const ticket=await api<{envelope:string}>('board-operator','',{action:'issue',channel:'production',revision,
-       id:version.id,hash:version.hash,confirm:true,agent:s.agent,uid:s.uid,run:s.job,task});
+      const ticket=await api<{envelope:string}>('board-operator','',{action:s.multi213?'shift213':'issue',channel:'production',revision,
+       id:version.id,hash:version.hash,confirm:true,agent:s.agent,run:s.job,...(s.multi213?{}:{uid:s.uid,task})});
       envelope=ticket.envelope;
      }catch(e){warn(err(e))}
      if(mounted.current)await desktop('grant',run,{body:s.job,envelope});
     }
    }
-  }catch(e){show('');warn(e instanceof TypeError?'ارتباط با واسط ویندوز برقرار نشد. بستهٔ ایستگاه ۱٫۰٫۱۸ را بررسی کنید.':err(e))}
+  }catch(e){show('');warn(e instanceof TypeError?'ارتباط با واسط ویندوز برقرار نشد. نصب واسط ایستگاه را بررسی کنید.':err(e))}
   finally{setActive(false)}
  }
  return <>
   <div className="ox-row"><strong>نسخهٔ مجاز تولید · <bdi>R2.13</bdi></strong>
    <button type="button" className="btn primary" disabled={active} onClick={open}>باز کردن پنل ۲.۱۳</button></div>
-  <p>پنجرهٔ کالیبراسیون روی همین رایانه باز می‌شود. برای دریافت مجوز و ثبت نتیجه، این صفحه را باز نگه دارید.</p>
+  {state?.multi213?<p>{state.minutes&&state.phase!=='closed'?
+    <>{state.operatorName} · {state.minutes.toLocaleString('fa-IR')} دقیقه اعتبار باقی مانده است. تا پایان اعتبار و در همین پنجره، کار روی سنسورهای بعدی بدون اینترنت هم ادامه دارد. گزارش‌های در صف پس از اتصال ارسال می‌شوند.</>:
+    'برای شروع شیفت به هم‌نفس وصل شوید. بستن پنجرهٔ ویندوز، اعتبار شیفت را پایان می‌دهد.'}</p>:
+   <p>پنجرهٔ کالیبراسیون روی همین رایانه باز می‌شود. برای دریافت مجوز و ثبت نتیجه، این صفحه را باز نگه دارید.</p>}
   {message&&<p role="status">{message}</p>}
   {state?.notice&&<p role="status"><bdi>{state.uid}</bdi> · {state.notice}</p>}
   {error&&<p role="alert">{error}</p>}

@@ -85,7 +85,7 @@ public sealed class Server:IHost {
  readonly bool native213;
  internal Server(Ticket t,Order order=null,bool native213=false){this.t=t;this.order=order;this.native213=native213;}
  string RequestStage(string action){
-  if(native213)return action=="authorize"?"مجوز سنسور R2.13":action=="image"?"دریافت فایل R2.13":"ثبت نتیجهٔ سنسور";
+  if(native213)return action=="authorize"||action=="prepare213"?"مجوز سنسور R2.13":action=="image"?"دریافت فایل R2.13":"ثبت نتیجهٔ سنسور";
   return Stage(action);
  }
  public Server(string path){
@@ -123,6 +123,19 @@ public sealed class Server:IHost {
    case WebExceptionStatus.TrustFailure:case WebExceptionStatus.SecureChannelFailure:return "اتصال امن به سرور تأیید نشد.";
    default:return "خطای ارتباط با هم‌نفس ("+status+").";
   }
+ }
+ internal sealed class Batch213 {
+  public string run,channel,hash,image,file,by;
+  public int seconds;
+ }
+ internal Batch213 Prepare213(string run,string cached){
+  return ReadJson<Batch213>("prepare213","",json.Serialize(new {run,cached}));
+ }
+ internal bool Active213(string run){
+  try{
+   var state=ReadJson<System.Collections.Generic.Dictionary<string,bool>>("status213","",run);
+   return state!=null&&state.ContainsKey("active")&&state["active"];
+  }catch(UnauthorizedAccessException){return false;}
  }
  internal OxygenTask SensorPermit(string uid,string run){return ReadJson<OxygenTask>("authorize",uid,run);}
  internal byte[] SensorImage(string uid){return Send("image",uid,null,1048576);}
@@ -162,9 +175,9 @@ public sealed class Server:IHost {
       // Never use Location as a destination. Only repeat inspection or an
       // idempotent acknowledgment at the original URL, including its query.
       Check.That(location==url||location==path,context+"درخواست به نشانی دیگری هدایت شد. مجوز به آن نشانی ارسال نشد.");
-      // Only the first R2.13 authorization can establish a service session.
+      // R2.13 may also reconnect to send a saved, idempotent result.
       // Keep the original URL and one-use ticket. Never replay a file or hardware operation.
-      if(native213&&action=="authorize"){
+      if(native213&&(action=="authorize"||action=="prepare213"||action=="status213"||action=="receipt")){
        Check.That(status==307&&attempt==0,context+"دروازهٔ هم‌نفس نشست را تأیید نکرد.");
        Check.That(resp.Cookies.Count>0&&cookies.GetCookies(req.RequestUri).Count>0,context+"کوکی نشست هم‌نفس دریافت نشد.");
        continue;
@@ -196,6 +209,7 @@ public sealed class Server:IHost {
     using(var resp=e.Response as HttpWebResponse){
      if(resp!=null){
       int status=(int)resp.StatusCode;
+      if(native213&&action=="status213"&&(status==401||status==403))throw new UnauthorizedAccessException();
       if(status==409&&action=="image"&&t.lab&&AgentService.Trusted(t.origin))
        throw new InvalidDataException(stage+LabStop(resp.Headers["X-HN-Lab-Stop"],resp.Headers["X-HN-Lab-Serial"]));
       throw new InvalidDataException(stage+"HTTP "+status+" · "+HttpError(status));
@@ -206,7 +220,7 @@ public sealed class Server:IHost {
   }
  }
  T ReadJson<T>(string action,string uid,string code){
-  var data=Send(action,uid,code,8192);
+  var data=Send(action,uid,code,native213&&action=="prepare213"?160000:8192);
   try{
    return json.Deserialize<T>(new UTF8Encoding(false,true).GetString(data));
   }catch(ArgumentException){}catch(InvalidOperationException){}catch(FormatException){}

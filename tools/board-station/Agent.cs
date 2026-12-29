@@ -21,7 +21,7 @@ internal sealed class Pending {
  // Old checkpoints default to unknown. Persist the boundary BEFORE Exchange.
  public bool beforeSerial,fetching;
 }
-internal sealed class Store {
+internal sealed partial class Store {
  readonly string path;
  internal readonly string agent;
  readonly RSACng rsa=new RSACng(2048);
@@ -78,7 +78,7 @@ internal class Command {
  public uint? checksum {get;set;}
 }
 internal sealed partial class AgentService:ServiceBase {
- internal const string VersionTag="1.0.18";
+ internal const string VersionTag="1.0.19";
  const string url="http://127.0.0.1:18746/hn/";
  internal static string PrivateWork;
  readonly HttpListener listener=new HttpListener();
@@ -113,6 +113,7 @@ internal sealed partial class AgentService:ServiceBase {
   File.WriteAllText(Path.Combine(dir,"fingerprint.txt"),Check.Hash(Encoding.ASCII.GetBytes(store.agent)).Substring(0,16));
   Resume();
   ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+  StartReceiptTimer213();
   listener.Prefixes.Add(url);
   listener.Start();listener.BeginGetContext(Accept,null);
   retry=new Timer(Replay,null,1000,15000);
@@ -127,6 +128,7 @@ internal sealed partial class AgentService:ServiceBase {
  }
  protected override void OnStop(){
   listener.Close();if(retry!=null)retry.Dispose();
+  if(timer213!=null)timer213.Dispose();
   for(int i=0;i<60;i++){
    lock(gate)if(!busy){CloseManaged();return;}
    RequestAdditionalTime(2000);Thread.Sleep(1000);

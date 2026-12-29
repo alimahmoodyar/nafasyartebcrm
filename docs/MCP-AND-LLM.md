@@ -89,7 +89,7 @@ The catalog returned by `tools/list` is the authoritative typed tool inventory:
 - Versioned QC templates, device QC reports and attachments.
 - Daily/weekly financial report catalog, period files, results/questions/answers/closure.
 - User administration and LLM profile administration.
-- The private Windows station installer at `/api/board-station/installer` is browser-only. Only the administrator can supply the pinned 1.0.18 package. The previous versioned 1.0.17 download remains available to the same roles. Station operators, technical staff and administrators can download it. No device action or firmware record is involved.
+- The private Windows station installer at `/api/board-station/installer` is browser-only. Only the administrator can supply the pinned 1.0.19 package. The previous versioned 1.0.17 and 1.0.18 downloads remain available to the same roles. Station operators, technical staff and administrators can download it. No device action or firmware record is involved.
 - Batch, firmware, QC and finance uploads/downloads. Binary upload is base64; downloads are chunks up to 64 KiB. Existing file-size/type/checksum validators remain authoritative.
 
 Browser-only actions (opening a tab, local window selection, downloading a file to a particular computer, physical printing) are not remote server functions. Print returns HTML. Excel import accepts parsed rows. Use paginated records for JSON export. Windows accounting bridge control and warranty-code generation are not implemented server functions and are not claimed as tools. Connection-token creation/revocation is intentionally in the authenticated admin UI, not a tool that could grant further credentials to an agent.
@@ -120,5 +120,7 @@ The manifest records normalized route content, handler references, and discovere
 The operator panel selects the production grant only. The existing read-only get_oxygen_station_releases view includes the separate reflash operation in authorized history. Destructive recovery requires an explicit UID confirmation in the physical station and a one-use grant. No remote device command or new MCP permission is exposed.
 
 ### Oxygen station R2.13
+
+The 1.0.19 station redeems a production shift in the attended Windows panel. The encrypted local cache avoids repeat downloads. A shift lasts up to eight hours or until the panel closes, subject to the existing temporary role deadline. Delayed receipts are idempotent and grant no device actions. Admin-only summary=1 adds inclusive Tehran dates from and to (YYYY-MM-DD), an optional operator name fragment and offset in steps of 19 to get_oxygen_station_releases. The first page carries distinct sensor totals for the filtered period. A missing totals row with no items indicates no matching records. The API checks the same administrator role as the UI. No MCP operation can open a shift or change production access.
 
 The existing get_oxygen_station_releases tool uses the same role-scoped GET for the new production version and two-point history (auto213, redo213, erase213). No new MCP command, grant or scope. The native panel requires the attended station. Decisions, UID-bound tickets, the private image, device operations and receipts remain on the existing interactive path. Covered by the MCP integration harness and the isolated oxygen213 API and panel fixtures.

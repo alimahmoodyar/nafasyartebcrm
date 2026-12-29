@@ -194,11 +194,11 @@
     ],
     "board-station/installer": [
       "interactive private transfer of one pinned Windows installer for station users only",
-      "d6dcb25bd373cf2b8f7e1c26f87a54d47cb11eff235566e8aa94e8370001b36e"
+      "9b9a39e35bf2b7f7cedee80cbfdcd4a0b8a484acd7dc3cb91c33be2ff5ca31b2"
     ],
     "board-station/oxygen/managed": [
       "managedOxygen",
-      "dff9567a616411be2e8c5256ce4c2b44fa7978f23dd270ed45c9f771ebe8cbf6"
+      "2075d3ad4988e158d04f3ef743d6cc20c52ef62a1f5bbd226a7d59afa025fbb7"
     ],
     "board-station/oxygen": [
       "sensorStation",
@@ -1968,7 +1968,7 @@
     ],
     "get_oxygen_station_releases": [
       "read",
-      "f8bffcca72767c93acfc9f6fb327b19556c97ee9736f6bd4b4f26e7f5f9520e9"
+      "6877bd502b92070186019e197b99abf168b18fdf668ca8f20f368a749e25e9e5"
     ],
     "get_oxygen_station_status": [
       "read",

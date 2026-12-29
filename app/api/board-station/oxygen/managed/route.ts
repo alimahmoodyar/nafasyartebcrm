@@ -101,6 +101,45 @@ async function audit(id:string,actor:string,target:string,action:string,info:unk
  if(revision!==undefined)args.push('o83-policy:'+(revision+1));
  ensure(await storage().prepare(sql).bind(...args).first(),'درخواست قبلاً مصرف شده یا مجوز تغییر کرده است.',409);
 }
+// Count distinct sensors, never downloads or grants. An old auto213 event
+// proves calibration only. Use station timestamps for delayed receipts.
+async function productionSummary(q:URLSearchParams,skip:number){
+ const from=q.get('from')||'',to=q.get('to')||'',operator=(q.get('operator')||'').trim();
+ const date=(s:string)=>/^20\d\d-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+ ensure(date(from)&&date(to)&&from<=to&&Date.parse(to)-Date.parse(from)<366*86400000&&operator.length<=120,'بازهٔ تاریخ را تا ۳۶۶ روز انتخاب کنید.',400);
+ const rows=await storage().prepare(`WITH events AS (
+  SELECT a.rowid AS seq,a.actor,a.target AS uid,coalesce(json_extract(a.after,'$.by'),a.actor) AS name,
+   coalesce(json_extract(a.after,'$.performedAt'),a.at) AS stamp,
+   json_extract(a.after,'$.op') AS op,coalesce(json_extract(a.after,'$.status'),'unknown') AS status
+  FROM access_audit a
+  WHERE a.action IN ('oxygen83_result','oxygen83_start') AND json_extract(a.after,'$.channel')='production'
+  AND (a.action='oxygen83_result' OR NOT EXISTS(SELECT 1 FROM access_audit r WHERE r.id='o83-result:'||substr(a.id,11)))
+ ), scoped AS (
+  SELECT *,date(stamp,'+210 minutes') AS day,
+   op IN ('program','reflash','erase213','install213') AS writing,
+   op IN ('auto213','redo213','finish') AS calibrating
+  FROM events WHERE date(stamp,'+210 minutes') BETWEEN ? AND ?
+   AND op IN ('program','reflash','erase213','install213','auto213','redo213','finish')
+   AND instr(name,?)>0
+ ), ranked AS (
+  SELECT *,row_number() OVER(PARTITION BY uid ORDER BY julianday(stamp) DESC,seq DESC) AS last
+  FROM scoped
+ ), buckets AS (
+  SELECT *,0 AS total FROM ranked UNION ALL SELECT *,1 FROM ranked
+ )
+ SELECT total,CASE WHEN total=0 THEN day END AS day,CASE WHEN total=0 THEN max(name) END AS name,
+  count(distinct uid) AS sensors,
+  count(distinct CASE WHEN writing AND status='ok' THEN uid END) AS programmed,
+  count(distinct CASE WHEN writing AND status='failed' THEN uid END) AS failed,
+  count(distinct CASE WHEN calibrating AND status='ok' THEN uid END) AS calibrated,
+  count(distinct CASE WHEN last=1 AND NOT (calibrating AND status='ok') AND NOT (writing AND status='failed') THEN uid END) AS unfinished
+ FROM buckets GROUP BY total,CASE WHEN total=0 THEN actor END,CASE WHEN total=0 THEN day END
+ ORDER BY total DESC,day DESC,name,CASE WHEN total=0 THEN actor END LIMIT 21 OFFSET ?`)
+ .bind(from,to,operator,skip===0?0:skip+1).all<{total:number}>();
+ const list=rows.results.slice();
+ const totals=skip===0?list.shift():undefined;
+ return reply({from,to,totals,items:list.slice(0,19),more:list.length>19});
+}
 export async function GET(req:Request){
  try{
   const q=new URL(req.url).searchParams,role=q.get('role')||'';
@@ -108,6 +147,10 @@ export async function GET(req:Request){
   const p=await policy();
   const skip=Number(q.get('offset')||0);
   ensure(Number.isSafeInteger(skip)&&skip>=0&&skip<=100000,'صفحه نامعتبر است.',400);
+  if(q.has('summary')){
+   ensure(role==='admin');
+   return await productionSummary(q,skip);
+  }
   if(q.has('history')){
    const uid=q.get('uid')||'';
    ensure(!uid||validUid(uid),'شناسهٔ کامل سنسور را وارد کنید.',400);
@@ -118,8 +161,8 @@ export async function GET(req:Request){
      AND (action!='oxygen83_start' OR NOT EXISTS(SELECT 1 FROM access_audit r WHERE r.id='o83-result:'||substr(a.id,11)))
      ORDER BY rowid DESC LIMIT 21 OFFSET ?`).bind(...(uid?[uid,skip]:[skip])).all<{rowid:number;action:string;at:string;after:string;target:string;actor:string;report:string|null}>();
    return reply({more:rows.results.length>20,items:rows.results.slice(0,20).map(r=>{
-    const {by,version,hash,channel,op,gain,points,status,detail}=JSON.parse(r.after);
-    return {id:r.rowid,uid:r.target,at:r.at,by,version,hash,channel,op,gain,points,status:status||'نامشخص',detail,
+    const {by,version,hash,channel,op,gain,points,status,detail,performedAt}=JSON.parse(r.after);
+    return {id:r.rowid,uid:r.target,at:performedAt||r.at,by,version,hash,channel,op,gain,points,status:status||'نامشخص',detail,
      canReport:role==='board-operator'&&user.userId===r.actor&&status==='ok'&&channel==='lab'&&isProgramming(op)&&!r.report,
      report:r.report?JSON.parse(r.report):undefined};
    })});
@@ -149,11 +192,70 @@ function validTask(t:Task,uid:string,v:Release,channel:string){
  if(t.op==='capture')return [0,1,2].includes(t.index)&&Number.isInteger(t.reference)&&(t.index===0?t.reference>=1800&&t.reference<=2300:t.reference>=8000&&t.reference<=9800);
  return Number.isInteger(t.gain)&&t.gain>=900&&t.gain<=1100&&Number.isFinite(t.estimate)&&t.estimate>=20.8&&t.estimate<=98;
 }
+// The browser hands a short-lived sealed challenge to the local service.
+// Only the service can redeem it. The shift is held in the live pipe only.
+const shiftSeconds=8*3600;
+const uuid213=(s:string)=>typeof s==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s);
+type Shift={shift:true;run:string;release:Release;by:string;revision:number;expires:number;roleEnd?:number};
+async function shiftStation(key:string,actor:string,g:Shift,uid:string,action:string,code:string){
+ ensure(native213(g.release));
+ const db=storage(),sid='o213-session:'+key;
+ const current=async()=>{
+  const p=await policy(),v=p.production;
+  return !!v&&v.id===g.release.id&&native213(v)&&p.revision===g.revision&&await assigned(actor,'board-operator',key);
+ };
+ if(action==='prepare213'){
+  const req=JSON.parse(code);
+  ensure(req.run===g.run&&g.expires>Date.now()&&await current());
+  // A verified, protected local copy needs only the matching approved digest.
+  let file:string|null=null;
+  if(req.cached!==hex213){
+   const {bytes,release}=await load(g.release.id,hex213);
+   ensure(native213(release));
+   const data=new Uint8Array(bytes);
+   let raw='';
+   for(let i=0;i<data.length;i+=8192)raw+=String.fromCharCode(...data.subarray(i,i+8192));
+   file=btoa(raw);
+  }
+  ensure(g.expires>Date.now()&&await current());
+  const now=Date.now();
+  const seconds=Math.min(shiftSeconds,Math.floor(((g.roleEnd??now+shiftSeconds*1000)-now)/1000));
+  ensure(seconds>0,stale,409);
+  const until=now+seconds*1000;
+  await audit(sid,actor,model,'oxygen213_session',{run:g.run,seconds,until,download:!!file},g.revision);
+  return reply({run:g.run,channel:'production',by:g.by,seconds,hash:hex213,image:image213,file});
+ }
+ const session=await db.prepare("SELECT after FROM access_audit WHERE id=? AND actor=? AND action='oxygen213_session'").bind(sid,actor).first<{after:string}>();
+ ensure(session);
+ if(action==='status213'){
+  ensure(code===g.run);
+  return reply({active:JSON.parse(session.after).until>Date.now()&&await current()});
+ }
+ // Offline results remain deliverable after expiry. This path can never
+ // return an image, authorize a device or replace a stored outcome.
+ ensure(action==='receipt'&&validUid(uid));
+ const r=JSON.parse(code);
+ ensure(uuid213(r.job)&&['install213','erase213','auto213','redo213'].includes(r.op));
+ ensure(['ok','unknown','failed'].includes(r.status)&&typeof r.detail==='string'&&r.detail.length<=500);
+ ensure(Number.isSafeInteger(r.elapsed)&&r.elapsed>=0&&r.elapsed<JSON.parse(session.after).seconds*1000);
+ ensure(typeof r.performedAt==='string'&&/^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(r.performedAt)
+  &&Number.isFinite(Date.parse(r.performedAt))&&new Date(r.performedAt).toISOString()===r.performedAt);
+ const cal=r.op==='auto213'||r.op==='redo213';
+ ensure(cal&&r.status==='ok'?JSON.stringify(r.points)==='[2100,9600]':r.points==null);
+ const rid='o213-result:'+key+':'+r.job+(cal?':cal':':install');
+ const record={firmware:g.release.id,by:g.by,version:g.release.version,hash:hex213,channel:'production',op:r.op,run:r.job,
+  shift:g.run,performedAt:r.performedAt,elapsed:r.elapsed,status:r.status,detail:r.detail,points:r.points??null};
+ const prior=await db.prepare("SELECT target,after FROM access_audit WHERE id=?").bind(rid).first<{target:string;after:string}>();
+ if(prior)ensure(prior.target===uid&&prior.after===JSON.stringify(record),stale,409);
+ else await audit(rid,actor,uid,'oxygen83_result',record);
+ return reply({ok:true});
+}
 async function station(key:string,uid:string,action:string,code:string){
  const db=storage();
  const row=await db.prepare("SELECT actor,after FROM access_audit WHERE id=? AND action='oxygen83_issue'").bind('o83-grant:'+key).first<{actor:string;after:string}>();
  ensure(row);
- const g:Grant=JSON.parse(row.after);
+ const g:Grant|Shift=JSON.parse(row.after);
+ if('shift' in g)return shiftStation(key,row.actor,g,uid,action,code);
  ensure(g.uid===uid&&validUid(uid)&&validTask(g.task,uid,g.release,g.channel));
  const native=native213(g.release);
  const base={firmware:g.release.id,by:g.by,version:g.release.version,hash:g.release.hash,channel:g.channel,op:g.task.op,run:g.run};
@@ -163,14 +265,16 @@ async function station(key:string,uid:string,action:string,code:string){
   const r=JSON.parse(code);
   ensure(['ok','failed','partial','unknown'].includes(r.status)&&typeof r.detail==='string'&&r.detail.length<=500);
   if(native){
+   ensure(r.stage===undefined);
    const success=r.status==='ok', calibrated=success&&g.task.op!=='erase213';
    ensure(r.status!=='partial'&&r.gain==null&&(calibrated?
     Array.isArray(r.points)&&r.points.length===2&&r.points[0]===2100&&r.points[1]===9600:r.points==null));
    if(success)ensure(await db.prepare("SELECT 1 FROM access_audit WHERE id=? AND target=?").bind('o83-image:'+key,uid).first());
    const record={...base,status:r.status,detail:r.detail,points:r.points};
-   const prior=await db.prepare("SELECT after FROM access_audit WHERE id=?").bind('o83-result:'+key).first<{after:string}>();
+   const receiptId='o83-result:'+key;
+   const prior=await db.prepare("SELECT after FROM access_audit WHERE id=?").bind(receiptId).first<{after:string}>();
    if(prior)ensure(prior.after===JSON.stringify(record),stale,409);
-   else await audit('o83-result:'+key,row.actor,uid,'oxygen83_result',record);
+   else await audit(receiptId,row.actor,uid,'oxygen83_result',record);
    return reply({ok:true});
   }
   if(r.status==='ok'&&['finish','gain'].includes(g.task.op)){
@@ -237,15 +341,29 @@ export async function POST(req:Request){
    return reply({policy:p});
   }
   const {agent,uid,run,task}=data;
-  ensure(action==='issue'&&role==='board-operator'&&selected&&id!==legacy&&data.confirm===true);
-  ensure(task&&Object.keys(task).every(k=>['op','index','reference','gain','estimate','generation','checksum','token','eraseUid'].includes(k)));
-  ensure(typeof agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(agent)&&validUid(uid)&&typeof run==='string'&&/^[a-f0-9-]{36}$/.test(run)&&validTask(task,uid,selected,channel));
+  const shift=action==='shift213';
+  ensure((shift||action==='issue')&&role==='board-operator'&&selected&&id!==legacy&&data.confirm===true);
+  ensure(typeof agent==='string'&&/^[89a-f][a-f0-9]{510}[13579bdf]$/.test(agent));
+  if(shift)ensure(channel==='production'&&native213(selected)&&uuid213(run)&&!task&&!uid);
+  else{
+   ensure(task&&Object.keys(task).every(k=>['op','index','reference','gain','estimate','generation','checksum','token','eraseUid'].includes(k)));
+   ensure(validUid(uid)&&typeof run==='string'&&/^[a-f0-9-]{36}$/.test(run)&&validTask(task,uid,selected,channel));
+  }
+  const target=shift?run.replaceAll('-','').slice(0,24):uid;
   const secret=await digest(crypto.randomUUID()+crypto.randomUUID()),key=await digest(secret);
   const pub=await crypto.subtle.importKey('jwk',{kty:'RSA',n:btoa(String.fromCharCode(...Uint8Array.from(agent.match(/../g)!,x=>parseInt(x,16)))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''),e:'AQAB'},{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
-  const envelope=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,new TextEncoder().encode([secret,uid,native213(selected)?'oxygen213':'oxygen83'].join('|')));
+  const envelope=await crypto.subtle.encrypt({name:'RSA-OAEP'},pub,new TextEncoder().encode([secret,target,native213(selected)?'oxygen213':'oxygen83'].join('|')));
   await bindAdminTicket(a,key);
-  const g:Grant={by:a.name,uid,run,channel,revision,release:selected,expires:Date.now()+90000,task};
-  await audit('o83-grant:'+key,a.userId,uid,'oxygen83_issue',g,revision);
+  let roleEnd:number|undefined;
+  if(shift&&a.actingRole){
+   // Temporary administrator operation cannot outlive its existing four-hour selection.
+   const selection=await storage().prepare("SELECT at FROM access_audit WHERE id=? AND actor=? AND action='select_profile'").bind(a.actingRole.selection,a.userId).first<{at:string}>();
+   ensure(selection);
+   roleEnd=Date.parse(selection.at)+14400000;
+   ensure(roleEnd>Date.now());
+  }
+  const g:Grant|Shift=shift?{shift:true,run,by:a.name,revision,release:selected,expires:Date.now()+90000,roleEnd}:{by:a.name,uid,run,channel,revision,release:selected,expires:Date.now()+90000,task};
+  await audit('o83-grant:'+key,a.userId,shift?model:uid,'oxygen83_issue',g,revision);
   return reply({envelope:btoa(String.fromCharCode(...new Uint8Array(envelope)))});
  }catch(e){return fail(e)}
 }
