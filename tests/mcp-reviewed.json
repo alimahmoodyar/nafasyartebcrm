@@ -778,7 +778,7 @@
     ],
     "sales": [
       "salesApi",
-      "89a1ca83ff0115dc014171873ab3a46406aebe311b6eeb124b669366baad1866"
+      "4fecd460dd4128c062b56baedaa023ea7e666083197715cbd5452e79f730bd11"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -3220,7 +3220,7 @@
     ],
     "sales_apply": [
       "write",
-      "314319dfd6acb08375494cba614a25e539b2bdeab2012556d2f31b4ffdc9865a"
+      "0d8485f2d989a6d0631f2f6f6853eb0b44f49a5b4b1b65c9ad6eb685e9169340"
     ],
     "sales_bank_apply": [
       "write",

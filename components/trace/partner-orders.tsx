@@ -6,14 +6,14 @@ const n=(v:any)=>Number(v).toLocaleString('fa-IR');
 const money=(v:string)=>BigInt(v||0).toLocaleString('fa-IR')+' ریال';
 const labels:Record<string,string>={manager:'بررسی شرایط خارج از اختیار',returned:'برگشت برای اصلاح',proposal:'تأیید شرایط خرید',waiting:'در انتظار تأمین یا تخصیص سهمیه',ready:'آماده تأیید خرید',choice:'انتخاب نحوه ارسال',cancelled:'لغو شد',expired:'مهلت تأیید پایان یافت'};
 export function PartnerOrders({data,requests,run}:any){
- const [pid,product]=useState(''),[buyer,select]=useState(''),[busy,lock]=useState(false),[error,alert]=useState(''),[preview,show]=useState<any>(null);
+ const [pid,product]=useState(''),[buyer,select]=useState(''),[busy,lock]=useState(false),[error,alert]=useState(''),[failedRequest,markFailed]=useState(''),[preview,show]=useState<any>(null);
  const {manager,agent,staff}=data.roles;
  const policy=data.quotaPolicies?.find((x:any)=>x.data.productId===pid),p=policy?.data;
  const buyers=data.agents.filter((a:any)=>['representative','reseller'].includes(a.data.kind));
  const name=(key:string)=>buyers.find((a:any)=>a.id===key)?.data.name||'';
  const special=p?.buyers?.find((x:any)=>x.agentId===buyer);
  async function submit(body:any){
-  if(busy)return;lock(true);alert('');
+  if(busy)return;lock(true);alert('');markFailed(body.decision==='confirm_agreement'?body.requestId:'');
   try{const res=await run({...body,id:crypto.randomUUID(),confirmed:true});show(body.decision==='preview'?{...res,key:body.requestId,revision:body.revision}:null)}
   catch(e){alert((e as Error).message);show(null)}finally{lock(false)}
  }
@@ -34,7 +34,7 @@ export function PartnerOrders({data,requests,run}:any){
  <button className="btn primary">ذخیره سهمیه</button></fieldset>
  {p?.enabled&&<details><summary>مصرف و مانده این ماه</summary>{p.usage.map((x:any)=><p key={x.agentId}>{name(x.agentId)} · مصرف {n(x.used)} از {n(x.limit)} · مانده {n(x.left)}</p>)}</details>}
  </form>}</details>}
- {error&&<p role="alert" className="notice error">{error}</p>}
+ {error&&(!failedRequest||!requests.some((r:any)=>r.id===failedRequest))&&<p role="alert" className="notice error">{error}</p>}
  {requests.map((x:any)=>{
  const d=x.data,st=d.state,base={mode:'partner_decide',requestId:x.id,agentId:d.agentId,revision:x.revision};
  const act=(decision:string,caption:string,extra={})=><button type="button" className="btn" disabled={busy} onClick={()=>submit({...base,decision,...extra})}>{caption}</button>;
@@ -46,6 +46,11 @@ export function PartnerOrders({data,requests,run}:any){
  {['choice','ready'].includes(st)&&<p>مهلت تأیید تا {new Date(d.until).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})} به وقت تهران · پس از ۲۴ ساعت نوبت آزاد می‌شود.</p>}
  {q&&<><strong>{money(q.amount)}</strong>{q.lines.map((l:any)=><p key={l.productId}><ProductThumbnail productId={l.productId} name={l.name}/>{l.name} · {n(l.quantity)} دستگاه · تخفیف {n(l.discountBps/100)}٪ · {money(l.net)}</p>)}<p>{q.salesTerms&&n(q.salesTerms.cashBps/100)+'٪ نقد · '}{n(q.termDays||0)} روز {q.dispatchPaymentDays?'از ارسال':'از فاکتور'}</p>
  {!agent&&q.salesTerms&&<p>حداقل نقد {n(q.salesTerms.minCashBps/100)}٪ · حداکثر مهلت {q.salesTerms.maxDays!=null?n(q.salesTerms.maxDays)+' روز':n(q.salesTerms.maxMonths)+' ماه'}</p>}</>}
+ {staff&&!agent&&x.canConfirmAgreement&&st==='proposal'&&q&&<>
+  <p>{d.submission.channel==='phone'?'تلفنی':'پیامی'} · فقط پس از توافق با مشتری روی تعداد، قیمت و شرایط پرداخت تأیید کنید.</p>
+  <button type="button" className="btn primary" disabled={busy} onClick={()=>submit({...base,decision:'confirm_agreement',quoteHash:q.quoteHash})}>تأیید توافق با مشتری</button>
+ </>}
+ {error&&failedRequest===x.id&&<p role="alert" className="notice error">{error}</p>}
  {agent&&['proposal','choice','ready'].includes(st)&&<div className="tools">
  {q?act('accept',st==='choice'?'تأیید ارسال مرحله‌ای':'تأیید خرید',{quoteHash:q.quoteHash}):act('preview',st==='choice'?'بررسی قیمت بخش آماده':'مشاهده قیمت و شرایط روز')}
  {st==='choice'&&act('together','انتظار برای ارسال یکجا')}</div>}

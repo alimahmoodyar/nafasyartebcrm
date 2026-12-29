@@ -57,6 +57,14 @@ async function dbReceivingAccounts(){
  const statement=test?.salesBankTest?db.prepare(query+" AND json_extract(data,'$.profileTestOwner')=?").bind(test.actor):db.prepare(query+" AND json_extract(data,'$.profileTestOwner') IS NULL");
  return (await statement.all()).results.map((a:any)=>{const d=JSON.parse(a.data);return {id:a.id,revision:a.revision,title:d.title,number:d.number,iban:d.iban,cardNumber:d.cardNumber,currency:d.currency};});
 }
+// Only the assigned expert may attest to a phone or message agreement.
+function canConfirmAgreement(u:Parameters<typeof salesStaff>[0],mid:string,agent:any,d:any){
+ const source=d.submission;
+ return !!mid&&salesStaff(u)&&!salesManager(u)&&!salesRep(u)&&!u.profileReview&&
+  isPartnerBuyer(agent)&&agent.data.ownerId===mid&&agent.id===d.agentId&&
+  d.state==='proposal'&&!!d.proposal?.quoteHash&&source?.onBehalf===true&&
+  source.agentId===agent.id&&['phone','message'].includes(source.channel);
+}
 async function get(request:Request){try{
  if(new URL(request.url).searchParams.has('reviewQueue')){
   const actor=await liveSalesUser(await requireAccess());
@@ -117,7 +125,11 @@ async function get(request:Request){try{
  const reportProducts=products.map(p=>{const lines=invoices.filter(i=>!i.data.openingId).flatMap(i=>i.data.lines||[]).filter((l:any)=>l.productId===p.id),back=returns.flatMap(r=>r.data.lines).filter(l=>l.productId===p.id);return {...p,quantity:lines.reduce((n:number,l:any)=>n+l.quantity,0)-back.reduce((n:number,l:any)=>n+l.quantity,0),net:String(total(lines,l=>l.net)-total(back,l=>l.net))};}).filter(p=>p.quantity||p.net!=='0');
  const visibleBuyerIds=new Set([...ids,...applications.map(a=>a.id)]);
  const registrationDirectory=homeExpert&&!own&&!u.profileReview?.buyerId?all.filter(a=>(a.type==='sales_agent'&&!a.data.ownerId||a.type==='sales_rep_application')&&!visibleBuyerIds.has(a.id)&&a.data.origin!=='direct_consumer').map(a=>({id:a.id,name:a.data.name,kind:a.data.kind||'representative',active:!!a.data.active,pending:a.type==='sales_rep_application',assigned:!!a.data.ownerId})):[];
- const partnerRequests=rows.filter(x=>x.type==='sales_request').map(x=>requestView(x,salesRep(u),new Date().toISOString())).filter(Boolean);
+ const buyersById=new Map(agents.map(a=>[a.id,a]));
+ const partnerRequests=rows.filter(x=>x.type==='sales_request').map(x=>{
+  const view=requestView(x,salesRep(u),new Date().toISOString());
+  return view&&canConfirmAgreement(u,mid,buyersById.get(x.data.agentId),x.data)?{...view,canConfirmAgreement:true}:view;
+ }).filter(Boolean);
  const quotaPolicies=salesManager(u)&&!salesRep(u)?all.filter(x=>x.type==='sales_quota').map(x=>({...x,data:{...x.data,usage:agents.filter(isPartnerBuyer).map(a=>({agentId:a.id,...quotaFor(all,a,x.data.productId,new Date().toISOString())}))}})):[];
  const cutovers=rows.filter(x=>x.type==='sales_cutover'&&(salesRep(u)?['buyer','finance','approved'].includes(x.data.state):salesFinance(u)||salesStaff(u))).map(x=>salesRep(u)?{...x,data:{...x.data,history:undefined,scheduleHistory:undefined,reason:undefined}}:x);
  const officeConfigured=!!(homeExpert&&!trainingContext.getStore()&&await storage().prepare("SELECT id FROM flow_entities WHERE type='material_warehouse' AND (json_extract(data,'$.officeSourceId')<>'' OR json_extract(data,'$.directOffice')=1 OR json_extract(data,'$.postalSales')=1) AND COALESCE(json_extract(data,'$.deletedAt'),'')=''").first());
@@ -277,7 +289,10 @@ async function post(request:Request,retry=true):Promise<Response>{try{
    const outside=await outsideTerms(proposal,d.items,options);
    put(x.id,x.type,{...d,options,proposal,createdBy:u.userId,state:outside?'manager':'proposal'},x);
   }else{
-   if(!salesRep(u)||u.permissions.salesAgentId!==own().id)fail('تأیید خریدار لازم است.',403);
+   const agreement=action==='confirm_agreement';
+   if(agreement){
+    if(!canConfirmAgreement(u,await memberId(u),own(),d))fail('فقط کارشناس مسئول می‌تواند توافق سفارش تلفنی یا پیامی در انتظار تأیید را ثبت کند.',403);
+   }else if(!salesRep(u)||u.permissions.salesAgentId!==own().id)fail('تأیید خریدار لازم است.',403);
    requireCurrentAccount();state(x,['choice','ready','proposal']);
    if(d.state!=='proposal'&&!liveOffer(d,now))fail('مهلت تأیید سفارش پایان یافته است.',409);
    if(action==='together'){
@@ -287,8 +302,15 @@ async function post(request:Request,retry=true):Promise<Response>{try{
     const quote=await salesQuote(own(),items,rows,d.options,true);
     if(d.state==='proposal'&&d.proposal.quoteHash!==quote.quoteHash&&JSON.stringify([quote.lines,quote.salesTerms])!==JSON.stringify([d.proposal.lines,d.proposal.salesTerms]))fail('قیمت یا الگوی فروش تغییر کرده است. پیشنهاد جدید لازم است.',409);
     if(action==='preview')return json({...quote,salesTerms:publicTerms(quote.salesTerms)});
-    if(action!=='accept'||quote.quoteHash!==b.quoteHash)fail('قیمت یا شرایط تغییر کرد. دوباره بررسی کنید.',409);
-    const updated=d.state==='proposal'?await routeDemand(x.id,d,quote):await allocatePart(x.id,d,items,quote);
+    // The stored hash includes the proposal date. Bind the click to that
+    // proposal, while validating the current lines and terms above.
+    if(agreement){
+     if(b.quoteHash!==d.proposal.quoteHash||quote.amount!==d.proposal.amount||quote.termDays!==d.proposal.termDays)
+      fail('مبلغ یا شرایط سفارش تغییر کرده است. دوباره بررسی کنید.',409);
+    }else if(action!=='accept'||quote.quoteHash!==b.quoteHash)fail('قیمت یا شرایط تغییر کرد. دوباره بررسی کنید.',409);
+    const demand=agreement?{...d,customerAgreement:{actor:u.userId,actorName:u.name,at:now,channel:d.submission.channel,
+     proposalHash:d.proposal.quoteHash,revision:x.revision,amount:quote.amount,terms:quote.salesTerms,termDays:quote.termDays,lines:quote.lines}}:d;
+    const updated=d.state==='proposal'?await routeDemand(x.id,demand,quote):await allocatePart(x.id,d,items,quote);
     put(x.id,x.type,updated,x);
    }
   }
@@ -639,7 +661,8 @@ async function post(request:Request,retry=true):Promise<Response>{try{
  }
  if(mode==='destination_request')return json({saved:true,id:target});
  await drainAccountingQueue().catch(()=>{});
- let followupPending=false;if(!trainingContext.getStore()?.salesBankTest)try{await syncSalesTasks();if(b.leadId)await syncLeadTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followupPending=true;}return json({saved:true,id:target,followupPending,automaticAccount,...(bankPaymentState?{bankPaymentState}:{})});
+ const agreementState=mode==='partner_decide'&&b.decision==='confirm_agreement'?effects.get(target)?.data.state:undefined;
+ let followupPending=false;if(!trainingContext.getStore()?.salesBankTest)try{await syncSalesTasks();if(b.leadId)await syncLeadTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followupPending=true;}return json({saved:true,id:target,agreementState,followupPending,automaticAccount,...(bankPaymentState?{bankPaymentState}:{})});
  }catch(e){return accessResponse(e)||json({error:/constraint|SQLITE|D1/i.test(String(e))?'اطلاعات هم‌زمان تغییر کرده است؛ فهرست را تازه و نتیجه را بررسی کنید.':'ثبت انجام نشد؛ ورودی‌ها را بررسی کنید.'},409)}}
 
 function withBankPaymentTest(handler:(request:Request)=>Promise<Response>){

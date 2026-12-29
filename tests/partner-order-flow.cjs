@@ -41,11 +41,12 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  assert.notEqual(monthKey('2026-03-20T12:00Z'),monthKey('2026-03-21T12:00Z'));
  const buy=async qty=>{const q=await quote(qty);return op('order',{items:q.body.items,quoteHash:q.quoteHash},rep)};
  const decide=(id,decision,extra={},who=rep,status=200)=>op('partner_decide',{requestId:id,revision:version(id),decision,...extra},who,status);
+ if(process.argv.includes('--agreement'))return require('./sales-agreement.cjs')({load,sql,context,sales,catalog,fulfillment,post,op,request,base,quoteApi,entity,seed,all,version,get,actor,member,staff,manager,admin,finance,warehouse,viewer,rep,other,a,b,create,today,past,future,price,supply:(from,to)=>supply(from,to)});
  const waiting=await buy(3),key='request:'+waiting.id;
  assert.equal(entity(key).data.state,'waiting');assert.equal(entity(waiting.id),null);
  assert.ok(!(await get(other)).partnerRequests.length);
  assert.equal(all('sales_invoice').length,0);
- const supply=(from,to)=>{ for(let i=from;i<=to;i++){sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run('device'+i,JSON.stringify({code:'SN'+i,product:'product'}),now);seed('device'+i,'build',{state:'finished',receivedAt:now});sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run('device'+i+'@finished','device'+i);}};
+ function supply(from,to){ for(let i=from;i<=to;i++){sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run('device'+i,JSON.stringify({code:'SN'+i,product:'product'}),now);seed('device'+i,'build',{state:'finished',receivedAt:now});sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run('device'+i+'@finished','device'+i);}};
  supply(1,2);await advancePartnerQueue();
  assert.equal(entity(key).data.state,'choice');
  await decide(key,'accept',{quoteHash:'stale'},rep,409);

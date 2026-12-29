@@ -478,7 +478,15 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
   setOrderFilters(filters);setAppliedOrderFilters(filters);setView('orders');
  };
 
- const flowPanel=<PartnerOrders data={data} requests={pendingOrders} run={async(body:any)=>{const response=await send(salesApi,body);if(body.decision!=='preview'){await load();setMessage('تغییرات ثبت شد.');window.dispatchEvent(new Event('nafasyar-tasks-changed'))}return response}}/>;
+ const agreementResults:Record<string,string>={
+  allocated:'کالا رزرو شد و سفارش در انتظار تأیید مالی برای خروج است.',
+  waiting:'سفارش در انتظار تأمین یا تخصیص سهمیه است.',
+  choice:'بخشی از سفارش آماده است. خریدار باید نحوه ارسال را انتخاب کند.'
+ };
+ const flowPanel=<PartnerOrders data={data} requests={pendingOrders} run={async(body:any)=>{const response=await send(salesApi,body);if(body.decision!=='preview'){
+  const code=pendingOrders.find((r:any)=>r.id===body.requestId)?.data.code;
+  await load();
+  setMessage(response.agreementState?'توافق سفارش '+code+' ثبت شد. '+agreementResults[response.agreementState]:'تغییرات ثبت شد.');window.dispatchEvent(new Event('nafasyar-tasks-changed'))}return response}}/>;
  const ordersPage=<>{!data.warehouseOnly&&view==='orders'&&<>{openOrderList?representativeOrderToolbar:
   <div className="sales-order-toolbar">
    <IconActions inline scope="sales-panel-actions-d9f7a81a09">{(rep||staff)&&action('order','سفارش جدید',{},!writableAgents.length)}<RefreshButton retry={!!error} className="btn" onRefresh={()=>load().catch(e=>setError(e.message))}/></IconActions>
