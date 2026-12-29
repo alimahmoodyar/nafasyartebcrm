@@ -83,6 +83,17 @@ class TestDesk(original):
         yield from self.idle()
         a=current[0]
         assert self.bench and self.can_start and self.board.empty and not a.writes
+        if os.environ.get('HN_213_GATEWAY')=='1':
+            self.start.invoke()
+            yield from self.idle(True)
+            detail=self.note['text']
+            assert 'HTTP 403' in detail and 'مجوز سنسور' in detail, detail
+            assert 'private text' not in detail and 'session=' not in detail
+            assert self.stage==7 and not a.installs and not a.writes and not a.erases
+            self.start.invoke()
+            yield from self.idle()
+            assert self.can_start and self.board.empty
+            print('PASS 403 in real panel, no write, no automatic retry',flush=True)
         self.start.invoke()
         yield from self.idle()
         assert self.stage==6 and a.writes==[0,1,2] and self.board.active()[0]==1

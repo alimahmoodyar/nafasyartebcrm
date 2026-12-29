@@ -78,7 +78,7 @@ internal class Command {
  public uint? checksum {get;set;}
 }
 internal sealed partial class AgentService:ServiceBase {
- internal const string VersionTag="1.0.17";
+ internal const string VersionTag="1.0.18";
  const string url="http://127.0.0.1:18746/hn/";
  internal static string PrivateWork;
  readonly HttpListener listener=new HttpListener();

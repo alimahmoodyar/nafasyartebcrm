@@ -5,16 +5,18 @@ import {boundedBody,firmwareBucket} from '@/lib/firmware-storage';
 import {sha256} from '@/lib/firmware';
 
 // This is the Windows installer only. No user-selected keys, firmware or device access.
-const digest='1bc90f018870f1778883dd51776870d09169715e6a5233f40b4612b7df4d1fd5';
-const size=33787392, chunk=8388608;
+const digest='5c957ef3d5cf522fa53d41206639e5f24cb41eb5fe946a44bfe822cc2ee6cf62';
+const size=33788928, chunk=8388608;
 const parts=[
- 'c93a08d05ac16f7f4f2dc606fe40c3c51eb9a1a80f8afe9ed7abd792c912ccc3',
- 'b7057a215f4039a371d06691385ec7e3b10059cf6e972f3fe2db927b4f8fe595',
- '5dad2b2f0dc2db35e409ca22ba73e3b987668fdf4a87f011cdcc77d0d45afb75',
- 'e654b560e7a230a8a9fc2d0f67f9f22503001858841d6756ec748a259a6da6df',
- '5e29d0dc4a1ccdd029ae8edaf5ea741644a6408ae39aa2c0a086cd9f8a5c9b71'
+ 'e35b75616a8dbd852a995477b89f984e96058b376f12c745e06b7fc6911a73bf',
+ '6e44b5b7965d1f0ff6532b91abcf378e8a91460547ff116ce755191029791ab5',
+ '1ff3009d32a2b50ef82a7f618f69956834ea8f42eb33155cd8a55c011033188c',
+ 'd83e481bda32765f3efe113f654a8dbe67a2e6944a09545e8cbbcf5c82b13629',
+ '092999e079a4817698a86cd36b7eaa7e2d5a8d62e86e7267737c26e642780a7a'
 ];
-const key=(i:number)=>'private-installers/board/1.0.17/'+digest+'/part-'+i;
+const current={version:'1.0.18',size,digest};
+const previous={version:'1.0.17',size:33787392,digest:'1bc90f018870f1778883dd51776870d09169715e6a5233f40b4612b7df4d1fd5'};
+const key=(i:number,pkg=current)=>'private-installers/board/'+pkg.version+'/'+pkg.digest+'/part-'+i;
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const failure=(err:unknown)=>accessResponse(err)??Response.json({error:'دریافت بسته ممکن نشد.'},{status:503,headers});
 async function authorize(adminOnly:boolean){
@@ -35,12 +37,13 @@ async function authorize(adminOnly:boolean){
  .bind(local?u.userId.slice(6):u.userId).first();
  if(!found)throw denied;
 }
-const incomplete=()=>new AccessError('نصاب ۱٫۰٫۱۷ هنوز آماده نیست. به مدیر سامانه اطلاع دهید.',409);
-async function assemble(last?:Uint8Array){
+const incomplete=()=>new AccessError('نصاب ۱٫۰٫۱۸ هنوز آماده نیست. به مدیر سامانه اطلاع دهید.',409);
+async function assemble(last?:Uint8Array,pkg=current){
+ const {size,digest}=pkg;
  const data=new Uint8Array(size);
  for(let i=0;i<parts.length;i++){
   if(last&&i===parts.length-1){data.set(last,i*chunk);break}
-  const piece=await firmwareBucket().get(key(i));
+  const piece=await firmwareBucket().get(key(i,pkg));
   if(!piece||piece.size!==Math.min(chunk,size-i*chunk))throw incomplete();
   data.set(new Uint8Array(await piece.arrayBuffer()),i*chunk);
  }
@@ -49,15 +52,18 @@ async function assemble(last?:Uint8Array){
 }
 export async function GET(req:Request){
  try{
-  const status=new URL(req.url).searchParams.has('status');
+  const query=new URL(req.url).searchParams,status=query.has('status');
+  // Keep the 1.0.17 download pinned for existing bookmarks and cached pages.
+  const pkg=query.get('v')==='1.0.17-1bc90f01'?previous:current;
   await authorize(status);
   if(status){
    // The small final part is written only after verifying the complete package.
-   const last=await firmwareBucket().get(key(parts.length-1));
-   return Response.json({ready:!!last&&await sha256(await last.arrayBuffer())===parts.at(-1)},{headers});
+   const last=await firmwareBucket().get(key(parts.length-1,pkg));
+   const lastHash=pkg===previous?'5e29d0dc4a1ccdd029ae8edaf5ea741644a6408ae39aa2c0a086cd9f8a5c9b71':parts.at(-1);
+   return Response.json({ready:!!last&&await sha256(await last.arrayBuffer())===lastHash},{headers});
   }
-  return new Response(await assemble(),{headers:{...headers,'Content-Type':'application/octet-stream',
-   'Content-Disposition':'attachment; filename="HamNafas-Station-1.0.17-Full-x64.exe"','Content-Length':String(size)}});
+  return new Response(await assemble(undefined,pkg),{headers:{...headers,'Content-Type':'application/octet-stream',
+   'Content-Disposition':'attachment; filename="HamNafas-Station-'+pkg.version+'-Full-x64.exe"','Content-Length':String(pkg.size)}});
  }catch(err){return failure(err)}
 }
 export async function POST(req:Request){

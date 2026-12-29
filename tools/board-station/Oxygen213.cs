@@ -90,6 +90,7 @@ internal sealed partial class AgentService {
  }
  void AuthorizeAndReport(Desktop d,string op,string uid,StreamReader input,StreamWriter output){
   Server host=null;bool authorized=false;
+  string stage="انتظار برای صفحهٔ هم‌نفس";
   try{
    string envelope;
    lock(gate){
@@ -98,21 +99,28 @@ internal sealed partial class AgentService {
     while(d.phase=="request"&&DateTime.UtcNow<limit)Monitor.Wait(gate,500);
     envelope=d.envelope;d.envelope=null;d.phase="authorizing";
    }
+   Check.That(envelope!=null,"صفحهٔ سنسور هم‌نفس تا ۶۰ ثانیه پاسخ نداد. صفحه را باز نگه دارید.");
+   Check.That(envelope.Length!=0,"مجوز از صفحهٔ هم‌نفس نرسید. پیام همان صفحه را بررسی کنید.");
+   stage="خواندن مجوز این رایانه";
    var fields=store.Open(envelope,false,false,true);
    Check.That(fields[1]==uid,"شناسهٔ سنسور تغییر کرد.");
-   host=new Server(new Ticket{origin=d.origin,secret=fields[0],protocol="HN-O2-83"});
+   host=new Server(new Ticket{origin=d.origin,secret=fields[0],protocol="HN-O2-83"},native213:true);
+   stage="دریافت مجوز سنسور از سرور";
    var t=host.SensorPermit(uid,d.job);
    Check.That(t!=null&&t.uid==uid&&t.run==d.job&&t.channel=="production"&&t.op==op&&
     (op!="erase213"||t.eraseUid==uid)&&t.hash==Hex213&&t.image==Image213,"نسخه یا مجوز اشتباه است.");
    authorized=true;
+   stage="دریافت فایل R2.13";
    var bytes=host.SensorImage(uid);
-   Check.That(Check.Hash(bytes)==Hex213,"فایل تأیید نشد.");
+   Check.That(Check.Hash(bytes)==Hex213,"فایل دریافتی با نسخهٔ تأییدشدهٔ R2.13 مطابقت ندارد.");
    lock(gate){d.phase="working";d.notice="";}
    output.WriteLine(Convert.ToBase64String(bytes));
-  }catch{
+  }catch(Exception e){
+   // Only locally composed diagnostics, never the ticket, cookie or raw response.
+   string problem=e is InvalidDataException?e.Message:stage+" ناموفق بود.";
    if(authorized)try{host.SensorReport(uid,new {status="failed",detail="دریافت فایل تأیید نشد. عملیات آغاز نشد."});}catch{}
-   lock(gate){d.phase="open";d.notice="مجوز یا فایل R2.13 دریافت نشد. عملیات آغاز نشد.";}
-   output.WriteLine("DENIED");return;
+   lock(gate){d.phase="open";d.notice=problem+" عملیات آغاز نشد.";}
+   output.WriteLine("DENIED "+Convert.ToBase64String(Encoding.UTF8.GetBytes(problem)));return;
   }
   var result=Line(input);
   Check.That(result=="DONE"||result=="UNKNOWN","نتیجه نامعتبر است.");

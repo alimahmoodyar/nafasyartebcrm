@@ -420,7 +420,7 @@ async function desktop(action:string,run:string,more:object={}){
  const res=await fetch('http://127.0.0.1:18746/hn/',{method:'POST',cache:'no-store',redirect:'error',
   headers:{'Content-Type':'application/json','X-HamNafas':'1'},signal:AbortSignal.timeout(5000),
   body:JSON.stringify({protocol:'HN-O2-213',action:'o213-'+action,run,...more})});
- if(!res.ok)throw Error('واسط ویندوز ۱٫۰٫۱۷ همراه پنل ۲.۱۳ را بررسی کنید.');
+ if(!res.ok)throw Error('واسط ویندوز ۱٫۰٫۱۸ همراه پنل ۲.۱۳ را بررسی کنید.');
  const data:NativeState=await res.json();
  if(data.error)throw Error(data.error);
  if(data.run!==run)throw Error('جلسهٔ پنل تغییر کرده است.');
@@ -461,7 +461,7 @@ function NativeDesk({version,revision}:{version:Version;revision:number}){
      if(mounted.current)await desktop('grant',run,{body:s.job,envelope});
     }
    }
-  }catch(e){show('');warn(e instanceof TypeError?'ارتباط با واسط ویندوز برقرار نشد. بستهٔ ایستگاه ۱٫۰٫۱۷ را بررسی کنید.':err(e))}
+  }catch(e){show('');warn(e instanceof TypeError?'ارتباط با واسط ویندوز برقرار نشد. بستهٔ ایستگاه ۱٫۰٫۱۸ را بررسی کنید.':err(e))}
   finally{setActive(false)}
  }
  return <>

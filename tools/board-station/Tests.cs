@@ -361,6 +361,17 @@ class Tests {
   Console.WriteLine((modern?"PASS R2.8":"PASS R2.1")+" real HEX, mock SWD, rejection, boundary, retention, reset, heartbeat, cleanup");
  }
  [STAThread] public static void Main(string[] args){
+  if(args.Length==2&&args[0]=="--gateway213"){
+   Console.OutputEncoding=new UTF8Encoding(false);
+   Server.TestPort=int.Parse(args[1]);
+   var gate213=new Server(new Ticket{protocol="HN-O2-83",secret=new string('a',64)},native213:true);
+   try{
+    gate213.SensorPermit(Simulation.Id,"fixture");
+    gate213.SensorImage(Simulation.Id);
+    Console.WriteLine("OK");
+   }catch(InvalidDataException e){Console.WriteLine(e.Message);}
+   return;
+  }
   if(args.Length==3&&args[0]=="--desktop213"){AgentService.TestDesktop(args[1],int.Parse(args[2]));return;}
   if(args.Length==2&&args[0]=="--oxygen83"){OxygenBench(args[1],true);return;}
   if(args.Length==1&&args[0]=="--arm83"){OxygenArmFixture.Run();return;}

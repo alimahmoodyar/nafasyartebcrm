@@ -49,11 +49,30 @@ module.exports=async({db0,load,common,ctx,files,fw,bucket,agent,keys,set})=>{
  await deny(ticket('receipt',JSON.stringify({status:'unknown',detail:'changed'})),409);
  console.log('PASS production, exact image, roles, preview, revocation, UID, replay, two points, lost ACK');
  if(process.env.HN_213_EXE){
+  const gateway=process.env.HN_213_GATEWAY==='1',challenges=new Set(),permitted=new Set();
+  let rejected=false;
   const server=require('node:http').createServer(async(req,res)=>{
    try{
     assert.equal(req.url,'/api/board-station/oxygen/managed');assert.ok(req.headers.authorization);
     let b='';for await(const chunk of req)b+=chunk;
-    const r=await api(JSON.parse(b),req.headers.authorization);
+    const request=JSON.parse(b);
+    if(gateway){
+     if(!req.headers.cookie){
+      assert.equal(request.action,'authorize');assert(!challenges.has(request.code));
+      challenges.add(request.code);
+      res.writeHead(307,{Location:req.url,'Set-Cookie':'session=test; Path=/; HttpOnly'});res.end();return;
+     }
+     assert.equal(req.headers.cookie,'session=test');
+     if(request.action==='authorize'){
+      assert(challenges.has(request.code)&&!permitted.has(request.code));
+      if(!rejected){
+       rejected=true;
+       res.writeHead(403,{'Content-Type':'application/json'});res.end('{"error":"private text"}');return;
+      }
+      permitted.add(request.code);
+     }
+    }
+    const r=await api(request,req.headers.authorization);
     const buf=Buffer.from(await r.arrayBuffer());
     res.writeHead(r.status,{'content-type':r.headers.get('content-type'),'content-length':buf.length});res.end(buf);
    }catch(e){res.writeHead(500);res.end();console.error(e.message)}
@@ -84,7 +103,12 @@ module.exports=async({db0,load,common,ctx,files,fw,bucket,agent,keys,set})=>{
     events.push(s.op);await local('grant',{body:s.job,envelope});
    }
    assert(closed);assert.equal(panel.exitCode??(await once(panel,'exit'))[0],0);
+   if(gateway){assert(rejected);assert.equal(events.shift(),'auto213')}
    assert.deepEqual(events,['auto213','redo213','erase213','auto213','auto213']);
+   if(gateway){
+    assert.equal(challenges.size,events.length+1);assert.equal(permitted.size,events.length);
+    console.log('PASS 307 gateway, one consumed permit per panel operation');
+   }
    const results=(await ok(get(op,'&history=1'))).items;
    const rows=results.filter(v=>v.uid!==uid);
    assert.equal(new Set(rows.map(r=>r.uid)).size,2);

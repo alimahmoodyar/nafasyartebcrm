@@ -50,6 +50,9 @@ class Session:
     def transaction(self, op, board, fn):
         import probe
         reply = self.ask(op + ' ' + board.uid.hex())
+        if reply.startswith(b'DENIED '):
+            reason = base64.b64decode(reply[7:], validate=True).decode('utf-8')
+            raise ValueError(reason)
         if reply == b'DENIED':
             raise ValueError('مجوز یا فایل R2.13 دریافت نشد. صفحهٔ هم‌نفس را بررسی کنید')
         before = probe.ROOT

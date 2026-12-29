@@ -82,7 +82,12 @@ public sealed class Server:IHost {
   t=sample;t.origin="http://127.0.0.1:"+testPort;
  }
 #endif
- internal Server(Ticket t,Order order=null){this.t=t;this.order=order;}
+ readonly bool native213;
+ internal Server(Ticket t,Order order=null,bool native213=false){this.t=t;this.order=order;this.native213=native213;}
+ string RequestStage(string action){
+  if(native213)return action=="authorize"?"مجوز سنسور R2.13":action=="image"?"دریافت فایل R2.13":"ثبت نتیجهٔ سنسور";
+  return Stage(action);
+ }
  public Server(string path){
   Check.That(new FileInfo(path).Length<=4096,"اندازهٔ مجوز نامعتبر است.");
   t=json.Deserialize<Ticket>(File.ReadAllText(path));
@@ -138,7 +143,7 @@ public sealed class Server:IHost {
   var url=origin+path;
   var expected=action=="image"?"application/octet-stream":"application/json";
   var bytes=Encoding.UTF8.GetBytes(json.Serialize(new {action,body=t.body,uid,code,sha256=order==null?"":order.sha256}));
-  string stage=Stage(action)+" · ";
+  string stage=RequestStage(action)+" · ";
   for(int attempt=0;;attempt++){
    var req=(HttpWebRequest)WebRequest.Create(url);
    req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
@@ -157,6 +162,13 @@ public sealed class Server:IHost {
       // Never use Location as a destination. Only repeat inspection or an
       // idempotent acknowledgment at the original URL, including its query.
       Check.That(location==url||location==path,context+"درخواست به نشانی دیگری هدایت شد. مجوز به آن نشانی ارسال نشد.");
+      // Only the first R2.13 authorization can establish a service session.
+      // Keep the original URL and one-use ticket. Never replay a file or hardware operation.
+      if(native213&&action=="authorize"){
+       Check.That(status==307&&attempt==0,context+"دروازهٔ هم‌نفس نشست را تأیید نکرد.");
+       Check.That(resp.Cookies.Count>0&&cookies.GetCookies(req.RequestUri).Count>0,context+"کوکی نشست هم‌نفس دریافت نشد.");
+       continue;
+      }
       Check.That(status==307&&(action=="inspect"||action=="complete"||action=="returned"||action=="fetch-failed"),context+"تغییر مسیر مجاز نیست. درخواست تکرار نشد.");
       Check.That(attempt<2,context+"تغییر مسیر تکرار شد و نشست برقرار نشد.");
       continue;
@@ -198,7 +210,7 @@ public sealed class Server:IHost {
   try{
    return json.Deserialize<T>(new UTF8Encoding(false,true).GetString(data));
   }catch(ArgumentException){}catch(InvalidOperationException){}catch(FormatException){}
-  throw new InvalidDataException(Stage(action)+" · پاسخ JSON معتبر نیست.");
+  throw new InvalidDataException(RequestStage(action)+" · پاسخ JSON معتبر نیست.");
  }
  internal sealed class Returned { public bool returned {get;set;} public string body {get;set;} }
  internal bool WasReturned(string uid){
