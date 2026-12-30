@@ -27,7 +27,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[process.cwd(),path
   if(url.pathname==='/fixture.js')return r.fulfill({contentType:'application/javascript',body:js});
   if(url.pathname!=='/api/fulfillment')return r.fulfill({json:{}});
   if(req.method()==='POST'){posted=req.postDataJSON();return r.fulfill({json:{saved:true}})}
-  const ids=['55000001','55000002','55000003','55000004','55000005','55000006','55000007','55000008'];
+  const ids=['55000001','55000002','55000003','55000004','55000005','55000006','55000007','55000008',
+   ...Array.from({length:300},(_,i)=>String(78100000+i)),'00001234','99001234'];
   const snapshot={roles:{inventory:true},warehouses:[{id:'w',name:'انبار مرجع پرند',canReceive:true}],orders:[],handoffs:[],
    rows:[{kind:'product',id:'p',data:{name:'سوشیا ۵ لیتری',packageCapacity:2}},...ids.map((id,i)=>({kind:'device',id,data:{code:id,model:'SA5',product:i===4?'other':'p'}}))],
    builds:ids.map((id,i)=>({id,data:{warehouseId:i===5?'elsewhere':'w',state:i===6||legacy&&i<3?'reserved':'finished',saleId:i===6?'other':legacy&&i<3?'sale':null,latestQc:{verdict:i===7?'fail':'pass'}}})),
@@ -40,18 +41,51 @@ const {chromium}=require(require.resolve('playwright',{paths:[process.cwd(),path
   await page.setViewportSize({width,height:width===390?844:900});
   await page.goto('http://localhost/pack');
   await page.locator('button[data-pair-open="fulfillment-panel:e39c3e3927a2"]').click();
-  const dialog=page.getByRole('dialog'),scan=dialog.locator('input[dir=ltr]').first();
+  const dialog=page.getByRole('dialog'),scan=dialog.getByRole('searchbox',{name:'جست‌وجو یا اسکن سریال کارتن'});
+  const list=dialog.locator('section.flow-card').filter({has:page.getByRole('searchbox')}),choices=list.locator('label.flow-check');
   const submit=dialog.getByText('تأیید و ثبت',{exact:true});
   await scan.waitFor();
   assert.equal(await dialog.locator('input[type=checkbox]:checked').count(),0);
   assert.ok(await submit.isDisabled());
   const enter=async v=>{await scan.fill(v);await scan.press('Enter')};
-  for(const n of [5,6,7,8]){await enter('5500000'+n);await dialog.getByText(/در فهرست این حواله نیست/).waitFor()}
+  assert.equal(await choices.count(),306);
+  for(const n of [5,6,7,8]){
+   await scan.fill('5500000'+n);
+   assert.equal(await choices.count(),0);
+   await list.getByText(/پیدا نشد/).waitFor();
+   await scan.press('Enter');await dialog.getByText(/در فهرست این حواله نیست/).waitFor();
+  }
+  await scan.fill('۱۲۳۴');
+  assert.deepEqual(await choices.allTextContents(),['00001234','99001234']);
+  await scan.press('Enter');
+  assert.ok(await list.getByRole('button',{name:'افزودن سریال اسکن‌شده'}).isDisabled());
+  assert.equal(await list.getByRole('alert').count(),0);
+  assert.equal(await list.locator(':checked').count(),0);
+  await choices.first().click();
+  await scan.fill('٠٠٠٠١٢٣٤');
+  assert.equal(await choices.count(),1);
+  assert.ok(await choices.first().locator('input').isChecked());
+  await choices.first().click();
+  await scan.fill('٧٨١٠٠٢٩٩');
+  assert.deepEqual(await choices.allTextContents(),['78100299']);
+  assert.equal(posted,null);
   await enter('55000004');await enter('55000004');await dialog.getByText(/قبلاً علامت/).waitFor();
-  await scan.fill('');
-  await dialog.getByText('55000002',{exact:true}).first().click();
-  await dialog.getByText('55000003',{exact:true}).first().click();
+  await scan.fill('۰۰۰۰۰۲');
+  await scan.press('Enter');
+  assert.deepEqual(await choices.allTextContents(),['55000002']);
+  await dialog.getByText('انتخاب شده 1 از 3 دستگاه').waitFor();
+  await dialog.evaluate(e=>{e.scrollTop=0});
+  await page.screenshot({path:path.join(process.env.TEMP,'packing-search-'+width+'.png')});
+  await choices.first().click();
+  await scan.fill('55000003');
+  await choices.first().click();
   await dialog.getByText('انتخاب شده 3 از 3 دستگاه').waitFor();
+  await scan.fill('55000001');
+  assert.ok(await choices.first().locator('input').isDisabled());
+  await scan.fill('');
+  assert.equal(await choices.count(),306);
+  assert.equal(await list.locator(':checked').count(),3);
+  assert.equal(posted,null);
   assert.ok(await dialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   await dialog.evaluate(e=>{e.scrollTop=0});
   await page.screenshot({path:path.join(process.env.TEMP,'packing-'+width+'.png')});
