@@ -273,8 +273,39 @@ async function transition(s:Swap,next:Swap,user:string,now:number,extra:ReturnTy
   throw e;
  }
 }
+// A confirmed result can only leave an unassigned production serial. Keep
+// downstream devices paired until they have their own verified replacement.
+const detachable=`j.code IS NOT NULL AND j.recorded_at IS NOT NULL AND j.failure IS NULL
+ AND NOT EXISTS(SELECT 1 FROM records WHERE id IN ('device:'||j.body,'distribution:device:'||j.body)
+  OR (kind='device' AND trim(json_extract(payload,'$.code'))=j.body))
+ AND NOT EXISTS(SELECT 1 FROM inventory_balances WHERE item_id='device:'||j.body)
+ AND NOT EXISTS(SELECT 1 FROM flow_entities WHERE id IN ('device:'||j.body,'period-opening:'||json_array('serial',j.body))
+  OR (type='phone_activation_event' AND json_extract(data,'$.serial')=j.body)
+  OR (type='legacy_activation_event' AND j.body IN (json_extract(data,'$.event.deviceSetSerial'),json_extract(data,'$.event.setSerial'),json_extract(data,'$.event.serial'))))
+ AND NOT EXISTS(SELECT 1 FROM service_activations WHERE serial=j.body)`;
+const interruptedJob=`j.code IS NULL AND j.recorded_at IS NULL AND j.failure IS NULL
+ AND j.delivered_at IS NOT NULL AND j.station_key=?`;
+function priorMatch(state:'registered'|'unresolved',now:number){
+ return `j.uid=? AND j.body=? AND j.protocol='HN-SWD-2'
+  AND NOT EXISTS(SELECT 1 FROM inventory_operations WHERE ${swapRange}
+    AND json_extract(payload,'$.body')=j.body AND ${currentSwap(now)})
+  AND ${state==='registered'?detachable:interruptedJob}`;
+}
+async function replacementReview(s:Swap,now:number){
+ const item=(await reviews([s.uid],now)).get(s.uid);
+ if(!item||!item.body||(item.state!=='registered'&&item.state!=='unresolved'))return item;
+ const done=item.state==='registered';
+ const prior=await storage().prepare(`SELECT j.id,j.issued_at,j.code,j.recorded_at,j.delivered_at
+  FROM board_station_jobs j WHERE ${priorMatch(item.state,now)}`)
+  .bind(s.uid,item.body,...(done?[]:[s.station])).first<{id:number;issued_at:number;code:string|null;recorded_at:number|null;delivered_at:number|null}>();
+ if(prior&&(!done||prior.code&&matchesBoard(item.body,s.uid,prior.code))){
+  item.releaseKey=[item.state,prior.id,prior.issued_at,prior.recorded_at||prior.delivered_at].join('-');
+ }else item.guidance=done?'ابتدا روی سریال قبلی تعویض برد را تکمیل کنید تا دستگاه بدون برد فعال نماند. سپس وضعیت را تازه کنید.':
+   'ابتدا رسید یا عملیات ناتمام را روی ایستگاه قبلی بررسی کنید. سپس وضعیت را تازه کنید.';
+ return item;
+}
 async function describeSwap(s:Swap){
- const review=s.state==='pending'?(await reviews([s.uid],Date.now())).get(s.uid):undefined;
+ const review=s.state==='pending'?await replacementReview(s,Date.now()):undefined;
  return {...publicSwap(s),review};
 }
 async function requestSwap(data:Record<string,string>,actor:{userId:string;name:string},now:number){
@@ -289,7 +320,7 @@ async function requestSwap(data:Record<string,string>,actor:{userId:string;name:
   requester:actor.userId,name:actor.name,station:await digest(agent),requested:now,state:'pending',
   firmware:p.version,sha256:p.file.sha256,version:p.meta.version,revision:p.revision};
  // Reserve a free replacement in the same statement that records the operator's request.
- // Conflicts stay pending until the exact failed job is explicitly released.
+ // Conflicts stay pending until the exact previous association is reviewed.
  const {checks,args}=exchangeChecks(s,now);
  const direct:Swap={...s,state:'approved',direct:true};
  const row=await db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
@@ -308,26 +339,70 @@ async function requestSwap(data:Record<string,string>,actor:{userId:string;name:
  }
  return reply({swap:await describeSwap(JSON.parse(row.payload) as Swap)});
 }
-// Replaced boards retain their successful registration in the archive.
-// Recheck in the atomic image grant, before the station can erase anything.
+// Regular grants keep their original archive protection. Only an explicitly
+// reviewed replacement may reuse an archived chip with no current owner.
 const unregisteredChip=`NOT EXISTS(SELECT 1 FROM board_station_jobs WHERE uid=? AND (code IS NOT NULL OR recorded_at IS NOT NULL))
  AND NOT EXISTS(SELECT 1 FROM inventory_operations WHERE id>='board-previous:' AND id<'board-previous;'
    AND kind='board_previous' AND json_extract(payload,'$.uid')=?)`;
-function exchangeChecks(s:Swap,now:number){
+function exchangeChecks(s:Swap,now:number,reviewed=false){
  const checks=`EXISTS(SELECT 1 FROM board_station_jobs WHERE body=? AND uid=? AND code=?)
-  AND ${unregisteredChip}
+  AND ${reviewed?'1':unregisteredChip}
   AND NOT EXISTS(SELECT 1 FROM inventory_operations WHERE id=?)
   AND NOT EXISTS(SELECT 1 FROM board_station_lab WHERE uid=? AND code IS NULL AND failure IS NULL)
   AND NOT EXISTS(SELECT 1 FROM inventory_operations WHERE ${swapRange} AND json_extract(payload,'$.uid')=? AND ${heldBySwap})`;
- const args=[s.body,s.oldUid,s.oldCode,s.uid,s.uid,swapLock(s.uid),s.uid,s.uid,now];
+ const args=[s.body,s.oldUid,s.oldCode,...(reviewed?[]:[s.uid,s.uid]),swapLock(s.uid),s.uid,s.uid,now];
  return {checks,args};
 }
-async function approveExchange(s:Swap,user:string,releaseKey:string|undefined,now:number,direct=false){
- const db=storage(),review=(await reviews([s.uid],now)).get(s.uid);
- requireThat(!review||review.state==='failed','برد جایگزین آزاد نیست. سوابق را تازه کنید و پیش از تأیید، وضعیت برد را بررسی کنید.');
+// The operator has seen and confirmed the exact earlier serial. Retire
+// its receipt, invalidate late writes and reserve this chip in one batch.
+async function releasePrevious(s:Swap,next:Swap,review:ChipReview,user:string,now:number){
+ const db=storage(),prior=review.body;
+ requireThat(prior&&prior!==s.body&&review.releaseKey&&
+  (review.state==='registered'||review.state==='unresolved'),'سابقهٔ قبلی با درخواست تطبیق ندارد.');
+ const done=review.state==='registered',stamp=new Date(now).toISOString();
+ const {checks,args}=exchangeChecks(s,now,true);
+ const match=priorMatch(review.state,now)+` AND ?||'-'||j.id||'-'||j.issued_at||'-'||coalesce(j.recorded_at,j.delivered_at)=?`;
+ const exact=[s.uid,prior,...(done?[]:[s.station]),review.state,review.releaseKey];
+ const archive=db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
+  SELECT ?,?,json_object('body',body,'uid',uid,'code',code,'operator',operator,'issued',issued_at,
+   'recorded',recorded_at,'firmware',firmware_id,'sha256',file_hash,'station',station_key,
+   'delivered',delivered_at,'protocol',protocol,'swap',?),?,?,1 FROM board_station_jobs WHERE body=? AND uid=?`)
+  .bind((done?'board-previous:':'board-recovery:')+'detach:'+s.id,done?'board_previous':'board_interrupted',s.id,user,stamp,prior,s.uid);
+ // A detached serial cannot resolve its printed QR until a new receipt
+ // exists. Keep the opaque link private and bound to that serial only.
+ const labels=done?[db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
+   SELECT ?,'board_label_hold',json_object('label',activation_key),?,?,1 FROM board_station_jobs
+    WHERE body=? AND uid=? AND activation_key IS NOT NULL
+    ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,actor=excluded.actor,created=excluded.created`)
+    .bind('board-label:'+prior,user,stamp,prior,s.uid)]:[];
+ const hold=(id:string)=>db.prepare(`INSERT INTO inventory_operations(id,kind,payload,actor,created,guard)
+  VALUES(?,'board_erase_hold',?,?,?,1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,actor=excluded.actor,created=excluded.created`)
+  .bind(id,JSON.stringify({body:prior,swap:s.id}),user,stamp);
+ await transition(s,{...next,released:review},user,now,[
+  archive,...labels,
+  db.prepare(`UPDATE board_station_jobs SET uid=NULL,code=NULL,activation_key=NULL,recorded_at=NULL,
+   ticket_hash=?,expires=0,failure='returned',delivered_at=NULL WHERE body=? AND uid=?`).bind('detached:'+s.id,prior,s.uid),
+  hold(chipHold(s.uid)),hold(serialHold(prior))
+ ],checks+` AND EXISTS(SELECT 1 FROM board_station_jobs j WHERE ${match})`,[...args,...exact]);
+}
+async function approveExchange(s:Swap,user:string,releaseKey:string|undefined,now:number,operator?:Record<string,string>){
+ const direct=!!operator;
+ const db=storage(),review=await replacementReview(s,now);
+ requireThat(!review||!!review.releaseKey&&(review.state==='failed'||direct&&['retired','registered','unresolved'].includes(review.state)),'برد جایگزین آزاد نیست. سوابق را تازه کنید و پیش از تأیید، وضعیت برد را بررسی کنید.');
  requireThat((review?.releaseKey||'')===(releaseKey||''),'وضعیت برد تغییر کرده است. قبل از تصمیم، درخواست‌ها را تازه کنید.');
+ if(review&&review.state!=='failed'){
+  requireThat(review.body&&review.body===operator?.previous&&operator.confirm==='separated',
+   'وضعیت برد یا سریال قبلی تغییر کرده است. وضعیت تعویض را دوباره بررسی کنید.');
+ }
  const next:Swap={...s,state:'approved',decisionBy:user,decisionAt:now,...(direct?{direct:true}:{})};
- const {checks,args}=exchangeChecks(s,now);
+ if(review&&(review.state==='registered'||review.state==='unresolved'))return releasePrevious(s,next,review,user,now);
+ const {checks,args}=exchangeChecks(s,now,!!review);
+ if(review?.state==='retired'){
+  return transition(s,{...next,released:review},user,now,[],checks+` AND NOT EXISTS(SELECT 1 FROM board_station_jobs WHERE uid=?)
+    AND (SELECT 'retired-'||rowid FROM inventory_operations WHERE id>='board-previous:' AND id<'board-previous;'
+     AND kind='board_previous' AND json_extract(payload,'$.uid')=? ORDER BY json_extract(payload,'$.recorded') DESC,rowid DESC LIMIT 1)=?`,
+    [...args,s.uid,s.uid,review.releaseKey!]);
+ }
  if(!review)return transition(s,next,user,now,[],checks+' AND NOT EXISTS(SELECT 1 FROM board_station_jobs WHERE uid=?)',[...args,s.uid]);
  // Keep the failed job and retain its former chip on the audited decision.
  // A stale page cannot release a retry, an unconfirmed receipt or a completed job.
@@ -350,7 +425,7 @@ async function issueSwap(data:Record<string,string>,actor:Awaited<ReturnType<typ
  const db=storage(),s=await readSwap(data.swap);
  requireThat(s.state==='approved'&&s.requester===actor.userId&&s.body===data.body&&s.uid===data.chip&&s.product===data.product&&
   s.station===await digest(data.agent)&&data.memory==='erase'&&data.retryCapable==='1','مجوز یک‌بارمصرف با این درخواست، برد یا ایستگاه تطبیق ندارد.');
- await checkEraseTarget(s.uid);
+ if(!s.released)await checkEraseTarget(s.uid);
  const p=await release(s.firmware,s.body);
  requireAgent(s.product,s.firmware,data);
  requireThat(p.revision===s.revision&&p.file.sha256===s.sha256,'نسخهٔ تولید تغییر کرده است. درخواست تعویض را بازبینی کنید.');
@@ -408,10 +483,10 @@ async function swapAgent(id:string,token:string,data:Record<string,string>,now:n
   db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'board_exchange_lock',?,?,?,1)")
     .bind(swapLock(uid),s.id,s.requester,new Date(now).toISOString())
  ],`EXISTS(SELECT 1 FROM board_station_jobs WHERE body=? AND uid=? AND code=?) AND NOT EXISTS(SELECT 1 FROM board_station_jobs WHERE uid=?)
- AND ${unregisteredChip}
+ AND ${s.released?'1':unregisteredChip}
  AND NOT EXISTS(SELECT 1 FROM board_station_lab WHERE uid=? AND code IS NULL AND failure IS NULL)
  AND EXISTS(SELECT 1 FROM board_station_policy WHERE product_id=? AND firmware_id=? AND revision=?) AND EXISTS(${check.sql}) AND ?>?`,
- [s.body,s.oldUid,s.oldCode,uid,uid,uid,uid,s.product,s.firmware,s.revision,...check.args,s.expires!,Date.now()]);
+ [s.body,s.oldUid,s.oldCode,uid,...(s.released?[]:[uid,uid]),uid,s.product,s.firmware,s.revision,...check.args,s.expires!,Date.now()]);
  return new Response(bytes,{headers:{...headers,'Content-Type':'application/octet-stream','X-Content-SHA256':s.sha256,'X-HN-Unregistered-Uid':uid}});
 }
 
@@ -743,7 +818,7 @@ export async function POST(request:Request){
     /^[a-f0-9]{512}$/.test(data.agent)&&s.station===await digest(data.agent),
     'ادامهٔ تعویض فقط با همان مسئول پروگرام، برد و ایستگاه ممکن است.',403);
    requireThat(s.state==='pending','وضعیت درخواست تغییر کرده است. وضعیت تعویض را دوباره بررسی کنید.');
-   await approveExchange(s,actor.userId,data.releaseKey,now,true);
+   await approveExchange(s,actor.userId,data.releaseKey,now,data);
    return reply({swap:await describeSwap(await readSwap(s.id))});
   }
   if(data.action==='issue-exchange')return await issueSwap(data,actor,now,new URL(request.url).origin);
@@ -869,7 +944,10 @@ export async function POST(request:Request){
    ...(job.protocol===stationProtocol?{'X-HN-Unregistered-Uid':uid}:{})}});
  }
  requireThat(data.action==='complete'&&job.uid===uid&&data.sha256===job.file_hash&&matchesBoard(serial,uid,data.code),'کد برگشتی با تراشه و سریال سفارش مطابقت ندارد.');
- const saved=await db.prepare(`UPDATE OR IGNORE board_station_jobs SET failure=NULL,code=?,recorded_at=?,activation_key=? WHERE id=? AND uid=? AND code IS NULL AND ticket_hash=? AND failure IS NULL AND ${delivery.sent()} RETURNING id`).bind(data.code,now,job.protocol===stationProtocol?crypto.randomUUID().replace(/-/g,""):null,job.id,uid,key).first();
+ const label=job.protocol===stationProtocol&&key.startsWith('retry:')
+  ?`coalesce((SELECT json_extract(payload,'$.label') FROM inventory_operations
+    WHERE id='board-label:'||board_station_jobs.body AND kind='board_label_hold'),?)`:'?';
+ const saved=await db.prepare(`UPDATE OR IGNORE board_station_jobs SET failure=NULL,code=?,recorded_at=?,activation_key=${label} WHERE id=? AND uid=? AND code IS NULL AND ticket_hash=? AND failure IS NULL AND ${delivery.sent()} RETURNING id`).bind(data.code,now,job.protocol===stationProtocol?crypto.randomUUID().replace(/-/g,""):null,job.id,uid,key).first();
  requireThat(saved,'نتیجه ثبت نشد. وضعیت همین سفارش را استعلام کنید.');
  return reply({code:data.code,body:job.body,recorded:true});
  }catch(e){return fail(e,operation)}

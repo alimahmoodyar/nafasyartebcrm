@@ -842,6 +842,81 @@ async function run(){
   };
   for(const state of ['registered','unresolved','failed'])await reviewCase(state);
   console.log('PASS admin exact serial/UID, role isolation, conflict review, explicit failure release, replay, stale and rollback protections');
+  for(const state of ['registered','unresolved','retired']){
+   db0.exec('SAVEPOINT prior_board');
+   const serial='123910',done=state==='registered',label='e'.repeat(32);
+   const other=()=>db0.prepare('SELECT * FROM board_station_jobs WHERE body=?').get(serial);
+   const validCode=(n,suffix,u)=>Array.from({length:10},(_,i)=>n+suffix+i).find(c=>rules.matchesBoard(n,u,c));
+   const previousCode=validCode(serial,'510',chip);assert.ok(previousCode);
+   db0.prepare("INSERT INTO serial_reservations VALUES(?,'r6','p')").run(serial);
+   if(state==='retired'){
+    db0.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES('board-previous:old-fixture','board_previous',?,'local:board-operator','now',1)")
+     .run(JSON.stringify({body:serial,uid:chip,protocol:'HN-SWD-2',operator:'local:board-operator',code:previousCode,firmware,issued:10,recorded:12}));
+   }else{
+    db0.prepare("INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,protocol,ticket_hash,uid,delivered_at,failure,code,recorded_at,station_key,activation_key) VALUES(?,?,?,'local:board-operator',14,0,'HN-SWD-2','fixture:private',?,15,NULL,?,?,?,?)")
+      .run(serial,firmware,sha,chip,done?previousCode:null,done?16:null,fingerprint,done?label:null);
+   }
+   const late='9'.repeat(64),lateHash=require('node:crypto').createHash('sha256').update(late).digest('hex');
+   if(state==='unresolved')db0.prepare('UPDATE board_station_jobs SET ticket_hash=? WHERE body=?').run(lateHash,serial);
+   const reportLate=()=>post({action:'complete',body:serial,uid:chip,code:previousCode,sha256:sha},late);
+   const before=other(),request=await send();
+   assert.equal(request.state,'pending');assert.equal(request.review.state,state);assert.ok(request.review.releaseKey);
+   assert.deepEqual(other(),before);
+   const action={action:'continue-exchange',agent,body,chip,id:request.id,releaseKey:request.review.releaseKey,previous:serial,confirm:'separated'};
+   for(const edits of [{previous:body},{releaseKey:''},{confirm:''},{releaseKey:'4-8'}])
+    assert.equal((await post({...action,...edits})).status,409);
+   assert.equal((await post({...action,agent:second.agent})).status,403);
+   for(const role of ['technical','quality','sales','line-manager','admin']){
+    current=role;assert.equal((await post(action)).status,403);
+   }
+   current='board-operator';
+   db0.exec('SAVEPOINT changed_owner');
+   if(done){
+    db0.exec("INSERT INTO flow_entities(id,type,data,created,updated,revision) VALUES('device:123910','device','{}','now','now',1)");
+   }else if(state==='retired'){
+    db0.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,'board_exchange_lock','unconfirmed','tester','now',1)").run('board-exchanging:'+chip);
+   }else{
+    assert.equal((await reportLate()).status,200);
+    assert.equal(other().code,previousCode);
+   }
+   assert.equal((await post(action)).status,409);
+   db0.exec('ROLLBACK TO changed_owner; RELEASE changed_owner');
+   if(state!=='retired'){
+    db0.exec("CREATE TRIGGER stop_detach BEFORE UPDATE ON board_station_jobs WHEN OLD.body='123910' BEGIN SELECT RAISE(ABORT,'constraint'); END");
+    assert.equal((await post(action)).status,409);assert.deepEqual(other(),before);
+    db0.exec('DROP TRIGGER stop_detach');
+   }
+   const released=(await read(post(action))).swap;
+   assert.equal(released.state,'approved');assert.ok(released.direct);assert.equal(released.released.body,serial);
+   assert.equal((await post(action)).status,409);
+   assert.deepEqual(old(),original);
+   if(state!=='retired'){
+    assert.equal(other().uid,null);assert.equal(other().failure,'returned');assert.equal(other().activation_key,null);
+    assert.notEqual(other().ticket_hash,before.ticket_hash);
+    if(state==='unresolved')assert.equal((await reportLate()).status,403);
+   }
+   current='admin';
+   const report=await read(historyLookup({serial}));
+   assert.ok(report.history.some(row=>row.kind===(state==='unresolved'?'board_interrupted':'board_previous')&&row.uid===chip));
+   assert.ok(!JSON.stringify(report).includes(label));assert.ok(!JSON.stringify(report).includes('fixture:private'));
+   current='board-operator';
+   const grant=unwrap(await read(post({...start,swap:request.id})),chip,state==='retired'?'retry:000000':'retry:'+serial);
+   assert.equal((await post({action:'image',uid:chip,body},grant.secret)).status,200);
+   const code=validCode(body,'510',chip);
+   assert.equal((await post({action:'complete',uid:chip,body,sha256:sha,code},grant.secret)).status,200);
+   assert.equal(old().code,code);assert.equal(old().activation_key,original.activation_key);
+   if(done){
+    const fresh='0102030405060708090a0b0f';
+    const renew=unwrap(await read(post({...sixIssue,body:serial,chip:fresh,memory:'erase',retryCapable:'1'})),fresh,'retry:000000');
+    assert.equal((await post({action:'image',uid:fresh,body:serial},renew.secret)).status,200);
+    assert.equal((await post({action:'complete',uid:fresh,body:serial,sha256:sha,code:validCode(serial,'511',fresh)},renew.secret)).status,200);
+    assert.equal(other().activation_key,label);assert.equal(other().uid,fresh);
+    assert.ok((await read(get('resolve',{body:serial}))).qr.includes(label));
+   }
+   db0.exec('ROLLBACK TO prior_board; RELEASE prior_board');
+   assert.deepEqual(old(),original);
+   console.log('PASS operator reuse, audit, stale approval, replay, same station and QR',state);
+  }
   let s=await send();
   assert.equal(s.state,'approved');assert.equal(s.direct,true);assert.equal(s.decisionBy,undefined);
   assert.deepEqual(old(),original);assert.equal((await post({...proposal,agent:second.agent})).status,409);

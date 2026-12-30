@@ -17,7 +17,7 @@ type Selection={revision:number;items:(TrialChoice&{selected:boolean;available:b
 type Product={activeVersion?:string;trials?:TrialChoice[];productId:string;name:string;model:string;active:string|null;revision:number;trial?:string};
 type Version={id:string;model:string;board:string;version:string;name?:string;hash?:string};
 type Preview={labelName?:string|null;labelModel?:string|null;claim?:string;unused?:boolean;protocol?:string;swap?:Exchange;ownSwap?:boolean;completedSwap?:string;requiresErase?:boolean;product:string;body:string;revision:number;model:string;version:string;board:string;printedOnly?:boolean;qr?:string};
-const states={retired:'برد قبلی · تعویض شده',returned:'آمادهٔ تکرار',done:'موفق',failed:'ناموفق',expired:'مهلت تمام شده',pending:'در انتظار نتیجه'};
+const states={retired:'برد قبلی · جدا شده',returned:'آمادهٔ تکرار',done:'موفق',failed:'ناموفق',expired:'مهلت تمام شده',pending:'در انتظار نتیجه'};
 type Job={report?:LabRecord|null;labelModel?:string|null;operatorName?:string;issuerName?:string;id:number;serial:string;body:string;code:string|null;activation?:string;issued_at:number;recorded_at:number|null;version:string;model:string;state:keyof typeof states};
 type Report={jobs:Job[];before:number|null};
 const date=new Intl.DateTimeFormat('fa-IR',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tehran'});
@@ -150,20 +150,23 @@ function Progress({state}:{state?:LocalState}){
 }
 const swapLabels={pending:'نیاز به بررسی برد جایگزین',approved:'مجوز یک‌بارمصرف آماده است',rejected:'رد شده',issued:'مجوز صادر شده',sent:'در انتظار نتیجهٔ برد جدید',failed:'تعویض ناموفق',done:'تعویض انجام شد'};
 const reviewLabels={
- registered:'این برد قبلاً با موفقیت پروگرام شده است. برای این درخواست برد آزاد دیگری لازم است.',
- retired:'این برد قبلاً روی دستگاهی ثبت و سپس تعویض شده است. برد آزاد دیگری انتخاب کنید.',
+ registered:'این برد قبلاً با موفقیت پروگرام شده است.',
+ retired:'برد قبلاً تعویض شده و از سریال قبلی جداست.',
  unresolved:'نتیجهٔ سفارش قبلی قطعی نیست. ابتدا رسید همان سفارش را در ایستگاه قبلی بررسی کنید.',
  failed:'پروگرام قبلی ناموفق بوده است. با آزادسازی، سابقهٔ قبلی حفظ می‌شود و برد در مرحلهٔ پروگرام کامل پاک می‌شود.',
  locked:'ارسال برنامه برای سفارش دیگری شروع شده است. ابتدا نتیجهٔ همان تعویض را بررسی کنید.',
  lab:'آزمایش این برد هنوز بسته نشده است. ابتدا نتیجه را در بخش آزمایشی بررسی کنید.',
  reserved:'این برد مجوز تعویض دیگری دارد. ابتدا تکلیف آن مجوز را مشخص کنید.'
 };
-type ChipReview={state:keyof typeof reviewLabels;operatorName?:string;body?:string;at?:number;releaseKey?:string};
+type ChipReview={guidance?:string;state:keyof typeof reviewLabels;operatorName?:string;body?:string;at?:number;releaseKey?:string};
 function ExchangeReview({item}:{item:Exchange}){
  const r=item.review||item.released;
  if(!r)return null;
  return <div className="hn-exchange-hint">
-  <strong>{item.review?reviewLabels[r.state]:'برد از سفارش ناموفق آزاد شد. سابقهٔ آن حفظ شد.'}</strong>
+  <strong>{item.review?(r.guidance||(
+   r.releaseKey&&r.state==='registered'?'برد روی سریال زیر ثبت موفق دارد. فقط اگر از دستگاه قبلی جدا شده ادامه دهید. سریال قبلی به صف پروگرام برمی‌گردد و سابقه‌اش حفظ می‌شود.':
+   r.releaseKey&&r.state==='unresolved'?'رسید قطعی نرسیده است. با ادامه، عملیات قبلی بسته می‌شود و سریال قبلی به صف پروگرام برمی‌گردد.':
+   reviewLabels[r.state])):r.state==='failed'?'برد از سفارش ناموفق آزاد شد. سابقهٔ آن حفظ شد.':'برد برای تعویض آزاد شد. سابقهٔ قبلی حفظ شد.'}</strong>
   <div>{r.body&&<>سریال قبلی <bdi>{r.body}</bdi></>}{r.operatorName&&<> · {r.operatorName}</>}{r.at&&<> · {date.format(r.at)}</>}</div>
  </div>;
 }
@@ -305,7 +308,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
    const current=await local('status');
    if(current.phase!=='idle'||!current.autoQueue||current.probe||current.chip!==link.state.chip||current.agent!==link.state.agent)throw Error('اتصال برد جایگزین را بررسی کنید.');
    const result=await api<{swap:Exchange;existing?:boolean}>({role},pending
-    ?{action:'continue-exchange',body:order.body,id:pending.id,chip:current.chip,agent:current.agent,releaseKey:pending.review?.releaseKey||''}
+    ?{action:'continue-exchange',body:order.body,id:pending.id,chip:current.chip,agent:current.agent,releaseKey:pending.review?.releaseKey||'',previous:pending.review?.body||'',confirm:'separated'}
     :{action:'request-exchange',body:order.body,reason,chip:current.chip,agent:current.agent});
    setExisting(result.existing?result.swap.id:'');
    show({...order,swap:result.swap,ownSwap:true});setReason('');
@@ -474,7 +477,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  <div className="tools"><button type="button" className="btn" disabled={busy} onClick={()=>{ask('');wipe(false)}}>انصراف</button>
  <button type="button" className="btn" disabled={busy||!ready} onClick={()=>void submit()}>تأیید پاک‌کردن و پروگرام</button></div></div>;
  return <>{!technical&&!preview&&<StationStatus link={link} busy={busy}/>}<div className={!technical&&!order?.printedOnly?'hn-board-split':''}><div className="hn-order"><h3>{technical?'تعیین نسخهٔ مصوب تولید':lab?'پروگرام آزمایشی':'انتخاب دستگاه'}</h3>
- {recovery&&<div className="hn-station-busy hn-recover">
+ {recovery&&!order?.printedOnly&&<div className="hn-station-busy hn-recover">
  <strong>{link.state?.beforeSerial?'سفارش قبلی پیش از ثبت سریال متوقف شد':'ثبت سریال روی برد قبلی قطعی نیست'}</strong>
  <p>{link.state?.beforeSerial?'با درخواست سریال، سفارش قبلی خودکار به صف برمی‌گردد.':'برد قبلی را تا پاک‌کردن و بررسی کامل جدا نگه دارید. اگر تعویض ناتمام مانده باشد، برد اصلی در سامانه فعال می‌ماند.'}</p>
  <button className="btn" type="button" disabled={busy||!link.online||link.waiting} onClick={()=>void recover()}>{link.state?.beforeSerial?'آزاد کردن ایستگاه':'برد قبلی را جدا نگه داشتم، ادامه'}</button>
@@ -508,14 +511,22 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.printedOnly?<><p>پروگرام این سریال ثبت شده است. چاپ مجدد لیبل آزاد است.</p><Warranty key={order.body} body={order.body}/><Label key={'label-'+order.body} body={order.body} model={order.labelModel||order.model} productName={order.labelName||selected?.name} qr={order.qr}/>
  {order.protocol==='HN-SWD-2'&&<div className="hn-exchange">
  <strong>تعویض برد</strong>
- {order.swap?<><div className="hn-exchange-result" role="status">
+ {recovery?<><p>نتیجهٔ پروگرام قبلی این ایستگاه نامشخص است. اگر برد قبلی را جدا کرده‌اید، با ادامه همان عملیات ناتمام بسته می‌شود. هیچ بردی در این مرحله پاک نمی‌شود.</p>
+ <button type="button" className="btn primary" disabled={busy||!link.online||link.waiting} onClick={async()=>{
+  lock(true);setSendError('');
+  try{await returnStopped();notify('عملیات قبلی بسته شد. برد جایگزین را بررسی کنید.')}
+  catch(e){setSendError((e as Error).message);link.readStatus()}finally{lock(false)}
+ }}>بررسی و ادامه</button>{sendError&&<div role="alert">{sendError}</div>}</>:order.swap?<><div className="hn-exchange-result" role="status">
  <strong>{order.swap.id===existing?'این درخواست قبلاً ثبت شده است':'درخواست تعویض ثبت شده است'} · {order.swap.direct&&order.swap.state==='approved'?'برد آزاد است، تعویض آماده است':swapLabels[order.swap.state]}</strong>
  <div>شمارهٔ پیگیری <bdi className="hn-swap-id">{order.swap.id}</bdi></div>
  </div><p>برد جایگزین <bdi>{order.swap.uid}</bdi></p><ExchangeReview item={order.swap}/>
  {sendError&&<div className="hn-exchange-hint" role="alert">{sendError} وضعیت تعویض را دوباره بررسی کنید.</div>}
- {order.swap.state==='pending'&&order.ownSwap&&(!order.swap.review||order.swap.review.state==='failed'&&order.swap.review.releaseKey)&&
+ {order.swap.state==='pending'&&order.ownSwap&&order.swap.review?.releaseKey&&<p>با «بررسی و ادامه» جداسازی برد را تأیید می‌کنید. پاک‌کردن کامل فقط پس از تأیید نهایی پروگرام انجام می‌شود.</p>}
+ {order.ownSwap&&['pending','approved'].includes(order.swap.state)&&(!ready||link.state?.chip!==order.swap.uid)&&
+  <div role="status" className="hn-exchange-hint">{!link.online?'اتصال اینترنت را بررسی کنید.':exchangeStationHint(link,recovery)||'برد جایگزین با شناسهٔ بالا را به همین ایستگاه وصل کنید.'}</div>}
+ {order.swap.state==='pending'&&order.ownSwap&&(!order.swap.review||order.swap.review.releaseKey)&&
   <button type="button" className="btn primary" disabled={busy||!link.state?.autoQueue||link.state.chip!==order.swap.uid||!ready}
-   onClick={()=>void requestExchange()}>{sending?'در حال بررسی…':order.swap.review?'آزادسازی از سفارش ناموفق و ادامه':'بررسی و ادامهٔ تعویض'}</button>}
+   onClick={()=>void requestExchange()}>{sending?'در حال بررسی…':'بررسی و ادامه'}</button>}
  {order.swap.state==='approved'&&order.ownSwap&&<button type="button" className="btn primary" disabled={busy||!link.state?.autoQueue||link.state.chip!==order.swap.uid||!ready}
  onClick={()=>{show({...order,printedOnly:false,requiresErase:true,revision:order.swap!.revision,version:order.swap!.version});wipe(true);ask('')}}>ادامهٔ تعویض برد</button>}
  <button type="button" className="btn" disabled={busy} onClick={()=>void resolve(order.body)}>بررسی وضعیت تعویض</button></>:<>
@@ -526,7 +537,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  <div id={hintId} role="status" aria-live="polite" aria-atomic="true" className="hn-exchange-hint">{exchangeHint}</div>
  {sendError&&<div className="hn-exchange-hint" role="alert"><strong>ثبت درخواست تأیید نشد.</strong> {sendError}
  <div><button type="button" className="btn" disabled={busy} onClick={()=>{setSendError('');void resolve(order.body)}}>بررسی وضعیت تعویض</button></div></div>}
- {link.state?.autoQueue&&<button type="button" disabled={exchangeDisabled} aria-describedby={exchangeHint?hintId:undefined} className="btn" onClick={()=>void requestExchange()}>{sending?'در حال ارسال درخواست…':'ارسال درخواست تعویض'}</button>}
+ {link.state?.autoQueue&&<button type="button" disabled={exchangeDisabled} aria-describedby={exchangeHint?hintId:undefined} className="btn" onClick={()=>void requestExchange()}>{sending?'در حال ارسال درخواست…':'بررسی و ادامه'}</button>}
  </>}</div>}</>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy||(!n&&!!order?.requiresErase)} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}

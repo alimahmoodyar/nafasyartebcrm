@@ -154,7 +154,8 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      }
      if(payload.action==='continue-exchange'){
       assert.equal(payload.chip,chip);assert.equal(payload.id,proposal.id);assert.equal(payload.agent,agent);
-      assert.equal(payload.releaseKey,'4-8');assert.equal(exchange.review.state,'failed');
+      assert.equal(payload.releaseKey,exchange.review.releaseKey);assert.equal(payload.previous,priorJob.body);
+      assert.equal(payload.confirm,'separated');assert.ok(['failed','retired','registered','unresolved'].includes(exchange.review.state));
       exchange={...proposal,state:'approved',direct:true,released:exchange.review};
       return route.fulfill({json:{swap:exchange}});
      }
@@ -361,7 +362,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await shot('reprint');
     upgrade=true;
     await by('بررسی دوبارهٔ اتصال').click();
-    const reason=page.getByLabel('دلیل تعویض'),send=by('ارسال درخواست تعویض');
+    const reason=page.getByLabel('دلیل تعویض'),send=by('بررسی و ادامه');
     const hint=page.locator('.hn-exchange-hint');
     const expectBlocked=async text=>{
      await hint.filter({hasText:text}).waitFor();
@@ -392,7 +393,13 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      [{busyReason:'receipt',chip:null},/فقط ارسال رسید/]
     ]){
      blocked={autoQueue:true,...fields};
-     await by('بررسی دوبارهٔ اتصال').click();await expectBlocked(text);
+     await by('بررسی دوبارهٔ اتصال').click();
+     if(fields.interruptedRef){
+      await page.getByText(/نتیجهٔ پروگرام قبلی این ایستگاه نامشخص/).waitFor();
+      assert.ok(await send.isEnabled());assert.equal(await page.locator('.hn-exchange button').count(),1);
+      continue;
+     }
+     await expectBlocked(text);
      assert.equal(await reason.inputValue(),proposal.reason);
      if(fields.busyReason==='receipt'){
       await shot('exchange-receipt');
@@ -412,6 +419,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     assert.equal(calls.length,postedAt);
     assert.ok(actions.slice(blockedAt).every(a=>['probe','status'].includes(a.action)));
     assert.equal(actions.at(-1).action,'status');
+    blocked={busyReason:'production-unverified',retryCapable:true,autoQueue:true,interruptedRef:'b'.repeat(64)};
+    await by('بررسی دوبارهٔ اتصال').click();await page.getByText(/نتیجهٔ پروگرام قبلی این ایستگاه نامشخص/).waitFor();
+    await send.click();await reason.waitFor();assert.equal(await reason.inputValue(),proposal.reason);
+    assert.equal(actions.filter(a=>a.action==='confirm-return').length,1);
     await send.click();
     await page.getByText(/ثبت درخواست تأیید نشد/).waitFor();
     assert.equal(await reason.inputValue(),proposal.reason);await shot('operator-send-error');
@@ -421,11 +432,20 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'result-'+width+'.png')});
     console.log('PASS exchange reasons, offline, busy and automatic recovery without writes',width);
     await page.getByText(/نیاز به بررسی برد جایگزین/).waitFor();await shot('operator-exchange');
-    const releaseFailed=by('آزادسازی از سفارش ناموفق و ادامه');
+    const releaseFailed=by('بررسی و ادامه');
     assert.equal(await releaseFailed.count(),0);
     exchange.review={...priorJob,state:'unresolved'};await by('بررسی وضعیت تعویض').click();
     await page.getByText(/نتیجهٔ سفارش قبلی قطعی نیست/).waitFor();assert.equal(await releaseFailed.count(),0);
-    exchange.review={...priorJob,state:'failed',releaseKey:'4-8'};await by('بررسی وضعیت تعویض').click();
+    for(const state of ['registered','retired','unresolved']){
+     exchange={...proposal,review:{...priorJob,state,releaseKey:state+'-8'}};
+     await by('بررسی وضعیت تعویض').click();
+     await page.getByText(/با «بررسی و ادامه» جداسازی/).waitFor();
+     assert.equal(await send.count(),1);
+     if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,state+'-'+width+'.png')});
+     await send.click();await page.getByText(/برد برای تعویض آزاد شد/).waitFor();
+     assert.ok(await by('ادامهٔ تعویض برد').isEnabled());
+    }
+    exchange={...proposal,review:{...priorJob,state:'failed',releaseKey:'4-8'}};await by('بررسی وضعیت تعویض').click();
     await releaseFailed.waitFor();
     if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'release-'+width+'.png')});
     await releaseFailed.click();await page.getByText(/برد از سفارش ناموفق آزاد شد/).waitFor();
@@ -504,7 +524,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     recycle=true;await select.selectOption('p');await by('دریافت سریال تولید').click();
     await page.getByText(/سریال ناموفق قبلی انتخاب شد/).waitFor();
     assert.equal(await serial.inputValue(),'123987');
-    assert.equal(actions.filter(a=>a.action==='confirm-return').length,2);
+    assert.equal(actions.filter(a=>a.action==='confirm-return').length,3);
     assert.ok(!actions.slice(actionCount).some(a=>a.action==='start'));
     assert.ok(await by('حفظ اطلاعات').isDisabled());assert.equal(await by('پاک‌کردن کامل').getAttribute('aria-pressed'),'true');
     await shot('returned');console.log('PASS automatic retry, unknown checkpoint and exchange request without flash',width);
