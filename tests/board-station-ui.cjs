@@ -34,7 +34,9 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>errors.push(e.message.slice(0,180)));
   const calls=[],actions=[],queries=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   let sensor='normal',sensorRun='',recycle=false,exchange=null,upgrade=false;
-  const proposal={id:'demo',state:'pending',body:'112233',name:'اپراتور نمونه',model:'SA10',oldUid:'b'.repeat(24),uid:chip,oldCode:'1122331234',version:'۵۶۰۰',requested:Date.now(),reason:'خرابی برد کنترل',revision:1};
+  let exchangeFail=true,conflict;
+  const priorJob={state:'registered',body:'000042',operatorName:'اپراتور قبلی',at:Date.now()};
+  const proposal={id:'844da0d3-3342-41cb-a1f9-86e1538a21c8',state:'pending',body:'112233',name:'اپراتور نمونه',model:'SA10',oldUid:'b'.repeat(24),uid:chip,oldCode:'1122331234',version:'۵۶۰۰',requested:Date.now(),reason:'خرابی برد کنترل',revision:1};
   const calibrating=()=>['cal','badRead'].includes(sensor);
   const programs=[{id:'lab1',name:'نسخهٔ قبلی',selected:true,available:true,hash:'6'.repeat(64)},
    {id:'lab2',name:'QC Reset R1 · میانبر صفر کردن ساعت',requiresUpdate:true,selected:false,available:true,hash:'2'.repeat(64)}];
@@ -42,7 +44,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   const supported=()=>calibrating()||['released','error','mismatch'].includes(sensor);
   const fingerprint=require('node:crypto').createHash('sha256').update(agent).digest('hex');
   let lookups=0,printerMode="ok",loseJobReply=false;
-  let labErase=true,retryLab=false,labStop='',failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null;
+  let labErase=true,retryLab=false,labStop='',failure='',phase='idle',lastRun='',usb=true,prints=[],blocked=null,dropStatus=false;
   let managedModels=false,reportedVersion;
   const sa5=require('../lib/board-station-lab.json').find(v=>v.deviceModel==='SA5');
   const five={notes:'میانبر ریست ساعت برای بررسی روی میز',id:'test',managed:true,requiresUpdate:true,name:sa5.label,hash:sa5.sha256,available:true,selected:false};
@@ -58,6 +60,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    const url=new URL(route.request().url());
    if(url.port==='18746'){
     const c=route.request().postDataJSON();actions.push(c);
+    if(dropStatus&&c.action==='status'){dropStatus=false;return route.abort()}
     if(c.action.startsWith('oxygen-')){
      if(['oxygen-live','oxygen-capture','oxygen-commit'].includes(c.action)){
       assert.ok(calibrating());assert.equal(c.lab,true);assert.equal(c.protocol,'HN-O2-1');
@@ -146,10 +149,12 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      }
      if(payload.action==='request-exchange'){
       assert.equal(payload.chip,chip);assert.equal(payload.reason,proposal.reason);
-      exchange={...proposal};return route.fulfill({json:{swap:exchange}});
+      if(exchangeFail){exchangeFail=false;return route.fulfill({status:503,json:{error:'پاسخ سرور نرسید'}})}
+      exchange={...proposal,review:priorJob};return route.fulfill({json:{swap:exchange}});
      }
      if(payload.action==='decide-exchange'){
       assert.equal(q.get('role'),'admin');assert.equal(payload.chip,chip);assert.equal(payload.id,proposal.id);
+      assert.equal(payload.releaseKey,conflict?.releaseKey);
       exchange=null;return route.fulfill({json:{decided:true}});
      }
      if(payload.action==='reserve'&&recycle){
@@ -169,7 +174,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     }
     if(q.get('view')==='decisions')return route.fulfill({json:{items:[{lab:true,by:'مدیر نمونه',at:new Date().toISOString(),cursor:1,previous:[],next:['test']}]}});
     if(q.get('view')==='history'&&q.get('firmware'))return route.fulfill({json:{jobs:[{id:2,body:'990002',operatorName:'کارشناس نمونه',state:'done',issued_at:1785066666000,report:{by:'کارشناس نمونه',at:1785066666000,verdict:'pass',note:'میانبر بررسی شد'}}]}});
-    if(q.get('view')==='exchanges')return route.fulfill({json:{items:exchange?[proposal]:[],after:null}});
+    if(q.get('view')==='exchanges')return route.fulfill({json:{items:exchange?[{...proposal,review:conflict}]:[],after:null}});
     if(q.get('view')==='history'&&q.has('lab'))return route.fulfill({json:{jobs:[{id:2,serial:'990002',body:'990002',state:'done',issued_at:1785066666000,code:'9900022747',activation:'00431',model:'سوشیا ۵ لیتری sa5',labelModel:'SA5',version:'۲.۴'}]}});
     if(q.get('view')==='warranty')return route.fulfill({json:{body:q.get('body'),warranty:{day:'2026-12-17',months:24},total:1,dates:['2026-12-18T07:15:00Z']}});
     if(q.get('view')==='resolve'&&(q.get('body')==='112233'||(q.get('body')==='123987'&&phase==='done'&&actions.filter(x=>x.action==='start').length===2)))return route.fulfill({json:{product:'p',body:q.get('body'),model:'SA5',version:'۲.۴',board:'B1',protocol:'HN-SWD-2',swap:exchange,ownSwap:true,printedOnly:true,labelName:'سوشیا 5 لیتری',labelModel:'SA5',qr:'https://newcrm.nafasyar.com/warranty/activate?q='+'a'.repeat(32)}});
@@ -350,9 +355,67 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await shot('reprint');
     upgrade=true;
     await by('بررسی دوبارهٔ اتصال').click();
-    await page.getByLabel('دلیل تعویض').fill(proposal.reason);await by('ارسال درخواست تعویض').click();
+    const reason=page.getByLabel('دلیل تعویض'),send=by('ارسال درخواست تعویض');
+    const hint=page.locator('.hn-exchange-hint');
+    const expectBlocked=async text=>{
+     await hint.filter({hasText:text}).waitFor();
+     assert.ok(await send.isDisabled());
+     assert.equal(await send.getAttribute('aria-describedby'),await hint.getAttribute('id'));
+    };
+    const blockedAt=actions.length,postedAt=calls.length;
+    await reason.fill('   ');await expectBlocked(/دلیل تعویض را/);
+    await reason.fill(proposal.reason);await hint.waitFor({state:'hidden'});
+    assert.ok(await send.isEnabled());
+    await page.context().setOffline(true);await expectBlocked(/آفلاین/);
+    await page.context().setOffline(false);await hint.waitFor({state:'hidden'});
+    for(const [fields,text] of [
+     [{phase:'idle',tool:false,usb:false,chip:null},/هنوز بررسی نشده/],
+     [{phase:'idle',tool:false,usb:false,chip:null,advice:'ابزار پیدا نشد.'},/STM32CubeProgrammer/],
+     [{phase:'idle',usb:false,chip:null},/کابل USB/],
+     [{phase:'idle',chip:null},/تغذیه و سیم‌های برد جایگزین/],
+     [{phase:'idle',chip:null,advice:'فقط یک پروگرامر متصل کنید.'},/فقط یک پروگرامر/],
+     [{busyReason:'programming',chip:null},/اجرای سفارش دیگری/],
+     [{busyReason:'finishing'},/پنل سنسور/],
+     [{busyReason:'syncing'},/در حال ارسال/],
+     [{busyReason:'fetch-failed'},/ارسال گزارش خطا/],
+     [{busyReason:'lab-unverified'},/آزمون قبلی/],
+     [{busyReason:'production-unverified'},/نامشخص/],
+     [{busyReason:'production-unverified',retryCapable:true,interruptedRef:'b'.repeat(64)},/ثبت سریال برد قبلی قطعی نیست/],
+     [{busyReason:'production-unverified',retryCapable:true,interruptedRef:'b'.repeat(64),beforeSerial:true},/آزاد کردن ایستگاه/],
+     [{},/جزئیات نداده/],
+     [{busyReason:'receipt',chip:null},/فقط ارسال رسید/]
+    ]){
+     blocked={autoQueue:true,...fields};
+     await by('بررسی دوبارهٔ اتصال').click();await expectBlocked(text);
+     assert.equal(await reason.inputValue(),proposal.reason);
+     if(fields.busyReason==='receipt'){
+      await shot('exchange-receipt');
+      if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'receipt-hint-'+width+'.png')});
+     }
+    }
+    const beforeDrop=actions.length;
+    dropStatus=true;
+    await hint.filter({hasText:/پاسخ واسط قطع شد/}).waitFor({timeout:8500});
+    assert.equal(await send.count(),0);
+    await hint.filter({hasText:/فقط ارسال رسید/}).waitFor({timeout:8500});
+    assert.ok(await send.isDisabled());
+    blocked=null;
+    await hint.waitFor({state:'hidden',timeout:8500});
+    assert.deepEqual(actions.slice(beforeDrop).map(a=>a.action),['status','status','status']);
+    assert.ok(await send.isEnabled());assert.equal(await reason.inputValue(),proposal.reason);
+    assert.equal(calls.length,postedAt);
+    assert.ok(actions.slice(blockedAt).every(a=>['probe','status'].includes(a.action)));
+    assert.equal(actions.at(-1).action,'status');
+    await send.click();
+    await page.getByText(/ثبت درخواست تأیید نشد/).waitFor();
+    assert.equal(await reason.inputValue(),proposal.reason);await shot('operator-send-error');
+    await send.click();
+    await page.locator('.hn-exchange-result').getByText(proposal.id).waitFor();
+    await page.getByText(/قبلاً با موفقیت پروگرام/).waitFor();
+    if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'result-'+width+'.png')});
+    console.log('PASS exchange reasons, offline, busy and automatic recovery without writes',width);
     await page.getByText(/در انتظار تأیید مدیر/).waitFor();await shot('operator-exchange');
-    exchange.state='approved';await by('بررسی وضعیت تعویض').click();
+    exchange.state='approved';delete exchange.review;await by('بررسی وضعیت تعویض').click();
     await by('ادامهٔ تعویض روی برد تأییدشده').click();
     await by('شروع پروگرام').click();await by('پاک‌کردن کامل حافظهٔ برد؟').waitFor();
     await by('انصراف').click();upgrade=false;
@@ -616,7 +679,15 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await by('مدیریت پروگرام بردها').waitFor();
     await by('بانک برنامه‌ها').click();assert.ok(await page.evaluate(()=>window.bank));
     await by('مدیریت ایستگاه').click();await by('تأیید یک‌بارمصرف تعویض').waitFor();
-    await shot('admin-exchange');await by('تأیید یک‌بارمصرف تعویض').click();await by('درخواستی در این فهرست نیست.').waitFor();
+    await shot('admin-exchange');assert.ok(await by('تأیید یک‌بارمصرف تعویض').isEnabled());
+    conflict=priorJob;await by('تازه‌سازی درخواست‌ها').click();await page.getByText(/قبلاً با موفقیت پروگرام/).waitFor();
+    assert.ok(await by('تأیید یک‌بارمصرف تعویض').isDisabled());assert.ok(await by('رد درخواست').isEnabled());
+    await shot('admin-registered');
+    conflict={...priorJob,state:'failed',releaseKey:'4-8'};await by('تازه‌سازی درخواست‌ها').click();
+    const approveFailed=by('آزادسازی از سفارش ناموفق و تأیید یک‌بارمصرف تعویض');
+    await approveFailed.waitFor();await shot('admin-failed');
+    if(process.env.QA_IMAGES)await page.locator('article.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'decision-'+width+'.png')});
+    await approveFailed.click();await by('درخواستی در این فهرست نیست.').waitFor();
     await page.getByText(/تخصیص مسئول پروگرام/).click();assert.ok(await page.evaluate(()=>window.opened));
     await by('مجوزهای آزمایشی').click();
     await by('مدیریت').waitFor();await shot('admin-overview');await by('مدیریت').click();

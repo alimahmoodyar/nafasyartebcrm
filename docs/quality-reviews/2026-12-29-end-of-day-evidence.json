@@ -1,0 +1,1768 @@
+{
+  "startDate": "2026-12-29",
+  "base": "c882a6283b88dc452ce5858821276d2bb1b06eb7",
+  "head": "1cff86c7fc1aa59f92ee788cdf0fb1c9b1066503",
+  "commits": 133,
+  "paths": 680,
+  "manifests": {
+    "commits.txt": "3144519e34d694f3436543e20ce251f8cf76936711b1fe20a4436f67359be34e",
+    "files.txt": "757d860725621a91803a94c13b116157a029999a3319663b29655307737e8830"
+  },
+  "scope": "Local synthetic fixtures only. Count distinct CLI commands with output and exit 0. No-output helpers excluded. See report for non-reproduced failures.",
+  "logDirectory": "qa-eod-297-20261229",
+  "summary": {
+    "uniquePassedCommands": 64,
+    "failedWithoutPass": [],
+    "excludedInvocations": 12,
+    "initialOrRepeatFailures": [
+      "funds-accounting-interleavings.log",
+      "funds-accounting-purchase.log",
+      "funds-representative-open-orders.log",
+      "stock-quality.log",
+      "retry-accounting-purchase.log",
+      "cases-messenger-freshness.log"
+    ]
+  },
+  "environmentOverrides": {
+    "roles": {
+      "DOSSIER_BROWSER": "1",
+      "DESK_QUICK": "1",
+      "DOSSIER_EVIDENCE": "$ev"
+    },
+    "scope": {
+      "HN_O213_UI": "1"
+    },
+    "cases": {
+      "INBOX_BROWSER": "$ev",
+      "HN_LAB_D1": "1"
+    },
+    "chat1": {
+      "QA_IMAGES": "$ev"
+    },
+    "chat2": {
+      "QA_IMAGES": "$ev"
+    },
+    "dest390": {
+      "DESTINATION_BROWSER": "1",
+      "DEST_WIDTH": "390",
+      "DEST_SHOTS": "$ev"
+    },
+    "dest1280": {
+      "DESTINATION_BROWSER": "1",
+      "DEST_WIDTH": "1280",
+      "DEST_SHOTS": "$ev"
+    }
+  },
+  "installerInputs": [
+    "1.0.19",
+    "1.0.18"
+  ],
+  "tests": [
+    {
+      "test": "treasury",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:56:25.7401546+03:30",
+      "seconds": 7.46,
+      "log": "funds-treasury.log",
+      "command": "node tests/treasury.cjs",
+      "sha256": "8290aabceaa3e97a3312533ccd40ea24b200563cd3648aea417d015e62b0ebdd",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales-bank",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:56:33.2396826+03:30",
+      "seconds": 17.36,
+      "log": "funds-sales-bank.log",
+      "command": "node tests/sales-bank.cjs",
+      "sha256": "deecb92d0b82327ac1a0d1b7874f6f53feb7093e74bd9b8c70bc2a9b6b04a2df",
+      "outcome": "passed"
+    },
+    {
+      "test": "finished-opening",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:36.4145629+03:30",
+      "seconds": 0.15,
+      "log": "stock-finished-opening.log",
+      "command": "node tests/finished-opening.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "central-opening",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:36.6203210+03:30",
+      "seconds": 0.13,
+      "log": "stock-central-opening.log",
+      "command": "node tests/central-opening.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "line-opening",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:36.7550705+03:30",
+      "seconds": 0.11,
+      "log": "stock-line-opening.log",
+      "command": "node tests/line-opening.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "central-keeper-desk",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:36.8670149+03:30",
+      "seconds": 0.18,
+      "log": "stock-central-keeper-desk.log",
+      "command": "node tests/central-keeper-desk.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "production",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:37.0502005+03:30",
+      "seconds": 13.24,
+      "log": "stock-production.log",
+      "command": "node tests/production.cjs",
+      "sha256": "e8b06c6df3b4b331e957b96072e31c4ed5f46def71884d81217b70877cd071c0",
+      "outcome": "passed"
+    },
+    {
+      "test": "serials",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:50.2952111+03:30",
+      "seconds": 4.5,
+      "log": "stock-serials.log",
+      "command": "node tests/serials.cjs",
+      "sha256": "180ab3e8a0efaa3387491e884126ad0eabb339465cdeb3bbc18d00f47056b94b",
+      "outcome": "passed"
+    },
+    {
+      "test": "representative-loans",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:56:50.6025586+03:30",
+      "seconds": 0.11,
+      "log": "funds-representative-loans.log",
+      "command": "node tests/representative-loans.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "purchase-returns",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:56:50.7131996+03:30",
+      "seconds": 3.64,
+      "log": "funds-purchase-returns.log",
+      "command": "node tests/purchase-returns.cjs",
+      "sha256": "36fcacd2bc4173ca4a756eb1c5f82d8d134e74c1492db6d3493db2d8b68e1a48",
+      "outcome": "passed"
+    },
+    {
+      "test": "purchase-review",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:56:54.3565979+03:30",
+      "seconds": 1.76,
+      "log": "funds-purchase-review.log",
+      "command": "node tests/purchase-review.cjs",
+      "sha256": "467dc02d7e028ad5e3b1d19ceef54c8a62af11900f857b5dbb780408c86f348d",
+      "outcome": "passed"
+    },
+    {
+      "test": "material-line-receipt-ui",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:54.7961636+03:30",
+      "seconds": 1.45,
+      "log": "stock-material-line-receipt-ui.log",
+      "command": "node tests/material-line-receipt-ui.cjs",
+      "sha256": "65de44951f8f1f51d303a8c572efb345f987b08823d4687dbc52f531cabb4222",
+      "outcome": "passed"
+    },
+    {
+      "test": "accounting-interleavings",
+      "batch": "funds",
+      "exit": 1,
+      "at": "2026-12-29T23:56:56.1200780+03:30",
+      "seconds": 3.33,
+      "log": "funds-accounting-interleavings.log",
+      "command": "node tests/accounting-interleavings.cjs",
+      "sha256": "585f8afb900330a603bcf3cabd181df101a170ee529a4d4de3e1ad19cde022d8",
+      "outcome": "failed"
+    },
+    {
+      "test": "warehouse-receipt-policy",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:56:56.2492894+03:30",
+      "seconds": 19.4,
+      "log": "stock-warehouse-receipt-policy.log",
+      "command": "node tests/warehouse-receipt-policy.cjs",
+      "sha256": "c9598faf192905dd0392e23571d7d682d5f002dc52f768e3e82cb52ce8dedf67",
+      "outcome": "passed"
+    },
+    {
+      "test": "accounting-purchase",
+      "batch": "funds",
+      "exit": 1,
+      "at": "2026-12-29T23:56:59.4689434+03:30",
+      "seconds": 3.19,
+      "log": "funds-accounting-purchase.log",
+      "command": "node tests/accounting-purchase.cjs",
+      "sha256": "b6b83bdf213ccad335d7aaa87db7a2b5721175f82859d44b0a1bf08c59aa34ec",
+      "outcome": "failed"
+    },
+    {
+      "test": "sourcing-integrity",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:57:02.6620395+03:30",
+      "seconds": 17.48,
+      "log": "funds-sourcing-integrity.log",
+      "command": "node tests/sourcing-integrity.cjs",
+      "sha256": "d3b7437b14b1cedab56c9b9af50bb84c0c58b3a44de717bb9a282318147a86ca",
+      "outcome": "passed"
+    },
+    {
+      "test": "warehouse-supply",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:57:15.6494476+03:30",
+      "seconds": 14.17,
+      "log": "stock-warehouse-supply.log",
+      "command": "node tests/warehouse-supply.cjs",
+      "sha256": "4bef4cf2c6aa9c9441246e38ece63d25bc0f4030213a9bf7ec2a61992d079296",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales-secured-credit",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:57:20.1461952+03:30",
+      "seconds": 17.75,
+      "log": "funds-sales-secured-credit.log",
+      "command": "node tests/sales-secured-credit.cjs",
+      "sha256": "bd77e20f3058120e12e310a7d56e3283633f675b8a05bdfa3670caf55067aa32",
+      "outcome": "passed"
+    },
+    {
+      "test": "service-custody",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:57:29.8254199+03:30",
+      "seconds": 15.13,
+      "log": "stock-service-custody.log",
+      "command": "node tests/service-custody.cjs",
+      "sha256": "096fcd8210373d1c0c8426c142ac38714341f7bca8163e525311f954a1dfac91",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales-cutover",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:57:37.9025603+03:30",
+      "seconds": 19.66,
+      "log": "funds-sales-cutover.log",
+      "command": "node tests/sales-cutover.cjs",
+      "sha256": "e7db1c35629d066cd6b9cccbed829b8eb3695934144cc96fad33b6d3ce343dec",
+      "outcome": "passed"
+    },
+    {
+      "test": "service-parts",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:57:44.9572779+03:30",
+      "seconds": 5.82,
+      "log": "stock-service-parts.log",
+      "command": "node tests/service-parts.cjs",
+      "sha256": "4fc04c8b62c94de8e2ba01c47c9cf9b89acb302875ca999b00eae752ba33ba51",
+      "outcome": "passed"
+    },
+    {
+      "test": "service-office",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:57:50.7762783+03:30",
+      "seconds": 18.0,
+      "log": "stock-service-office.log",
+      "command": "node tests/service-office.cjs",
+      "sha256": "81a43d7e9ee0c85515fad7c5d58fb72b8fd56e12ba0b8a7cf018a9b962d2c834",
+      "outcome": "passed"
+    },
+    {
+      "test": "representative-identity",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:57:57.5627379+03:30",
+      "seconds": 17.36,
+      "log": "funds-representative-identity.log",
+      "command": "node tests/representative-identity.cjs",
+      "sha256": "e7baac43ed8a90d739076771f1ee931dcad8eb307df4678dbbc0e074ba3501fe",
+      "outcome": "passed"
+    },
+    {
+      "test": "service-return-navigation",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:58:08.7744789+03:30",
+      "seconds": 0.74,
+      "log": "stock-service-return-navigation.log",
+      "command": "node tests/service-return-navigation.cjs",
+      "sha256": "37be24341e7cd68c543f46324dde8caba3592596af5f6c047807fc8241752d3b",
+      "outcome": "passed"
+    },
+    {
+      "test": "service-part-import",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:58:09.5205298+03:30",
+      "seconds": 28.49,
+      "log": "stock-service-part-import.log",
+      "command": "node tests/service-part-import.cjs",
+      "sha256": "fd0364135457c6326be9c4b89e4ef01bc824fcaaa4895afebf4cb81fb0474532",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales:--central-opening",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-29T23:58:12.2774491+03:30",
+      "seconds": 24.21,
+      "log": "matrix-sales---central-opening.log",
+      "command": "node tests/sales.cjs --central-opening",
+      "sha256": "0cf8caf8806cf2143c2ed932d00a4034f283b40a4545530981b3770bad6bc132",
+      "outcome": "passed"
+    },
+    {
+      "test": "representative-open-orders",
+      "batch": "funds",
+      "exit": 1,
+      "at": "2026-12-29T23:58:14.9228071+03:30",
+      "seconds": 3.57,
+      "log": "funds-representative-open-orders.log",
+      "command": "node tests/representative-open-orders.cjs",
+      "sha256": "fe2d2c6978f5ca4d7427e0696603457bd05524c9f1028aa49aeb81789c980496",
+      "outcome": "failed"
+    },
+    {
+      "test": "sales-order-workspace",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:58:18.5168871+03:30",
+      "seconds": 1.43,
+      "log": "funds-sales-order-workspace.log",
+      "command": "node tests/sales-order-workspace.cjs",
+      "sha256": "b4de455684fc504cd25799dbff4fc3cadd2f80e558cc17b953ed089ac48d1dd8",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales-network",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:58:19.9477763+03:30",
+      "seconds": 25.8,
+      "log": "funds-sales-network.log",
+      "command": "node tests/sales-network.cjs",
+      "sha256": "31e16a8fbdbc8da8762a4128b9cd965533b07dc479c722987a1cf44ecfb2e8ee",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales:--line-opening",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-29T23:58:36.5468300+03:30",
+      "seconds": 25.86,
+      "log": "matrix-sales---line-opening.log",
+      "command": "node tests/sales.cjs --line-opening",
+      "sha256": "35b1c515d6a8360b7e9e06a3a438b235135b4320922d46a4c41a96827a5d96d3",
+      "outcome": "passed"
+    },
+    {
+      "test": "worker-inventory",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:58:38.0152229+03:30",
+      "seconds": 10.43,
+      "log": "stock-worker-inventory.log",
+      "command": "node tests/worker-inventory.cjs",
+      "sha256": "fea7f507ff78a96712a671f5546b1d9888ed5cfc371332a774e851a3dddc0b12",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales-monitor",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:58:45.7459085+03:30",
+      "seconds": 25.94,
+      "log": "funds-sales-monitor.log",
+      "command": "node tests/sales-monitor.cjs",
+      "sha256": "32b81d41c28dce7a0165e1d2458e71a11a440ef7deceea3b00b9450464aac2e9",
+      "outcome": "passed"
+    },
+    {
+      "test": "quality",
+      "batch": "stock",
+      "exit": 1,
+      "at": "2026-12-29T23:58:48.4482639+03:30",
+      "seconds": 7.15,
+      "log": "stock-quality.log",
+      "command": "node tests/quality.cjs",
+      "sha256": "7739ffd2d6192aee88ff461e0b60bc26a9d5b784e61b36d4982bac38420483bb",
+      "outcome": "failed"
+    },
+    {
+      "test": "products",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:58:55.6152859+03:30",
+      "seconds": 9.09,
+      "log": "stock-products.log",
+      "command": "node tests/products.cjs",
+      "sha256": "033a2e5d7135441e7b743a44abe1ca28af3f944efbd3c4807f98184eb53d22c8",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales:--finished-opening",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-29T23:59:02.4110632+03:30",
+      "seconds": 25.79,
+      "log": "matrix-sales---finished-opening.log",
+      "command": "node tests/sales.cjs --finished-opening",
+      "sha256": "f1adcea3c55928030a1d0202d6273195d8e4b7712cacab5be4da64d05118b965",
+      "outcome": "passed"
+    },
+    {
+      "test": "product-photos",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:59:04.7089562+03:30",
+      "seconds": 23.02,
+      "log": "stock-product-photos.log",
+      "command": "node tests/product-photos.cjs",
+      "sha256": "d5fed551aa38088e7c8734f48b882e23f1d86893842a4dd58594ebe3a779e84c",
+      "outcome": "passed"
+    },
+    {
+      "test": "price-offers",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:59:11.6864602+03:30",
+      "seconds": 0.43,
+      "log": "funds-price-offers.log",
+      "command": "node tests/price-offers.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "partner-order-flow",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:59:12.1225202+03:30",
+      "seconds": 21.88,
+      "log": "funds-partner-order-flow.log",
+      "command": "node tests/partner-order-flow.cjs",
+      "sha256": "fce00fc01888019195e459cb464fe86b312333cd724319753f8f099d7ddf4976",
+      "outcome": "passed"
+    },
+    {
+      "test": "opening-photos",
+      "batch": "stock",
+      "exit": 0,
+      "at": "2026-12-29T23:59:27.7302561+03:30",
+      "seconds": 0.46,
+      "log": "stock-opening-photos.log",
+      "command": "node tests/opening-photos.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "sales:--loans",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-29T23:59:28.1993460+03:30",
+      "seconds": 15.87,
+      "log": "matrix-sales---loans.log",
+      "command": "node tests/sales.cjs --loans",
+      "sha256": "e2c5fa522ed21206f316c07ff6cc22c5ab358e02828985e5f4afc671e6120d9e",
+      "outcome": "passed"
+    },
+    {
+      "test": "fleet-costs",
+      "batch": "funds",
+      "exit": 0,
+      "at": "2026-12-29T23:59:34.0071337+03:30",
+      "seconds": 0.12,
+      "log": "funds-fleet-costs.log",
+      "command": "node tests/fleet-costs.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "board-installer",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-29T23:59:40.6939581+03:30",
+      "seconds": 5.11,
+      "log": "scope-board-installer.log",
+      "command": "node tests/board-installer.cjs",
+      "sha256": "245d6ef4f11b90e95b2bf7be5144d6ae461ce11fdc4526c46624e7adfe400ca0",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales:--offers:--browser",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-29T23:59:44.0706754+03:30",
+      "seconds": 49.39,
+      "log": "matrix-sales---offers---browser.log",
+      "command": "node tests/sales.cjs --offers --browser",
+      "sha256": "12169f3d283d4a6f257984f25484ae512ff50f1df1c1a11e4be8d6cbfbdcdf8e",
+      "outcome": "passed"
+    },
+    {
+      "test": "board-station",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-29T23:59:45.8638478+03:30",
+      "seconds": 2.85,
+      "log": "scope-board-station.log",
+      "command": "node tests/board-station.cjs",
+      "sha256": "2e3aa05ba719f8f835946b6c6a6880898b338cf16036eedab97096d1fe74e899",
+      "outcome": "passed"
+    },
+    {
+      "test": "board-station-ui",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-29T23:59:48.7209815+03:30",
+      "seconds": 28.98,
+      "log": "scope-board-station-ui.log",
+      "command": "node tests/board-station-ui.cjs",
+      "sha256": "c415d527b8d96576033bea8f263fbb4fe687b5fa3e5804134a02a90140b3e761",
+      "outcome": "passed"
+    },
+    {
+      "test": "station-versions-ui",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:00:17.7107198+03:30",
+      "seconds": 20.85,
+      "log": "scope-station-versions-ui.log",
+      "command": "node tests/station-versions-ui.cjs",
+      "sha256": "51468afd85501eb1644d54c48ef886ba0e3d8f15f05222ae86649341b5261edd",
+      "outcome": "passed"
+    },
+    {
+      "test": "product-exits-browser",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-30T00:00:33.4601908+03:30",
+      "seconds": 16.22,
+      "log": "matrix-product-exits-browser.log",
+      "command": "node tests/product-exits-browser.cjs",
+      "sha256": "a8f42c1c3e517103d50da1f96d6feafcefe75b2e3ba4c0f2752707410469d628",
+      "outcome": "passed"
+    },
+    {
+      "test": "mcp-coverage",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:00:38.5612974+03:30",
+      "seconds": 0.14,
+      "log": "scope-mcp-coverage.log",
+      "command": "node tests/mcp-coverage.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "mcp-integration",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:00:38.7038894+03:30",
+      "seconds": 20.89,
+      "log": "scope-mcp-integration.log",
+      "command": "node tests/mcp-integration.cjs",
+      "sha256": "1da16fd4a11f456146dcbe4fba27e0ed0c146c3eaccbb54c923a8ec9b7a7d308",
+      "outcome": "passed"
+    },
+    {
+      "test": "inbox",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-30T00:00:49.6840912+03:30",
+      "seconds": 22.54,
+      "log": "matrix-inbox.log",
+      "command": "node tests/inbox.cjs",
+      "sha256": "1c4640bdedfda3b8cfcfb4913aadccc342df51363a1ebb3184ed1b5de8f77e27",
+      "outcome": "passed"
+    },
+    {
+      "test": "password-accounts",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:00:59.5923889+03:30",
+      "seconds": 29.57,
+      "log": "scope-password-accounts.log",
+      "command": "node tests/password-accounts.cjs",
+      "sha256": "0c4e16b5f7c6a4cbb89232f01a9feec2d56afaa10abbfbedcedfde440f18a8c6",
+      "outcome": "passed"
+    },
+    {
+      "test": "representative-open-orders",
+      "batch": "retry",
+      "exit": 0,
+      "at": "2026-12-30T00:01:05.0828147+03:30",
+      "seconds": 5.21,
+      "log": "retry-representative-open-orders.log",
+      "command": "node tests/representative-open-orders.cjs",
+      "sha256": "d7aecb20fc0313e1b7b153f932d48f4796d96db6bdb88d29157197b232217851",
+      "outcome": "passed"
+    },
+    {
+      "test": "quality",
+      "batch": "retry",
+      "exit": 0,
+      "at": "2026-12-30T00:01:10.3627084+03:30",
+      "seconds": 6.83,
+      "log": "retry-quality.log",
+      "command": "node tests/quality.cjs",
+      "sha256": "6bcc129a0cbf3e792edac3f4c97d02c5fc13bb3d55f05181385219a245682286",
+      "outcome": "passed"
+    },
+    {
+      "test": "role-cartable-ui",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-30T00:01:12.2226398+03:30",
+      "seconds": 2.92,
+      "log": "matrix-role-cartable-ui.log",
+      "command": "node tests/role-cartable-ui.cjs",
+      "sha256": "180e7f6508d8581d84a64781720ee05a22c65baf5b054519a39416799a8c2034",
+      "outcome": "passed"
+    },
+    {
+      "test": "role-cartable-placement",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-30T00:01:15.1501646+03:30",
+      "seconds": 24.66,
+      "log": "matrix-role-cartable-placement.log",
+      "command": "node tests/role-cartable-placement.cjs",
+      "sha256": "50b1f0c9a54f3a8a91103032d4dd485a68ca1dfbe890c88f0f0d40dd956b5ef3",
+      "outcome": "passed"
+    },
+    {
+      "test": "accounting-purchase",
+      "batch": "retry",
+      "exit": 1,
+      "at": "2026-12-30T00:01:17.1969911+03:30",
+      "seconds": 4.21,
+      "log": "retry-accounting-purchase.log",
+      "command": "node tests/accounting-purchase.cjs",
+      "sha256": "b6b83bdf213ccad335d7aaa87db7a2b5721175f82859d44b0a1bf08c59aa34ec",
+      "outcome": "failed"
+    },
+    {
+      "test": "accounting-interleavings",
+      "batch": "retry",
+      "exit": 0,
+      "at": "2026-12-30T00:01:21.4217993+03:30",
+      "seconds": 6.53,
+      "log": "retry-accounting-interleavings.log",
+      "command": "node tests/accounting-interleavings.cjs",
+      "sha256": "dce66dc01f6bd7d6d04d50cfd75b7aa01f1b9dc3a4a125a94847f5b08ebaa254",
+      "outcome": "passed"
+    },
+    {
+      "test": "company-fleet",
+      "batch": "retry",
+      "exit": 0,
+      "at": "2026-12-30T00:01:27.9545017+03:30",
+      "seconds": 0.44,
+      "log": "retry-company-fleet.log",
+      "command": "node tests/company-fleet.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "sales:--loans:--browser",
+      "batch": "retry",
+      "exit": 0,
+      "at": "2026-12-30T00:01:28.3959830+03:30",
+      "seconds": 82.0,
+      "log": "retry-sales---loans---browser.log",
+      "command": "node tests/sales.cjs --loans --browser",
+      "sha256": "fb91750c7644b71f4eded09fb9a7cfdfe61ab1184ea747a8aa0f3da9cbff4194",
+      "outcome": "passed"
+    },
+    {
+      "test": "activation-code",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:01:29.1663377+03:30",
+      "seconds": 24.5,
+      "log": "scope-activation-code.log",
+      "command": "node tests/activation-code.cjs",
+      "sha256": "e786cd8cea675e85cb9364d8646880c9fccf4ac99c179a8e4344c9ec2b2ee89c",
+      "outcome": "passed"
+    },
+    {
+      "test": "member-role-assignments",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-30T00:01:39.8081391+03:30",
+      "seconds": 30.3,
+      "log": "matrix-member-role-assignments.log",
+      "command": "node tests/member-role-assignments.cjs",
+      "sha256": "cc1e309c2074860a3a235a43fd9aa2b852501a44696075d20e4a86da515fc8b7",
+      "outcome": "passed"
+    },
+    {
+      "test": "activation-identity-d1",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:01:53.6643233+03:30",
+      "seconds": 6.6,
+      "log": "scope-activation-identity-d1.log",
+      "command": "node tests/activation-identity-d1.cjs",
+      "sha256": "0c7c78baaa17a29f55af0065ab825230b95eaa41a8ff9cd4494a5bc36faf2f3f",
+      "outcome": "passed"
+    },
+    {
+      "test": "online-support",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:02:00.2710636+03:30",
+      "seconds": 2.56,
+      "log": "scope-online-support.log",
+      "command": "node tests/online-support.cjs",
+      "sha256": "6696b9704b2319b4f94bbcdf1c9a0967390b7e1c9e7d4d7d2c28670644348a64",
+      "outcome": "passed"
+    },
+    {
+      "test": "development-queues",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:02:02.8316561+03:30",
+      "seconds": 32.75,
+      "log": "scope-development-queues.log",
+      "command": "node tests/development-queues.cjs",
+      "sha256": "2ec386ec880fbe658552a1ae595b6173b04f741927ee800b2b3ed624b2f642f3",
+      "outcome": "passed"
+    },
+    {
+      "test": "accounting-purchase",
+      "batch": "cases",
+      "exit": 0,
+      "at": "2026-12-30T00:02:04.0692390+03:30",
+      "seconds": 8.86,
+      "log": "cases-accounting-purchase.log",
+      "command": "node tests/accounting-purchase.cjs",
+      "sha256": "4aad0315fdaae2ac86404e0b763a863ea4dbc9112fe767eed0b8dbacd02412cf",
+      "outcome": "passed"
+    },
+    {
+      "test": "inbox-privacy-browser",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-30T00:02:10.1138003+03:30",
+      "seconds": 2.54,
+      "log": "matrix-inbox-privacy-browser.log",
+      "command": "node tests/inbox-privacy-browser.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "direct-chat-browser",
+      "batch": "matrix",
+      "exit": 0,
+      "at": "2026-12-30T00:02:12.6549080+03:30",
+      "seconds": 48.82,
+      "log": "matrix-direct-chat-browser.log",
+      "command": "node tests/direct-chat-browser.cjs",
+      "sha256": "a0d3f6aba09ccf56ff170304c11ee8ba6035c207a17e786ec1a8edc83a9b2602",
+      "outcome": "passed"
+    },
+    {
+      "test": "staff-missions:--fleet",
+      "batch": "cases",
+      "exit": 0,
+      "at": "2026-12-30T00:02:13.0112430+03:30",
+      "seconds": 31.68,
+      "log": "cases-staff-missions---fleet.log",
+      "command": "node tests/staff-missions.cjs --fleet",
+      "sha256": "11249c6c7b6e860e3547aae7ce9a56a19d1384093784835ab9762f2c35bfec7c",
+      "outcome": "passed"
+    },
+    {
+      "test": "expo-followup",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:02:35.5885454+03:30",
+      "seconds": 5.9,
+      "log": "scope-expo-followup.log",
+      "command": "node tests/expo-followup.cjs",
+      "sha256": "219aee3527f77d105535df9a2d04e2cedb3300aab495537e1f4609458f55ece9",
+      "outcome": "passed"
+    },
+    {
+      "test": "member-role-assignments",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:02:41.4890603+03:30",
+      "seconds": 33.28,
+      "log": "scope-member-role-assignments.log",
+      "command": "node tests/member-role-assignments.cjs",
+      "sha256": "cc1e309c2074860a3a235a43fd9aa2b852501a44696075d20e4a86da515fc8b7",
+      "outcome": "passed"
+    },
+    {
+      "test": "online-support-ui",
+      "batch": "cases",
+      "exit": 0,
+      "at": "2026-12-30T00:02:44.6920751+03:30",
+      "seconds": 38.76,
+      "log": "cases-online-support-ui.log",
+      "command": "node tests/online-support-ui.cjs",
+      "sha256": "7ef43ca598d53de8d5f0e5920ff07a09a945bafd3032d692b7ce87d9f63b3080",
+      "outcome": "passed"
+    },
+    {
+      "test": "line-opening-browser",
+      "batch": "retry",
+      "exit": 0,
+      "at": "2026-12-30T00:02:50.3947625+03:30",
+      "seconds": 72.84,
+      "log": "retry-line-opening-browser.log",
+      "command": "node tests/line-opening-browser.cjs",
+      "sha256": "45aacd0fc02a31dc6752d046791337353a6b3b643cbc4cbf8695669e6539df13",
+      "outcome": "passed"
+    },
+    {
+      "test": "personnel-document-policy",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:03:14.7678935+03:30",
+      "seconds": 1.05,
+      "log": "scope-personnel-document-policy.log",
+      "command": "node tests/personnel-document-policy.cjs",
+      "sha256": "ad9aec1b076e2a1716899596bac3971e9ef6117cc08aae378287a67999a265a3",
+      "outcome": "passed"
+    },
+    {
+      "test": "after-sales",
+      "batch": "scope",
+      "exit": 0,
+      "at": "2026-12-30T00:03:15.8244443+03:30",
+      "seconds": 39.41,
+      "log": "scope-after-sales.log",
+      "command": "node tests/after-sales.cjs",
+      "sha256": "7e834bfd4aeb1731da7ac268b9ee4879625662bc5bf27ddb3430872086bd92de",
+      "outcome": "passed"
+    },
+    {
+      "test": "warehouse-helpers",
+      "batch": "roles",
+      "exit": 0,
+      "at": "2026-12-30T00:03:21.6015927+03:30",
+      "seconds": 107.74,
+      "log": "roles-warehouse-helpers.log",
+      "command": "node tests/warehouse-helpers.cjs",
+      "sha256": "b10a8b026ee786851e80790ffdedf5efd796005f9fb6bd021e3a3238140157ea",
+      "outcome": "passed"
+    },
+    {
+      "test": "messenger-freshness",
+      "batch": "cases",
+      "exit": 1,
+      "at": "2026-12-30T00:03:23.4547482+03:30",
+      "seconds": 39.01,
+      "log": "cases-messenger-freshness.log",
+      "command": "node tests/messenger-freshness.cjs",
+      "sha256": "956a65039eed591480d89da71de48b904e8cd0c89628d018659d74ed30de2bdd",
+      "outcome": "failed"
+    },
+    {
+      "test": "inbox",
+      "batch": "cases",
+      "exit": 0,
+      "at": "2026-12-30T00:04:02.4722153+03:30",
+      "seconds": 59.85,
+      "log": "cases-inbox.log",
+      "command": "node tests/inbox.cjs",
+      "sha256": "ee7f0a453e1ccf382fff37dbfc5d6613049e4720630c4870dc6c26498c07eef3",
+      "outcome": "passed"
+    },
+    {
+      "test": "warehouse-dossier-browser",
+      "batch": "retry",
+      "exit": 0,
+      "at": "2026-12-30T00:04:03.2355599+03:30",
+      "seconds": 1.63,
+      "log": "retry-warehouse-dossier-browser.log",
+      "command": "node tests/warehouse-dossier-browser.cjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "outcome": "module-only-excluded"
+    },
+    {
+      "test": "board-station",
+      "batch": "cases",
+      "exit": 0,
+      "at": "2026-12-30T00:05:02.3246087+03:30",
+      "seconds": 15.73,
+      "log": "cases-board-station.log",
+      "command": "node tests/board-station.cjs",
+      "sha256": "66716535da23c072fbf74ddcc187709a91ac9b1fbe925a19e2cfe4e6084e207e",
+      "outcome": "passed"
+    },
+    {
+      "test": "technical-catalog-access",
+      "batch": "roles",
+      "exit": 0,
+      "at": "2026-12-30T00:05:09.4122655+03:30",
+      "seconds": 20.3,
+      "log": "roles-technical-catalog-access.log",
+      "command": "node tests/technical-catalog-access.cjs",
+      "sha256": "fb2143571872345c57c7ddbe04dcd5aca2d17dfce78c929ccda28631627b7412",
+      "outcome": "passed"
+    },
+    {
+      "test": "messenger-freshness",
+      "batch": "chat1",
+      "exit": 0,
+      "at": "2026-12-30T00:05:18.2489082+03:30",
+      "seconds": 15.83,
+      "log": "chat1-messenger-freshness.log",
+      "command": "node tests/messenger-freshness.cjs",
+      "sha256": "bb718cce1e7fb2d8973a86b1194fb1d9b5ba97f1b6ce09304623856ad0f4a668",
+      "outcome": "passed"
+    },
+    {
+      "test": "profile-permissions-and-receipt-edit",
+      "batch": "roles",
+      "exit": 0,
+      "at": "2026-12-30T00:05:29.7137804+03:30",
+      "seconds": 19.62,
+      "log": "roles-profile-permissions-and-receipt-edit.log",
+      "command": "node tests/profile-permissions-and-receipt-edit.cjs",
+      "sha256": "82a907329d118f4dc200d1446246a367efebf8e7a11233072556ecf4e3b267b2",
+      "outcome": "passed"
+    },
+    {
+      "test": "messenger-freshness",
+      "batch": "chat2",
+      "exit": 0,
+      "at": "2026-12-30T00:05:35.1419160+03:30",
+      "seconds": 16.72,
+      "log": "chat2-messenger-freshness.log",
+      "command": "node tests/messenger-freshness.cjs",
+      "sha256": "ab1539fd4ce0b65cb88de3b31372f537d6c0fa58512aafae8b74af9336369ccd",
+      "outcome": "passed"
+    },
+    {
+      "test": "personnel-integrity",
+      "batch": "roles",
+      "exit": 0,
+      "at": "2026-12-30T00:05:49.3357476+03:30",
+      "seconds": 0.99,
+      "log": "roles-personnel-integrity.log",
+      "command": "node tests/personnel-integrity.cjs",
+      "sha256": "38e8f7fbc0d167d4bd59f71529e9f36e461a77ded7ae4523acd85f2d8c5cca5c",
+      "outcome": "passed"
+    },
+    {
+      "test": "daily-work",
+      "batch": "roles",
+      "exit": 0,
+      "at": "2026-12-30T00:05:50.3265471+03:30",
+      "seconds": 3.17,
+      "log": "roles-daily-work.log",
+      "command": "node tests/daily-work.cjs",
+      "sha256": "6c19a6d4d8a540dc55461eaa4037ae290fb37ffb2df1775ca7bc01202cd9406d",
+      "outcome": "passed"
+    },
+    {
+      "test": "night-review-scale",
+      "batch": "scale",
+      "exit": 0,
+      "at": "2026-12-30T00:05:53.4902441+03:30",
+      "seconds": 29.98,
+      "log": "scale-night-review-scale.log",
+      "command": "node tests/night-review-scale.cjs",
+      "sha256": "b342ec322043217c463f7dbe2f0baac75f7c8d92a80e005a39c08412ca71719e",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales-secured-credit",
+      "batch": "dest390",
+      "exit": 0,
+      "at": "2026-12-30T00:06:43.7432926+03:30",
+      "seconds": 34.66,
+      "log": "dest390-sales-secured-credit.log",
+      "command": "node tests/sales-secured-credit.cjs",
+      "sha256": "896653e7e64ec6e908965241f7f93eeb6632c32a356aaf3d9b5d0bdac82e6797",
+      "outcome": "passed"
+    },
+    {
+      "test": "sales-secured-credit",
+      "batch": "dest1280",
+      "exit": 0,
+      "at": "2026-12-30T00:07:19.1832575+03:30",
+      "seconds": 35.38,
+      "log": "dest1280-sales-secured-credit.log",
+      "command": "node tests/sales-secured-credit.cjs",
+      "sha256": "00bee3016dd2c38b3ebf9ddf967c68414809242b65ed5968a390a915153418fa",
+      "outcome": "passed"
+    }
+  ],
+  "scale": {
+    "data": {
+      "syntheticBatches": 100000,
+      "syntheticReceipts": 100000,
+      "syntheticCases": 100000,
+      "years": "2020–2026"
+    },
+    "environment": {
+      "node": "v24.22.3",
+      "platform": "win32",
+      "sqlite": "node:sqlite in-memory, local single process, no network/D1 latency"
+    },
+    "metrics": [
+      {
+        "name": "incoming-qc-exact",
+        "samples": 30,
+        "p95Ms": 0.42840000000069267,
+        "minMs": 0.2462999999988824,
+        "maxMs": 1.20770000000266
+      },
+      {
+        "name": "incoming-qc-unknown",
+        "samples": 30,
+        "p95Ms": 0.1283000000003085,
+        "minMs": 0.07430000000022119,
+        "maxMs": 0.6583999999966181
+      },
+      {
+        "name": "office-open",
+        "samples": 30,
+        "p95Ms": 5.493900000001304,
+        "minMs": 3.86449999999968,
+        "maxMs": 5.526799999999639
+      },
+      {
+        "name": "office-serial",
+        "samples": 30,
+        "p95Ms": 0.5082000000002154,
+        "minMs": 0.3241999999991094,
+        "maxMs": 0.5949000000000524
+      }
+    ],
+    "plans": [
+      {
+        "name": "batch-code",
+        "plan": [
+          {
+            "id": 4,
+            "parent": 0,
+            "notused": 61,
+            "detail": "SEARCH records USING INDEX idx_records_kind_code (kind=? AND <expr>=?)"
+          }
+        ]
+      },
+      {
+        "name": "receipt-link",
+        "plan": [
+          {
+            "id": 4,
+            "parent": 0,
+            "notused": 62,
+            "detail": "SEARCH flow_entities USING INDEX idx_flow_agent_created (type=?)"
+          }
+        ]
+      },
+      {
+        "name": "office-serial",
+        "plan": [
+          {
+            "id": 3,
+            "parent": 0,
+            "notused": 62,
+            "detail": "SEARCH flow_entities USING INDEX idx_flow_agent_created (type=?)"
+          }
+        ]
+      }
+    ],
+    "recovery": {
+      "kind": "Synthetic SQLite VACUUM backup, fresh reopen and every table logical SHA-256 equality",
+      "backupMs": 615.340400000001,
+      "tables": [
+        {
+          "name": "access_audit",
+          "count": 1,
+          "hash": "2083807e7c13cf49d9d6c22b408fe6ac3141de2fdb6ce9bbea830a34b2db0aeb"
+        },
+        {
+          "name": "accounting_accounts",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "accounting_journals",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "accounting_lines",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "accounting_periods",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "accounting_rules",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "accounting_settings",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "app_identity",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "app_members",
+          "count": 1,
+          "hash": "71b568c0b19b16d2d462642f26a5307b522a39e1ec57f5725f48693a8890467c"
+        },
+        {
+          "name": "assistant_actions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "assistant_turns",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "attendance_faces",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "auth_passkey_challenges",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "auth_passkeys",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "bale_config",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "bale_invites",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "bale_links",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "bale_outbox",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "batch_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "board_station_agents",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "board_station_jobs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "board_station_lab",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "board_station_policy",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "bom_versions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "duty_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "duty_notices",
+          "count": 1,
+          "hash": "607f958969dcbf27109aba05ccddb0ae0eebaf4a12dbda41279ef073066716e2"
+        },
+        {
+          "name": "duty_runs",
+          "count": 1,
+          "hash": "e780e134876274ea723c79950d1344920c0d505cd44cdd74f34fb4132c97ce22"
+        },
+        {
+          "name": "economic_events",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "finance_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "finance_notes",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "firmware_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "flow_entities",
+          "count": 200007,
+          "hash": "20589252a74e0ab6dd8b0577f95495546d6922ab85657f228252b18885d0149e"
+        },
+        {
+          "name": "flow_slots",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "inventory_balances",
+          "count": 1,
+          "hash": "9d5baffd7f9dc7ed37f97f97adb6c03423a429b691e8cbfda0523c55f9a97a29"
+        },
+        {
+          "name": "inventory_batches",
+          "count": 1,
+          "hash": "4602bdf4bcec5119e860ea9f7e2490c9a9d1db9f02069c18ca64838404bcf934"
+        },
+        {
+          "name": "inventory_entries",
+          "count": 1,
+          "hash": "aa00d98dd9c0f398aee0927f44ac88319d0066c57a5d8c1497468987fd51b0e0"
+        },
+        {
+          "name": "inventory_operations",
+          "count": 3,
+          "hash": "13230c3cfd4350f83f29a8879eeeacd902eeb2b5dd35a83f3b1e2f3145ad00dc"
+        },
+        {
+          "name": "llm_configs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "llm_usage",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "login_attempts",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "mcp_messages",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "mcp_streams",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "mcp_tokens",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "password_accounts",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "password_recovery_challenges",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "password_sessions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "personal_reminders",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "production_materials",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "production_orders",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "production_receipts",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "quality_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "quality_reports",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "quality_templates",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "records",
+          "count": 100001,
+          "hash": "cd13a0582d6e4a2b422715d85e24721ea3077e977b6b37058f7bb1e0578df927"
+        },
+        {
+          "name": "reset_control",
+          "count": 1,
+          "hash": "c86039a37917df340d6b19782da00f169c970253b3205b7588c5f94a8ff70928"
+        },
+        {
+          "name": "reset_jobs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "role_preview_sessions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "serial_reservations",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "serial_runs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "service_activations",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "service_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "service_ledger",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "service_lots",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "service_offsets",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "service_reservations",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "sourcing_holds",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "sqlite_sequence",
+          "count": 2,
+          "hash": "54a16e39381159cdbfdfc6a87d3b654fa464ffd5d11cd849ae8b7a68ca5e885b"
+        },
+        {
+          "name": "support_presence",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "support_sessions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "support_signals",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_access_audit",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_app_identity",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_app_members",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_assistant_actions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_assistant_turns",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_attendance_faces",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_batch_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_bom_versions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_duty_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_duty_notices",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_duty_runs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_finance_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_finance_notes",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_firmware_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_flow_entities",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_flow_slots",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_inventory_balances",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_inventory_batches",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_inventory_entries",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_inventory_operations",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_llm_configs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_login_attempts",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_mcp_messages",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_mcp_streams",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_mcp_tokens",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_password_accounts",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_password_sessions",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_production_materials",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_production_orders",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_production_receipts",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_quality_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_quality_reports",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_quality_templates",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_records",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_reset_control",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_reset_jobs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_serial_reservations",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_serial_runs",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_service_activations",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_service_files",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_service_ledger",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_service_lots",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_service_offsets",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_service_reservations",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "training_sourcing_holds",
+          "count": 0,
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "integrityCheck": "ok",
+      "foreignKeyViolations": 0
+    },
+    "limitations": [
+      "No declared production user concurrency/annual volume target",
+      "Not a production load/soak or remote D1/R2 disaster recovery test",
+      "Dedicated lookup indexes are included; use lookup-index-performance.cjs for controlled before/after migration evidence"
+    ]
+  },
+  "summaryProbe": {
+    "years": "2020-2026",
+    "events": 30000,
+    "unique": 15000,
+    "expected": 1848,
+    "byName": 231,
+    "monthlyFilter": false,
+    "date": "2026",
+    "samplesMs": [
+      94.59,
+      95.61,
+      100.43,
+      95.7,
+      87.81,
+      85.01,
+      83.5,
+      82.63,
+      81.71,
+      79.44,
+      80.41,
+      81.37,
+      78.76,
+      78.68,
+      76.76,
+      77.1,
+      76.56,
+      78.37,
+      78.07,
+      77.47,
+      81.21,
+      79.86,
+      77.92,
+      76.93,
+      76.32,
+      77.91,
+      75.68,
+      91.83,
+      94.1,
+      150.31
+    ],
+    "p95Ms": 100.43,
+    "plan": [
+      "CO-ROUTINE buckets",
+      "COMPOUND QUERY",
+      "LEFT-MOST SUBQUERY",
+      "MATERIALIZE ranked",
+      "CO-ROUTINE (subquery-8)",
+      "SEARCH a USING INDEX idx_access_audit_action_at (action=?)",
+      "CORRELATED SCALAR SUBQUERY 1",
+      "SEARCH r USING COVERING INDEX sqlite_autoindex_access_audit_1 (id=?)",
+      "USE TEMP B-TREE FOR ORDER BY",
+      "SCAN (subquery-8)",
+      "SCAN ranked",
+      "UNION ALL",
+      "SCAN ranked",
+      "SCAN buckets",
+      "USE TEMP B-TREE FOR GROUP BY",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR count(DISTINCT)",
+      "USE TEMP B-TREE FOR ORDER BY"
+    ]
+  },
+  "summaryProbeSha256": "845b9bad7c084d14ac801849f0fde7b07d9cdfee21dfe10c63e19758a6b43f4f",
+  "testChanges": {
+    "tests/accounting-interleavings.cjs": "8361be72050c28be35df532edc47f00da5cd97acbff8bd2f9a97103c74f5d2e7",
+    "tests/accounting-purchase.cjs": "b69af0600f8e6438317188834931a7b893691e71e6ab9cf151e0a3c5405de20d",
+    "tests/quality.cjs": "733e8da0f59cc055b7e07be76325cc9d250fe60324180463f58df5f3dbc96326",
+    "tests/representative-open-orders.cjs": "77b3ddd9f8179b9da6d8dc5ea602d6c4e61d25220c69856d19b8150caf0012ad"
+  }
+}

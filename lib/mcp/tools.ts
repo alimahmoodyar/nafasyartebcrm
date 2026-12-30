@@ -1,4 +1,5 @@
 import {clock as systemClock} from '@/lib/internet-clock';
+import * as boardStation from '@/app/api/board-station/history/route';
 import * as managedOxygen from '@/app/api/board-station/oxygen/managed/route';
 import * as sensorStation from '@/app/api/board-station/oxygen/route';
 import {reads,recordFailure} from './read-protection';
@@ -956,6 +957,9 @@ add({name:'export_payroll_payment_list',description:'Read the authorized monthly
 add({name:'download_payroll_mission_evidence',description:'Read an immutable private mission file linked to a currently authorized payslip. Finance gets approved slips; treasury and unrelated employees are denied. Bounded chunks, actual bytes only.',inputSchema:obj({slipId:id,id,offset:integer(0,10485760),length:integer(1,65536)},['slipId','id']),write:false,run:async(a,o)=>{const r=await payrollEvidenceApi.GET(req(o,'/api/personnel/payroll/files','GET',undefined,{slipId:a.slipId,id:a.id}));if(!r.ok)return result(r);const bytes=new Uint8Array(await r.arrayBuffer()),offset=a.offset||0,end=Math.min(bytes.length,offset+(a.length||65536));if(offset>bytes.length)throw new AccessError('Invalid offset',400);return {base64:btoa(String.fromCharCode(...bytes.slice(offset,end))),offset,nextOffset:end<bytes.length?end:null,totalBytes:bytes.length};}});
 
 api('get_attendance_sounds','HR only. Show configured entry and exit recording filenames.',obj({}),'/api/personnel/stations/audio','GET',stationSounds.GET);
+api('get_board_program_history','Real admin only. Look up one production controller by exact six-digit body serial (keep leading zeros) OR 24-hex chip UID. Current job, operator, conflict and exchange lock, 20 archived/interrupt/exchange entries per page. Times are Unix milliseconds. No credentials, hardware or changes.',
+ obj({serial:text('Six digits',6),uid:text('24 hex digits',24),offset:integer(0,100000)},[]),
+ '/api/board-station/history','GET',boardStation.GET,{admin:true},['serial','uid','offset']);
 api('get_oxygen_station_releases','Read permitted oxygen lab and production versions under your own role. Admin and technical also see the release catalog. Use history=1 for up to 20 station events, optionally filtered by full sensor UID. Admin only: summary=1 with from and to (YYYY-MM-DD, Tehran), optional operator name, 19 daily rows per page. Counts distinct production sensors. No hardware commands or tickets.',
  obj({role:enumeration(['admin','technical','board-operator']),history:enumeration(['1']),summary:enumeration(['1']),from:text('First Tehran date YYYY-MM-DD',10),to:text('Last Tehran date YYYY-MM-DD',10),operator:text('Operator name fragment',120),uid:text('24 lowercase hexadecimal digits, with history=1',24),offset:integer(0,100000)},['role']),
  '/api/board-station/oxygen/managed','GET',managedOxygen.GET,{},['role','history','uid','offset','summary','from','to','operator']);

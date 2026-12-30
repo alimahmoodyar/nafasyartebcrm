@@ -192,6 +192,10 @@
       "batches",
       "4af4e5183f8e6d0b8c8c3b341434610f84840f541659133f893b4a9bf0593289"
     ],
+    "board-station/history": [
+      "boardStation",
+      "01c18ad9a657ce1bfed5890c128bcb214e3a65a33e882fba264e9112f6b0f8ba"
+    ],
     "board-station/installer": [
       "interactive private transfer of one pinned Windows installer for station users only",
       "9b9a39e35bf2b7f7cedee80cbfdcd4a0b8a484acd7dc3cb91c33be2ff5ca31b2"
@@ -206,7 +210,7 @@
     ],
     "board-station": [
       "interactive physical device authorization, short-lived ticket and device-only firmware exchange",
-      "94d069b14be75d7e12db2482afa371272d3f7fe6ecf9b0c0f562e2563ab7b1f5"
+      "e697dfa05e02c34a4e16783154379a6aad57a5c657d66b1953ca0a3ea642a83c"
     ],
     "bom-effectivity": [
       "bomEffectivity",
@@ -1693,6 +1697,10 @@
     "get_batch_reference_photo": [
       "read",
       "26fbec206633d8c6a2869b898c6b659a744a728a01208932bec3a9439175e011"
+    ],
+    "get_board_program_history": [
+      "read",
+      "c68e5933ecb438cede2ea30b68aa229ac3c7775c33edb1723e8533f2e926e5c3"
     ],
     "get_bom_effectivity": [
       "read",

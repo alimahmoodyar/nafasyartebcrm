@@ -62,6 +62,15 @@
 .hn-board .hn-exchange{padding:16px;background:#f6fafc;border:1px solid #dce5ef;border-radius:14px;overflow-wrap:anywhere}
 .hn-board .hn-exchange .field,.hn-board .hn-exchange input{min-width:0;width:100%}
 .hn-board .hn-exchange bdi{direction:ltr;unicode-bidi:isolate}
+.hn-board .hn-exchange-result{background:#e2f6ec;color:#11573e;border-inline-start:3px solid #188352;padding:9px 12px;border-radius:8px;line-height:1.9}
+.hn-board .hn-exchange .hn-swap-id{display:inline-block;max-width:100%;font:13px/1.7 Consolas,monospace;overflow-wrap:anywhere;user-select:all;vertical-align:middle}
+@media(max-width:540px){
+ .hn-board .hn-exchange .hn-swap-id{display:block;font-size:12px}
+ .hn-board article.hn-exchange .tools{display:grid;grid-template-columns:minmax(0,1fr)}
+ .hn-board article.hn-exchange .tools .btn{width:100%;white-space:normal}
+}
+.hn-board .hn-exchange-hint:empty{display:none}
+.hn-board .hn-exchange-hint{background:#fff7e6;color:#783b0a;border-inline-start:3px solid #d88a26;padding:9px 12px;border-radius:8px;line-height:1.9}
 
 .hn-board fieldset.hn-exchange{margin:8px 0}
 .hn-board .hn-trial{display:flex;align-items:center;gap:10px;background:white;padding:10px;border-radius:10px}

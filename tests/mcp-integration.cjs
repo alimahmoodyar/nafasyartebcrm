@@ -33,6 +33,25 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  const read=await mint();token=read.token;await require('./dot-oauth.cjs')({sql,load,auth,http,request,rpc,existing:token});identity=null;assert.ok(token.startsWith('nfy_'));assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM mcp_tokens').all()).includes(token));
 
  const list=discovery.result.tools,byName=new Map(list.map(t=>[t.name,t]));
+ const board='get_board_program_history';
+ assert.equal(byName.get(board).annotations.readOnlyHint,true);
+ for(const args of [{},{serial:'000000'},{serial:'9'},{uid:'1'.repeat(23)},{serial:'000009',uid:'a'.repeat(24)},{serial:'000009',action:'issue'},{serial:'000009',view:'resolve'}])
+  assert.ok((await call(board,args)).error,JSON.stringify(args));
+ for(const args of [{serial:'000009'},{uid:'A'.repeat(24)}]){
+  const page=await call(board,args);assert.equal(page.job,null,JSON.stringify(page));assert.deepEqual(page.history,[]);
+ }
+ sql.exec('SAVEPOINT board_history');
+ const addOp=sql.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,'admin','2026-12-30',1)");
+ const testChip='b'.repeat(24);
+ for(let i=0;i<21;i++)addOp.run('board-swap:'+i,'board_exchange',JSON.stringify({id:String(i),body:'000009',uid:testChip,name:'fixture',state:'rejected',station:'private',ticket:'private',sha256:'private'}));
+ addOp.run('board-exchanging:'+testChip,'board_exchange_lock','2');
+ const found=await call(board,{serial:'000009'}),last=await call(board,{uid:testChip.toUpperCase(),offset:20});
+ assert.equal(found.nextOffset,20);assert.equal(found.history.length,20);
+ assert.equal(last.lock,'2');assert.equal(last.review.state,'locked');assert.equal(last.history.length,1);assert.equal(last.nextOffset,null);
+ assert.equal(new Set([...found.history,...last.history].map(i=>i.id)).size,21);
+ assert.ok(!JSON.stringify([found,last]).includes('private'));
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM inventory_operations WHERE kind='board_exchange'").get().n,21);
+ sql.exec('ROLLBACK TO board_history;RELEASE board_history');
  const o2='get_oxygen_station_releases';
  assert.equal(byName.get(o2).annotations.readOnlyHint,true);
  assert.deepEqual((await call(o2,{role:'admin'})).policy,{revision:0,lab:[],production:null});
@@ -148,6 +167,7 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  const restricted='nfy_'+'a'.repeat(64),hash=await load('lib/mcp/auth.ts').tokenHash(restricted);sql.prepare('INSERT INTO mcp_tokens(id,token_hash,subject,email,name,scope,expires,created) VALUES(?,?,?,?,?,?,?,?)').run('r',hash,'reader','reader@example.com','R','read_write',new Date(Date.now()+100000).toISOString(),new Date().toISOString());
  assert.ok((await call('list_users',{},restricted)).error);assert.ok((await call('create_record',{kind:'product',data:product,confirmed:true},restricted)).error);assert.ok((await call('list_llm_configs',{},restricted)).error);
  assert.ok((await call('delete_record',{id:batch.record.id,previous:JSON.stringify(notes.record.data),confirmed:true},restricted)).error);
+ assert.ok((await call(board,{serial:'000009'},restricted)).error);
  assert.equal((await call('get_device_passport',{serial:'TEST-001'},restricted)).product,null);
  assert.ok((await call('get_sales_exhibition_followup',{},restricted)).error);
  const expoRequest={mode:'areas',id:crypto.randomUUID(),revision:0,areas:{},confirmed:true};

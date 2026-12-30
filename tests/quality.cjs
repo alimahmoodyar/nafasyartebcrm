@@ -25,7 +25,7 @@ const request=path=>new Request('https://test.local'+path);
  assert.equal((await templates.GET(request('/?product=product:P'))).status,401);assert.equal((await reports.GET(request('/?device=device:D'))).status,401);
  identity=user('owner','owner@example.com');
  const productIds={};
- for(const code of ['P','OTHER']){const r=await records.POST(json({kind:'product',data:{code,name:'محصول',group:'اکسیژن‌ساز',productionMode:'routine',model:'M',warrantyMonths:'24',status:'فعال'}}));assert.equal(r.status,201,await r.clone().text());productIds[code]=(await r.json()).record.id;
+ for(const code of ['P','OTHER']){const r=await records.POST(json({kind:'product',data:{code,name:'محصول '+code,group:'اکسیژن‌ساز',productionMode:'routine',model:'M',warrantyMonths:'24',status:'فعال'}}));assert.equal(r.status,201,await r.clone().text());productIds[code]=(await r.json()).record.id;
   // This suite starts from approved products. Creation now always starts a draft.
   sql.prepare("UPDATE records SET payload=json_set(payload,'$.status','فعال','$.productionMode','routine','$.model','M','$.warrantyMonths','24') WHERE id=? AND kind='product'").run(productIds[code]);
  }

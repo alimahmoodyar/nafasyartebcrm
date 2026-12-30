@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 299
+
+The read-only `get_board_program_history` tool uses GET /api/board-station/history for a real administrator. Supply exactly one six-digit production serial (string) or 24-hex UID. The current record, chip conflict and exchange lock accompany up to 20 matching archived, interrupted or exchange records. Pass nextOffset while present. No match means no matching visible record. Failed submissions before insertion leave no request to find. Credentials, station keys, activation keys and raw payloads are excluded. The operator and independent administrator must still use the interactive station for submission, conflict resolution, approval and all hardware steps. No MCP write or new token scope. Verify with tests/board-station.cjs and tests/mcp-integration.cjs.
+
 ## Release 289
 
 Home sales and sales managers use the same scoped handlers for get_price_offers, match_price_offer_buyer and preview_price_offer. Exact identifier lookup returns buyer IDs only. Use sales_apply rep_application_create for a prospect. The server prices the buyer's class and limits new validity to 1–30 days including issue, default 7. price_offer_apply requires a confirmed operation ID and a matching preview hash for issuance, or a revision and independent sales manager for approval or rejection. Printing an issued proposal is local to the browser. sales_apply order accepts priceOfferId after a fresh order preview. A guarded batch converts the offer at most once and retains ordinary order checks. Run node tests/sales.cjs --offers --browser for role, price, PDF, expiry, order isolation and parity fixtures.

@@ -32,6 +32,9 @@ const dates={receiptDay:()=>({display:'test'})};
 const serialTools=load('lib/serials.ts',{'./batch-number':dates,'./board-station':rules});
 const reserve=load('lib/reserve-serials.ts',{'./storage':common['@/lib/storage'],'./authorization':auth,'./model':{productSerialIssue:()=>''},'./batch-number':dates,'./serials':serialTools});
 common['@/lib/station-role-operation']=load('lib/station-role-operation.ts',{'./storage':common['@/lib/storage']});
+common['@/lib/board-chip-review']=load('lib/board-chip-review.ts',common);
+const boardHistory=load('app/api/board-station/history/route.ts',{...common,'@/lib/training-context':ctx});
+const historyLookup=params=>boardHistory.GET(new Request('https://test.local/api/board-station/history?'+new URLSearchParams(params)));
 const route=load('app/api/board-station/route.ts',{...common,'@/lib/activation-code':activation,'@/lib/registered-board':registry,'@/lib/reserve-serials':reserve,'@/lib/persian-date':calendar,'@/lib/firmware-storage':files,'@/lib/firmware':fw,'@/lib/board-station':rules,'@/lib/training-context':ctx});
 const body='DEMO-14050925-0001',firmware='firmware:test',uid='0102030405060708090a0b0c';
 db0.exec("INSERT INTO records(id,kind,payload,created) VALUES('p','product','{}','now'),('firmware:test','firmware','{\"version\":\"DEMO\",\"board\":\"STM32F030C8\",\"deviceModel\":\"PERSIA\"}','now'); INSERT INTO serial_runs VALUES('r','p','tester','today','{\"operator\":\"issuer\"}','now');");
@@ -760,8 +763,58 @@ async function run(){
   assert.equal((await post({...proposal,reason:''})).status,400);
   const send=async()=> (await read(post(proposal))).swap;
   const decide=(id,decision='approved')=>post({action:'decide-exchange',id,chip,body,decision},null,'?role=admin');
+  for(const name of ['board-operator','technical','line-manager','quality','sales']){
+   current=name;assert.equal((await historyLookup({serial:body})).status,403);
+  }
+  current='admin';
+  for(const args of [{},{uid:'1'},{serial:'000000'},{serial:body,uid:chip},{serial:body,action:'inspect'},{serial:body,offset:-1}])
+   assert.equal((await historyLookup(args)).status,400);
+  preview=true;assert.equal((await historyLookup({serial:body})).status,403);preview=false;
+  training=true;assert.equal((await historyLookup({serial:body})).status,403);training=false;
+  const serialReport=await read(historyLookup({serial:body}));
+  assert.equal(serialReport.job.code,correct);assert.equal(serialReport.job.uid,uid6);
+  assert.deepEqual(await read(historyLookup({uid:uid6.toUpperCase()})),serialReport);
+  assert.ok(!/ticket|activation|sha256|station_key|fingerprint|password|sealed/i.test(JSON.stringify(serialReport)));
+  current='board-operator';
+  const reviewCase=async(state)=>{
+   db0.exec('SAVEPOINT review_case');
+   const serial='123910';
+   db0.prepare("INSERT INTO serial_reservations VALUES(?,'r6','p')").run(serial);
+   db0.prepare("INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,protocol,ticket_hash,uid,delivered_at,failure,code,recorded_at) VALUES(?,?,?,'local:board-operator',14,0,'HN-SWD-2','fixture:private',?,15,?,?,?)")
+    .run(serial,firmware,sha,chip,state==='failed'?'verification':null,state==='registered'?'1239101234':null,state==='registered'?16:null);
+   const other=()=>db0.prepare('SELECT * FROM board_station_jobs WHERE body=?').get(serial),before=other();
+   const request=await send();assert.equal(request.review.body,serial);assert.equal(request.review.state,state);
+   assert.deepEqual(other(),before);assert.deepEqual(old(),original);
+   current='admin';
+   const page=await read(get('exchanges'));assert.equal(page.items[0].review.state,state);
+   const report=await read(historyLookup({uid:chip}));assert.equal(report.history[0].id,request.id);
+   assert.equal(report.review.state,state);assert.equal(report.job.body,serial);
+   assert.ok(!JSON.stringify(report).includes('fixture:private'));
+   assert.equal((await decide(request.id)).status,409);
+   const approve=()=>post({action:'decide-exchange',id:request.id,chip,body,decision:'approved',releaseKey:request.review.releaseKey||'fake'},null,'?role=admin');
+   if(state!=='failed'){
+    assert.equal((await approve()).status,409);assert.deepEqual(other(),before);await read(decide(request.id,'rejected'));
+   }else{
+    db0.exec("UPDATE board_station_jobs SET issued_at=18 WHERE body='123910'");
+    assert.equal((await approve()).status,409);
+    db0.exec("UPDATE board_station_jobs SET issued_at=14 WHERE body='123910'");
+    db0.exec("CREATE TRIGGER stop_release BEFORE UPDATE ON board_station_jobs WHEN OLD.body='123910' BEGIN SELECT RAISE(ABORT,'constraint'); END");
+    assert.equal((await approve()).status,409);assert.deepEqual(other(),before);
+    db0.exec("DROP TRIGGER stop_release");
+    await read(approve());assert.equal((await approve()).status,409);
+    assert.deepEqual({...other()},{...before,uid:null});
+    const prior=await read(historyLookup({serial}));assert.equal(prior.job.state,'failed');assert.equal(prior.history[0].releasedFrom,serial);
+    assert.equal((await read(historyLookup({uid:chip}))).review.state,'reserved');
+    current='board-operator';unwrap(await read(post({...start,swap:request.id})),chip,'retry:'+serial);
+   }
+   assert.deepEqual(old(),original);
+   db0.exec('ROLLBACK TO review_case; RELEASE review_case');current='board-operator';
+  };
+  for(const state of ['registered','unresolved','failed'])await reviewCase(state);
+  console.log('PASS admin exact serial/UID, role isolation, conflict review, explicit failure release, replay, stale and rollback protections');
   let s=await send();
-  assert.equal((await post(proposal)).status,409);
+  const repeated=await read(post(proposal));assert.equal(repeated.existing,true);assert.equal(repeated.swap.id,s.id);
+  assert.equal((await post({...proposal,chip:'a'.repeat(24)})).status,409);
   assert.equal((await get('exchanges')).status,403);
   assert.equal((await decide(s.id)).status,403);
   assert.equal((await post({...start,swap:s.id})).status,409);
@@ -817,6 +870,12 @@ async function run(){
   const archive=JSON.parse(db0.prepare("SELECT payload FROM inventory_operations WHERE id=?").get('board-previous:'+approved.swap).payload);
   assert.equal((await post({...sixIssue,body:'123988',memory:'erase',retryCapable:'1',chip:uid6})).status,409,'retired successful UID is protected');
   assert.equal(archive.code,correct);assert.equal(archive.uid,uid6);assert.equal(archive.recorded,original.recorded_at);
+  current='admin';
+  const retired=await read(historyLookup({uid:uid6}));
+  assert.equal(retired.review.state,'retired');assert.equal(retired.history.find(x=>x.kind==='board_previous').code,correct);
+  const updated=await read(historyLookup({serial:body}));assert.equal(updated.job.uid,chip);assert.equal(updated.job.code,newCode);
+  assert.ok(updated.history.some(x=>x.kind==='board_interrupted'));
+  assert.ok(!/activation_key|station_key|sha256|ticket|fixture:private/.test(JSON.stringify(updated)));
   current='admin';const history=await read(get('exchanges',{all:'1'}));current='board-operator';
   assert.equal(history.items.length,4);assert.ok(history.items.every(row=>!row.ticket&&row.decisionBy==='local:admin'));
   db0.exec('ROLLBACK TO exchange_test;RELEASE exchange_test');

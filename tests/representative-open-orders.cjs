@@ -55,10 +55,12 @@ for(const kind of ['representative','reseller']){
  click('سوابق سفارش‌ها');assert.ok(!text(tree()).includes('SO-1'));
  click('ثبت درخواست خرید');await render();
  const submit=()=>formTree().find(n=>n.type==='button'&&n.props.type==='submit');
- const select=formTree().find(n=>n.type===leaves.ProductSelect&&n.props.products.some(x=>x.id==='p'));
- select.props.onChange('p');await render();assert.ok(submit().props.disabled);
+ const picker=()=>formTree().find(n=>n.type===leaves.RepresentativeCatalog);
+ assert.ok(picker()?.props.products.some(x=>x.id==='p'),kind+' purchase catalog');
+ picker().props.onItems([{productId:'p',quantity:1}]);await render();assert.ok(submit().props.disabled);
  await sleep(340);assert.equal(pending.length,1);assert.equal(pending[0].body.agentId,'owned');
- click('+');await render();await sleep(340);assert.equal(pending[1].body.items[0].quantity,2);
+ assert.deepEqual(picker().props.items,[{productId:'p',quantity:1}]);
+ picker().props.onItems([{productId:'p',quantity:2}]);await render();await sleep(340);assert.equal(pending[1].body.items[0].quantity,2);
  pending[1].resolve(quote(2,'new'));await render();pending[0].resolve(quote(1,'old'));await render();
  assert.ok(!submit().props.disabled);assert.equal(text(submit()),'ارسال درخواست خرید');
  formTree().find(n=>n.props.fieldKey==='notes').props.onChange({target:{value:'یادداشت'}});await render();

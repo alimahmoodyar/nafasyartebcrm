@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import {Cpu,History,Settings,ChevronLeft,FlaskConical,Printer,Minus,Plus} from 'lucide-react';
 import {serviceDeviceQr,boardLinkKey,boardActivationOrigin} from '@/lib/service-device-contract';
 import {latinDigits,formatDate} from '@/lib/persian-date';
@@ -58,7 +58,7 @@ function useStation(enabled:boolean){
  },[enabled]);
  useEffect(()=>{
   if(!enabled)return;
-  let live=true,timer:ReturnType<typeof setTimeout>;
+  let live=true,timer:ReturnType<typeof setTimeout>,wasBusy=false;
   wait(true);tell('');identify('');set(undefined);
   async function poll(first:boolean){
    try{
@@ -67,10 +67,18 @@ function useStation(enabled:boolean){
     if(found.probe){wait(true);set(found);timer=setTimeout(()=>void poll(false),900);return}
     const fingerprint=await keyFor(found.agent);
     if(!live)return;
-    set(found);identify(fingerprint);wait(false);
+    set(found);identify(fingerprint);wait(false);tell('');
+    wasBusy=found.phase==='busy';
     // Refresh only the local queue. Never repeat probe, issue or start on a timer.
-    if(found.phase==='busy')timer=setTimeout(()=>void poll(false),5000);
-    }catch{if(live){set(undefined);identify('');wait(false);tell('برنامهٔ ویندوز روی این رایانه پاسخ نداد. نصب و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.')}}
+    if(wasBusy)timer=setTimeout(()=>void poll(false),5000);
+   }catch{
+    if(!live)return;
+    set(undefined);identify('');wait(false);
+    if(wasBusy){
+     tell('پاسخ واسط قطع شد. هر ۵ ثانیه فقط وضعیت ایستگاه را بررسی می‌کنیم. برنامهٔ ویندوز و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.');
+     timer=setTimeout(()=>void poll(false),5000);
+    }else tell('برنامهٔ ویندوز روی این رایانه پاسخ نداد. نصب و دسترسی مرورگر به شبکهٔ محلی را بررسی کنید.');
+   }
   }
   void poll(!statusOnly.current);statusOnly.current=false;
   return ()=>{live=false;clearTimeout(timer)};
@@ -81,15 +89,38 @@ function stationBlock(s:LocalState,lab:boolean){
  if(s.retryLab&&lab)return 'آزمون قبلی این برد ناتمام است. برای دریافت سریال آزمایشی جدید، «پاک‌کردن کامل» را انتخاب کنید.';
  switch(s.retryLab?'lab-unverified':s.busyReason){
   case 'oxygen':return 'بررسی اتصال سنسور اکسیژن در جریان است. پس از پایان، اتصال برد را دوباره بررسی کنید.';
-  case 'fetch-failed':return 'نوشتن شروع نشد. گزارش خطای دریافت فایل هر ۱۵ ثانیه خودکار ارسال می‌شود.';
+  case 'fetch-failed':return 'دریافت فایل قبلی کامل نشد و نوشتن شروع نشد. اتصال به هم‌نفس را بررسی کنید. واسط هر ۱۵ ثانیه ارسال گزارش خطا را تکرار می‌کند.';
   case 'programming':return 'برنامهٔ ویندوز در حال اجرای سفارش دیگری است. تا پایان کار، برد را جدا نکنید.';
-  case 'finishing':return 'برنامهٔ ویندوز در حال بستن سفارش قبلی است.';
+  case 'finishing':return 'واسط هنوز درگیر عملیات قبلی است. اگر پنل سنسور باز است، بعد از پایان کار آن را ببندید. در غیر این صورت تا پایان عملیات صبر کنید.';
   case 'syncing':return 'نتیجهٔ برد قبلی در حال ارسال به هم‌نفس است. پروگرام را تکرار نکنید.';
-  case 'receipt':return 'برد قبلی تأیید شده ولی رسید آن هنوز در صف ثبت است. واسط هر ۱۵ ثانیه فقط ارسال رسید را تکرار می‌کند.';
+  case 'receipt':return 'برد قبلی تأیید شده و رسیدش در صف ثبت است. اتصال به هم‌نفس را بررسی کنید. واسط هر ۱۵ ثانیه فقط ارسال رسید را تکرار می‌کند.';
   case 'lab-unverified':return 'نتیجهٔ آزمون قبلی در این ایستگاه نامشخص است. «سوابق آزمایشی» و برد قبلی را بررسی کنید. پاک‌کردن در بخش تولید این وضعیت را رفع نمی‌کند.';
   case 'production-unverified':return 'نتیجهٔ نوشتن یا تطبیق برد تولیدی قبلی نامشخص است. «سوابق تولید» و برد قبلی را بررسی کنید. پروگرام را تکرار نکنید.';
   default:return 'واسط ویندوز وضعیت مشغول گزارش کرده و جزئیات نداده است. در «سوابق پروگرام» آخرین سفارش تولید و آزمایش را بررسی کنید.';
  }
+}
+function exchangeStationHint(link:ReturnType<typeof useStation>,recovery?:string){
+ const s=link.state;
+ if(link.waiting)return 'در حال بررسی اتصال برد جایگزین هستیم. تا پایان بررسی صبر کنید.';
+ if(!s)return link.message||'وضعیت ایستگاه مشخص نیست. «بررسی دوبارهٔ اتصال» را بزنید.';
+ if(s.phase==='busy'){
+  if(s.busyReason==='production-unverified'&&recovery){
+   return s.beforeSerial
+    ?'سفارش قبلی پیش از ثبت سریال متوقف شد. ابتدا سوابق آن را بررسی کنید و برای بازگرداندن همان سفارش، بالای فرم «آزاد کردن ایستگاه» را بزنید.'
+    :'ثبت سریال برد قبلی قطعی نیست. برد قبلی را جدا نگه دارید و سوابق تولید را بررسی کنید. سپس طبق راهنمای بالای فرم وضعیت سفارش قبلی را مشخص کنید.';
+  }
+  return stationBlock(s,false);
+ }
+ if(!s.autoQueue)return 'برای تعویض، واسط جدید ایستگاه لازم است. از «تنظیمات ایستگاه» آن را به‌روزرسانی کنید.';
+ if(!s.chip&&!s.advice&&!s.tool&&!s.usb)return 'اتصال برد هنوز بررسی نشده است. بالای صفحه «بررسی دوبارهٔ اتصال» را بزنید.';
+ if(!s.tool)return 'ابزار پروگرام در دسترس نیست. نصب STM32CubeProgrammer و درایور ST-LINK را بررسی کنید و «بررسی دوبارهٔ اتصال» را بزنید.';
+ if(!s.usb||!s.chip){
+  const reason=s.advice||(!s.usb?'ارتباط با ST-LINK برقرار نیست. کابل USB و درایور را بررسی کنید.':'شناسهٔ تراشه خوانده نشد. تغذیه و سیم‌های برد جایگزین را بررسی کنید.');
+  return reason+' سپس «بررسی دوبارهٔ اتصال» را بزنید.';
+ }
+ if(!link.key)return 'شناسهٔ ایستگاه آماده نیست. «بررسی دوبارهٔ اتصال» را بزنید.';
+ if(s.phase!=='idle')return 'ایستگاه هنوز آزاد نیست. وضعیت عملیات قبلی را در «سوابق پروگرام» بررسی کنید.';
+ return '';
 }
 function stationWorking(state?:LocalState){
  return !!state&&(state.probe||['busy','running','syncing','pending','uncertain'].includes(state.phase));
@@ -118,7 +149,25 @@ function Progress({state}:{state?:LocalState}){
  return <div className="hn-steps"><h3>مراحل پروگرام</h3><progress max={6} value={step}/>{tasks.map((v,i)=><div key={v} data-current={i===step&&state?.phase!=='failed'}><b>{step>i?'✓':(i+1).toLocaleString('fa-IR')}</b>{v}</div>)}</div>;
 }
 const swapLabels={pending:'در انتظار تأیید مدیر',approved:'مجوز یک‌بارمصرف آماده است',rejected:'رد شده',issued:'مجوز صادر شده',sent:'در انتظار نتیجهٔ برد جدید',failed:'تعویض ناموفق',done:'تعویض انجام شد'};
-type Exchange={id:string;body:string;model:string;oldUid:string;uid:string;reason:string;name:string;requested:number;state:keyof typeof swapLabels;version:string;revision:number;decisionBy?:string;finished?:number;expires?:number;oldCode:string;code?:string};
+const reviewLabels={
+ registered:'این برد قبلاً با موفقیت پروگرام شده است. برای این درخواست برد آزاد دیگری لازم است.',
+ retired:'این برد قبلاً روی دستگاهی ثبت و سپس تعویض شده است. برد آزاد دیگری انتخاب کنید.',
+ unresolved:'نتیجهٔ سفارش قبلی قطعی نیست. ابتدا رسید همان سفارش را در ایستگاه قبلی بررسی کنید.',
+ failed:'پروگرام قبلی ناموفق بوده است. آزادسازی برد فقط با تأیید مدیر انجام می‌شود.',
+ locked:'ارسال برنامه برای سفارش دیگری شروع شده است. ابتدا نتیجهٔ همان تعویض را بررسی کنید.',
+ lab:'آزمایش این برد هنوز بسته نشده است. ابتدا نتیجه را در بخش آزمایشی بررسی کنید.',
+ reserved:'این برد مجوز تعویض دیگری دارد. ابتدا تکلیف آن مجوز را مشخص کنید.'
+};
+type ChipReview={state:keyof typeof reviewLabels;operatorName?:string;body?:string;at?:number;releaseKey?:string};
+function ExchangeReview({item}:{item:Exchange}){
+ const r=item.review||item.released;
+ if(!r)return null;
+ return <div className="hn-exchange-hint">
+  <strong>{item.review?reviewLabels[r.state]:'مدیر، ارتباط این تراشه با سفارش ناموفق را آزاد کرد.'}</strong>
+  <div>{r.body&&<>سریال قبلی <bdi>{r.body}</bdi></>}{r.operatorName&&<> · {r.operatorName}</>}{r.at&&<> · {date.format(r.at)}</>}</div>
+ </div>;
+}
+type Exchange={review?:ChipReview;released?:ChipReview;id:string;body:string;model:string;oldUid:string;uid:string;reason:string;name:string;requested:number;state:keyof typeof swapLabels;version:string;revision:number;decisionBy?:string;finished?:number;expires?:number;oldCode:string;code?:string};
 function ExchangeDesk(){
  const [items,set]=useState<Exchange[]>([]),[busy,lock]=useState(false),[error,fail]=useState(''),[after,next]=useState(''),[all,scope]=useState(false);
  async function load(history:boolean,cursor=''){
@@ -131,7 +180,7 @@ function ExchangeDesk(){
  async function decide(s:Exchange,decision:string){
   lock(true);fail('');
   try{
-   await api({role:'admin'},{action:'decide-exchange',id:s.id,body:s.body,chip:s.uid,decision});
+   await api({role:'admin'},{action:'decide-exchange',id:s.id,body:s.body,chip:s.uid,decision,...(decision==='approved'&&s.review?.releaseKey?{releaseKey:s.review.releaseKey}:{})});
    await load(all);
   }catch(e){fail((e as Error).message)}finally{lock(false)}
  }
@@ -144,13 +193,14 @@ function ExchangeDesk(){
   {items.map(s=><article className="hn-exchange" key={s.id}>
    <strong>{s.model} · سریال <bdi>{s.body}</bdi> · {s.state==='issued'&&Number(s.expires)<=Date.now()?'مجوز منقضی شده':swapLabels[s.state]}</strong>
    <span>{s.name} · {date.format(s.requested)} · نسخهٔ <bdi>{s.version}</bdi></span>
-   <p>{s.reason}</p>
+   <span>شمارهٔ پیگیری <bdi className="hn-swap-id">{s.id}</bdi></span>
+   <p>{s.reason}</p><ExchangeReview item={s}/>
    <div>برد فعلی هنگام درخواست · <bdi>{s.oldUid}</bdi> · کد <bdi>{s.oldCode}</bdi></div>
    <div>برد جایگزین · <bdi>{s.uid}</bdi>{s.code&&<> · کد <bdi>{s.code}</bdi></>}</div>
    {s.decisionBy&&<span>تصمیم مدیر · <bdi>{s.decisionBy}</bdi></span>}
    {s.finished&&<span>پایان · {date.format(s.finished)}</span>}
    {s.state==='approved'&&<button type="button" disabled={busy} className="btn" onClick={()=>void decide(s,'rejected')}>لغو مجوز استفاده‌نشده</button>}
-   {s.state==='pending'&&<div className="tools"><button type="button" disabled={busy} className="btn primary" onClick={()=>void decide(s,'approved')}>تأیید یک‌بارمصرف تعویض</button>
+   {s.state==='pending'&&<div className="tools"><button type="button" disabled={busy||!!s.review&&!(s.review.state==='failed'&&s.review.releaseKey)} className="btn primary" onClick={()=>void decide(s,'approved')}>{s.review?.state==='failed'?'آزادسازی از سفارش ناموفق و تأیید یک‌بارمصرف تعویض':'تأیید یک‌بارمصرف تعویض'}</button>
     <button type="button" disabled={busy} className="btn" onClick={()=>void decide(s,'rejected')}>رد درخواست</button></div>}
   </article>)}
   {after&&<button type="button" className="btn" disabled={busy} onClick={()=>void load(all,after)}>نمایش بیشتر</button>}
@@ -206,7 +256,7 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  const epoch=useRef(0),selected=models.find(p=>p.productId===product);
  const [managed,restrict]=useState(false);
  const trialId=version||selected?.trial||'',trialChoice=selected?.trials?.find(v=>v.id===trialId);
- function clear(){setReason('');ask('');wipe(false);epoch.current++;show(null);notify('');fail('');lock(false)}
+ function clear(){setSendError('');setExisting('');setReason('');ask('');wipe(false);epoch.current++;show(null);notify('');fail('');lock(false)}
  useEffect(()=>{
   if(preview)return;
   const id=++epoch.current;
@@ -244,20 +294,31 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
    notify('ایستگاه آزاد شد. سریال‌های ناموفق همین مدل در اولویت‌اند. هیچ بردی پاک نشد.');
   }catch(e){fail((e as Error).message);link.readStatus()}finally{lock(false)}
  }
+ const [sending,setSending]=useState(false),[sendError,setSendError]=useState(''),[existing,setExisting]=useState('');
  async function requestExchange(){
   if(busy||!order?.printedOnly||!link.state?.chip||!reason.trim())return;
-  lock(true);fail('');
+  lock(true);fail('');setSendError('');setSending(true);
   try{
    const current=await local('status');
    if(current.phase!=='idle'||!current.autoQueue||current.probe||current.chip!==link.state.chip||current.agent!==link.state.agent)throw Error('اتصال برد جایگزین را بررسی کنید.');
-   const result=await api<{swap:Exchange}>({role},{action:'request-exchange',body:order.body,reason,chip:current.chip,agent:current.agent});
+   const result=await api<{swap:Exchange;existing?:boolean}>({role},{action:'request-exchange',body:order.body,reason,chip:current.chip,agent:current.agent});
+   setExisting(result.existing?result.swap.id:'');
    show({...order,swap:result.swap,ownSwap:true});setReason('');
-  }catch(e){fail((e as Error).message)}finally{lock(false)}
+  }catch(e){setSendError((e as Error).message)}finally{setSending(false);lock(false)}
  }
  const available=(s:LocalState)=>lab&&erase
   ?s.labErase===true&&(s.phase==='idle'||(s.phase==='busy'&&s.retryLab===true))
   :s.phase==='idle'&&(!order?.requiresErase||erase);
  const run=useRef(''),ready=!!link.state?.chip&&link.state.usb&&link.state.tool&&available(link.state)&&!!link.key&&link.online&&!link.waiting;
+ const hintId=useId();
+ const exchangeDisabled=busy||!ready||!reason.trim();
+ const exchangeHint=order?.printedOnly&&!order.swap&&exchangeDisabled
+  ?busy?'در حال بررسی درخواست هستیم. صبر کنید.':[
+    exchangeStationHint(link,recovery),
+    !link.online&&'هم‌نفس آفلاین است. اتصال اینترنت را برقرار کنید.',
+    link.state?.autoQueue&&!reason.trim()&&'دلیل تعویض را در کادر بالا بنویسید.'
+   ].filter(Boolean).join(' ')
+  :'';
  const cacheKey='hn-station-'+(lab?'lab':'production');
  useEffect(()=>{
   if(technical||preview)return;
@@ -442,14 +503,21 @@ function OrderForm({role,technical,preview,lab}:{role:string;technical:boolean;p
  {order?.printedOnly?<><p>پروگرام این سریال ثبت شده است. چاپ مجدد لیبل آزاد است.</p><Warranty key={order.body} body={order.body}/><Label key={'label-'+order.body} body={order.body} model={order.labelModel||order.model} productName={order.labelName||selected?.name} qr={order.qr}/>
  {order.protocol==='HN-SWD-2'&&<div className="hn-exchange">
  <strong>تعویض برد با تأیید مدیر سیستم</strong>
- {order.swap?<><p>{swapLabels[order.swap.state]} · برد جایگزین <bdi>{order.swap.uid}</bdi></p>
+ {order.swap?<><div className="hn-exchange-result" role="status">
+ <strong>{order.swap.id===existing?'این درخواست قبلاً ثبت شده است':'درخواست تعویض ثبت شده است'} · {swapLabels[order.swap.state]}</strong>
+ <div>شمارهٔ پیگیری <bdi className="hn-swap-id">{order.swap.id}</bdi></div>
+ </div><p>برد جایگزین <bdi>{order.swap.uid}</bdi></p><ExchangeReview item={order.swap}/>
  {order.swap.state==='approved'&&order.ownSwap&&<button type="button" className="btn primary" disabled={busy||!link.state?.autoQueue||link.state.chip!==order.swap.uid||!ready}
  onClick={()=>{show({...order,printedOnly:false,requiresErase:true,revision:order.swap!.revision,version:order.swap!.version});wipe(true);ask('')}}>ادامهٔ تعویض روی برد تأییدشده</button>}
  <button type="button" className="btn" disabled={busy} onClick={()=>void resolve(order.body)}>بررسی وضعیت تعویض</button></>:<>
  <p>برد قبلی را جدا نگه دارید. پس از تأیید و ثبت موفق، فقط برد جایگزین به این سریال متصل می‌ماند.</p>
- {link.state?.autoQueue?<><div>برد جایگزین · <bdi>{link.state.chip||'اتصال را بررسی کنید'}</bdi></div>
- <label className="field"><span>دلیل تعویض</span><input maxLength={300} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label>
- <button type="button" disabled={busy||!ready||!reason.trim()} className="btn" onClick={()=>void requestExchange()}>ارسال درخواست تعویض</button></>:<p>برای تعویض، واسط جدید ایستگاه لازم است.</p>}
+ {link.state?.autoQueue&&<><div>برد جایگزین · <bdi>{link.state.chip||(link.state.phase==='busy'?'در انتظار آزاد شدن ایستگاه':'اتصال را بررسی کنید')}</bdi></div>
+ <label className="field"><span>دلیل تعویض</span><input maxLength={300} value={reason} disabled={busy} onChange={e=>{setReason(e.target.value);setSendError('')}}/></label>
+ </>}
+ <div id={hintId} role="status" aria-live="polite" aria-atomic="true" className="hn-exchange-hint">{exchangeHint}</div>
+ {sendError&&<div className="hn-exchange-hint" role="alert"><strong>ثبت درخواست تأیید نشد.</strong> {sendError}
+ <div><button type="button" className="btn" disabled={busy} onClick={()=>{setSendError('');void resolve(order.body)}}>بررسی وضعیت تعویض</button></div></div>}
+ {link.state?.autoQueue&&<button type="button" disabled={exchangeDisabled} aria-describedby={exchangeHint?hintId:undefined} className="btn" onClick={()=>void requestExchange()}>{sending?'در حال ارسال درخواست…':'ارسال درخواست تعویض'}</button>}
  </>}</div>}</>:
  <>
  {!technical&&!fresh&&<div><h3>حافظهٔ برد</h3><div className="tools">{[false,true].map(n=><button type="button" className="btn" key={String(n)} aria-pressed={erase===n} disabled={preview||busy||(!n&&!!order?.requiresErase)} onClick={()=>{wipe(n);ask('')}}>{n?'پاک‌کردن کامل':'حفظ اطلاعات'}</button>)}</div></div>}
