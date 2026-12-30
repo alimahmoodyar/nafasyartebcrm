@@ -478,7 +478,10 @@ async function fundWithCollateral(quoted) {
 
   assert.equal((await available()).held, historicalQuote.amount);
   assert.equal((await available()).available, '0');
-  assert.equal(rows('sale').find(row => row.data.salesOrderId === historicalOrder.body.id).data.deviceIds.length, 2);
+  const hold=rows('sale').find(row=>row.data.salesOrderId===historicalOrder.body.id).data;
+  assert.equal(hold.deviceIds.length,0);
+  assert.equal(hold.quantityHolds.reduce((n,h)=>n+h.count,0),2);
+  assert.equal(hold.count,2);
   console.log('PASS collateral workflow: representative upload and submission, finance approval, manager reservation');
   const approvedSnapshot = entity(historicalOrder.body.id).data;
   assert.equal(approvedSnapshot.amount, historicalQuote.amount);
@@ -519,10 +522,13 @@ async function fundWithCollateral(quoted) {
   member(warehouse);member(actor('driver',[],{transportRoles:['driver']}));
   async function shipOrder(orderId){
     const shipment=rows('sale').find(s=>s.data.salesOrderId===orderId);
+    const deviceIds=[2,1].slice(0,shipment.data.count).map(i=>'test-collateral-device-'+shipment.data.salesAgentId+'-'+i);
+    for(const did of deviceIds)assert.equal(entity(did).data.state,'finished');
     const move=(mode,extra)=>post(load('app/api/fulfillment/route.ts'),'/api/fulfillment',{
-      id:crypto.randomUUID(),mode,saleId:shipment.id,deviceIds:shipment.data.deviceIds,...extra
+      id:crypto.randomUUID(),mode,saleId:shipment.id,deviceIds,...extra
     },warehouse);
     await move('pack',{confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'});
+    assert.deepEqual(entity(shipment.id).data.deviceIds,deviceIds);
     await move('dispatch',{carrierId:'driver',handedOver:true});
     return entity(entity(shipment.id).data.invoiceId);
   }
