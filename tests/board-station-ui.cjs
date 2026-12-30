@@ -34,7 +34,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   page.on('pageerror',e=>errors.push(e.message.slice(0,180)));
   const calls=[],actions=[],queries=[],chip='0102030405060708090a0b0c',agent='a'.repeat(512);
   let sensor='normal',sensorRun='',recycle=false,exchange=null,upgrade=false;
-  let exchangeFail=true,conflict;
+  let exchangeFail=true,freeReplacement=false,conflict;
   const priorJob={state:'registered',body:'000042',operatorName:'اپراتور قبلی',at:Date.now()};
   const proposal={id:'844da0d3-3342-41cb-a1f9-86e1538a21c8',state:'pending',body:'112233',name:'اپراتور نمونه',model:'SA10',oldUid:'b'.repeat(24),uid:chip,oldCode:'1122331234',version:'۵۶۰۰',requested:Date.now(),reason:'خرابی برد کنترل',revision:1};
   const calibrating=()=>['cal','badRead'].includes(sensor);
@@ -150,7 +150,13 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
      if(payload.action==='request-exchange'){
       assert.equal(payload.chip,chip);assert.equal(payload.reason,proposal.reason);
       if(exchangeFail){exchangeFail=false;return route.fulfill({status:503,json:{error:'پاسخ سرور نرسید'}})}
-      exchange={...proposal,review:priorJob};return route.fulfill({json:{swap:exchange}});
+      exchange=freeReplacement?{...proposal,state:'approved',direct:true}:{...proposal,review:priorJob};return route.fulfill({json:{swap:exchange}});
+     }
+     if(payload.action==='continue-exchange'){
+      assert.equal(payload.chip,chip);assert.equal(payload.id,proposal.id);assert.equal(payload.agent,agent);
+      assert.equal(payload.releaseKey,'4-8');assert.equal(exchange.review.state,'failed');
+      exchange={...proposal,state:'approved',direct:true,released:exchange.review};
+      return route.fulfill({json:{swap:exchange}});
      }
      if(payload.action==='decide-exchange'){
       assert.equal(q.get('role'),'admin');assert.equal(payload.chip,chip);assert.equal(payload.id,proposal.id);
@@ -414,9 +420,24 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
     await page.getByText(/قبلاً با موفقیت پروگرام/).waitFor();
     if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'result-'+width+'.png')});
     console.log('PASS exchange reasons, offline, busy and automatic recovery without writes',width);
-    await page.getByText(/در انتظار تأیید مدیر/).waitFor();await shot('operator-exchange');
-    exchange.state='approved';delete exchange.review;await by('بررسی وضعیت تعویض').click();
-    await by('ادامهٔ تعویض روی برد تأییدشده').click();
+    await page.getByText(/نیاز به بررسی برد جایگزین/).waitFor();await shot('operator-exchange');
+    const releaseFailed=by('آزادسازی از سفارش ناموفق و ادامه');
+    assert.equal(await releaseFailed.count(),0);
+    exchange.review={...priorJob,state:'unresolved'};await by('بررسی وضعیت تعویض').click();
+    await page.getByText(/نتیجهٔ سفارش قبلی قطعی نیست/).waitFor();assert.equal(await releaseFailed.count(),0);
+    exchange.review={...priorJob,state:'failed',releaseKey:'4-8'};await by('بررسی وضعیت تعویض').click();
+    await releaseFailed.waitFor();
+    if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'release-'+width+'.png')});
+    await releaseFailed.click();await page.getByText(/برد از سفارش ناموفق آزاد شد/).waitFor();
+    assert.ok(await by('ادامهٔ تعویض برد').isEnabled());
+    exchange={...proposal,review:priorJob};await by('بررسی وضعیت تعویض').click();await page.getByText(/قبلاً با موفقیت پروگرام/).waitFor();
+    assert.equal(await by('ادامهٔ تعویض برد').count(),0);
+    exchange=null;freeReplacement=true;await by('بررسی وضعیت تعویض').click();
+    await reason.fill(proposal.reason);await send.click();
+    await page.getByText(/برد آزاد است، تعویض آماده است/).waitFor();
+    assert.equal(await page.getByText(/در انتظار تأیید مدیر/).count(),0);
+    if(process.env.QA_IMAGES)await page.locator('.hn-exchange').screenshot({path:path.join(process.env.QA_IMAGES,'direct-'+width+'.png')});
+    await by('ادامهٔ تعویض برد').click();
     await by('شروع پروگرام').click();await by('پاک‌کردن کامل حافظهٔ برد؟').waitFor();
     await by('انصراف').click();upgrade=false;
     await by('بررسی دوبارهٔ اتصال').click();await by('بررسی سریال').click();

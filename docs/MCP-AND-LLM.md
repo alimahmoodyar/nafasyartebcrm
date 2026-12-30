@@ -2,7 +2,7 @@
 
 ## Release 299
 
-The read-only `get_board_program_history` tool uses GET /api/board-station/history for a real administrator. Supply exactly one six-digit production serial (string) or 24-hex UID. The current record, chip conflict and exchange lock accompany up to 20 matching archived, interrupted or exchange records. Pass nextOffset while present. No match means no matching visible record. Failed submissions before insertion leave no request to find. Credentials, station keys, activation keys and raw payloads are excluded. The operator and independent administrator must still use the interactive station for submission, conflict resolution, approval and all hardware steps. No MCP write or new token scope. Verify with tests/board-station.cjs and tests/mcp-integration.cjs.
+The read-only `get_board_program_history` tool uses GET /api/board-station/history for a real administrator. Supply exactly one six-digit production serial (string) or 24-hex UID. The current record, chip conflict and exchange lock accompany up to 20 matching archived, interrupted or exchange records. Pass nextOffset while present. No match means no matching visible record. Failed submissions before insertion leave no request to find. Credentials, station keys, activation keys and raw payloads are excluded. The interactive station lets the operator proceed directly with a free replacement. The same operator at the same station can explicitly release a confirmed verification failure after reviewing its prior serial. Other conflicts stay blocked. MCP cannot issue a ticket, authorize a release or operate a board. No MCP write or new token scope. Verify with tests/board-station.cjs and tests/mcp-integration.cjs.
 
 ## Release 289
 

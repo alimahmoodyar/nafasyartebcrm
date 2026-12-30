@@ -783,8 +783,38 @@ async function run(){
    db0.prepare("INSERT INTO board_station_jobs(body,firmware_id,file_hash,operator,issued_at,expires,protocol,ticket_hash,uid,delivered_at,failure,code,recorded_at) VALUES(?,?,?,'local:board-operator',14,0,'HN-SWD-2','fixture:private',?,15,?,?,?)")
     .run(serial,firmware,sha,chip,state==='failed'?'verification':null,state==='registered'?'1239101234':null,state==='registered'?16:null);
    const other=()=>db0.prepare('SELECT * FROM board_station_jobs WHERE body=?').get(serial),before=other();
-   const request=await send();assert.equal(request.review.body,serial);assert.equal(request.review.state,state);
+   const request=await send();assert.equal(request.state,'pending');assert.equal(request.direct,undefined);
+   assert.equal((await post({...start,swap:request.id})).status,409);
+   assert.equal(request.review.body,serial);assert.equal(request.review.state,state);
    assert.deepEqual(other(),before);assert.deepEqual(old(),original);
+   const continuation={action:'continue-exchange',id:request.id,agent,body,chip,releaseKey:request.review.releaseKey||''};
+   for(const edits of [{agent:second.agent},{body:serial},{chip:uid6}]){
+    assert.equal((await post({...continuation,...edits})).status,403);
+   }
+   for(const role of ['technical','quality','sales','line-manager']){
+    current=role;assert.equal((await post(continuation)).status,403);
+   }
+   current='board-operator';
+   preview=true;assert.equal((await post(continuation)).status,403);preview=false;
+   training=true;assert.equal((await post(continuation)).status,403);training=false;
+   if(state!=='failed'){
+    assert.equal((await post(continuation)).status,409);
+   }else{
+    db0.exec('SAVEPOINT self_release');
+    assert.equal((await post({...continuation,releaseKey:''})).status,409);
+    assert.equal((await post({...continuation,releaseKey:'4-99'})).status,409);
+    db0.exec("UPDATE board_station_jobs SET failure=NULL WHERE body='123910'");
+    assert.equal((await post(continuation)).status,409);
+    db0.exec("UPDATE board_station_jobs SET failure='verification' WHERE body='123910'");
+    const released=(await read(post(continuation))).swap;
+    assert.equal(released.state,'approved');assert.ok(released.direct);
+    assert.equal(released.decisionBy,released.requester);assert.equal(released.released.body,serial);
+    assert.deepEqual({...other()},{...before,uid:null});
+    assert.equal((await post(continuation)).status,409);
+    unwrap(await read(post({...start,swap:request.id})),chip,'retry:'+serial);
+    assert.deepEqual(old(),original);
+    db0.exec('ROLLBACK TO self_release; RELEASE self_release');
+   }
    current='admin';
    const page=await read(get('exchanges'));assert.equal(page.items[0].review.state,state);
    const report=await read(historyLookup({uid:chip}));assert.equal(report.history[0].id,request.id);
@@ -813,17 +843,20 @@ async function run(){
   for(const state of ['registered','unresolved','failed'])await reviewCase(state);
   console.log('PASS admin exact serial/UID, role isolation, conflict review, explicit failure release, replay, stale and rollback protections');
   let s=await send();
+  assert.equal(s.state,'approved');assert.equal(s.direct,true);assert.equal(s.decisionBy,undefined);
+  assert.deepEqual(old(),original);assert.equal((await post({...proposal,agent:second.agent})).status,409);
   const repeated=await read(post(proposal));assert.equal(repeated.existing,true);assert.equal(repeated.swap.id,s.id);
   assert.equal((await post({...proposal,chip:'a'.repeat(24)})).status,409);
   assert.equal((await get('exchanges')).status,403);
   assert.equal((await decide(s.id)).status,403);
-  assert.equal((await post({...start,swap:s.id})).status,409);
+  assert.equal((await post({...start,swap:s.id,agent:second.agent})).status,409);
   current='admin';preview=true;assert.equal((await decide(s.id)).status,403);preview=false;
-  assert.equal((await read(get('exchanges'))).items[0].id,s.id);
+  assert.equal((await read(get('exchanges'))).items.length,0);
+  assert.equal((await read(get('exchanges',{all:'1'}))).items[0].id,s.id);
   await read(decide(s.id,'rejected'));assert.equal((await decide(s.id)).status,409);
   current='board-operator';assert.equal((await post({...start,swap:s.id})).status,409);
   const approveSwap=async()=>{
-   const next=await send();current='admin';await read(decide(next.id));current='board-operator';
+   const next=await send();assert.equal(next.state,'approved');assert.equal(next.direct,true);assert.equal(next.decisionBy,undefined);
    return {...start,swap:next.id};
   };
   const revoked=await approveSwap();
@@ -877,9 +910,10 @@ async function run(){
   assert.ok(updated.history.some(x=>x.kind==='board_interrupted'));
   assert.ok(!/activation_key|station_key|sha256|ticket|fixture:private/.test(JSON.stringify(updated)));
   current='admin';const history=await read(get('exchanges',{all:'1'}));current='board-operator';
-  assert.equal(history.items.length,4);assert.ok(history.items.every(row=>!row.ticket&&row.decisionBy==='local:admin'));
+  assert.equal(history.items.length,4);assert.ok(history.items.every(row=>!row.ticket&&row.direct&&row.requester==='local:board-operator'&&
+   (row.state==='rejected'?row.decisionBy==='local:admin':!row.decisionBy)));
   db0.exec('ROLLBACK TO exchange_test;RELEASE exchange_test');
-  console.log('PASS admin decision, rejected/interrupted swaps, atomic rollback, UID exclusivity, double issue, QR, warranty, receipt replay and history');
+  console.log('PASS direct operator exchange, admin cancellation, rejected/interrupted swaps, atomic rollback, UID exclusivity, double issue, QR, warranty, receipt replay and history');
  }
  const lab=(data,key)=>route.POST(new Request('https://test.local/api/board-station?lab=1',{method:'POST',headers:key?{authorization:'Bearer '+key}:{origin:'https://test.local'},body:JSON.stringify(data)}));
  assert.equal(db0.prepare("SELECT actor FROM serial_runs WHERE id=?").get(one.requestId).actor,'local:board-operator');
