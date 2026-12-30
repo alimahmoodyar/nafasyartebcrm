@@ -44,6 +44,9 @@ export function groupWarehouseStock(entries:any[]){
   group.entries.push(e.kind==='product'&&e.warehouse==='finished'?{...e,quality,available}:{...e,quality});
  }
  for(const group of groups.values()){
+  const pools=new Map<string,number>();
+  for(const e of group.entries)if(e.quantityHeld)pools.set(JSON.stringify([e.warehouseId,e.row.data.product]),e.quantityHeld);
+  for(const held of pools.values()){group.reserved+=held;group.available=Math.max(0,group.available-held);}
   group.lotCount=new Set(group.entries.map((e:any)=>e.row.id)).size;
   group.warehouseBreakdown=warehouseStockBreakdown(group.entries);
  }

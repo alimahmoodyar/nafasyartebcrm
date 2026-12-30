@@ -1,3 +1,4 @@
+import {capacityGuard} from '@/lib/sale-quantity';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -192,6 +193,7 @@ export async function POST(request:Request){
     ops.push(await qmsDispatchGuard(device.id,id));
    }
    if(mode==='issue'||back){
+    if(!back)ops.push(capacityGuard(db,id,record.product,build.warehouseId,1));
     const stage=back?'quarantine':'finished',delta=back?1000:-1000;
     if(back){
      if(!warehouseAccess(u,'quarantine'))fail('دسترسی دریافت در قرنطینه لازم است.',403);

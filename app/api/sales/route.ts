@@ -1,3 +1,4 @@
+import {capacityGuard,quantityByWarehouse} from '@/lib/sale-quantity';
 import {buyerEvents,reconcileBuyers} from '@/lib/sale-accounting';
 import {convertOffer} from '@/lib/price-offers';
 import {orderPreview} from '@/lib/sales-order-preview';
@@ -200,9 +201,11 @@ async function post(request:Request,retry=true):Promise<Response>{try{
     stagedDevices.add(did);
     await assertWarehouseNotCounting(db,buildData.warehouseId||'');
     guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?) AND EXISTS(SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='finished' AND quantity=1000)",did,row.revision,did);
-    put(did,'build',{...buildData,state:'reserved',saleId},{revision:row.revision,data:buildData});
+
    }
-   put(saleId,'sale',{salesOrderId:orderId,salesAgentId:own().id,partyId:own().id,productId:line.productId,invoiceId:'',deliveryMode:'sale',recipient:order.recipient,deviceIds:devices.map(row=>row.id),count:line.quantity,state:'reserved',by:u.name,actor:u.userId,...(commitment?{commitmentRequestId:id,commitmentTarget:target,customerReference:txt(b.customerReference||'',200),notes:txt(b.notes||'',4000)}:{notes:'رزرو سفارش پیش از صدور فاکتور'}),handedOverDeviceIds:[]});
+   const quantityHolds=quantityByWarehouse(devices.map(row=>JSON.parse(row.data)));
+   put(saleId,'sale',{salesOrderId:orderId,salesAgentId:own().id,partyId:own().id,productId:line.productId,invoiceId:'',deliveryMode:'sale',recipient:order.recipient,deviceIds:[],quantityHolds,count:line.quantity,state:'reserved',by:u.name,actor:u.userId,...(commitment?{commitmentRequestId:id,commitmentTarget:target,customerReference:txt(b.customerReference||'',200),notes:txt(b.notes||'',4000)}:{notes:'رزرو سفارش پیش از صدور فاکتور'}),handedOverDeviceIds:[]});
+   for(const h of quantityHolds)stmts.push(capacityGuard(db,id,line.productId,h.id));
   }
   return true;
  }

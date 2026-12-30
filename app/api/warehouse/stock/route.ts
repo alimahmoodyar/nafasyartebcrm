@@ -1,3 +1,4 @@
+import {outstandingUnits} from '@/lib/sale-quantity';
 import {centralKeeper,centralBalances,centralScrap} from '@/lib/central-opening';
 import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
 import {lineKeeper,linePage,previewLineConsumption} from '@/lib/line-opening';
@@ -160,6 +161,7 @@ export async function GET(request:Request){try{
    FROM records r JOIN inventory_balances b ON b.item_id=r.id
    LEFT JOIN flow_entities f ON f.id=r.id AND f.type='build'
    WHERE r.kind='device' AND b.warehouse='finished' AND b.quantity>0`).all()).results;
+  const holds=await outstandingUnits(storage());
   for(const r of finished as any[]){
    const d=JSON.parse(r.payload),wid=r.warehouseId||'',w=warehouses.find((w:any)=>w.id===wid);
    if(wid&&!w||!wid&&!u.isAdmin)continue;
@@ -169,7 +171,7 @@ export async function GET(request:Request){try{
    const finishedState=r.finishedState;
    const reserved=finishedState==='reserved'?r.quantity:0;
    const available=finishedState==='finished'&&r.quantity===1000?r.quantity:0;
-   entries.push({passport,item_id:r.id,warehouse:'finished',reserved,available,quality:{usable:r.quantity,pending:0,rejected:0},quantity:r.quantity,row,kind:'product',name,itemCode,unit:'دستگاه',warehouseId:wid,warehouseName:w?.data.name||'سوابق بدون انبار فیزیکی',locations:''});
+   entries.push({passport,item_id:r.id,warehouse:'finished',quantityHeld:(holds.get(d.product)?.get(wid)||0)*1000,reserved,available,quality:{usable:r.quantity,pending:0,rejected:0},quantity:r.quantity,row,kind:'product',name,itemCode,unit:'دستگاه',warehouseId:wid,warehouseName:w?.data.name||'سوابق بدون انبار فیزیکی',locations:''});
   }
  }
  if(central.length){

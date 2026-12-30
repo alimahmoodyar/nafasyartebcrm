@@ -15,7 +15,7 @@ export function shippingFilterError(f:ShippingFilters){
 export function shipmentReportRow(s:any,o:any,t:any,rows:any[],builds:any[],warehouses:any[]){
  const d=s.data,od=o?.data||{},td=t?.data||{},product=rows.find(r=>r.id===d.productId&&r.kind==='product')?.data||{},deviceIds:string[]=d.deviceIds||[];
  const serials=deviceIds.map(id=>rows.find(r=>r.id===id)?.data.code||id);
- const sourceIds:string[]=Array.from(new Set<string>(d.sourceWarehouses?.map((w:any)=>w.id)||(d.state==='reserved'?deviceIds.map(id=>builds.find(b=>b.id===id)?.data.warehouseId||'').filter(Boolean):[])));
+ const sourceIds:string[]=Array.from(new Set<string>(d.sourceWarehouses?.map((w:any)=>w.id)||(d.state==='reserved'?d.quantityHolds?.map((h:any)=>h.id).filter(Boolean)||deviceIds.map(id=>builds.find(b=>b.id===id)?.data.warehouseId||'').filter(Boolean):[])));
  const sources=sourceIds.map(id=>({id,name:warehouseDisplayName(warehouses.find(w=>w.id===id),d.sourceWarehouses?.find((w:any)=>w.id===id)?.name)}));
  // A driver's acknowledgement is pickup only, never destination receipt.
  const complete=['delivered','consignment_received'].includes(d.state)||td.state==='delivered'&&td.receipt?.result==='complete';

@@ -55,6 +55,42 @@ for(const [i,id] of devices.entries()){insert(id,'build',{state:'reserved',saleI
  assert.equal(sql.prepare("SELECT SUM(quantity) n FROM inventory_balances WHERE warehouse='in_transit'").get().n,0);
  await post(rep,receive(p[0].id,p[0].deviceIds),400,transport);
  const read=await (await get(rep,'?code='+encodeURIComponent(contract.shippingQr('sale',p[0].id)))).json();assert.equal(read.mission.receivedDeviceIds.length,10);
+ // A legacy reservation can change before packing. It cannot change afterwards.
+ const keeper=actor('keeper',{flowRoles:['inventory'],warehouses:['finished']});
+ const outsider=actor('outsider',{flowRoles:['inventory'],warehouses:['finished']});
+ insert('source','material_warehouse',{name:'Warehouse',active:true,warehouseOwner:'keeper',locations:[]});
+ insert('legacy-order','sales_order',{code:'legacy',state:'approved',lines:[{productId:'product:1',quantity:1}]});
+ const legacy={salesOrderId:'legacy-order',salesAgentId:'agent',productId:'product:1',state:'reserved',count:1,deviceIds:['old'],recipient:{name:'Customer',phone:'09000000000',address:'Address'}};
+ insert('legacy','sale',legacy);
+ for(const did of ['old','new','spare','foreign','failed','other-model']){
+  insert(did,'build',{state:did==='old'?'reserved':'finished',warehouseId:did==='foreign'?'else':'source',saleId:did==='old'?'legacy':null,latestQc:{verdict:did==='failed'?'fail':'pass'}});
+  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run(did,JSON.stringify({code:did,product:did==='other-model'?'other':'product:1'}),now);
+  sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run(did+'@finished',did);
+ }
+ const box=(...deviceIds)=>({...pack,id:crypto.randomUUID(),saleId:'legacy',deviceIds});
+ await post(outsider,box('new'),403);
+ await post(keeper,box('new','spare'),400);
+ for(const invalid of ['foreign','failed','other-model'])await post(keeper,box(invalid),409);
+ assert.equal(record('old').data.saleId,'legacy');
+ beforeBatch=()=>sql.prepare("UPDATE flow_entities SET revision=revision+1 WHERE id='new'").run();
+ await post(keeper,box('new'),409);
+ assert.equal(record('old').data.saleId,'legacy');
+ await post(keeper,box('new'));
+ assert.equal(record('old').data.state,'finished');
+ assert.equal(record('new').data.saleId,'legacy');
+ assert.deepEqual(record('legacy').data.prePackDeviceIds,['old']);
+ await post(keeper,box('spare'),409);
+ assert.deepEqual(record('legacy').data.shippingPackages[0].deviceIds,['new']);
+ assert.equal(sql.prepare("SELECT quantity FROM inventory_balances WHERE item_id='new' AND warehouse='finished'").get().quantity,1000);
+ insert('pool','sale',{...legacy,count:2,deviceIds:[],quantityHolds:[{id:'source',count:2}]});
+ const free=()=>load('lib/partner-queue.ts').availableDevices(db,'product:1',10,crypto.randomUUID());
+ assert.deepEqual(Array.from(await free(),x=>x.id),['foreign']);
+ const op=crypto.randomUUID();
+ await assert.rejects(db.batch([db.prepare("INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)").bind(op,'test','{}','admin',now),load('lib/sale-quantity.ts').capacityGuard(db,op,'product:1','source',1)]),/CHECK/);
+ await post(keeper,{...box('old','new'),saleId:'pool'},409);
+ await post(keeper,{...box('spare','old'),saleId:'pool'});
+ assert.deepEqual(record('pool').data.deviceIds,['spare','old']);
+ assert.equal(record('pool').data.quantityHolds,undefined);
  const catalog=load('lib/mcp/tools.ts');for(const name of ['pack_finished_sale','get_finished_shipping_package'])assert.ok(catalog.tools.some(t=>t.name===name));
  console.log('PASS finished packages: 4+4+2 single-model grouping, immutable/reprint identity, no print stock effect, own-agent access, role denial, repeated operation, per-package receipt does not mark other packages missing, partial+remaining receipt, exactly once stock and final delivery.');
 })().catch(e=>{console.error(e);process.exitCode=1});

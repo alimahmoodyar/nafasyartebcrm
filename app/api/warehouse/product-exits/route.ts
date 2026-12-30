@@ -1,3 +1,4 @@
+import {capacityGuard} from '@/lib/sale-quantity';
 import {requireAccess,checkOrigin,AccessError,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
@@ -116,6 +117,7 @@ export async function POST(request:Request){
     if(normalizeStockSearch(required(b.serial,100)).toUpperCase()!==d.serial)fail('سریال تحویلی با مجوز یکی نیست.');
     await assertWarehouseNotCounting(db,w.id);
     guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='inventory_count' AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.state') IN ('counting','review','awaiting_reopen'))",w.id);
+    ops.push(capacityGuard(db,id,record.product,w.id,1));
     ops.push(...await annualCountMovementStatements(db,id,{requestId:key},[{itemId:device.id,stage:'finished',delta:-1000}]));
     Object.assign(d,{state:'issued',issuedAt:now,issuedBy:u.name,issuedActor:u.userId,receipt:required(b.receipt,120)});
     ops.push(

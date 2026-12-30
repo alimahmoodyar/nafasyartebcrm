@@ -28,3 +28,7 @@ assert.equal(q('raw',2000,undefined,{expiry:'2026-11-01'}).usable,0);
 const mixed=out.groupWarehouseStock([{...lots[0],quality:q('raw',1250)}, {...lots[1],quality:q('quarantine',750,{state:'awaiting_warehouse',accepted:500})}])[0];
 assert.equal(mixed.quantity,2000);assert.equal(mixed.usable,1250);assert.equal(mixed.pending,500);assert.equal(mixed.rejected,250);assert.equal(mixed.available,1250);
 console.log('PASS mixed receipt QC classification: partial accept before shelving, rejected remainder after shelving, full reject, expired, nonconforming and grouped usable availability.');
+
+const pooled=Array.from({length:20},(_,i)=>({...entry('q'+i,'SA-POOL',1000,'device','product'),warehouse:'finished',available:1000,quantityHeld:3000}));
+const summary=out.groupWarehouseStock(pooled)[0];
+assert.equal(summary.quantity,20000);assert.equal(summary.reserved,3000);assert.equal(summary.available,17000);

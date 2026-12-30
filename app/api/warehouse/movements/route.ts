@@ -1,3 +1,4 @@
+import {capacityGuard} from '@/lib/sale-quantity';
 import {assistantExecution} from '@/lib/warehouse-assistance';
 import {acceptsStock,materialCategory} from '@/lib/warehouse-receipt-policy';
 import {inventoryWorkspaceScope} from '@/lib/member-cartable';
@@ -82,7 +83,7 @@ async function post(request:Request){try{
  if(r.kind==='batch'){
  if(!warehouseAccess(u,'raw'))fail('دسترسی کالای آماده مصرف لازم است.',403);const receipt=await get(r.id,'receipt');if(receipt.data.state!=='stored'||data.status!=='تأیید'||receipt.data.expiry&&receipt.data.expiry<tehranDay())fail('فقط بچ پذیرفته‌شده و غیرمنقضی قابل انتقال است.');quantity=scaled(b.quantity);sourceLocation=text(b.sourceLocation);if(slotWarehouse(sourceLocation,receipt.data.warehouseId)!==from.id||!ownsSlot(u,ws,sourceLocation,receipt.data.warehouseId))fail('محل برداشت متعلق به انبار مبدأ نیست.',403);guard('EXISTS(SELECT 1 FROM flow_slots WHERE location=? AND batch_id=? AND quantity>=?)',sourceLocation,r.id,quantity);stmts.push(db.prepare('UPDATE flow_slots SET quantity=quantity-? WHERE location=? AND batch_id=?').bind(quantity,sourceLocation,r.id));entry(r.id,'raw',-quantity);
  }else{
- if(!warehouseAccess(u,'finished'))fail('دسترسی محصول نهایی لازم است.',403);const build=await get(r.id,'build');if(build.data.state!=='finished'||build.data.warehouseId!==from.id&&!(u.isAdmin&&!build.data.warehouseId))fail('محصول آزاد متعلق به انبار مبدأ انتخاب کنید.');quantity=1000;guard("EXISTS(SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='finished' AND quantity=1000)",r.id);put(r.id,'build',{...build.data,state:'warehouse_transit',warehouseId:from.id,warehouseTransferId:id},build);entry(r.id,'finished',-quantity);
+ if(!warehouseAccess(u,'finished'))fail('دسترسی محصول نهایی لازم است.',403);const build=await get(r.id,'build');if(build.data.state!=='finished'||build.data.warehouseId!==from.id&&!(u.isAdmin&&!build.data.warehouseId))fail('محصول آزاد متعلق به انبار مبدأ انتخاب کنید.');quantity=1000;checks.push(capacityGuard(db,id,data.product,build.data.warehouseId,1));guard("EXISTS(SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='finished' AND quantity=1000)",r.id);put(r.id,'build',{...build.data,state:'warehouse_transit',warehouseId:from.id,warehouseTransferId:id},build);entry(r.id,'finished',-quantity);
  }
  entry(r.id,'warehouse_transit:'+id,quantity);put(id,'warehouse_transfer',{itemId:r.id,kind:r.kind,name:data.part||data.productName||data.model,code:data.code,unit:data.unit||'دستگاه',quantity,fromWarehouseId:from.id,toWarehouseId:to.id,sourceLocation,state:'pending',by:u.name,actor:u.userId,at:now,notes:typeof b.notes==='string'?b.notes.slice(0,2000):''});
  }else if(b.mode==='receive'||b.mode==='cancel'){

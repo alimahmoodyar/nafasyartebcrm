@@ -4,7 +4,7 @@ import {useRef,useState} from 'react';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {normalizeTransportScan} from '@/lib/transport-scan-contract';
 export type CartonSerial={deviceId:string;serial:string;model:string};
-export function CartonSerials({items,selected,onChange,manual=true,camera=false,disabled=false}:{items:CartonSerial[];selected:string[];onChange:(ids:string[])=>void;manual?:boolean;camera?:boolean;disabled?:boolean}){
+export function CartonSerials({items,selected,onChange,limit,manual=true,camera=false,disabled=false}:{items:CartonSerial[];selected:string[];onChange:(ids:string[])=>void;limit?:number;manual?:boolean;camera?:boolean;disabled?:boolean}){
  const [code,setCode]=useState(''),[error,setError]=useState('');
  const latest=useRef(selected);latest.current=selected;
  const chosen=new Set(selected);
@@ -16,6 +16,7 @@ export function CartonSerials({items,selected,onChange,manual=true,camera=false,
   const item=matches.length===1?matches[0]:undefined;
   if(!item){setError('این سریال در فهرست این حواله نیست.');return;}
   if(latest.current.includes(item.deviceId)){setError('این سریال قبلاً علامت خورده است.');return;}
+  if(limit&&latest.current.length>=limit){setError('تعداد حواله تکمیل شده است. برای تغییر، اول تیک یک سریال را بردارید.');return;}
   const next=[...latest.current,item.deviceId];latest.current=next;onChange(next);setCode('');setError('');
  }
  return <section className="flow-card" style={{gridColumn:'1 / -1'}}>
@@ -25,9 +26,9 @@ export function CartonSerials({items,selected,onChange,manual=true,camera=false,
   {error&&<p role="alert" className="notice error">{error}</p>}
   {[...models].map(([model,rows])=>{
    const marked=rows.filter(row=>chosen.has(row.deviceId)).length;
-   return <fieldset key={model}><legend>{model} · {marked.toLocaleString('fa-IR')} از {rows.length.toLocaleString('fa-IR')}</legend>
-    {manual&&<button data-pair-open="carton-serials:7e2cc4bfa8a4" type="button" className="btn" disabled={disabled} onClick={()=>onChange(marked===rows.length?selected.filter(id=>!rows.some(row=>row.deviceId===id)):[...new Set([...selected,...rows.map(row=>row.deviceId)])])}>{marked===rows.length?'برداشتن تیک‌های این مدل':'انتخاب همهٔ سریال‌های این مدل'}</button>}
-    {rows.map(row=><label className="flow-check" key={row.deviceId}><input type="checkbox" checked={chosen.has(row.deviceId)} disabled={disabled||!manual} onChange={e=>onChange(e.target.checked?[...selected,row.deviceId]:selected.filter(id=>id!==row.deviceId))}/><bdi>{row.serial}</bdi></label>)}
+   return <fieldset key={model} style={limit?{maxHeight:208,overflowY:"auto",minWidth:0}:undefined}><legend>{model} · {marked.toLocaleString('fa-IR')} از {(limit??rows.length).toLocaleString('fa-IR')}</legend>
+    {manual&&!limit&&<button data-pair-open="carton-serials:7e2cc4bfa8a4" type="button" className="btn" disabled={disabled} onClick={()=>onChange(marked===rows.length?selected.filter(id=>!rows.some(row=>row.deviceId===id)):[...new Set([...selected,...rows.map(row=>row.deviceId)])])}>{marked===rows.length?'برداشتن تیک‌های این مدل':'انتخاب همهٔ سریال‌های این مدل'}</button>}
+    {rows.map(row=><label className="flow-check" key={row.deviceId}><input type="checkbox" checked={chosen.has(row.deviceId)} disabled={disabled||!manual||!!limit&&selected.length>=limit&&!chosen.has(row.deviceId)} onChange={e=>{setError("");onChange(e.target.checked?[...selected,row.deviceId]:selected.filter(id=>id!==row.deviceId))}}/><bdi>{row.serial}</bdi></label>)}
    </fieldset>;
   })}
  </section>;

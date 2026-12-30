@@ -1,3 +1,5 @@
+import {availableDevices} from '@/lib/partner-queue';
+import {capacityGuard,flexibleSale,matchesHolds,quantityByWarehouse} from '@/lib/sale-quantity';
 import {acceptsStock} from '@/lib/warehouse-receipt-policy';
 import {buyerEvents} from '@/lib/sale-accounting';
 import {salesRows} from '@/lib/sales';
@@ -32,7 +34,7 @@ import {shortageRoles,shortageActions,canActOnShortage,handoffHasOpenWork,type S
 const fail=(m:string,s=400):never=>{throw new AccessError(m,s)};
 const text=(v:unknown,max=200)=>{if(typeof v!=='string'||v.length>max)fail('متن معتبر نیست.');return (v as string).trim()};
 const needed=(v:unknown,max=200)=>{const s=text(v,max);if(!s)fail('فیلد الزامی خالی است.');return s};
-const ids=(v:unknown)=>{if(!Array.isArray(v)||!v.length||v.length>100||new Set(v).size!==v.length)fail('بین ۱ تا ۱۰۰ سریال غیرتکراری انتخاب کنید.');return (v as unknown[]).map(x=>needed(x));};
+const ids=(v:unknown)=>{if(!Array.isArray(v)||!v.length||v.length>100||new Set((v as unknown[]).map(x=>needed(x))).size!==v.length)fail('بین ۱ تا ۱۰۰ سریال غیرتکراری انتخاب کنید.');return (v as unknown[]).map(x=>needed(x));};
 const json=(v:unknown)=>Response.json(v,{headers:{'Cache-Control':'no-store'}});
 async function get(request?:Request){try{
  const u=await requireAccess(),production=flowRole(u,'production'),inventory=warehouseAccess(u,'finished'),sales=salesStaff(u)||salesRep(u),logistics=flowRole(u,'logistics');
@@ -55,7 +57,7 @@ async function get(request?:Request){try{
  const legacy=all.find(t=>t.type==='finaltest'&&t.data.deviceId===e.id&&t.data.buildRevision===e.revision);
  return {id:e.id,revision:e.revision,created:e.created,data:{...e.data,latestQc:e.data.latestQc===undefined&&legacy?{verdict:legacy.data.verdict,by:legacy.data.by,reportId:legacy.data.reportId}:e.data.latestQc},printRecorded:prints.has(e.data.planId)};});
  const members=(await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({id:m.id,name:m.name,subject:m.subject,permissions:storedAccessPermissions(m.permissions)}));
- const salesVisible=all.filter(e=>e.type==='sale'&&(!scope||(e.data.deviceIds?.length>0&&e.data.deviceIds.every((id:string)=>visibleDevices.has(id))))&&(!e.data.replacementReturnId||e.data.replacementReady)&&(!inventory||!e.data.salesOrderId||!all.some(order=>order.id===e.data.salesOrderId&&order.data.securedPolicy&&order.data.state!=='approved'))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.salesAgentId===u.permissions.salesAgentId||logistics&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
+ const salesVisible=all.filter(e=>e.type==='sale'&&(!scope||(e.data.quantityHolds?.length>0&&e.data.quantityHolds.every((h:any)=>scope.ids.has(h.id)))||(e.data.deviceIds?.length>0&&e.data.deviceIds.every((id:string)=>visibleDevices.has(id))))&&(!e.data.replacementReturnId||e.data.replacementReady)&&(!inventory||!e.data.salesOrderId||!all.some(order=>order.id===e.data.salesOrderId&&order.data.securedPolicy&&order.data.state!=='approved'))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.salesAgentId===u.permissions.salesAgentId||logistics&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
  const orderVisible=all.filter(e=>e.type==='sales_order'&&e.data.state==='approved'&&(!scope||salesVisible.some(sale=>sale.data.salesOrderId===e.id))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.agentId===u.permissions.salesAgentId));
  return json({warehouses:physical.filter(w=>w.data.active&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id))&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{...(transferOrder(e.id,e.data)?{commitment:true}:{}),code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت کارتابل محصول نهایی انجام نشد.'},{status:503})}}
@@ -146,27 +148,65 @@ async function post(request:Request){try{
  const p={id:agent.id,data:{name:needed(agent.data.name),phone:text(agent.data.phone||agent.data.mobile||'',50),address:needed(agent.data.address,2000),kind:agent.data.kind||'representative',salesAgentId:agent.id}};
  const productId=needed(b.productId),count=Number(b.count);if(!Number.isInteger(count)||count<1||count>100)fail('تعداد بین ۱ تا ۱۰۰ باشد.');
  if(order){const line=order.data.lines.find((l:any)=>l.productId===productId);if(!line)fail('محصول در سفارش نیست.');const used:any=await db.prepare("SELECT COALESCE(SUM(json_extract(data,'$.count')),0) AS n FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesOrderId')=? AND json_extract(data,'$.productId')=? AND json_extract(data,'$.state')!='cancelled' AND json_extract(data,'$.replacementReturnId') IS NULL").bind(order.id,productId).first();if(used.n+count>line.quantity)fail('تعداد حواله‌ها از تعداد سفارش بیشتر می‌شود.');}
- let selected:string[];
- if(Array.isArray(b.deviceIds)&&b.deviceIds.length)selected=ids(b.deviceIds);else selected=(await db.prepare("SELECT f.id FROM flow_entities f JOIN records r ON r.id=f.id WHERE f.type='build' AND json_extract(f.data,'$.state')='finished' AND NOT EXISTS(SELECT 1 FROM flow_entities wh WHERE wh.id=json_extract(f.data,'$.warehouseId') AND (json_extract(wh.data,'$.officeSourceId')<>'' OR json_extract(wh.data,'$.directOffice')=1)) AND json_extract(r.payload,'$.product')=? ORDER BY json_extract(f.data,'$.receivedAt'),f.id LIMIT ?").bind(productId,count).all()).results.map((r:any)=>r.id);
- if(selected.length!==count)fail('موجودی آزاد برای این تعداد کافی نیست.',409);
- for(const did of selected){checks.push(await qmsDispatchGuard(did,id));const build=await get(did,'build'),d=await device(did);if(build.data.warehouseId&&await db.prepare("SELECT id FROM flow_entities WHERE id=? AND (json_extract(data,'$.officeSourceId')<>'' OR json_extract(data,'$.directOffice')=1)").bind(build.data.warehouseId).first())fail('موجودی دفتر از فروش مستقیم خارج می‌شود.');if(d.product!==productId||build.data.state!=='finished')fail('سریال هم‌مدل و آزاد در انبار انتخاب کنید.',409);guard("EXISTS(SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='finished' AND quantity=1000)",did);put(did,'build',{...build.data,state:'reserved',saleId:id},build);event(did,'رزرو فروش',{notes:p.data.name});}
- put(id,'sale',{salesOrderId:order?.id||'',salesAgentId:order?.data.agentId||'',productId,partyId:p.id,invoiceId:order?.data.invoiceId||'',deliveryMode:order?.data.deliveryMode||'sale',recipient:p.data,deviceIds:selected,count,state:'reserved',by:u.name,actor:u.userId,notes:text(b.notes||'',4000),handedOverDeviceIds:[]});
+ const available=await availableDevices(db,productId,count,id);
+ if(available.length<count)fail('موجودی آزاد برای این تعداد کافی نیست.',409);
+ const quantityHolds=quantityByWarehouse(available.map(r=>JSON.parse(r.data)));
+ for(const h of quantityHolds)await assertWarehouseNotCounting(db,h.id);
+ for(const r of available){
+  checks.push(await qmsDispatchGuard(r.id,id));
+  guard("EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)",r.id,r.revision);
+ }
+ put(id,'sale',{salesOrderId:order?.id||'',salesAgentId:order?.data.agentId||'',productId,partyId:p.id,invoiceId:order?.data.invoiceId||'',deliveryMode:order?.data.deliveryMode||'sale',recipient:p.data,deviceIds:[],quantityHolds,count,state:'reserved',by:u.name,actor:u.userId,notes:text(b.notes||'',4000),handedOverDeviceIds:[]});
+ for(const h of quantityHolds)statements.push(capacityGuard(db,id,productId,h.id));
  }else if(mode==='cancel_sale'){
  const sale=await get(needed(b.saleId),'sale');if(sale.data.state!=='reserved')fail('فقط رزرو ارسال‌نشده قابل لغو است.');const reason=needed(b.reason,4000);
  for(const did of sale.data.deviceIds){const build=await get(did,'build');if(build.data.state!=='reserved'||build.data.saleId!==sale.id)fail('وضعیت رزرو تغییر کرده است.',409);put(did,'build',{...build.data,state:'finished',saleId:null},build);event(did,'لغو رزرو فروش',{notes:reason});}put(sale.id,'sale',{...sale.data,state:'cancelled',reason,cancelledBy:u.name,cancelledAt:now},sale);
  }else if(mode==='pack'){
  const sale=await get(needed(b.saleId),'sale');if(sale.data.state!=='reserved'||sale.data.shippingPackages?.length)fail('بسته‌بندی فقط یک بار برای حوالهٔ رزروشده ثبت می‌شود؛ بستهٔ ثبت‌شده قابل چاپ مجدد است.',409);
- const selected=ids(b.deviceIds);if(selected.length!==sale.data.deviceIds.length||selected.some(did=>!sale.data.deviceIds.includes(did)))fail('تمام سریال‌های رزروشدهٔ همین حواله را انتخاب کنید.');
+ const selected=ids(b.deviceIds),original:string[]=sale.data.deviceIds||[],flexible=flexibleSale(sale.data);
+ if(selected.length!==sale.data.count||(!flexible&&selected.some(did=>!original.includes(did))))fail('تعداد سریال‌های انتخابی باید با حواله برابر باشد.');
  if(b.confirmed!==true)fail('محتویات بسته‌ها را تأیید کنید.');
- const items=[];
- for(const did of selected){const build=await get(did,'build'),d=await device(did);if(build.data.state!=='reserved'||build.data.saleId!==sale.id||d.product!==sale.data.productId)fail('رزرو سریال تغییر کرده است.',409);
- if(build.data.warehouseId){const w=(await warehouseDirectory()).find(w=>w.id===build.data.warehouseId&&w.data.active);if(!w||!warehouseMember(u,w,'inventory'))fail('این دستگاه در مسئولیت انبار شما نیست.',403);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',w.id,w.revision);}
+ // Older, unpacked shipments pinned specific builds. Replace that hold in this
+ // transaction only. An existing printed package or a return is never rebound.
+ const previous=new Map<string,any>(),items=[],chosenBuilds=[];
+ for(const did of original){
+  const build=await get(did,'build');
+  if(build.data.state!=='reserved'||build.data.saleId!==sale.id)fail('رزرو سریال تغییر کرده است.',409);
+  previous.set(did,build);
+  if(!selected.includes(did)){
+   put(did,'build',{...build.data,state:'finished',saleId:null},build);
+   event(did,'آزادسازی رزرو پیش از بسته‌بندی',{saleId:sale.id});
+  }
+ }
+ const expected=sale.data.quantityHolds??quantityByWarehouse([...previous.values()].map(r=>r.data));
+ const directory=await warehouseDirectory();
+ for(const h of expected){
+  if(h.id){
+   const w=directory.find(w=>w.id===h.id&&w.data.active);
+   if(!w||!warehouseMember(u,w,'inventory'))fail('این دستگاه در مسئولیت انبار شما نیست.',403);
+   guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',w.id,w.revision);
+  }
+  await assertWarehouseNotCounting(db,h.id);
+ }
+ for(const did of selected){
+  const build=previous.get(did)||await get(did,'build'),d=await device(did);
+  if((!previous.has(did)&&build.data.state!=='finished')||d.product!==sale.data.productId)fail('سریال باید آزاد و هم‌مدل حواله باشد.',409);
+  if(build.data.latestQc!==undefined&&build.data.latestQc?.verdict!=='pass')fail('کنترل کیفیت سریال تأیید نشده است.',409);
+  if(!expected.some((h:any)=>h.id===(build.data.warehouseId||'')))fail('سریال متعلق به انبار این حواله نیست.',409);
+  chosenBuilds.push(build.data);
+  checks.push(await qmsDispatchGuard(did,id));
+  guard("EXISTS(SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='finished' AND quantity=1000)",did);
+  if(!previous.has(did)){
+   put(did,'build',{...build.data,state:'reserved',saleId:sale.id},build);
+   event(did,'تخصیص سریال هنگام بسته‌بندی',{saleId:sale.id,notes:sale.data.recipient?.name});
+  }
  const product:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(d.product).first();if(!product)fail('محصول پیدا نشد.');guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',d.product,product.payload);const p=JSON.parse(product.payload);items.push({deviceId:did,serial:d.code,productId:d.product,model:p.model||p.name,capacity:p.packageCapacity});}
+ if(!matchesHolds(expected,quantityByWarehouse(chosenBuilds)))fail('تعداد انتخاب‌شده از هر انبار باید با رزرو همان انبار برابر باشد.',409);
  const sender={name:needed(b.senderName),phone:needed(b.senderPhone,50),city:needed(b.senderCity),address:needed(b.senderAddress,2000)};
  const recipient={...sale.data.recipient,city:needed(b.recipientCity||sale.data.recipient?.city),phone:needed(sale.data.recipient?.phone||sale.data.recipient?.mobile,50),address:needed(sale.data.recipient?.address,2000)};
  const packages=splitShippingPackages(items,()=>crypto.randomUUID());
  const order=sale.data.salesOrderId?await get(sale.data.salesOrderId,'sales_order'):null;
- put(sale.id,'sale',{...sale.data,shippingPackages:packages,packageOrderCode:order?.data.code||sale.data.salesOrderId||'',packageSender:sender,packageRecipient:recipient,packedAt:now,packedBy:u.userId},sale);
+ put(sale.id,'sale',{...sale.data,deviceIds:selected,quantityHolds:undefined,...(flexible&&original.length?{prePackDeviceIds:original}:{}),shippingPackages:packages,packageOrderCode:order?.data.code||sale.data.salesOrderId||'',packageSender:sender,packageRecipient:recipient,packedAt:now,packedBy:u.userId},sale);
  }else if(mode==='dispatch'){
  const primary=await get(needed(b.saleId),'sale');if(primary.data.state!=='reserved'||primary.data.replacementReturnId&&!primary.data.replacementReady)fail('این حواله قبلاً خارج یا لغو شده است.',409);
  let dispatchInvoice='';
@@ -184,21 +224,19 @@ async function post(request:Request){try{
  const chosen=ids(b.deviceIds);
  for(const line of sales){if(!line.data.shippingPackages?.length)fail('ابتدا بسته‌بندی و برچسب همین حواله را ثبت کنید.',409);const packed=line.data.shippingPackages.flatMap((p:any)=>p.deviceIds);if(packed.some((did:string)=>!chosen.includes(did)))fail('سریال خروج باید عین محتویات بسته‌های چاپ‌شده باشد.',409);}
  if(chosen.length!==sales.reduce((sum,line)=>sum+line.data.count,0))fail('تعداد سریال خروج باید برابر مجموع حواله‌های آماده باشد.');
- const swaps=new Map<string,string[]>();
- const reserved=new Set(sales.flatMap(line=>line.data.deviceIds));
- for(const did of chosen)if(!reserved.has(did)){const product=(await device(did)).product;const rows=swaps.get(product)||[];rows.push(did);swaps.set(product,rows);}
+
  const carrierId=needed(b.carrierId),carrier:any=await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE id=? AND status='active'").bind(carrierId).first();if(!carrier||!(storedAccessPermissions(carrier.permissions).flowRoles?.includes('logistics')||storedAccessPermissions(carrier.permissions).transportRoles?.includes('driver')))fail('تحویل‌گیرنده فعال از واحد تدارکات انتخاب کنید.');
  guard("EXISTS(SELECT 1 FROM app_members WHERE id=? AND status='active' AND permissions=?)",carrier.id,carrier.permissions);
  const shipped:{productId:string;deviceIds:string[]}[]=[];
  for(const sale of sales){
  const selected=chosen.filter(did=>sale.data.deviceIds.includes(did));
- selected.push(...(swaps.get(sale.data.productId)||[]).splice(0,sale.data.count-selected.length));
+
  if(sale.data.replacementReturnId&&selected.some(did=>!sale.data.deviceIds.includes(did)))fail('سریال جایگزین را از همان پرونده مرجوعی پیگیری کنید.',409);
  if(selected.length!==sale.data.count)fail('تعداد سریال هر مدل باید با حوالهٔ همان مدل برابر باشد.');
- const changed=JSON.stringify([...selected].sort())!==JSON.stringify([...sale.data.deviceIds].sort());const reason=text(b.reason||'',4000);if(changed&&!reason)fail('علت تغییر سریال‌های پیشنهادی را بنویسید.');if(b.handedOver!==true)fail('تحویل فیزیکی به تدارکات را تأیید کنید.');
- for(const did of sale.data.deviceIds.filter((d:string)=>!selected.includes(d))){const build=await get(did,'build');if(build.data.state!=='reserved'||build.data.saleId!==sale.id)fail('رزرو تغییر کرده است.',409);put(did,'build',{...build.data,state:'finished',saleId:null},build);event(did,'آزادسازی سریال رزرو',{notes:reason});}
+ const reason=text(b.reason||'',4000);
+ if(b.handedOver!==true)fail('تحویل فیزیکی به تدارکات را تأیید کنید.');
  const sourceWarehouses:{id:string;name:string}[]=[];
- for(const did of selected){checks.push(await qmsDispatchGuard(did,id));const build=await get(did,'build'),d=await device(did);if(d.product!==sale.data.productId||!(build.data.state==='finished'||build.data.state==='reserved'&&build.data.saleId===sale.id))fail('سریال خروج موجود نیست یا برای حواله دیگری رزرو شده است.',409);
+ for(const did of selected){checks.push(await qmsDispatchGuard(did,id));const build=await get(did,'build'),d=await device(did);if(d.product!==sale.data.productId||!(build.data.state==='reserved'&&build.data.saleId===sale.id))fail('سریال خروج موجود نیست یا برای حواله دیگری رزرو شده است.',409);
  if(build.data.warehouseId){const w=(await warehouseDirectory()).find(w=>w.id===build.data.warehouseId&&w.data.active);if(!w||!warehouseMember(u,w,'inventory'))fail('خروج این محصول در مسئولیت انبار شما نیست.',403);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',w.id,w.revision);if(!sourceWarehouses.some(v=>v.id===w.id))sourceWarehouses.push({id:w.id,name:w.data.name});}
  entry(did,'finished',-1000);entry(did,'in_transit',1000);put(did,'build',{...build.data,state:'in_transit',saleId:sale.id,dispatchedAt:now,carrierId:carrier.id,recipient:sale.data.recipient},build);event(did,'خروج انبار ـ تحویل تدارکات',{notes:'مقصد: '+sale.data.recipient.name+' · تحویل‌گیرنده: '+carrier.name,recipient:sale.data.recipient.name,carrier:carrier.name});}
  if(!sale.data.replacementReturnId)shipped.push({productId:sale.data.productId,deviceIds:selected});

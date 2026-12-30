@@ -1,3 +1,4 @@
+import {capacityGuard} from '@/lib/sale-quantity';
 import {saleReturnAccounting} from './sale-accounting';
 import {returnTaskStatements} from './sales-return-tasks';
 import type {Session} from './permissions';
@@ -187,6 +188,7 @@ export async function applyReturnAction(u:Session,b:any){
   if(!selected)fail('دستگاه سالم از همین مدل هنوز در انبار قابل رزرو نیست.',409);
   const a=access.buyer.data,recipient={name:a.name,phone:a.phone||a.mobile||'',address:a.address||'',kind:a.kind,salesAgentId:d.agentId};
   insert(id,'sale',{salesOrderId:'',replacementReturnId:row.id,replacementReady:false,salesAgentId:d.agentId,partyId:d.agentId,productId:d.lines[0].productId,invoiceId:'',deliveryMode:'sale',recipient,deviceIds:[selected.id],count:1,state:'reserved',by:u.name,actor:u.userId,notes:'جایگزین مرجوعی',handedOverDeviceIds:[]});
+  guards.push(capacityGuard(db,id,d.lines[0].productId,selected.data.warehouseId,1));
   update(selected,{...selected.data,state:'reserved',saleId:id});
   d.replacement={...actor,saleId:id,deviceId:selected.id};
  }else if(mode==='dispatch'){

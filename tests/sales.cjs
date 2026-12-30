@@ -72,9 +72,10 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  }
  // Real stock, partial reservation, transport receipt by the scoped destination representative.
  for(let i=1;i<=3;i++){sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run('device'+i,JSON.stringify({code:'SN'+i,product:'product'}),now);seed('device'+i,'build',{state:'finished',receivedAt:now});sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run('device'+i+'@finished','device'+i);}
- const reserve=(count,status=200,u=staff)=>post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'reserve',salesOrderId:order.id,productId:'product',count},u,status);
- await reserve(1,403,rep);const shipment=await reserve(1),shipmentId=shipment.body.id;await reserve(3,400);await reserve(2);assert.equal(all('sale').length,2);assert.equal((await get()).deliveries[0].devices[0].serial,'SN1');
  seed('dispatch-warehouse','material_warehouse',{name:'Original warehouse',warehouseOwner:'warehouse',locations:[],active:true});sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.warehouseId','dispatch-warehouse') WHERE id='device1'").run();
+ const reserve=(count,status=200,u=staff)=>post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'reserve',salesOrderId:order.id,productId:'product',count},u,status);
+ await reserve(1,403,rep);const shipment=await reserve(1),shipmentId=shipment.body.id;await reserve(3,400);await reserve(2);assert.equal(all('sale').length,2);assert.deepEqual((await get()).deliveries[0].devices,[]);assert.equal(entity('device1').data.state,'finished');
+
  await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'pack',saleId:shipmentId,deviceIds:['device1'],confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'},warehouse);
  await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',saleId:shipmentId,deviceIds:['device1'],carrierId:'driver',handedOver:true},warehouse);
  const report=load('app/api/fulfillment/report/route.ts');const shipping=async(q='')=>{const response=await context.run(warehouse,()=>report.GET(request('/api/fulfillment/report'+q)));assert.equal(response.status,200,await response.clone().text());return response.json();};assert.ok((await shipping()).rows.some(r=>r.id===shipmentId),'Dispatched shipment remains in open inbox');

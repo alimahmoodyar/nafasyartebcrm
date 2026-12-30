@@ -5,13 +5,22 @@ import {rial} from './sales-contract';
 import {buyerCredit,distribute,heldUnits,liveOffer,quotaFor,remainder,type Demand} from './partner-allocation';
 import {qmsDispatchGuard} from './qms-release';
 
+import {outstandingUnits} from './sale-quantity';
+
 export async function availableDevices(db:D1Database,productId:string,limit:number,operation:string,excluded?:ReadonlySet<string>){
- const devices:any[]=[];
+ const devices:any[]=[],held=(await outstandingUnits(db,productId)).get(productId);
  for(let offset=0;devices.length<limit;offset+=100){
   const page=(await db.prepare("SELECT f.id,f.revision,f.data FROM flow_entities f JOIN records r ON r.id=f.id JOIN inventory_balances b ON b.item_id=f.id AND b.warehouse='finished' AND b.quantity=1000 WHERE f.type='build' AND json_extract(f.data,'$.state')='finished' AND NOT EXISTS(SELECT 1 FROM flow_entities wh WHERE wh.id=json_extract(f.data,'$.warehouseId') AND (json_extract(wh.data,'$.officeSourceId')<>'' OR json_extract(wh.data,'$.directOffice')=1)) AND json_extract(r.payload,'$.product')=? ORDER BY json_extract(f.data,'$.receivedAt'),f.id LIMIT 100 OFFSET ?").bind(productId,offset).all()).results;
   for(const row of page){
    if(excluded?.has(String(row.id)))continue;
-   try{await qmsDispatchGuard(String(row.id),operation);devices.push(row)}
+   const build=JSON.parse(String(row.data)),wh=build.warehouseId||'';
+   if(build.latestQc!==undefined&&build.latestQc?.verdict!=='pass')continue;
+   try{
+    await qmsDispatchGuard(String(row.id),operation);
+    const skip=held?.get(wh)||0;
+    if(skip){held!.set(wh,skip-1);continue;}
+    devices.push(row);
+   }
    catch(error){if((error as any)?.status!==409)throw error}
    if(devices.length>=limit)break;
   }

@@ -1,3 +1,4 @@
+import {capacityGuard} from '@/lib/sale-quantity';
 import {asciiDigits} from '@/lib/batch-number';
 import {storage} from '@/lib/storage';
 import {checkOrigin,accessResponse,requireAccess} from '@/lib/authorization';
@@ -189,6 +190,7 @@ async function workspace(req:Request,write=false){
    const codes=scans(d.quantity);
    await assertWarehouseNotCounting(db,mode==='ship'?source.id:office.id);
    if(mode==='ship'){
+    checks.push(capacityGuard(db,id,d.productId,source.id,codes.length));
     const free=await stock(source.id,d.productId),items=[];
     for(const code of codes){
      const device=free.find(x=>x.code===code);
