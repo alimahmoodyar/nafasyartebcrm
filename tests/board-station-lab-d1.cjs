@@ -116,6 +116,11 @@ module.exports=async function testLabD1({db0,db,rules,post,agent,unwrap,image,sh
    }
    await op('board-swap:'+model,'board_exchange',{uid:old,body:'123999',state:'approved'});
    assert.equal((await request(old)).headers.get('X-HN-Lab-Stop'),'active');
+   const reserved='cc'+chip.slice(2);
+   const early=await issueLab(reserved,{memory:'keep'});
+   await op('board-swap:keep-'+model,'board_exchange',{uid:reserved,body:'123997',state:'approved'});
+   assert.equal((await request(reserved,{memory:'keep'})).status,409);
+   assert.equal((await early.act('image')).status,409);
    console.log('PASS D1',model,'keep, archived production, race and active exchange');
   }
  }finally{db.prepare=prepare;await mf.dispose()}
