@@ -1,3 +1,6 @@
+import {isCentralWarehouseRoot} from '@/lib/warehouse-tree';
+import {priorDispatch,priorQueue} from '@/lib/prior-dispatch';
+import {deliveryFromInvoice} from '@/lib/sale-accounting';
 import {availableDevices} from '@/lib/partner-queue';
 import {capacityGuard,flexibleSale,matchesHolds,quantityByWarehouse} from '@/lib/sale-quantity';
 import {acceptsStock} from '@/lib/warehouse-receipt-policy';
@@ -40,6 +43,7 @@ const ids=(v:unknown)=>{if(!Array.isArray(v)||!v.length||v.length>100||new Set((
 const json=(v:unknown)=>Response.json(v,{headers:{'Cache-Control':'no-store'}});
 async function get(request?:Request){try{
  const u=await requireAccess(),production=flowRole(u,'production'),inventory=warehouseAccess(u,'finished'),sales=salesStaff(u)||salesRep(u),logistics=flowRole(u,'logistics');
+ if(request&&new URL(request.url).searchParams.get('view')==='prior_dispatch')return json({rows:await priorQueue(storage(),u)});
  const scope=await inventoryWorkspaceScope(u,request);
  const shortage=shortageRoles(u);
  if(!production&&!inventory&&!sales&&!logistics&&!Object.values(shortage).some(Boolean))fail('دسترسی محصول نهایی ندارید.',403);
@@ -61,6 +65,25 @@ async function get(request?:Request){try{
  const members=(await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({id:m.id,name:m.name,subject:m.subject,permissions:storedAccessPermissions(m.permissions)}));
  const salesVisible=all.filter(e=>e.type==='sale'&&(!scope||(e.data.quantityHolds?.length>0&&e.data.quantityHolds.every((h:any)=>scope.ids.has(h.id)))||(e.data.deviceIds?.length>0&&e.data.deviceIds.every((id:string)=>visibleDevices.has(id))))&&(!e.data.replacementReturnId||e.data.replacementReady)&&(!inventory||!e.data.salesOrderId||!all.some(order=>order.id===e.data.salesOrderId&&order.data.securedPolicy&&order.data.state!=='approved'))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.salesAgentId===u.permissions.salesAgentId||logistics&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
  const orderVisible=all.filter(e=>e.type==='sales_order'&&e.data.state==='approved'&&(!scope||salesVisible.some(sale=>sale.data.salesOrderId===e.id))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.agentId===u.permissions.salesAgentId));
+ if(inventory&&!u.profileReview&&!u.rolePreview){
+  const central=new Set(physical.filter(w=>ownIds.has(w.id)&&isCentralWarehouseRoot(w)).map(w=>w.id));
+  const local=new Map<string,string>(builds.map((v:any):[string,string]=>[v.id,v.data.warehouseId]));
+  const eligible=new Set(orderVisible.filter(o=>o.data.invoiceOnDispatch&&!o.data.invoiceId&&o.data.deliveryMode==='sale'&&!o.data.deliveryOnly&&!o.data.productionTerms).map(o=>o.id));
+  const visible=new Map<string,any>();
+  for(const row of salesVisible){
+   const d=row.data;
+   if(!flexibleSale(d)||!eligible.has(d.salesOrderId))continue;
+   const origins=d.quantityHolds?.map((h:any)=>h.id)??d.deviceIds?.map((key:string)=>local.get(key));
+   if(origins?.length&&new Set(origins).size===1&&central.has(origins[0])){d.canPriorDispatch=true;visible.set(row.id,d)}
+  }
+  if(visible.size){
+   const requests=await db.prepare(`SELECT json_extract(data,'$.input.saleId') saleId,json_extract(data,'$.state') state,json_extract(data,'$.reason') reason
+    FROM flow_entities WHERE type='prior_dispatch' AND json_extract(data,'$.input.saleId') IN (SELECT value FROM json_each(?)) ORDER BY created DESC`)
+    .bind(JSON.stringify([...visible.keys()])).all<{saleId:string;state:string;reason:string}>();
+   for(const r of requests.results){const d=visible.get(r.saleId);if(d&&!d.priorReview)d.priorReview={state:r.state,reason:r.reason};}
+  }
+ }
+ for(const row of salesVisible)if(row.data.priorRequestId)delete row.data.priorAmount;
  const companySender=inventory&&physical.some(w=>ownIds.has(w.id)&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id)))?await shippingContact():undefined;
  return json({companySender,warehouses:physical.filter(w=>w.data.active&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id))&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{...(transferOrder(e.id,e.data)?{commitment:true}:{}),code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت کارتابل محصول نهایی انجام نشد.'},{status:503})}}
@@ -68,7 +91,8 @@ async function post(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128000))),id=needed(b.id),mode=needed(b.mode),db=storage(),now=new Date().toISOString();
  if(!/^[a-f0-9-]{36}$/i.test(id))fail('شناسه عملیات معتبر نیست.');
  const shortage=shortageRoles(u);
- const allowed=mode==='shortage_action'?Object.values(shortage).some(Boolean):mode==='handoff'||mode==='cancel_handoff'?flowRole(u,'production'):['receive','dispatch','pack'].includes(mode)?warehouseAccess(u,'finished'):['reserve','cancel_sale'].includes(mode)?salesStaff(u):mode==='handover'?salesStaff(u)||salesRep(u):['acknowledge','pickup_package'].includes(mode)?flowRole(u,'logistics'):false;
+ const priorMode=['prior_receipt','prior_preview','prior_request','prior_approve','prior_reject'].includes(mode);
+ const allowed=mode==='prior_receipt'?salesRep(u):priorMode?(['prior_approve','prior_reject'].includes(mode)?u.isAdmin:warehouseAccess(u,'finished')):mode==='shortage_action'?Object.values(shortage).some(Boolean):mode==='handoff'||mode==='cancel_handoff'?flowRole(u,'production'):['receive','dispatch','pack'].includes(mode)?warehouseAccess(u,'finished'):['reserve','cancel_sale'].includes(mode)?salesStaff(u):mode==='handover'?salesStaff(u)||salesRep(u):['acknowledge','pickup_package'].includes(mode)?flowRole(u,'logistics'):false;
  if(!allowed)fail('مجوز این عملیات یا انبار را ندارید.',403);
  const signature=JSON.stringify(b),prior:any=await db.prepare('SELECT payload,actor FROM inventory_operations WHERE id=?').bind(id).first();if(prior){if(prior.payload!==signature||prior.actor!==u.userId)fail('شناسه تکراری با درخواست متفاوت.',409);return json({saved:true,repeated:true});}
  const statements:D1PreparedStatement[]=[],checks:D1PreparedStatement[]=await salesLock(db,id);
@@ -81,7 +105,82 @@ async function post(request:Request){try{
  async function device(did:string){const r:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='device'").bind(did).first();if(!r)fail('دستگاه یافت نشد.');return JSON.parse(r.payload)}
  async function passed(build:any){if(build.data.latestQc!==undefined){if(build.data.latestQc?.verdict!=='pass')fail('کنترل کیفیت معتبر و قبول‌شده لازم است.');return build.data.latestQc;}
  const tests=(await db.prepare("SELECT * FROM flow_entities WHERE type='finaltest' AND json_extract(data,'$.deviceId')=? ORDER BY created DESC,id DESC").bind(build.id).all()).results.map(entity),test=tests[0];if(!test||test.data.buildRevision!==build.revision||test.data.verdict!=='pass')fail('کنترل کیفیت معتبر و قبول‌شده لازم است.');return {reportId:test.data.reportId,verdict:'pass',by:test.data.by};}
- if(mode==='handoff'){
+ async function billShipment(primary:any,shipped:{productId:string;deviceIds:string[]}[],dispatchInvoice:string,
+  late?:{day:string;invoiceDay:string;deliveryDay:string;keys:string[];covered:boolean}){
+ if(primary.data.salesOrderId&&shipped.length){
+  const order=await get(primary.data.salesOrderId,'sales_order');
+  statements.push(...await productionStageStatements(db,id,order.id,'dispatch',now));
+  if(dispatchInvoice||late?.covered){
+
+   const d=order.data,buyer=await get(d.agentId,'sales_agent'),day=late?.invoiceDay||tehranDay(new Date(now)),dispatchDay=late?.day||day;
+   if(d.state!=='approved'||!buyer.data.active||!Number.isInteger(d.termDays)||d.termDays<0)fail('شرایط تعهد معتبر نیست.',409);
+   const counts=new Map<string,number>(),billed={...d.billedByProduct};
+   for(const p of shipped)counts.set(p.productId,(counts.get(p.productId)||0)+p.deviceIds.length);
+   const lines=Array.from(counts,([productId,quantity])=>{
+    const line=d.lines.find((l:any)=>l.productId===productId);
+    billed[productId]=(billed[productId]||0)+quantity;
+    if(!line?.unitNet||BigInt(line.unitNet)<=BigInt(0)||billed[productId]>line.quantity)fail('قیمت یا تعداد محموله معتبر نیست.',409);
+    const gross=BigInt(line.unitPrice)*BigInt(quantity),net=BigInt(line.unitNet)*BigInt(quantity);
+    return {...line,quantity,gross:String(gross),net:String(net),discount:String(gross-net)};
+   });
+   const amount=String(lines.reduce((sum,l)=>sum+BigInt(l.net),BigInt(0)));
+   const discount=String(lines.reduce((sum,l)=>sum+BigInt(l.discount),BigInt(0)));
+   const batchId=late?primary.data.dispatchBatchId:id;
+   const reference='SH-'+batchId;
+   guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='sales_invoice' AND json_extract(data,'$.reference')=?)",reference);
+   const plan=d.salesTerms?termsPlan(amount,d.salesTerms,dispatchDay):[{id:'1',amount,due:addPaymentDays(dispatchDay,d.termDays)}];
+   const invoice={agentId:d.agentId,orderId:order.id,reference,day,openingId:'',dispatchBatchId:batchId,province:buyer.data.province,
+    lines,amount,discount,terms:d.notes,termDays:d.termDays,salesTerms:d.salesTerms||null,referral:d.referral||null,
+    installments:plan.map(p=>({...p,dispatchDay,shipments:shipped}))};
+
+   const reserved=d.partnerAllocation?BigInt(d.securedHold)-BigInt(amount):BigInt(0);
+   if(reserved<BigInt(0))fail('ارزش خروج بیش از تعهد است.',409);
+   if(late?.covered){
+    put(order.id,'sales_order',{...d,securedHold:String(reserved),
+     openingCoveredDispatches:[...(d.openingCoveredDispatches||[]),{saleId:primary.id,amount,shipped,day:dispatchDay,operationId:id}]},order);
+    return;
+   }
+   put(dispatchInvoice,'sales_invoice',invoice);
+   if(late?.deliveryDay)for(const key of late.keys)statements.push(...deliveryFromInvoice(db,primary,key,late.deliveryDay,u.userId,{id:dispatchInvoice,revision:1,data:invoice}));
+   const updated={...d,billedByProduct:billed,securedHold:String(reserved),invoicedQuantity:d.invoicedQuantity+lines.reduce((n,l)=>n+l.quantity,0),invoiceIds:[...d.invoiceIds,dispatchInvoice]};
+   put(order.id,'sales_order',updated,order);
+   const rows:any[]=(await salesRows()).filter(r=>r.data.agentId===d.agentId&&r.id!==order.id);
+   rows.push({...order,data:updated},{id:dispatchInvoice,type:'sales_invoice',data:invoice,created:now});
+   const initialCount=rows.length;
+   let seq=0;
+   for(const credit of salesAccounts(rows,d.agentId,day).credits.filter(c=>BigInt(c.available)>BigInt(0))){
+    const allocation=allocationPlan(rows,d.agentId,credit.id,day);
+    for(const [type,items] of [['sales_allocation',allocation.allocations],['sales_check_recovery',allocation.recoveries]] as const){
+     for(const item of items){
+      const key=id+':apply:'+seq++,data={...item,agentId:d.agentId,creditId:credit.id,policy:allocation.policy,by:u.userId};
+      put(key,type,data);rows.push({id:key,type,data,created:now});
+     }
+    }
+   }
+   statements.push(...buyerEvents(db,rows.slice(initialCount),rows,u.userId,day));
+  }else if(order.data.dispatchPaymentDays!==undefined){
+   const invoice=await get(needed(order.data.invoiceId),'sales_invoice');
+   if(invoice.data.orderId!==order.id)fail('فاکتور به سفارش ارسال مرتبط نیست.',409);
+   const installments=dispatchInstallments(invoice.data,id,tehranDay(new Date(now)),shipped);
+   if(installments!==invoice.data.installments)put(invoice.id,'sales_invoice',{...invoice.data,installments},invoice);
+  }
+ }
+ }
+ if(mode==='pack'||mode==='cancel_sale'){
+  const pending="SELECT 1 FROM flow_entities WHERE type='prior_dispatch' AND json_extract(data,'$.input.saleId')=? AND json_extract(data,'$.state')='pending'";
+  if(await db.prepare(pending).bind(needed(b.saleId)).first())fail('خروج قبلی این حواله در انتظار بررسی است. از ارسال دوباره خودداری کنید.',409);
+  guard('NOT EXISTS('+pending+')',b.saleId);
+ }
+ let movementBody=b;
+ if(priorMode){
+  const result=await priorDispatch({db,u,b,id,now,get,put,entry,event,checks,statements,guard});
+  if(result.preview)return json(result.preview);
+  const posted=result.posting;
+  if(posted){
+   movementBody={saleId:posted.sale.id};
+   await billShipment(posted.sale,[{productId:posted.sale.data.productId,deviceIds:posted.keys}],posted.sale.data.invoiceId,posted);
+  }
+ }else if(mode==='handoff'){
  const directory=await warehouseDirectory(),destination=directory.find(w=>w.id===b.warehouseId&&w.data.active);if(directory.length&&!destination)fail('انبار مقصد محصول را انتخاب کنید.');if(destination&&!acceptsStock(destination.data,'finished'))fail('انبار مقصد محصول نهایی نمی‌پذیرد.');if(destination)guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',destination.id,destination.revision);
  const deviceIds=ids(b.deviceIds);if(b.packaged!==true)fail('بسته‌بندی و نصب برچسب دستگاه‌ها را تأیید کنید.');
  for(const did of deviceIds){const build=await get(did,'build');if(build.data.state!=='assembled')fail('سریال آماده تحویل نیست یا قبلاً ارجاع شده است.');const qc=await passed(build);if(build.data.workflowVersion>=3){if(!build.data.lineReceived||!build.data.materialsConsumed)fail('ابتدا انبار خط محصول بسته‌بندی‌شده را با اسکن دریافت کند.');entry(did,'line_finished',-1000);entry(did,'product_transit',1000);}
@@ -256,56 +355,7 @@ async function post(request:Request){try{
  if(!sale.data.replacementReturnId)shipped.push({productId:sale.data.productId,deviceIds:selected});
  put(sale.id,'sale',{...sale.data,...(dispatchInvoice&&!sale.data.replacementReturnId?{invoiceId:dispatchInvoice}:{}),originalDeviceIds:sale.data.deviceIds,dispatchBatchId:id,sourceWarehouses,deviceIds:selected,state:'in_transit',carrierId:carrier.id,carrierSubject:carrier.subject||'',carrierName:carrier.name,dispatchedBy:u.name,dispatchedActor:u.userId,dispatchedAt:now,reason,receiptReference:text(b.receiptReference||'',300)},sale);
  }
- if(primary.data.salesOrderId&&shipped.length){
-  const order=await get(primary.data.salesOrderId,'sales_order');
-  statements.push(...await productionStageStatements(db,id,order.id,'dispatch',now));
-  if(dispatchInvoice){
-
-   const d=order.data,buyer=await get(d.agentId,'sales_agent'),day=tehranDay(new Date(now));
-   if(d.state!=='approved'||!buyer.data.active||!Number.isInteger(d.termDays)||d.termDays<0)fail('شرایط تعهد معتبر نیست.',409);
-   const counts=new Map<string,number>(),billed={...d.billedByProduct};
-   for(const p of shipped)counts.set(p.productId,(counts.get(p.productId)||0)+p.deviceIds.length);
-   const lines=Array.from(counts,([productId,quantity])=>{
-    const line=d.lines.find((l:any)=>l.productId===productId);
-    billed[productId]=(billed[productId]||0)+quantity;
-    if(!line?.unitNet||BigInt(line.unitNet)<=BigInt(0)||billed[productId]>line.quantity)fail('قیمت یا تعداد محموله معتبر نیست.',409);
-    const gross=BigInt(line.unitPrice)*BigInt(quantity),net=BigInt(line.unitNet)*BigInt(quantity);
-    return {...line,quantity,gross:String(gross),net:String(net),discount:String(gross-net)};
-   });
-   const amount=String(lines.reduce((sum,l)=>sum+BigInt(l.net),BigInt(0)));
-   const discount=String(lines.reduce((sum,l)=>sum+BigInt(l.discount),BigInt(0)));
-   const reference='SH-'+id;
-   guard("NOT EXISTS(SELECT 1 FROM flow_entities WHERE type='sales_invoice' AND json_extract(data,'$.reference')=?)",reference);
-   const plan=d.salesTerms?termsPlan(amount,d.salesTerms,day):[{id:'1',amount,due:addPaymentDays(day,d.termDays)}];
-   const invoice={agentId:d.agentId,orderId:order.id,reference,day,openingId:'',dispatchBatchId:id,province:buyer.data.province,
-    lines,amount,discount,terms:d.notes,termDays:d.termDays,salesTerms:d.salesTerms||null,referral:d.referral||null,
-    installments:plan.map(p=>({...p,dispatchDay:day,shipments:shipped}))};
-   put(dispatchInvoice,'sales_invoice',invoice);
-   const reserved=d.partnerAllocation?BigInt(d.securedHold)-BigInt(amount):BigInt(0);
-   if(reserved<BigInt(0))fail('ارزش خروج بیش از تعهد است.',409);
-   const updated={...d,billedByProduct:billed,securedHold:String(reserved),invoicedQuantity:d.invoicedQuantity+lines.reduce((n,l)=>n+l.quantity,0),invoiceIds:[...d.invoiceIds,dispatchInvoice]};
-   put(order.id,'sales_order',updated,order);
-   const rows:any[]=(await salesRows()).filter(r=>r.data.agentId===d.agentId&&r.id!==order.id);
-   rows.push({...order,data:updated},{id:dispatchInvoice,type:'sales_invoice',data:invoice,created:now});
-   const initialCount=rows.length;
-   let seq=0;
-   for(const credit of salesAccounts(rows,d.agentId,day).credits.filter(c=>BigInt(c.available)>BigInt(0))){
-    const allocation=allocationPlan(rows,d.agentId,credit.id,day);
-    for(const [type,items] of [['sales_allocation',allocation.allocations],['sales_check_recovery',allocation.recoveries]] as const){
-     for(const item of items){
-      const key=id+':apply:'+seq++,data={...item,agentId:d.agentId,creditId:credit.id,policy:allocation.policy,by:u.userId};
-      put(key,type,data);rows.push({id:key,type,data,created:now});
-     }
-    }
-   }
-   statements.push(...buyerEvents(db,rows.slice(initialCount),rows,u.userId,day));
-  }else if(order.data.dispatchPaymentDays!==undefined){
-   const invoice=await get(needed(order.data.invoiceId),'sales_invoice');
-   if(invoice.data.orderId!==order.id)fail('فاکتور به سفارش ارسال مرتبط نیست.',409);
-   const installments=dispatchInstallments(invoice.data,id,tehranDay(new Date(now)),shipped);
-   if(installments!==invoice.data.installments)put(invoice.id,'sales_invoice',{...invoice.data,installments},invoice);
-  }
- }
+ await billShipment(primary,shipped,dispatchInvoice);
  }else if(mode==='handover'){
  const sale=await get(needed(b.saleId),'sale');const agent=await get(sale.data.salesAgentId||sale.data.partyId,'sales_agent');if(!agent.data.active)fail('نماینده یا شعبه غیرفعال است.');if(salesRep(u)&&agent.id!==u.permissions.salesAgentId)fail('این حواله متعلق به حساب شما نیست.',403);if(!['branch','representative','reseller','end_customer'].includes(agent.data.kind))fail('این حواله برای تحویل مشتری معتبر نیست.');const selected=ids(b.deviceIds);const handed=new Set<string>(sale.data.handedOverDeviceIds||[]);if(selected.some(d=>!sale.data.deviceIds.includes(d)||handed.has(d)))fail('سریال برای این تحویل معتبر نیست یا قبلاً ثبت شده است.',409);const customerName=needed(b.customerName,200),customerMobile=text(b.customerMobile||'',50),customerNationalId=text(b.customerNationalId||'',20),customerCity=text(b.customerCity||'',100),customerAddress=needed(b.customerAddress,2000),notes=text(b.notes||'',2000);if(customerNationalId&&!/^\d{10}$/.test(customerNationalId))fail('کد ملی مشتری باید ۱۰ رقم باشد.');if(customerMobile&&!/^(?:09\d{9}|\+989\d{9})$/.test(customerMobile))fail('موبایل مشتری معتبر نیست.');const order= sale.data.salesOrderId?await get(sale.data.salesOrderId,'sales_order'):null;const invoice=order?.data.invoiceId||sale.data.invoiceId||'';const day=tehranDay(),dealerName=agent.data.name,distributionId=(did:string)=>'distribution:'+did;
  for(const did of selected){const build=await get(did,'build');if(sale.data.deliveryMode==='consignment'){if(build.data.state!=='consigned'||build.data.saleId!==sale.id)fail('سریال شعبه امانی آماده تحویل نهایی نیست.',409);entry(did,'consignment:'+agent.id,-1000);entry(did,'delivered',1000);put(did,'build',{...build.data,state:'delivered',deliveredAt:now,customerName,customerMobile,customerNationalId,customerAddress},build);}else if(build.data.state!=='delivered'||build.data.saleId!==sale.id)fail('سریال فروش قطعی در وضعیت تحویل مقصد نیست.',409);const current:any=await db.prepare("SELECT * FROM records WHERE id=? AND kind='distribution'").bind(distributionId(did)).first();const previous=current?JSON.parse(current.payload):{};if(previous.customerName&&previous.customerName!==customerName)fail('برای این سریال مشتری نهایی قبلاً ثبت شده است.',409);const next={...previous,serial:(await device(did)).code,dealerCode:agent.id,dealerName,dealerDate:previous.dealerDate||day,invoice:previous.invoice||invoice,customerName,customerMobile,customerNationalId,customerCity,customerAddress,notes,device:did,deliveryDate:day,updatedAt:now,updatedBy:u.name,source:'تحویل نهایی فروش'};if(current){guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',current.id,current.payload);statements.push(db.prepare('UPDATE records SET payload=? WHERE id=? AND payload=?').bind(JSON.stringify(next),current.id,current.payload),db.prepare('INSERT INTO access_audit(id,actor,target,action,before,after,at) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,distributionId(did),'handover_distribution',current.payload,JSON.stringify(next),now));}else{statements.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'distribution',?,?)").bind(distributionId(did),JSON.stringify(next),now),db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,distributionId(did),'handover_distribution',JSON.stringify(next),now));}event(did,'تحویل مشتری نهایی',{customerName,customerMobile,customerCity,notes});}
@@ -331,7 +381,7 @@ async function post(request:Request){try{
  }
  for(const did of result.chosen)event(did,'تأیید دریافت تدارکات',{packageId:p.id,notes});
  }else if(mode==='acknowledge'){
- const sale=await get(needed(b.saleId),'sale');if(sale.data.transportId)fail('تأیید دریافت را در مأموریت تدارکات انجام دهید.');if(sale.data.state!=='in_transit'||sale.data.acknowledgedAt)fail('این حواله در انتظار تأیید تدارکات نیست.',409);if(!u.isAdmin&&!['local:'+sale.data.carrierId,sale.data.carrierSubject].includes(u.userId))fail('فقط تحویل‌گیرنده تعیین‌شده می‌تواند تأیید کند.',403);
+ const sale=await get(needed(b.saleId),'sale');if(sale.data.priorRequestId)fail('فقط نمایندهٔ مقصد می‌تواند دریافت خروج قبلی را تأیید کند.',403);if(sale.data.transportId)fail('تأیید دریافت را در مأموریت تدارکات انجام دهید.');if(sale.data.state!=='in_transit'||sale.data.acknowledgedAt)fail('این حواله در انتظار تأیید تدارکات نیست.',409);if(!u.isAdmin&&!['local:'+sale.data.carrierId,sale.data.carrierSubject].includes(u.userId))fail('فقط تحویل‌گیرنده تعیین‌شده می‌تواند تأیید کند.',403);
  const sales=sale.data.dispatchBatchId?(await list('sale')).filter(line=>line.data.dispatchBatchId===sale.data.dispatchBatchId):[sale];
  const selected=ids(b.deviceIds),pending=new Set<string>();
  for(const line of sales)for(const did of line.data.deviceIds)if(!line.data.acknowledgedDeviceIds?.includes(did))pending.add(did);
@@ -350,7 +400,7 @@ async function post(request:Request){try{
  for(const did of selected)event(did,'تأیید دریافت تدارکات',{notes});
  }
  const formStatements=await captureForm(id,'fulfillment.'+mode,b,u);
- await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'fulfillment_'+mode,signature,u.userId,now),...checks,...await annualCountMovementStatements(db,id,b,countMovements),...statements,...formStatements,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,id,'fulfillment_'+mode,signature,now)]);
+ await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'fulfillment_'+mode,signature,u.userId,now),...checks,...await annualCountMovementStatements(db,id,movementBody,countMovements),...statements,...formStatements,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,id,'fulfillment_'+mode,signature,now)]);
  await drainAccountingQueue().catch(()=>{});
  let followup=true;try{if(mode==='pickup_package')await syncTransportTasks();await syncSalesTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followup=false;}return json({saved:true,followupPending:!followup});
  }catch(e){return accessResponse(e)||Response.json({error:/constraint|SQLITE|D1|Database/i.test(String(e))?'موجودی یا وضعیت هم‌زمان تغییر کرده است؛ هیچ تغییری ثبت نشد. تازه‌سازی کنید.':'ثبت انجام نشد؛ ورودی‌ها را بررسی کنید.'},{status:409})}}

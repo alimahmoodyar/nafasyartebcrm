@@ -1,0 +1,204 @@
+// Only in-memory SQLite with local sessions and no external requests.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
+const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
+const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
+let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
+const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+const context=load('lib/mcp/context.ts').mcpActor,permissions=load('lib/permissions.ts'),sales=load('app/api/sales/route.ts'),quoteApi=load('app/api/sales/quote/route.ts'),files=load('app/api/sales/files/route.ts'),accounts=load('app/api/sales/accounts/route.ts'),fulfillment=load('app/api/fulfillment/route.ts'),transport=load('app/api/transport/route.ts'),catalog=load('lib/mcp/tools.ts');
+let tail=Promise.resolve();const batch=db.batch.bind(db);db.batch=stmts=>{const next=tail.then(()=>batch(stmts));tail=next.catch(()=>{});return next;};
+const base='https://test.local',today=load('lib/duties.ts').dayAt(),past=load('lib/duties.ts').addDay(today,-20),future=load('lib/duties.ts').addDay(today,20),now=new Date().toISOString();
+const request=(path,body,origin=base)=>new Request(base+path,{method:body?'POST':'GET',headers:{origin,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+const actor=(id,roles,extra={})=>({userId:'local:'+id,email:id+'@example.com',name:id,isAdmin:false,permissions:{read:[],write:[],eventStages:[],salesRoles:roles,...extra}});
+const admin={...actor('admin',[]),isAdmin:true,permissions:permissions.allPermissions},manager=actor('manager',['manager']),staff=actor('staff',['staff']),finance=actor('finance',['finance']),viewer=actor('viewer',['viewer']),warehouse=actor('warehouse',[],{flowRoles:['inventory'],warehouses:['quarantine','finished']}),driver=actor('driver',[],{transportRoles:['driver']}),transportManager=actor('transport',[],{transportRoles:['manager']});
+const member=u=>sql.prepare("INSERT INTO app_members(id,email,name,unit,status,subject,permissions,revision,created,updated) VALUES(?,?,?,'test','active',NULL,?,1,?,?)").run(u.userId.slice(6),u.email,u.name,JSON.stringify(u.permissions),now,now);
+const seed=(id,type,data)=>sql.prepare('INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,?,?,1,?,?)').run(id,type,JSON.stringify(data),now,now);
+const entity=id=>{const r=sql.prepare('SELECT * FROM flow_entities WHERE id=?').get(id);return r?{...r,data:JSON.parse(r.data)}:null;};
+const all=type=>sql.prepare('SELECT * FROM flow_entities WHERE type=?').all(type).map(r=>({...r,data:JSON.parse(r.data)}));
+async function post(api,path,body,u=admin,status=200){const r=await context.run(u,()=>api.POST(request(path,body)));const d=await r.json();assert.equal(r.status,status,body.mode+': '+JSON.stringify(d));return {...d,body};}
+
+const wid='warehouse:central',api='/api/fulfillment',day=n=>load('lib/duties.ts').addDay(today,n);
+const keeper=actor('keeper',[],{flowRoles:['inventory'],warehouseResponsibilities:[{warehouseId:wid,role:'inventory'}],warehouses:['finished','raw','quarantine']});
+const rep=actor('rep',['agent'],{salesAgentId:'agentA'}),other=actor('other',['agent'],{salesAgentId:'agentB'});
+for(const u of [keeper,rep,other,staff,finance,manager,driver,warehouse])member(u);
+const add=(id,kind,data)=>sql.prepare('INSERT INTO records(id,kind,payload,created) VALUES(?,?,?,?)').run(id,kind,JSON.stringify(data),now);
+const count=stage=>sql.prepare('SELECT COALESCE(SUM(quantity),0)/1000 n FROM inventory_balances WHERE warehouse=?').get(stage).n;
+const get=async(u,path=api,status=200)=>{
+ const r=await context.run(u,()=> (path.startsWith('/api/sales')?sales:fulfillment).GET(request(path)));
+ const v=await r.json();assert.equal(r.status,status,JSON.stringify(v).slice(0,200));return v;
+};
+const act=(u,mode,fields,status=200)=>post(fulfillment,api,{id:crypto.randomUUID(),mode,...fields},u,status);
+const submit=async(input)=>{
+ const {body,...preview}=await act(keeper,'prior_preview',input);
+ const {body:{id}}=await act(keeper,'prior_request',{...input,snapshot:JSON.stringify(preview),confirmed:true});
+ return id;
+};
+const review=requestId=>({requestId,revision:1,confirmed:true,warrantyConfirmed:true,coverage:'excluded',reconciliation:'تطبیق آزمایشی'});
+const receipt=saleId=>({saleId,revision:entity(saleId).revision,deviceIds:entity(saleId).data.deviceIds,day:today,confirmed:true});
+const data=id=>entity(id).data;
+function stock(sn,held='',location=wid){
+ const key='device:'+sn;
+ add(key,'device',{product:'product',code:sn,model:'FA-5',productName:'محصول آزمایشی',warrantyMonths:24});
+ seed(key,'build',{state:held?'reserved':'finished',warehouseId:location,deviceId:key,latestQc:{verdict:'pass'},receivedAt:day(-4)+'T10:00:00Z',...(held?{saleId:held}:{})});
+ sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run(key+'@finished',key);
+}
+function order(tag,count,pinned=[]){
+ const saleId='sale-'+tag,orderId='order-'+tag,recipient={name:'نماینده نمونه',phone:'02112345678',address:'تهران'};
+ const amount=String(count*1000000);
+ seed(orderId,'sales_order',{code:'SO-TEST-'+tag,agentId:'agentA',state:'approved',recipient,amount,day:today,termDays:45,deliveryMode:'sale',
+  securedPolicy:true,partnerAllocation:true,securedHold:amount,invoiceId:'',invoiceIds:[],invoiceOnDispatch:true,invoicedQuantity:0,
+  lines:[{productId:'product',name:'محصول آزمایشی',quantity:count,unitNet:'1000000',unitPrice:'1000000',gross:amount,net:amount,discount:'0'}]});
+ for(const sn of pinned)stock(sn,saleId);
+ seed(saleId,'sale',{salesOrderId:orderId,productId:'product',salesAgentId:'agentA',partyId:'agentA',state:'reserved',deliveryMode:'sale',
+ count,deviceIds:pinned.map(sn=>'device:'+sn),...(!pinned.length?{quantityHolds:[{id:wid,count}]}:{}),recipient,handedOverDeviceIds:[]});
+ return saleId;
+}
+const form=(saleId,serials,n=-2)=>({saleId,serials,day:day(n),recipient:'نماینده نمونه',reference:'TEST-12',reason:'ثبت با تأخیر برای آزمون محلی'});
+const debt=async()=> (await get(finance,'/api/sales?agent=agentA')).accounts.find(x=>x.agentId==='agentA').balance;
+function fixture(){
+ seed(wid,'material_warehouse',{name:'انبار مرکزی',warehouseType:'storage',active:true,periodOpening:true,locations:['1-2-3-4'],stockCategories:['finished']});
+ for(const k of ['A','B'])seed('agent'+k,'sales_agent',{name:'نمایندگی نمونه '+k,kind:'representative',phone:'02112345678',province:'تهران',city:'تهران',address:'خیابان نمونه',active:true,ownerId:'staff',financeId:'finance',creditLimit:'999999999',termDays:45});
+ add('product','product',{code:'P1',name:'محصول آزمایشی پنج لیتری',model:'FA-5',status:'فعال',warrantyMonths:24});
+ seed('opening','period_opening',{warehouseId:wid,itemId:'product',state:'posted',origin:'finished_opening'});
+ sql.prepare("UPDATE flow_entities SET created=? WHERE id='opening'").run(day(-4)+'T12:00:00Z');
+ seed('cutover:agentA','sales_cutover',{agentId:'agentA',asOf:day(-4),state:'approved',orders:[],balances:[],guarantees:[],purchases:[]});
+ const serial='81000001',op=crypto.randomUUID(),date=day(-3);
+ const event='phone-activation-event:'+require('node:crypto').createHash('sha256').update(serial).digest('hex')+':'+op;
+ seed(event,'phone_activation_event',{purpose:'activate',serial,day:date,at:date+'T07:00:00Z',legacyCodeOnly:true,customer:{name:'خریدار فرضی',nationalId:'1234567891',mobile:'09120000000'}});
+ const old=form(order('A',3,['71000001','71000002','71000003']),[serial,'81000002','81000003'],-6);
+ const sn='000051';stock(sn);
+ sql.prepare("INSERT INTO serial_runs(id,product_id,actor,day,payload,created) VALUES('test-run','product','fixture',?,'{}',?)").run(day(-6),now);
+ for(const issued of [sn,'000052'])sql.prepare("INSERT INTO serial_reservations(serial,run_id,product_id) VALUES(?,'test-run','product')").run(issued);
+ const profile='phone-activation-device:'+require('node:crypto').createHash('sha256').update(sn).digest('hex');
+ seed(profile,'phone_activation_device',{serial:sn,product:{id:'product',name:'محصول آزمایشی',months:24},customer:{name:'خریدار آزمایشی'},actorId:'public-warranty'});
+
+ sql.prepare("INSERT INTO service_activations(serial,day,months,source,created,actor) VALUES(?,?,24,'public-warranty',?,'fixture')").run(sn,day(-1),now);
+ const recent=form(order('B',1),[sn]);
+ return {serial,event,old,sn,recent};
+}
+const activation=sn=>sql.prepare('SELECT * FROM service_activations WHERE serial=?').get(sn);
+async function main(){
+ const {serial,event,old,sn,recent}=fixture();
+ if(process.argv.includes('--browser'))return require('./prior-dispatch-browser.cjs')({keeper,admin,rep,finance,other,old,recent,request,context,fulfillment,sales,entity,day,count,debt});
+ const codeHistory=data(event),saved=activation(sn),profiles=all('phone_activation_device');
+ const revenue=()=>sql.prepare("SELECT count(*) n FROM economic_events WHERE kind='sale_revenue'").get().n;
+ const run=()=>sql.prepare("SELECT * FROM serial_reservations WHERE serial=?").get(sn);
+ const initialRun=run();
+ await act(keeper,'prior_preview',{...old,serials:['000052']},409);
+ assert.equal((await get(keeper)).sales.filter(x=>x.data.canPriorDispatch).length,2);
+ assert.equal(await debt(),'0');
+ const pre=await act(keeper,'prior_preview',old);
+ assert.equal(pre.summary.before,3);assert.equal(pre.summary.items[0].codeDay,day(-3));
+ assert.equal(pre.summary.amount,undefined);
+ assert.equal(all('prior_dispatch').length,0);
+ const req=await submit(old);
+ assert.equal((await get(keeper)).sales.find(x=>x.id===old.saleId).data.priorReview.state,'pending');
+ assert.equal((await get(admin,api+'?view=prior_dispatch')).rows.length,1);
+ assert.equal(count('finished'),4);assert.equal(activation(serial),undefined);
+ await act(keeper,'prior_preview',old,409);
+ await act(keeper,'pack',{saleId:old.saleId},409);
+ await act(admin,'prior_approve',{...review(req),coverage:''},409);
+ await act(admin,'prior_approve',{...review(req),warrantyConfirmed:false},409);
+ await act(admin,'prior_approve',review(req));
+ assert.equal(count('finished'),4);assert.equal(count('in_transit'),3);
+ assert.equal((await debt()),'0');assert.equal(all('sales_invoice').length,0);assert.equal(revenue(),0);
+ for(const s of ['71000001','71000002','71000003'])assert.equal(data('device:'+s).state,'finished');
+ for(const s of old.serials)assert.equal(data('device:'+s).state,'in_transit');
+ assert.deepEqual(data(event),codeHistory);assert.equal(activation(serial).day,day(-3));assert.equal(activation(serial).months,24);
+ console.log('PASS pre-count, pinned reservation, no phantom receipt, preservation, code-only history, cutover, no early billing');
+ const r=receipt(old.saleId);
+ for(const u of [admin,finance,staff,manager,keeper,driver,other])await act(u,'prior_receipt',r,403);
+ await act(rep,'prior_receipt',{...r,deviceIds:r.deviceIds.slice(1)},409);
+ await act(rep,'prior_receipt',{...r,day:day(-8)},409);
+ await act(rep,'prior_receipt',{...r,confirmed:false},409);
+ await act(admin,'prior_approve',review(req),409);
+ assert.equal((await debt()),'0');
+ assert.equal((await get(other,'/api/sales')).deliveries.length,0);
+ const portal=await get(rep,'/api/sales');assert.equal(portal.deliveries.find(x=>x.id===r.saleId).priorDispatch,true);
+ const first=await act(rep,'prior_receipt',r);
+ assert.ok((await post(fulfillment,api,first.body,rep)).repeated);
+ await act(rep,'prior_receipt',r,409);
+ assert.equal(count('in_transit'),0);assert.equal(count('finished'),4);
+ assert.equal(await debt(),'3000000');assert.equal(data('order-A').securedHold,'0');
+ assert.equal(all('sales_invoice').length,1);assert.equal(all('sales_invoice')[0].data.installments[0].dispatchDay,old.day);
+ console.log('PASS destination-only receipt, ledger, idempotency, replay, amount and role isolation');
+ const next=await submit(recent);await act(admin,'prior_approve',review(next));
+ assert.equal(count('finished'),3);assert.equal(count('in_transit'),1);assert.deepEqual(activation(sn),saved);
+ assert.equal(await debt(),'3000000');await act(rep,'prior_receipt',receipt(recent.saleId));
+ assert.deepEqual(activation(sn),saved);assert.equal(await debt(),'4000000');assert.equal(count('finished'),3);
+ assert.deepEqual(run(),initialRun);assert.deepEqual(entity(profiles[0].id),profiles[0]);
+ assert.equal(revenue(),4);
+ console.log('PASS stocked, activated device deducted once and warranty unchanged');
+ const covered=form(order('C',1),['81000008'],-7);
+ const c=await submit(covered);
+ await act(admin,'prior_approve',{...review(c),coverage:'included'});
+ await act(rep,'prior_receipt',receipt(covered.saleId));
+ assert.equal(await debt(),'4000000');assert.equal(all('sales_invoice').length,2);
+ assert.equal(revenue(),4);assert.equal(data('order-C').securedHold,'0');assert.equal(data('sale-C').state,'delivered');
+ assert.equal(data('order-C').openingCoveredDispatches.length,1);
+ console.log('PASS included in opening balance, no second invoice or debt');
+ const line=order('D',2),small=form(line,['71000001']);
+ for(const role of [rep,other,finance,staff,driver])await act(role,'prior_preview',small,403);
+ for(const role of [keeper,finance,staff,rep])await get(role,api+'?view=prior_dispatch',403);
+ for(const fields of [{serials:[sn]},{serials:['71000001','۷۱۰۰۰۰۰۱']},{serials:['81000009']},{day:day(1)},{serials:[serial]}])
+  await act(keeper,'prior_preview',{...small,...fields},409);
+ const once=await submit(small);
+ for(const role of [rep,finance,staff,keeper])await act(role,'prior_approve',review(once),403);
+ await act(admin,'prior_reject',{...review(once),reason:'مدرک ناقص'});
+ assert.equal(data(once).state,'rejected');assert.equal(data(line).state,'reserved');
+ const again=await submit(small);
+ const stale=sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.latestQc.verdict',?),revision=revision+1 WHERE id='device:71000001'");
+ stale.run('fail');
+ await act(admin,'prior_approve',review(again),409);
+ assert.equal(count('finished'),3);assert.equal(data(again).state,'pending');
+ stale.run('pass');
+ await act(admin,'prior_approve',review(again));
+ assert.equal(data('remaining:'+data(again).reviewId).count,1);
+ assert.equal(count('finished'),2);
+ const simultaneous=await Promise.all([1,2].map(()=>context.run(rep,()=>fulfillment.POST(request(api,{mode:'prior_receipt',id:crypto.randomUUID(),...receipt(line)})))));
+ assert.deepEqual(simultaneous.map(x=>x.status).sort(),[200,409]);
+ assert.equal(count('in_transit'),0);assert.equal(await debt(),'5000000');assert.equal(all('sales_invoice').length,3);
+ assert.equal(data('order-D').securedHold,'1000000');assert.equal(revenue(),5);
+ assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+ const invoke=(name,args,user,scope='read_write')=>catalog.executeTool(name,args,base,{user,scope,tokenId:null});
+ const f=form(order('M',1),['71000002']);
+ const readQueue=(user)=>invoke('get_prior_dispatch_queue',{},user,'read');
+ const preview=await invoke('preview_prior_dispatch',f,keeper,'read');
+ assert.equal(preview.view.summary.before,0);
+ await assert.rejects(()=>invoke('preview_prior_dispatch',f,rep,'read'));
+ const create={id:crypto.randomUUID(),...f,snapshot:preview.snapshot,confirmed:true};
+ const ask=(v,user=keeper,scope)=>invoke('request_prior_dispatch',v,user,scope);
+ await assert.rejects(()=>ask(create,keeper,'read'));
+ await assert.rejects(()=>ask({...create,confirmed:false}));
+ await assert.rejects(()=>ask({...create,reference:'stale'}));
+ await ask(create);assert.ok((await ask(create)).repeated);
+ await assert.rejects(()=>readQueue(keeper));
+ assert.equal((await readQueue(admin)).rows[0].actor,keeper.userId);
+ const reject={id:crypto.randomUUID(),requestId:create.id,revision:1,reason:'بررسی مجدد',confirmed:true};
+ await assert.rejects(()=>invoke('reject_prior_dispatch',reject,keeper));
+ await invoke('reject_prior_dispatch',reject,admin);
+ assert.equal(data(create.id).state,'rejected');
+ const retry={...create,id:crypto.randomUUID()};await ask(retry);
+ const approve={id:crypto.randomUUID(),requestId:retry.id,revision:1,confirmed:true};
+ const accept=(v,user=admin,scope)=>invoke('approve_prior_dispatch',v,user,scope);
+ await assert.rejects(()=>accept(approve,finance));await assert.rejects(()=>accept(approve,admin,'read'));
+ await assert.rejects(()=>accept({...approve,revision:2}));
+ await accept(approve);assert.ok((await accept(approve)).repeated);
+ assert.equal(data(retry.id).reviewer,admin.userId);assert.equal(revenue(),5);
+ const recv={id:crypto.randomUUID(),...receipt(f.saleId)};
+ const acknowledge=(v,user,scope)=>invoke('confirm_prior_dispatch_receipt',v,user,scope);
+ for(const who of [keeper,other,admin,staff,finance])await assert.rejects(()=>acknowledge(recv,who));
+ await assert.rejects(()=>acknowledge(recv,rep,'read'));await assert.rejects(()=>acknowledge({...recv,revision:1},rep));
+ await acknowledge(recv,rep);assert.ok((await acknowledge(recv,rep)).repeated);
+ assert.equal(data(f.saleId).deliveredBy,rep.userId);assert.equal(await debt(),'6000000');
+ console.log('PASS MCP: six prior shipment operations, role and token scope, explicit confirmation, revisions, identity, replay and revenue');
+ const wrong=order('E',1);stock('71000008','','warehouse:foreign');
+ await act(keeper,'prior_preview',form(wrong,['71000008']),409);
+ const annual='annual:fixture';
+ seed(annual,'inventory_count',{warehouseId:wid,kind:'annual',state:'counting',items:[]});
+ await act(keeper,'prior_preview',form(wrong,['71000002']),409);
+ assert.equal(data(wrong).state,'reserved');assert.equal(revenue(),6);
+ console.log('PASS scope, duplicate/unknown, wrong date, rejection, stale QC, partial dispatch, simultaneous receipt');
+}
+main().catch(e=>{console.error(e);process.exitCode=1});

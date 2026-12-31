@@ -114,7 +114,9 @@ export async function syncSalesTasks(){
      continue;
     }
    }
-   if(!complete)task(a,'delivery:'+o.id,'پیگیری تحویل '+o.data.code,o.data.promisedDay||addDay(o.created.slice(0,10),2),'staff','رزرو سریال، ارسال و تأیید دریافت هر محموله را پیگیری کنید. اگر نماینده از سامانه استفاده نمی‌کند، مستند دریافت را بگیرید و از حساب خودتان ثبت کنید. مانع یا موعد جدید را ثبت کنید.','order:'+o.id);
+   const previousExit=sales.some(s=>s.priorRequestId&&s.state==='in_transit');
+   if(previousExit)task(a,'prior-receipt:'+o.id,'تأیید دریافت سریال‌ها · '+o.data.code,today,'agent','سریال‌های خروج قبلی را با دستگاه‌های دریافتی تطبیق دهید.','order:'+o.id);
+   if(!complete)task(a,'delivery:'+o.id,'پیگیری تحویل '+o.data.code,o.data.promisedDay||addDay(o.created.slice(0,10),2),'staff',previousExit?'برای خروج قبلی تنها نمایندهٔ مقصد می‌تواند دریافت را تأیید کند.':'رزرو سریال، ارسال و تأیید دریافت هر محموله را پیگیری کنید. اگر نماینده از سامانه استفاده نمی‌کند، مستند دریافت را بگیرید و از حساب خودتان ثبت کنید. مانع یا موعد جدید را ثبت کنید.','order:'+o.id);
   }
   for(const p of account.payments)if(p.data.state==='pending'&&!competing.has(p.id)&&(p.data.method!=='bank'||bankReviews.has(p.id)))task(a,'payment:'+p.id,p.data.method==='check'?'بررسی دریافت و ثبت سامانه‌ای چک':'بررسی اعلام واریز',addDay(p.created.slice(0,10),1),'finance',p.data.method==='check'?'دریافت اصل و ثبت یا انتقال سامانه‌ای چک '+p.data.reference+' را جداگانه تأیید کنید.':'حساب مقصد، مبلغ، تاریخ و کد رهگیری ثبت‌شده را با گردش بانک بررسی کنید.');else if(p.data.state==='received'){
    const review=p.data.disposition?.state==='pending'||salesCheckPosition(p,account,today).requiresReview;

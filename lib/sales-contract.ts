@@ -12,7 +12,7 @@ export function salesOrderProgress(order:any,deliveries:any[],today:string){
  const lines=order.data.lines.map((l:any)=>{const ds=shipments.filter(s=>s.productId===l.productId),count=(state:string)=>ds.filter(s=>s.state===state).reduce((n,s)=>n+s.count,0),delivered=count('delivered');return {productId:l.productId,quantity:l.quantity,reserved:count('reserved'),inTransit:count('in_transit'),delivered,remaining:Math.max(0,l.quantity-delivered)};});
  const quantity=lines.reduce((n:number,l:any)=>n+l.quantity,0),delivered=lines.reduce((n:number,l:any)=>n+l.delivered,0),inTransit=lines.reduce((n:number,l:any)=>n+l.inTransit,0),reserved=lines.reduce((n:number,l:any)=>n+l.reserved,0);
  const consignment=order.data.deliveryMode==='consignment'&&shipments.some(s=>['consignment_received','delivered'].includes(s.state));
- const awaitingReceipt=shipments.some(s=>['carrier','offered'].includes(s.transport?.state)&&!s.transport.awaitingWaybill);
+ const awaitingReceipt=shipments.some(s=>s.priorDispatch&&s.state==='in_transit'||['carrier','offered'].includes(s.transport?.state)&&!s.transport.awaitingWaybill);
  const awaitingWaybill=shipments.some(s=>s.transport?.awaitingWaybill);
  const fullyDelivered=quantity>0&&lines.every((line:any)=>line.remaining===0);
  const stage=order.data.state!=='approved'?order.data.state:fullyDelivered?'delivered':consignment?'consignment':delivered>0||shipments.some(s=>s.transport?.receivedDeviceIds?.length)?'partial':awaitingReceipt?'awaiting_receipt':awaitingWaybill?'awaiting_waybill':inTransit>0?'shipping':reserved>0?'preparing':order.data.milestone||'waiting_stock';

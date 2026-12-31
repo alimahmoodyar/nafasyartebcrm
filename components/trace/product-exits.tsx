@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {formatDate,formatDateTime} from '@/lib/persian-date';
 import {normalizeStockSearch} from '@/lib/warehouse-stock';
 import type {Session} from '@/lib/permissions';
+import {PriorQueue} from './prior-dispatch';
 import {LoanDeskToggle} from './representative-loans';
 import {WarehouseStockPanel} from './warehouse-stock-panel';
 import './product-exits.css';
@@ -35,7 +36,7 @@ export function ProductExits({user,workspace='',onSaved}:{user:Session;workspace
   {shown&&<div className="px-body">
    {admin&&<nav aria-label="کنترل خروج محصولات">{(Object.keys(titles) as Tab[]).map(t=>
     <button type="button" key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{titles[t]}</button>)}</nav>}
-   {admin&&tab==='requests'&&<LoanDeskToggle desk="audit" onSaved={onSaved}/>}
+   {admin&&tab==='requests'&&<><PriorQueue onSaved={onSaved}/><LoanDeskToggle desk="audit" onSaved={onSaved}/></>}
    {tab==='stock'?<WarehouseStockPanel user={user} demo={false} onOpen={()=>{}} finishedOnly physicalOnly openingMode="hidden"/>:
     <ExitList key={tab+workspace} admin={admin} tab={tab} workspace={workspace} onSaved={onSaved}/>}
   </div>}

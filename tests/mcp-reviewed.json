@@ -362,7 +362,7 @@
     ],
     "fulfillment": [
       "fulfillment",
-      "0d7482d45e6cd4656cfb0489598bf18291a70e1bfc594403b667afe095915447"
+      "c2729036696fd7e1585723af33c2469289604a7aa07415defe26684fcb05d16e"
     ],
     "guarantees/files": [
       "guaranteeFilesApi",
@@ -1102,6 +1102,10 @@
       "write",
       "4a33ecef891c179302542f4e412cc631a7f5aa1499efc866dc7f4440e875ed00"
     ],
+    "approve_prior_dispatch": [
+      "write",
+      "cfc9ccc17a41679de449ae38ca26fbd4247d611cb671cb61e3c89bd62b7a15ba"
+    ],
     "approve_sourcing_plan": [
       "write",
       "afc6eddf40dc6fb91d0e3e9d3a6ca6e0b4e5893f7e42bf05d0c38e8b7e2f80f8"
@@ -1269,6 +1273,10 @@
     "confirm_pricing_cost_basis": [
       "write",
       "7c0bc0706b40291e8616ecf186a3dcde28858bdc0375c704276467ca1cd2f6b7"
+    ],
+    "confirm_prior_dispatch_receipt": [
+      "write",
+      "d076645967a20b8607b69ef60039b513c0473cc1418f017a697151a352318eef"
     ],
     "confirm_production_material_need": [
       "write",
@@ -2050,6 +2058,10 @@
       "read",
       "138671791e137c875755d27fa68ed5c316869bb487d214de7a78fd3bb3aabf73"
     ],
+    "get_prior_dispatch_queue": [
+      "read",
+      "3d23322f4d043a2c2b117da97470db2ff06df815d4ef1ea183546b7e8058758c"
+    ],
     "get_process_history": [
       "read",
       "17db8b90f1c98508523d7ded26b598c50a5fdc92bc4994c5bc644de1ca60dfc7"
@@ -2806,6 +2818,10 @@
       "read",
       "97bf4695f356515e759f183588f72a230d80a0a06d59a6312492ebb640f06221"
     ],
+    "preview_prior_dispatch": [
+      "read",
+      "734d929c827074a6ea55af0017ec0b375e22b13517ee8949d99156df4746c856"
+    ],
     "preview_role_assignment": [
       "read",
       "b04218271d40dc7182ee1d229caee3d6743f2447c7c1f240052b9513f779f786"
@@ -2990,6 +3006,10 @@
       "write",
       "6f53cda8b5bbfbafa3865c7b41620b113737f85b03e7245ae85d65a54f668a17"
     ],
+    "reject_prior_dispatch": [
+      "write",
+      "dff9a1ef8bb2d637020a25c83ac69bb1af600f3ed167c8cc141a0a58e71fc575"
+    ],
     "reject_sourcing_plan": [
       "write",
       "f24a411fb723ec00e1ce7bb158fc77beb256ebbdaa89a773466bde9fd6b3df5f"
@@ -3077,6 +3097,10 @@
     "request_personnel_advance": [
       "write",
       "4f10ed072617db84bd8540bae14109a0710e18ab971ab2415837209498db5f1a"
+    ],
+    "request_prior_dispatch": [
+      "write",
+      "e86a43ee664dc6b6932bbdb66f021cc1af35ed344073aa69db9749b66e83fbb7"
     ],
     "request_procurement_exception": [
       "write",

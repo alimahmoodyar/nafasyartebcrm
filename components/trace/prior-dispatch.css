@@ -1,0 +1,10 @@
+.prior-form {direction:rtl;display:grid;gap:.8rem;min-width:0;width:100%;max-width:44rem;margin:.75rem 0;padding:1rem;border:1px solid #b9d7cf;border-radius:1rem;background:white;color:#182e46;overflow-wrap:anywhere;text-align:right}
+.prior-form legend{padding:0 .45rem;font-weight:700;color:#106448}
+.prior-form label{display:block;line-height:1.9}
+.prior-form :is(input:not([type=checkbox]),select,textarea){display:block;width:100%;min-width:0;padding:.6rem;border:1px solid #a5b9ca;border-radius:.6rem;background:white;color:inherit;font:inherit}
+.prior-form input[type=checkbox]{width:1.2rem;height:1.2rem;margin-inline-end:.6rem;vertical-align:middle;accent-color:#106448}
+.prior-form p{margin:0;line-height:1.9}
+.prior-form .btn{white-space:normal;min-height:44px}
+.prior-impact{padding:.8rem;background:#f0f8f6;border-radius:.75rem}
+.prior-form summary{cursor:pointer}
+@media(max-width:540px){.prior-form{padding:.65rem}.prior-form .tools{display:grid}.prior-form .btn{width:100%}}
