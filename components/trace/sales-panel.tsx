@@ -54,6 +54,7 @@ import {cutoverCountsForCredit,usesAssignedSalesAccounts} from '@/lib/sales-cont
 import {RepresentativeResources,SalesResources} from './sales-resources';
 import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {SalesCutover,BuyerFinancialProfile} from './sales-cutover';
+import {sendCutover} from '@/lib/cutover-send';
 import {SolarDate} from './solar-date';
 import {formatDate,localDay} from '@/lib/persian-date';
 import {salesActions,salesStates,salesMilestones,salesRequestChannels,salesProxyModes,salesPipelineStages,salesCheckPosition,rial,total} from '@/lib/sales-contract';
@@ -298,7 +299,17 @@ export function SalesPanel({demo,onNavigate,targetId='',bankAccess}:{bankAccess?
    <OfficeSales view="sell" consumers={consumers} catalog={data.products} refresh={load}/>
    {!targetId&&<button type="button" className="btn" onClick={()=>setView('home')}>بازگشت به فروش</button>}
   </div></section>;
- if(directView==='cutover'||(!targetId&&view==='cutover'))return <SalesCutover onOrder={id=>onNavigate('sales','order:'+id)} key={targetId} data={data} focus={targetId.slice('sales-view:cutover:'.length)} run={async body=>{
+ if(directView==='cutover'||(!targetId&&view==='cutover'))return <SalesCutover onOrder={id=>onNavigate('sales','order:'+id)} key={targetId} data={data} focus={targetId.slice('sales-view:cutover:'.length)} run={async (body,feedback)=>{
+  if(feedback&&body.decision==='agree'&&data.roles.agent){
+   const result=await sendCutover(salesApi,body,feedback);
+   if(result.phase!=='sent')return result;
+   setData((current:any)=>!current?.roles.agent?current:{...current,cutovers:current.cutovers.map((row:any)=>
+    row.data.agentId===body.agentId&&row.revision===body.revision&&row.data.state==='buyer'
+     ?{...row,revision:body.revision+1,updated:result.acceptedAt,data:{...row.data,state:'finance',acceptedAt:result.acceptedAt,stageSince:result.acceptedAt}}
+     :row)});
+   window.dispatchEvent(new Event('nafasyar-tasks-changed'));
+   return;
+  }
   await send(salesApi,body);await load();window.dispatchEvent(new Event('nafasyar-tasks-changed'));
  }}/>;
  if(data.roles.manager&&targetId.startsWith('sales-view:profiles:')){

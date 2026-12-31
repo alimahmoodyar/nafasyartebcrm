@@ -2,9 +2,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {DatabaseSync}=require('node:sqlite');const root=path.resolve(__dirname,'..');const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');for(const f of fs.readdirSync(path.join(root,'drizzle')).filter(f=>f.endsWith('.sql')).sort())sql.exec(fs.readFileSync(path.join(root,'drizzle',f),'utf8'));
 const db={prepare(q){let args=[];return{bind(...a){args=a;return this},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:sql.prepare(q).run(...args).changes}}}}},async batch(stmts){sql.exec('BEGIN');try{const r=[];for(const s of stmts)r.push(await s.run());sql.exec('COMMIT');return r;}catch(e){sql.exec('ROLLBACK');throw e;}}};
 const objects=new Map();const bucket={async put(k,b){objects.set(k,b.slice(0));return {key:k}},async get(k){const b=objects.get(k);return b?{arrayBuffer:async()=>b.slice(0)}:null},async delete(k){objects.delete(k)}};
+let defer=false;const pending=[];
 let identity=null;const env={TRACE_OWNER_EMAIL:'owner@example.com',LLM_CONFIG_ENCRYPTION_KEY:require('node:crypto').randomBytes(32).toString('base64'),DB:db,BUCKET:bucket};
 const cache={};function load(file){file=path.resolve(root,file);if(cache[file])return cache[file];const exports={};cache[file]=exports;const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-vm.runInNewContext(source,{exports,require:n=>{if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
+vm.runInNewContext(source,{exports,require:n=>{if(n==='next/server')return {...require(n),after:fn=>{if(!defer)throw Error('no HTTP scope');pending.push(fn)}};if(n==='cloudflare:workers')return {env};if(n==='@/app/chatgpt-auth')return {getChatGPTUser:async()=>identity};if(n.startsWith('@/')||n.startsWith('.')){const p=n.startsWith('@/')?path.join(root,n.slice(2)):path.resolve(path.dirname(file),n);return load(p+(path.extname(p)?'':'.ts'));}return require(n)},Response,Request,URL,URLSearchParams,Error,crypto:globalThis.crypto,Date,Intl,Set,Map,FormData,Blob,File,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,AbortController,ReadableStream,btoa,atob,setTimeout:(f,n)=>setTimeout(f,Math.min(n,10)),clearTimeout,console},{filename:file});return exports;}
 const context=load('lib/mcp/context.ts').mcpActor,permissions=load('lib/permissions.ts'),sales=load('app/api/sales/route.ts'),quoteApi=load('app/api/sales/quote/route.ts'),files=load('app/api/sales/files/route.ts'),accounts=load('app/api/sales/accounts/route.ts'),fulfillment=load('app/api/fulfillment/route.ts'),transport=load('app/api/transport/route.ts'),catalog=load('lib/mcp/tools.ts');
 let tail=Promise.resolve();const batch=db.batch.bind(db);db.batch=stmts=>{const next=tail.then(()=>batch(stmts));tail=next.catch(()=>{});return next;};
 const base='https://test.local',today=load('lib/duties.ts').dayAt(),past=load('lib/duties.ts').addDay(today,-20),future=load('lib/duties.ts').addDay(today,20),now=new Date().toISOString();
@@ -83,8 +84,48 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  assert.ok((await get(rep)).tasks.some(x=>x.title.includes('تطبیق سوابق')&&x.agentId===a));
  await call(rep,'return',{notes:'wrong balance'});
  await call(staff,'submit',input);
+ defer=true;
  await call(rep,'agree',{revision:1},409);
- await call(rep,'agree');
+ await call(staff,'agree',{},403);
+ await call(finance,'agree',{},403);
+ await call(other,'agree',{},404);
+ const statusOf=async(user,status=200)=>{
+  const r=await context.run(user,()=>sales.GET(request('/api/sales?cutoverStatus='+encodeURIComponent(a))));
+  assert.equal(r.status,status);
+  return r.json();
+ };
+ const before=entity('cutover:'+a);
+ assert.deepEqual(await statusOf(rep),{agentId:a,state:'buyer',revision:before.revision,acceptedAt:null});
+ for(const denied of [other,staff,finance,warehouse])await statusOf(denied,404);
+ sql.exec("CREATE TRIGGER reject_test_agreement BEFORE INSERT ON access_audit WHEN NEW.action='sales_cutover' BEGIN SELECT RAISE(ABORT,'rollback test'); END");
+ await call(rep,'agree',{},409);
+ sql.exec("DROP TRIGGER reject_test_agreement");
+ assert.deepEqual(entity('cutover:'+a),before);
+ assert.equal(pending.length,0);
+ const agreement=await call(rep,'agree');
+ assert.equal(agreement.followupPending,true);
+ assert.equal(pending.length,1);
+ assert.equal(await currentTask(finance,'finance'),undefined);
+ assert.equal((await get(finance)).cutovers.find(x=>x.data.agentId===a).data.state,'finance');
+ const after=entity('cutover:'+a);
+ assert.deepEqual(agreement.cutoverReceipt,{agentId:a,state:'finance',revision:before.revision+1,acceptedAt:after.data.acceptedAt});
+ assert.deepEqual(await statusOf(rep),agreement.cutoverReceipt);
+ const mcpStatus=user=>catalog.executeTool('get_sales',{cutoverStatus:a},base,{user,scope:'read',tokenId:null});
+ assert.deepEqual(JSON.parse(JSON.stringify(await mcpStatus(rep))),agreement.cutoverReceipt);
+ await assert.rejects(()=>mcpStatus(other));
+ assert.equal((await post(sales,'/api/sales',agreement.body,rep)).repeated,true);
+ assert.deepEqual(entity('cutover:'+a),after);
+ assert.equal(pending.length,1);
+ defer=false;
+ const accounting=load('lib/accounting.ts'),drain=accounting.drainAccountingQueue;
+ let failedDrain=0;
+ accounting.drainAccountingQueue=async()=>{failedDrain++;throw Error('offline fixture')};
+ await pending.shift()();
+ accounting.drainAccountingQueue=drain;
+ assert.equal(failedDrain,1);
+ await load('lib/sales-tasks.ts').syncSalesTasks();
+ assert.equal((await get(finance)).tasks.filter(x=>x.agentId===a&&x.cutoverPhase==='finance').length,1);
+ assert.deepEqual(entity('cutover:'+a),after);
  assert.equal((await currentTask(finance,'finance')).assignee,'finance');
  assert.equal(await currentTask(rep,'buyer'),undefined);
  assert.ok((await get(finance)).tasks.some(x=>x.title.includes('تطبیق سوابق')&&x.agentId===a));
@@ -206,6 +247,8 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  await release(200);
  assert.equal(entity(orderId).data.state,'approved');
  console.log('PASS cutover, partial dispatch, retry and payment terms');
+ // Exercise the post-300 warehouse flow alongside the original pinned-serial fixture.
+ const quantityPacking=process.argv.includes('--quantity-packing');
  // Independent, local Khalili fixture. Never use a real buyer or device ID.
  const previous=entity(order.id),beforeInvoices=all('sales_invoice');
  a=(await op('agent',{...create,kind:'representative',name:'باران سلامت آزمایشی',contact:'خلیلی',agentId:''},manager)).id;
@@ -227,7 +270,12 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  };
  const dispatchOld=async(count)=>{
   const [sale]=oldSales();assert.equal(oldSales().length,1);
-  const saleId=sale.id,deviceIds=sale.data.deviceIds;
+  const saleId=sale.id;
+  if(quantityPacking){
+   assert.equal(sale.data.deviceIds.length,0);
+   assert.equal(sale.data.count,count);
+  }
+  const deviceIds=quantityPacking?all('build').filter(x=>x.id.startsWith('ef-')&&x.data.state==='finished').slice(0,count).map(x=>x.id):sale.data.deviceIds;
   assert.equal(deviceIds.length,count);
   const list=await dispatchRows();assert.equal(list.length,1);assert.equal(list[0].lines.reduce((n,x)=>n+x.quantity,0),count+entity(legacy).data.invoicedQuantity);
   if(entity(legacy).data.invoicedQuantity)assert.ok(list[0].state.includes(count.toLocaleString('fa-IR')+' آماده ارسال')&&list[0].state.includes('در مسیر'));
@@ -295,7 +343,14 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  const fresh=newOrders()[0];
  assert.equal(fresh.data.lines[0].quantity,3);assert.equal(fresh.data.amount,eight.currentAmount);
  const allEF=all('sale').filter(s=>s.data.productId===pid&&s.data.state!=='cancelled').flatMap(s=>s.data.deviceIds);
- assert.equal(allEF.length,38);assert.equal(new Set(allEF).size,38);
+ if(quantityPacking){
+  assert.equal(allEF.length,30);assert.equal(new Set(allEF).size,30);
+  const holds=all('sale').filter(s=>s.data.productId===pid&&s.data.state==='reserved');
+  assert.equal(holds.reduce((n,s)=>n+s.data.count,0),8);
+  assert.ok(holds.every(s=>s.data.deviceIds.length===0));
+ }else{
+  assert.equal(allEF.length,38);assert.equal(new Set(allEF).size,38);
+ }
  const locked=await preview(1);
  assert.equal(locked.commitments[0].quantity,0);assert.equal(locked.amount,currentPrice);
  await dispatchOld(5);

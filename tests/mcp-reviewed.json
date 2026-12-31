@@ -786,7 +786,7 @@
     ],
     "sales": [
       "salesApi",
-      "f974e6b808fdf89757898a647bac8d7ee1299e06cfb65b251302dc0f20f39228"
+      "621598a44e5681588a66fe3428ce73415035942779f9b21531704327955ce7cf"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -2200,7 +2200,7 @@
     ],
     "get_sales": [
       "read",
-      "b69e279f9b8fc8053360a4772534795c8dd5a69b0764e9e776f8405b9fece2d4"
+      "e19224ace3d29024da19274a3318e58e76ef63994d0e1edabbb1a376e1020034"
     ],
     "get_sales_bank": [
       "read",

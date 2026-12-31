@@ -1,5 +1,6 @@
 import {capacityGuard,quantityByWarehouse} from '@/lib/sale-quantity';
 import {buyerEvents,reconcileBuyers} from '@/lib/sale-accounting';
+import {after} from 'next/server';
 import {convertOffer} from '@/lib/price-offers';
 import {orderPreview} from '@/lib/sales-order-preview';
 import {buyerCredit,heldUnits,quotaFor,monthKey,liveOffer,isPartnerBuyer,publicTerms,remainder,requestView,type Demand} from '@/lib/partner-allocation';
@@ -67,6 +68,18 @@ function canConfirmAgreement(u:Parameters<typeof salesStaff>[0],mid:string,agent
   source.agentId===agent.id&&['phone','message'].includes(source.channel);
 }
 async function get(request:Request){try{
+ const statusAgent=new URL(request.url).searchParams.get('cutoverStatus');
+ if(statusAgent!==null){
+  const u=await liveSalesUser(await requireAccess());
+  if(!salesRep(u)||!statusAgent||statusAgent!==u.permissions.salesAgentId)fail('دسترسی به این پرونده ندارید.',404);
+  await salesScope(u,statusAgent,'read');
+  const row=await storage().prepare(`SELECT revision, json_extract(data,'$.state') AS state,
+   json_extract(data,'$.acceptedAt') AS acceptedAt FROM flow_entities
+   WHERE id=? AND type='sales_cutover' AND json_extract(data,'$.agentId')=?`)
+   .bind('cutover:'+statusAgent,statusAgent).first<{revision:number;state:string;acceptedAt:string|null}>();
+  if(!row||!['buyer','finance','approved'].includes(row.state))return fail('پرونده در دسترس نیست.',404);
+  return json({agentId:statusAgent,revision:row.revision,state:row.state,acceptedAt:row.state==='buyer'?null:row.acceptedAt});
+ }
  if(new URL(request.url).searchParams.has('reviewQueue')){
   const actor=await liveSalesUser(await requireAccess());
   if(!salesManager(actor))fail('بررسی پرونده‌ها با مدیر فروش است.',403);
@@ -663,9 +676,27 @@ async function post(request:Request,retry=true):Promise<Response>{try{
   await recordDailyForm(db,u,dailyWorkFormKey('buyer',target),draft).catch(()=>{});
  }
  if(mode==='destination_request')return json({saved:true,id:target});
+ const agreed=mode==='cutover'&&b.decision==='agree'&&salesRep(u)?effects.get(target):null;
+ const cutoverReceipt=agreed?.data.state==='finance'?{agentId:agreed.data.agentId,revision:agreed.revision,state:'finance',acceptedAt:agreed.data.acceptedAt}:undefined;
+ // The committed cutover is the source of truth for both the finance queue and
+ // the periodic task reconciler. Never defer the write or its audit record.
+ if(cutoverReceipt&&!trainingContext.getStore()&&!u.profileReview){
+  const withLead=!!b.leadId;
+  try{
+   after(async()=>{
+    await drainAccountingQueue().catch(()=>console.warn('Cutover accounting queue pending'));
+    await syncSalesTasks().catch(()=>console.warn('Cutover task reconciliation pending'));
+    if(withLead)await syncLeadTasks().catch(()=>console.warn('Cutover lead sync pending'));
+    await scanSalesMonitor({reports:false,source:'event'}).catch(()=>console.warn('Cutover sales monitoring pending'));
+   });
+   return json({saved:true,id:target,cutoverReceipt,followupPending:true});
+  }catch{
+   // Direct calls outside the HTTP lifecycle must still complete the follow-ups.
+  }
+ }
  await drainAccountingQueue().catch(()=>{});
  const agreementState=mode==='partner_decide'&&b.decision==='confirm_agreement'?effects.get(target)?.data.state:undefined;
- let followupPending=false;if(!trainingContext.getStore()?.salesBankTest)try{await syncSalesTasks();if(b.leadId)await syncLeadTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followupPending=true;}return json({saved:true,id:target,agreementState,followupPending,automaticAccount,...(bankPaymentState?{bankPaymentState}:{})});
+ let followupPending=false;if(!trainingContext.getStore()?.salesBankTest)try{await syncSalesTasks();if(b.leadId)await syncLeadTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followupPending=true;}return json({saved:true,id:target,agreementState,cutoverReceipt,followupPending,automaticAccount,...(bankPaymentState?{bankPaymentState}:{})});
  }catch(e){return accessResponse(e)||json({error:/constraint|SQLITE|D1/i.test(String(e))?'اطلاعات هم‌زمان تغییر کرده است؛ فهرست را تازه و نتیجه را بررسی کنید.':'ثبت انجام نشد؛ ورودی‌ها را بررسی کنید.'},409)}}
 
 function withBankPaymentTest(handler:(request:Request)=>Promise<Response>){

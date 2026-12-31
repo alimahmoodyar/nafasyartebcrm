@@ -7,7 +7,8 @@ import {homeSalesTitle} from '@/lib/home-sales-title';
 import {cutoverCountsForCredit,cutoverDateAllows} from '@/lib/sales-contract';
 import {BuyerSelect} from './buyer-select';
 import {SolarDate} from './solar-date';
-import {formatDate,latinDigits,solarParts,solarToIso} from '@/lib/persian-date';
+import {formatDate,formatDateTime,latinDigits,solarParts,solarToIso} from '@/lib/persian-date';
+import type {Feedback,SendResult} from '@/lib/cutover-send';
 
 const labels:Record<string,string>={draft:'پیش‌نویس',buyer:'منتظر تأیید خریدار',finance:'منتظر تطبیق مالی',returned:'برگشت برای اصلاح',approved:'انتقال نهایی شد'};
 const kinds:Record<string,string>={debt:'بدهی',credit:'بستانکاری',check:'چک در جریان وصول'};
@@ -22,7 +23,7 @@ const numeric=(s:string)=>latinDigits(s).replace(/[,٬\s]/g,'');
 const fmt=(v:any)=>v===''||v==null?'':BigInt(v).toLocaleString('fa-IR');
 const sum=(list:any[],key:string)=>list.reduce((s:bigint,r:any)=>s+BigInt(r[key]||0),BigInt(0));
 const options=(o:Record<string,string>)=>Object.entries(o).map(([v,t])=><option key={v} value={v}>{t}</option>);
-type Props={onOrder?:(id:string)=>void;data:any;focus:string;run:(b:any)=>Promise<void>};
+type Props={onOrder?:(id:string)=>void;data:any;focus:string;run:(b:any,feedback?:Feedback)=>Promise<void|SendResult>};
 export function SalesCutover({data,focus,run,onOrder}:Props){
  const buyers=data.agents.filter((a:any)=>a.canOperate!==false&&a.data.active!==false&&['representative','reseller','branch'].includes(a.data.kind));
  const [id,choose]=useState(data.roles.agent?buyers[0]?.id:focus);
@@ -48,6 +49,9 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
  const [checked,markCheck]=useState<Record<number,boolean>>({});
  const [decisions,decide]=useState<string[]>(()=>Array(saved?.guarantees?.length||0).fill(''));
  const [error,warn]=useState(''),[busy,wait]=useState(false),[notes,note]=useState(''),[amount,amountSet]=useState(''),[side,sideSet]=useState('debt'),[sheet,paste]=useState('');
+ const [phase,setPhase]=useState<SendResult['phase']|'sending'|'checking'|''>('');
+ // Entry is keyed by buyer and revision. Keep a single operation ID for retries of that agreement.
+ const [attempt]=useState(()=>({locked:false,id:''}));
  if(!saved&&!edit)return <p className="notice">هنوز سوابقی برای تطبیق ارسال نشده است.</p>;
  const change=(k:string,v:any)=>{dirty(true);set({...form,[k]:v});warn('')};
  const rows=(key:string)=>form[key].filter((r:any)=>Object.entries(r).some(([k,v])=>!(k==='kind'&&key==='balances')&&v!==''&&v!=null));
@@ -88,7 +92,7 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
   </button>)}</div>;
  const touch=()=>{dirty(true);warn('')};
  const submit=async(decision:string)=>{
-  if(busy||decision==='approve'&&!ready)return;
+  if(attempt.locked||busy||decision==='approve'&&!ready)return;
   warn('');
   if(decision==='return'&&!notes.trim()){warn('شرح مغایرت را بنویسید.');return}
   if(edit&&sheet.trim()){warn('ابتدا ردیف‌های اکسل را اضافه یا پاک کنید.');return}
@@ -107,8 +111,24 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
   if(decision==='submit'&&missing){warn('برای هر تعهد قیمت توافقی و مهلت تسویه از صفر تا ۳۶۵۰ روز وارد کنید.');return}
   const payload=edit?{asOf:form.asOf,comment:form.comment,...Object.fromEntries(sections.map(s=>[s.key,rows(s.key)]))}:decision==='approve'?{side,amount,balanceConfirmed,reviewedChecks,guaranteeDecisions:decisions,registryChecks}:decision==='return'?{notes}:{};
   wait(true);
-  try{await run({id:crypto.randomUUID(),mode:'cutover',agentId:buyer.id,revision:record?.revision||0,decision,confirmed:true,...payload});dirty(false)}
-  catch(e:any){warn(e.message)}finally{wait(false)}
+  const agree=review&&decision==='agree';
+  if(agree)attempt.locked=true;
+  try{
+   if(agree){
+    const checkOnly=phase==='unknown';
+    setPhase(checkOnly?'checking':'sending');
+    attempt.id||=crypto.randomUUID();
+    const result=await run({id:attempt.id,mode:'cutover',agentId:buyer.id,revision:record.revision,decision,confirmed:true},
+     {checkOnly,checking:()=>setPhase('checking')});
+    if(result){setPhase(result.phase);warn(result.message);return}
+   }else{
+    await run({id:crypto.randomUUID(),mode:'cutover',agentId:buyer.id,revision:record?.revision||0,decision,confirmed:true,...payload});
+   }
+   dirty(false);
+  }catch(e:any){
+   if(review&&decision==='agree'){setPhase('unknown');warn('نتیجهٔ ارسال مشخص نیست. وضعیت را بررسی کنید.')}
+   else warn(e.message);
+  }finally{attempt.locked=false;wait(false)}
  };
  function importRows(){
   try{
@@ -124,7 +144,7 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
  return <div>
  <div className="sc-head"><h3>{buyer.data.name}</h3><span>{labels[saved?.state||'draft']}</span></div>
  {edit?<SolarDate label="تاریخ مبنا تا پایان روز" value={form.asOf} onChange={v=>change('asOf',v)}/>:<p>تاریخ مبنا {formatDate(form.asOf)}</p>}
- {saved?.acceptedAt&&<p className="notice">خریدار در {formatDate(saved.acceptedAt.slice(0,10))} سوابق را تأیید کرد. {saved.state==='finance'?'ثبت قطعی حساب در انتظار تطبیق مالی است.':''}</p>}
+ {saved?.acceptedAt&&<p className="notice">خریدار در {role.agent?formatDateTime(saved.acceptedAt):formatDate(saved.acceptedAt.slice(0,10))} سوابق را تأیید کرد. {saved.state==='finance'?'ثبت قطعی حساب در انتظار تطبیق مالی است.':''}</p>}
  {saved?.reason&&<p className="notice">شرح مغایرت ‌ {saved.reason}</p>}
  {finance&&<div className="sc-review">
   <section className="flow-card" id="sc-balance" tabIndex={-1}>
@@ -189,7 +209,7 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
    {['orders','purchases'].includes(key)&&field('productId','محصول و مدل','select',Object.fromEntries(data.products.map((p:any)=>[p.id,[...new Set([p.name,p.model].filter(Boolean))].join(' · ')])))}
    {key==='orders'&&<>{field('quantity','تعداد تحویل‌نشده','count')}{field('unitPrice','قیمت نهایی هر دستگاه (ریال)','money')}{field('termDays','مهلت از ارسال (روز، صفر برای نقدی)','count')}{(edit||r.terms)&&field('terms','توضیحات تسویه (اختیاری)')}<div className="field">ارزش تعهد (ریال)<strong>{r.unitPrice&&r.quantity?fmt(BigInt(r.unitPrice)*BigInt(r.quantity)):'—'}</strong></div></>}
    {key==='orders'&&<CutoverPlan data={data} record={record} edit={edit} index={i} line={r}
-    change={steps=>update('schedule',steps)} run={run} locked={editingLine!==null&&editingLine!==i}
+    change={steps=>update('schedule',steps)} run={async body=>{await run(body)}} locked={editingLine!==null&&editingLine!==i}
     dirty={value=>{lockLine(value?i:null);dirty(value)}} onOrder={onOrder}/>}
    {key==='balances'&&<>{field('kind','نوع مانده','select',kinds)}{field('amount',r.kind==='check'?'مبلغ چک (ریال)':'مانده (ریال)','money')}{field('due',r.kind==='credit'?'سررسید (اختیاری)':'سررسید','date')}</>}
    {key==='purchases'&&<>{field('quantity','تعداد خالص خرید امسال','count')}{field('amount','مبلغ خالص خرید امسال (ریال)','money')}</>}
@@ -244,11 +264,19 @@ function Entry({data,buyer,record,run,dirty,onOrder}:{onOrder?:Props['onOrder'];
   <p aria-live="polite">{ready?'با تأیید نهایی، ماندهٔ '+netLabel+' و سوابق این پرونده ثبت می‌شود.':missing?'برای تکمیل قیمت یا مهلت تسویه، پرونده را با توضیح به فروش برگردانید.':'برای ادامه، مورد زرد را انتخاب کنید. اگر مغایرتی وجود دارد، با توضیح به فروش برگردانید.'}</p>
  </section>}
  {(review||finance)&&<label className="field">شرح مغایرت در صورت برگشت<textarea value={notes} onChange={e=>{note(e.target.value);if(finance)touch()}}/></label>}
- {error&&<p className="error" role="alert">{error}</p>}
+ {error&&<p className="error" role="alert" style={review&&phase?{color:'#942d22',background:'#fff4f1',padding:'8px 12px',borderRadius:10,marginTop:10}:undefined}>{error}</p>}
+ {review&&phase==='checking'&&<p className="notice" role="status">در حال بررسی نتیجه با هم‌نفس هستیم. نیازی به ارسال مجدد نیست.</p>}
+ {role.agent&&saved?.state==='finance'&&saved.acceptedAt&&<div className="notice" role="status" style={{marginTop:12,background:'#e7f7ef',borderColor:'#9bd8b7',color:'#10563b'}}>
+  <div className="sc-head"><strong>ارسال به مالی ثبت شد</strong><span>{formatDateTime(saved.acceptedAt)} به وقت تهران</span></div>
+  <div>پرونده در انتظار تطبیق مالی است. نیازی به ارسال مجدد نیست.</div>
+ </div>}
  <div className="sc-actions">
  {edit&&<><button type="button" className="btn" disabled={busy} onClick={()=>submit('draft')}>ذخیره پیش‌نویس</button><button type="button" className="btn primary" disabled={busy} onClick={()=>submit('submit')}>ارسال برای تطبیق با خریدار</button></>}
- {(review||finance)&&<button type="button" className="btn" disabled={busy} onClick={()=>submit('return')}>برگشت برای اصلاح</button>}
- {review&&<button type="button" className="btn primary" disabled={busy||missing} onClick={()=>submit('agree')}>تأیید و ارسال به مالی</button>}
+ {(review||finance)&&<button type="button" className="btn" disabled={busy||phase==='unknown'||phase==='changed'} onClick={()=>submit('return')}>برگشت برای اصلاح</button>}
+ {review&&<button type="button" className="btn primary" aria-live="polite" disabled={busy||missing||phase==='changed'} onClick={()=>submit('agree')}
+  ref={node=>{if(node&&phase&&phase!=='sending')node.scrollIntoView({block:'nearest'})}}>
+  {phase==='sending'?'در حال ارسال به مالی…':phase==='checking'?'در حال بررسی نتیجه…':phase==='unknown'?'بررسی نتیجه ارسال':phase==='retry'?'تلاش مجدد برای ارسال':phase==='changed'?'پرونده تغییر کرده است':'تأیید و ارسال به مالی'}
+ </button>}
  {finance&&<button type="button" className="btn primary" disabled={busy||!ready} onClick={()=>submit('approve')}>تأیید نهایی و انتقال سوابق</button>}
  </div>
  </div>

@@ -1,5 +1,9 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 307 — buyer cutover receipt
+
+For a signed-in buyer, `get_sales({cutoverStatus: buyerId})` is a private, uncached lookup of that buyer's visible cutover. It returns only agentId, revision, state and acceptedAt. Other buyers and staff cannot use this buyer-only projection. Normal staff reads remain unchanged. The existing sales_apply cutover agree command keeps the same authority, expected revision, explicit confirmation, immutable operation ID on retry and transactional audit. A finance receipt means buyer acceptance only. Independent finance review is still required. When the response is missing or a retry returns repeated, read the status before offering another submission.
+
 ## Shipping contacts (local)
 
 - Admin-only `get_company_shipping_contact` and `save_company_shipping_contact` manage one company sender across all warehouses. Provide name, province, city, address, phone, contactName and mobile, plus the current revision, a fresh operation ID and confirmation. Changes affect future shipments only.
