@@ -26,8 +26,87 @@ async function get(request:Request){try{
  const mission=d.transportId?(pickupAllowed?linked:await transportAccess(u,d.transportId)):null;
  if(q.get('format')!=='print')return Response.json({saleId,pickup:{allowed:pickupAllowed,state:d.state,receivedDeviceIds:d.acknowledgedDeviceIds||[],packageReceipts:d.pickupPackageReceipts||[]},packages:packages.map((p:any)=>({...p,qrText:shippingQr(saleId,p.id)})),package:p?{...p,qrText:shippingQr(saleId,p.id)}:null,recipient:d.packageRecipient,mission:mission?{id:mission.id,revision:mission.revision,state:mission.data.state,nextAction:mission.data.state==='collected'?(mission.data.inbound||mission.data.route==='direct'?'offer':'carrier'):'',receivedDeviceIds:mission.data.receivedDeviceIds||[],packageReceipts:mission.data.packageReceipts||[]}:null},{headers:{'Cache-Control':'private, no-store'}});
  const {qrcode,drawingSVG}=await import('@bwip-js/generic');
- const contact=(title:string,c:any)=>'<section><h2>'+title+'</h2><b>'+esc(c?.name)+'</b><p>شهر: '+esc(c?.city)+' · تلفن: <bdi>'+esc(c?.phone)+'</bdi></p><p>'+esc(c?.address)+'</p></section>';
- const html=(p:any)=>'<article><h1>برگه ارسال محصول نهایی</h1><h2>بسته '+p.number+' از '+packages.length+' — شامل '+p.deviceIds.length+' دستگاه</h2><p>سفارش: <bdi>'+esc(d.packageOrderCode||d.salesOrderId||'—')+'</bdi> · حواله: <bdi>'+esc(saleId)+'</bdi></p><div class="contacts">'+contact('فرستنده',d.packageSender)+contact('گیرنده',d.packageRecipient)+'</div><h2>'+esc(p.model)+'</h2><table><thead><tr><th>سریال دستگاه‌های داخل همین بسته</th></tr></thead><tbody>'+p.serials.map((s:string)=>'<tr><td><bdi>'+esc(s)+'</bdi></td></tr>').join('')+'</tbody></table>'+qrcode({bcid:'qrcode',text:shippingQr(saleId,p.id),scale:3,padding:4,backgroundcolor:'FFFFFF'},drawingSVG())+'<p>شناسه بسته: <bdi>'+esc(p.id)+'</bdi></p><p>اسکن، فرم بررسی سریال‌ها را باز می‌کند؛ دریافت فقط با تأیید ثبت می‌شود.</p></article>';
- return new Response('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>برگه بسته‌های محصول نهایی</title><style>@page{size:A5 portrait;margin:8mm}body{font:14px Tahoma;color:#152434;margin:auto;max-width:132mm}article{break-after:page;padding:5mm;border:1px solid}article:last-child{break-after:auto}.contacts{display:flex;gap:8px}section{flex:1;border:1px solid;padding:6px}h1{font-size:22px}h2{font-size:17px}p{overflow-wrap:anywhere}svg{width:40mm;height:40mm;display:block;margin:auto}table{border-collapse:collapse;width:100%}th,td{border:1px solid;padding:5px}button{padding:10px;margin:10px}@media print{button{display:none}}</style>'+documentPrintButton(148,210)+''+ (p?[p]:packages).map(html).join('')+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self'; frame-ancestors 'self'; connect-src 'self' http://127.0.0.1:18743 http://127.0.0.1:18742; frame-src 'self'; img-src 'self' data: blob:"}});
+ const contact=(title:string,c:any,workMobile?:string,names?:string[],liaison?:string)=>{
+  const phone=(label:string,value:unknown)=>'<div><span>'+esc(label)+'</span><bdi dir="ltr">'+esc(value)+'</bdi></div>';
+  return `<section>
+   <div class="identity"><h2>${title}</h2><strong class="city">${esc(c?.city)}</strong><b class="name">${esc(c?.name)}</b></div>
+   <div class="phones${workMobile?' pair':''}">${phone(workMobile?'تلفن ثابت':'تلفن',c?.phone)}${workMobile?phone(liaison?'رابط باربری · '+liaison:'موبایل رابط باربری',workMobile):''}</div>
+   ${!workMobile&&liaison?'<p>رابط باربری · <b>'+esc(liaison)+'</b></p>':''}
+   <p class="address">${c?.province?'<b>استان '+esc(c.province)+'</b>، ':''}${esc(c?.address)}</p>
+   ${names?.length?'<p class="origin">انبار مبدأ · <b>'+names.map(esc).join('، ')+'</b></p>':''}
+  </section>`;
+ };
+ const html=(p:any)=>{
+  const qr=qrcode({bcid:'qrcode',text:shippingQr(saleId,p.id),scale:3,padding:4,backgroundcolor:'FFFFFF'},drawingSVG());
+  const length=[d.packageSender,d.packageRecipient].reduce((sum,c)=>sum+String(c?.address||'').length+String(c?.name||'').length,0);
+  const compact=length>165||p.serials.length>6;
+  return `<article class="${compact?'compact':''}">
+   <header><img src="/brand/nafasyar-logo.png" alt="نفس‌یار طب"><h1>برگه ارسال محصول نهایی</h1><b>بسته ${p.number} از ${packages.length} · ${p.deviceIds.length} دستگاه</b></header>
+   <div class="contacts">
+    ${contact('فرستنده',d.packageSender,d.packageSender?.mobile,p.warehouseNames,d.packageSender?.contactName)}
+    ${contact('گیرنده',d.packageRecipient)}
+   </div>
+   <div class="devices"><div><b>سریال دستگاه‌های این بسته</b><bdi>${esc(p.model)}</bdi></div>
+    <div class="serials">${p.serials.map((s:string)=>'<bdi>'+esc(s)+'</bdi>').join('')}</div>
+   </div>
+   <footer><div class="refs">
+    <p>سفارش <bdi>${esc(d.packageOrderCode||d.salesOrderId||'—')}</bdi></p>
+    <p>حواله <bdi>${esc(saleId)}</bdi></p>
+    <p>شناسه بسته <bdi>${esc(p.id)}</bdi></p>
+    <p class="hint">با اسکن کد، سریال‌ها را بررسی کنید. دریافت فقط با تأیید ثبت می‌شود.</p>
+   </div><div class="code">${qr}</div></footer>
+  </article>`;
+ };
+ const styles=`
+ @page{size:A5 portrait;margin:6mm}
+ *{box-sizing:border-box}
+ body{font:15px/1.42 Tahoma,Arial,sans-serif;color:#101820;margin:0 auto;max-width:136mm}
+ h1,h2,p{margin:0}
+ article{min-height:196mm;display:flex;flex-direction:column;break-after:page;gap:3mm;overflow-wrap:anywhere}
+ article:last-child{break-after:auto}
+ header,.identity,.devices>div:first-child,footer{display:flex;align-items:center;justify-content:space-between;gap:2mm}
+ header{border-bottom:2px solid;padding-bottom:2mm;font-size:15px}
+ header img{width:25mm;height:13mm;object-fit:contain;flex:none}
+ h1{font-size:17px}
+ .contacts{display:grid;flex:1 0 auto;gap:3mm}
+ section{border:1.6px solid;padding:3mm 4mm;break-inside:avoid;display:flex;flex-direction:column;justify-content:space-evenly}
+ .identity{padding-bottom:2mm;border-bottom:1px solid #84909b}
+ h2{font-size:17px;border:1px solid;padding:1mm 2mm;flex:none}
+ .city{font-size:34px;line-height:1.35;flex-shrink:0;max-width:55%;overflow-wrap:break-word}
+ .name{font-size:21px;margin-inline-start:auto;text-align:left;overflow-wrap:break-word;min-width:0}
+ .phones{padding:2mm 0;display:grid}
+ .phones>div{display:flex;gap:3mm;align-items:center;min-width:0}
+ .phones span{font-size:15px;font-weight:bold}
+ .phones bdi{font:bold 29px/1.2 Arial,Tahoma,sans-serif;letter-spacing:.5px;min-width:0}
+ .phones.pair{grid-template-columns:1fr 1fr}
+ .pair>div{display:grid;gap:.6mm;justify-items:center}
+ .pair>div+div{border-inline-start:1px solid #84909b}
+ .address{font-size:19px;line-height:1.5}
+ .origin{font-size:15px;margin-top:1mm}
+ .devices{border-block:1px solid;padding:2mm 1mm;line-height:1.35}
+ .devices>div:first-child{font-size:16px;break-after:avoid}
+ .serials{display:flex;flex-wrap:wrap;gap:1mm 5mm;font:bold 18px/1.3 Arial,Tahoma,sans-serif;margin-top:1mm}
+ .serials bdi{break-inside:avoid}
+ footer{margin-top:auto;break-inside:avoid;font-size:12px;gap:3mm}
+ .refs{min-width:0;line-height:1.6}
+ .hint{margin-top:1mm;font-size:11px}
+ .code{flex:none;background:white;padding:2mm}
+ .code svg{width:25mm;height:25mm;display:block}
+ .compact,.compact .contacts{gap:2mm}
+ .compact section{padding:2mm 3mm}
+ .compact .address{font-size:17px;line-height:1.35}
+ .compact .phones{padding:1mm 0}
+ .compact .serials{font-size:15px}
+ .compact .name{font-size:19px}
+ button{padding:10px;margin:10px}
+ @media screen and (max-width:510px){
+  header img{width:18mm;height:10mm}
+  body{padding:8px}article{min-height:0}.city{font-size:24px}.name{font-size:16px}
+  h1,h2,header,.phones span{font-size:14px}.phones bdi{font-size:clamp(15px,4.8vw,24px)}
+  .address{font-size:16px}.serials{font-size:16px}.identity{flex-wrap:wrap}.refs{font-size:11px}
+ }
+ @media print{button{display:none}}
+ `;
+ return new Response('<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>برگه بسته‌های محصول نهایی</title><style>'+styles+'</style>'+documentPrintButton(148,210)+(p?[p]:packages).map(html).join('')+'</html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self'; frame-ancestors 'self'; connect-src 'self' http://127.0.0.1:18743 http://127.0.0.1:18742; frame-src 'self'; img-src 'self' data: blob:"}});
  }catch(e){return accessResponse(e)||Response.json({error:e instanceof Error&&!/SQLITE|D1/.test(e.message)?e.message:'بسته دریافت نشد.'},{status:400});}}
 export const GET=withServiceRolePreview(get);

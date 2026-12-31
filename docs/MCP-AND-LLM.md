@@ -1,5 +1,11 @@
 # Nafasyar MCP and LLM configuration
 
+## Shipping contacts (local)
+
+- Admin-only `get_company_shipping_contact` and `save_company_shipping_contact` manage one company sender across all warehouses. Provide name, province, city, address, phone, contactName and mobile, plus the current revision, a fresh operation ID and confirmation. Changes affect future shipments only.
+- For an assigned finished-product warehouse, `get_fulfillment` provides `companySender`. Copy the defaults into the packing form even for multiple sources. Keep edits local to the shipment.
+- `pack_finished_sale` accepts senderName, senderPhone, senderProvince, senderCity, senderAddress, senderContactName and senderMobile. Supply recipientProvince and recipientCity from the sale or the operator's correction. Old requests without province or liaison remain supported. Carton source names come from the packed serials. A5 reprints use stored snapshots.
+
 ## Release 299
 
 The read-only `get_board_program_history` tool uses GET /api/board-station/history for a real administrator. Supply exactly one six-digit production serial (string) or 24-hex UID. The current record, chip conflict and exchange lock accompany up to 20 matching archived, interrupted or exchange records. Pass nextOffset while present. No match means no matching visible record. Failed submissions before insertion leave no request to find. Credentials, station keys, activation keys and raw payloads are excluded. The interactive station lets the operator proceed directly with a free replacement. The requesting operator can confirm a verified failure, recover an interrupted job at its station or detach a former production association after reviewing the previous serial. Downstream devices must receive their replacement first. The archive retains the earlier receipt. MCP cannot issue a ticket, authorize a release or operate a board. No MCP write or new token scope. Verify with tests/board-station.cjs and tests/mcp-integration.cjs.

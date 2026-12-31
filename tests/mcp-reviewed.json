@@ -240,6 +240,10 @@
       "businessContractsApi",
       "174c5b7e8c0ab82034a7b89cbe6eae3cc3589d9f833b2715fce67e1874541e07"
     ],
+    "company-shipping": [
+      "companyShipping",
+      "a4b4d9dda135cbd41693fc6e7fbf86ae7bec7546cdbb65ea90afc5ee1b7bc628"
+    ],
     "costing": [
       "costingApi",
       "75c523f5ebc4dff330561bc04c7818c56c7f62beb4ff445e0ba79619a29e4dee"
@@ -306,7 +310,7 @@
     ],
     "finished-packages": [
       "finishedPackagesApi",
-      "c93c906373181cb66eb93e12aecaa12056b0c7fa248ee0ede2f0c40efa4a9601"
+      "28a73ecd0018d833c56601de287ae7d14fcb9217a76b76ff773504c859d051f9"
     ],
     "firmware/files": [
       "firmwareFiles",
@@ -330,7 +334,7 @@
     ],
     "flow": [
       "flow",
-      "eda61b4cd8948fe70027ea0009f5b3b462e259a4e220d54ef92ae9c8753fb4e2"
+      "3a664eb73f30270dd8a469e44a2f250dd314cf1ccfbbecaf5a4a8e510e75951e"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -358,7 +362,7 @@
     ],
     "fulfillment": [
       "fulfillment",
-      "0491328627bdc1208b6c680decb92cafcd84484702dd0ab751cec93dea1351a9"
+      "0d7482d45e6cd4656cfb0489598bf18291a70e1bfc594403b667afe095915447"
     ],
     "guarantees/files": [
       "guaranteeFilesApi",
@@ -1730,6 +1734,10 @@
       "read",
       "3663d5b81685a7d03a230cb8fcd44b59455f00f15bc8f269e475b4a48d54a005"
     ],
+    "get_company_shipping_contact": [
+      "read",
+      "a75fb69b2e83e6ae1af9ce6638fc5b7e152707ac92d740c83494a83054e00f64"
+    ],
     "get_costing": [
       "read",
       "9b2c3ee40e4dd7baa479ba8383e88345a367f5bd4ce49d0375a912a94737a855"
@@ -2724,7 +2732,7 @@
     ],
     "pack_finished_sale": [
       "write",
-      "2d2c05266c71327212884c3dac6415b7fab813d59c504a8236811e33952effa5"
+      "65ad33000de2f827a55f0a69fa9b01343a0422cff1d81ea65765dfff117c55ef"
     ],
     "parse_material_catalog_spreadsheet": [
       "read",
@@ -3253,6 +3261,10 @@
     "save_business_contract": [
       "write",
       "ca81021a58ea55737ad304ba930ecf3f154a38b043152de99f5fa8e6f7c44380"
+    ],
+    "save_company_shipping_contact": [
+      "write",
+      "544f77d77e4218efdbc013e1994b2f42cdcb942200d8007b06e0dafbc5c35887"
     ],
     "save_daily_usd_rates": [
       "write",

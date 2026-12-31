@@ -5,6 +5,7 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  const src=`
  import React from 'react';import {createRoot} from 'react-dom/client';
 
+ import {CompanySettings} from './components/trace/company-settings';
  import {MaterialFlow} from './components/trace/material-flow';
  const warehouse=location.search==='?admin';
  const store={id:'w',revision:1,data:{name:'انبار آزمایشی',active:true,warehouseType:'storage',stockCategories:['part','spare'],locations:[]}};
@@ -12,11 +13,15 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
  window.saved=[];
  window.fetch=async (input,opts={})=>{
   const url=new URL(input,location.href);
+  if(url.pathname==='/api/company-shipping'){
+   if(opts.method==='POST'){window.saved.push(JSON.parse(opts.body));return Response.json({saved:true})}
+   return Response.json({mobile:'09121111111',revision:2});
+  }
   if(url.pathname!=='/api/flow')return Response.json({files:[],attachments:[],items:[]});
   if(opts.method==='POST'){window.saved.push(JSON.parse(opts.body));return Response.json({saved:true})}
   return Response.json({roles:['inventory'],canManageWarehouses:warehouse,canEditMaterials:true,warehouseIds:['raw'],warehouses:[store],entities:[item],balances:[],rows:[],slots:[]});
  };
- createRoot(document.querySelector('main')).render(<MaterialFlow embedded demo={false} initialTab={warehouse?'warehouses':'materials'} onSaved={()=>{}} onOpen={()=>{}}/>);`;
+ createRoot(document.querySelector('main')).render(location.search==='?company'?<CompanySettings demo={false}/>:<MaterialFlow embedded demo={false} initialTab={warehouse?'warehouses':'materials'} onSaved={()=>{}} onOpen={()=>{}}/>);`;
  const id=root+'/stock-groups-fixture.tsx';
  const result=await vite.build({configFile:false,publicDir:false,logLevel:'error',resolve:{alias:{'@':root}},plugins:[{name:'fixture',resolveId(v){if(v.endsWith('stockGroupsFixture'))return id},load(v){if(v===id)return src}}],build:{write:false,minify:false,lib:{entry:'stockGroupsFixture',formats:['iife'],name:'Fixture'}}});
  const out=[result].flat()[0].output,js=out.find(x=>x.type==='chunk').code;
@@ -44,14 +49,28 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    assert.ok(await locator.evaluate(el=>el.scrollWidth<=el.clientWidth+2),key+' content overflow');
    if(process.env.WAREHOUSE_QA_DIR)await page.screenshot({path:path.join(process.env.WAREHOUSE_QA_DIR,key+'-'+width+'.png')});
   };
+  await page.goto('https://local.test/?company');
+  const mobile=page.getByLabel('موبایل رابط باربری');
+  await page.waitForFunction(()=>document.querySelector('input[placeholder],input[type=tel]:last-of-type')&&[...document.querySelectorAll('input')].some(e=>e.value==='09121111111'));
+  const save=button('تأیید و ذخیره مشخصات شرکت');
+  await save.click();assert.equal(await page.evaluate(()=>window.saved.length),0);
+  for(const [label,v] of [['نام شرکت','نفس‌یار طب'],['استان','تهران'],['شهر','پرند'],['تلفن ثابت شرکت','02111111111'],['نشانی کامل شرکت','شهرک صنعتی نمونه، خیابان تولید، پلاک ۲۷'],['نام و نام خانوادگی رابط باربری','سارا نمونه']])await page.getByLabel(label,{exact:true}).fill(v);
+  await mobile.fill('09122222222');
+  await capture('company',page.locator('form'));
+  await save.click();
+  await page.getByRole('status').waitFor();
+  const req=await page.evaluate(()=>window.saved[0]);
+  assert.equal(req.revision,2);assert.equal(req.mobile,'09122222222');assert.equal(req.confirmed,true);assert.equal(req.warehouseId,undefined);assert.equal(req.province,'تهران');assert.equal(req.city,'پرند');assert.equal(req.contactName,'سارا نمونه');assert.equal(req.phone,'02111111111');
   await page.goto('https://local.test/?admin');
   await button('ویرایش و تکمیل اطلاعات').click();
   const fieldset=page.locator('fieldset').filter({has:page.getByText('اقلام قابل نگهداری',{exact:true})}).last();
   const boxes=fieldset.getByRole('checkbox');assert.equal(await boxes.count(),4);
   assert.ok(await boxes.first().evaluate(input=>input.indeterminate));
   await capture('admin',fieldset);
+  assert.equal(await page.getByRole('group',{name:'مشخصات فرستنده',exact:true}).count(),0);
   await boxes.nth(1).check();await button('تأیید و ثبت').click();
   await page.waitForFunction(()=>window.saved.length===1);
+  assert.equal(await page.evaluate(()=>window.saved[0].shippingSender),undefined);
   assert.deepEqual(await page.evaluate(()=>window.saved[0].stockCategories),['part','spare','semi_finished']);
   await button('ویرایش و تکمیل اطلاعات').click();await boxes.first().click();
   assert.ok(await boxes.first().isChecked());await button('تأیید و ثبت').click();

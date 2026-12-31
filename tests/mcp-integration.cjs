@@ -91,6 +91,18 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.ok((await call('create_record',{kind:'product',data:{...product,name:'Invalid code',accountingCode:'1020088'},confirmed:true})).error);
  assert.ok((await call('create_record',{kind:'product',data:{...product,name:'T e s t'},confirmed:true})).error);
 
+ const companyFields={name:'نفس‌یار طب',province:'تهران',city:'پرند',address:'نشانی آزمایشی',phone:'02111111111',contactName:'رابط نمونه'};
+ const liaison={...companyFields,id:crypto.randomUUID(),revision:0,mobile:'۰۹۱۲۱۱۱۱۱۱۱',confirmed:true};
+ assert.equal((await call('get_company_shipping_contact',{},read.token)).revision,0);
+ assert.match((await call('save_company_shipping_contact',liaison,read.token)).error,/read-only/);
+ assert.ok((await call('save_company_shipping_contact',{...liaison,mobile:'123'})).error);
+ assert.ok((await call('save_company_shipping_contact',{...liaison,confirmed:false})).error);
+ for(const key of Object.keys(companyFields))assert.ok((await call('save_company_shipping_contact',{...liaison,[key]:'  '})).error);
+ const savedContact=await call('save_company_shipping_contact',liaison);assert.equal(savedContact.saved,true,JSON.stringify(savedContact));
+ assert.equal((await call('save_company_shipping_contact',liaison)).repeated,true);
+ assert.ok((await call('save_company_shipping_contact',{...liaison,id:crypto.randomUUID()})).error);
+ assert.equal((await call('save_company_shipping_contact',{...liaison,id:crypto.randomUUID(),revision:1,mobile:'+989122222222'})).saved,true);
+ assert.deepEqual(await call('get_company_shipping_contact',{},read.token),{...companyFields,mobile:'09122222222',revision:2});
  const warehouseDraft={id:crypto.randomUUID(),warehouseId:'',confirmed:true,revision:0,locations:[],warehouseType:'storage',active:true,name:'MCP dispatch',stockCategories:['finished'],postalSales:true};
  assert.match((await call('save_material_warehouse',warehouseDraft,read.token)).error,/read-only/);
  assert.match((await call('save_material_warehouse',{...warehouseDraft,stockCategories:['invalid']})).error,/schema/);
@@ -98,6 +110,7 @@ async function mint(scope='read'){return (await (await tokens.POST(request('/api
  assert.ok(!savedWarehouse.error,savedWarehouse.error);
  const savedSettings=(await call('get_warehouse_settings',{},read.token)).warehouses;
  const dispatch=savedSettings.find(w=>w.id==='warehouse:'+warehouseDraft.id);
+ assert.equal(dispatch.shippingSender,undefined);
  assert.equal(dispatch.data.postalSales,true);
  assert.deepEqual(dispatch.data.stockCategories,['finished']);
  const grouped={...warehouseDraft,id:crypto.randomUUID(),name:'MCP parts',postalSales:false,stockCategories:['raw','part','spare']};

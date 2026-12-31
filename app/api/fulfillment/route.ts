@@ -17,6 +17,8 @@ import {withServiceRolePreview} from '@/lib/service-role-preview';
 import {dispatchInstallments} from '@/lib/sales-dispatch-terms';
 import {list} from '@/lib/after-sales';
 import {annualCountMovementStatements,assertWarehouseNotCounting,type CountMovement} from '@/lib/stocktake-lock';
+import {shippingContact,shippingMobile} from '@/lib/company-shipping';
+import {asciiDigits} from '@/lib/batch-number';
 import {warehouseDirectory,warehouseMember} from '@/lib/material-warehouses';
 import {captureForm} from '@/lib/form-control';
 import {storedAccessPermissions} from '@/lib/permissions';
@@ -59,7 +61,8 @@ async function get(request?:Request){try{
  const members=(await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE status='active'").all()).results.map((m:any)=>({id:m.id,name:m.name,subject:m.subject,permissions:storedAccessPermissions(m.permissions)}));
  const salesVisible=all.filter(e=>e.type==='sale'&&(!scope||(e.data.quantityHolds?.length>0&&e.data.quantityHolds.every((h:any)=>scope.ids.has(h.id)))||(e.data.deviceIds?.length>0&&e.data.deviceIds.every((id:string)=>visibleDevices.has(id))))&&(!e.data.replacementReturnId||e.data.replacementReady)&&(!inventory||!e.data.salesOrderId||!all.some(order=>order.id===e.data.salesOrderId&&order.data.securedPolicy&&order.data.state!=='approved'))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.salesAgentId===u.permissions.salesAgentId||logistics&&['local:'+e.data.carrierId,e.data.carrierSubject].includes(u.userId)));
  const orderVisible=all.filter(e=>e.type==='sales_order'&&e.data.state==='approved'&&(!scope||salesVisible.some(sale=>sale.data.salesOrderId===e.id))&&(inventory||salesStaff(u)||salesRep(u)&&e.data.agentId===u.permissions.salesAgentId));
- return json({warehouses:physical.filter(w=>w.data.active&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id))&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{...(transferOrder(e.id,e.data)?{commitment:true}:{}),code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
+ const companySender=inventory&&physical.some(w=>ownIds.has(w.id)&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id)))?await shippingContact():undefined;
+ return json({companySender,warehouses:physical.filter(w=>w.data.active&&acceptsStock(w.data,'finished')&&(!scope||scope.ids.has(w.id))&&(production||warehouseMember(u,w,'inventory'))).map(w=>({id:w.id,name:w.data.name,canReceive:warehouseMember(u,w,'inventory')})),builds,rows,handoffs,sales:salesVisible,orders:orderVisible.map(e=>({id:e.id,created:e.created,data:{...(transferOrder(e.id,e.data)?{commitment:true}:{}),code:e.data.code,agentId:e.data.agentId,recipient:e.data.recipient,lines:e.data.lines,deliveryMode:e.data.deliveryMode}})),carriers:inventory?members.filter(m=>(m.permissions.flowRoles?.includes('logistics')||m.permissions.transportRoles?.includes('driver'))).map(m=>({id:m.id,name:m.name})):[],roles:{production,inventory,sales,logistics,shortage}});
  }catch(e){return accessResponse(e)||Response.json({error:'دریافت کارتابل محصول نهایی انجام نشد.'},{status:503})}}
 async function post(request:Request){try{
  checkOrigin(request);const u=await requireAccess(),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128000))),id=needed(b.id),mode=needed(b.mode),db=storage(),now=new Date().toISOString();
@@ -145,7 +148,7 @@ async function post(request:Request){try{
  if(order.data.state!=='approved')fail('سفارش باید تأیید مالی و فاکتور شده باشد.');
  const agent=await get(order.data.agentId,'sales_agent');if(!agent.data.active)fail('نمایندگی یا عامل غیرفعال است.');
  // Use the registered profile directly; keep only a shipment snapshot, never a separate party master.
- const p={id:agent.id,data:{name:needed(agent.data.name),phone:text(agent.data.phone||agent.data.mobile||'',50),address:needed(agent.data.address,2000),kind:agent.data.kind||'representative',salesAgentId:agent.id}};
+ const p={id:agent.id,data:{name:needed(agent.data.name),phone:text(agent.data.phone||agent.data.mobile||'',50),address:needed(agent.data.address,2000),province:agent.data.province||'',city:agent.data.city||'',kind:agent.data.kind||'representative',salesAgentId:agent.id}};
  const productId=needed(b.productId),count=Number(b.count);if(!Number.isInteger(count)||count<1||count>100)fail('تعداد بین ۱ تا ۱۰۰ باشد.');
  if(order){const line=order.data.lines.find((l:any)=>l.productId===productId);if(!line)fail('محصول در سفارش نیست.');const used:any=await db.prepare("SELECT COALESCE(SUM(json_extract(data,'$.count')),0) AS n FROM flow_entities WHERE type='sale' AND json_extract(data,'$.salesOrderId')=? AND json_extract(data,'$.productId')=? AND json_extract(data,'$.state')!='cancelled' AND json_extract(data,'$.replacementReturnId') IS NULL").bind(order.id,productId).first();if(used.n+count>line.quantity)fail('تعداد حواله‌ها از تعداد سفارش بیشتر می‌شود.');}
  const available=await availableDevices(db,productId,count,id);
@@ -169,6 +172,7 @@ async function post(request:Request){try{
  // Older, unpacked shipments pinned specific builds. Replace that hold in this
  // transaction only. An existing printed package or a return is never rebound.
  const previous=new Map<string,any>(),items=[],chosenBuilds=[];
+ const originByDevice=new Map<string,string>();
  for(const did of original){
   const build=await get(did,'build');
   if(build.data.state!=='reserved'||build.data.saleId!==sale.id)fail('رزرو سریال تغییر کرده است.',409);
@@ -194,6 +198,7 @@ async function post(request:Request){try{
   if(build.data.latestQc!==undefined&&build.data.latestQc?.verdict!=='pass')fail('کنترل کیفیت سریال تأیید نشده است.',409);
   if(!expected.some((h:any)=>h.id===(build.data.warehouseId||'')))fail('سریال متعلق به انبار این حواله نیست.',409);
   chosenBuilds.push(build.data);
+  originByDevice.set(did,directory.find(w=>w.id===build.data.warehouseId)?.data.name||'');
   checks.push(await qmsDispatchGuard(did,id));
   guard("EXISTS(SELECT 1 FROM inventory_balances WHERE item_id=? AND warehouse='finished' AND quantity=1000)",did);
   if(!previous.has(did)){
@@ -202,9 +207,18 @@ async function post(request:Request){try{
   }
  const product:any=await db.prepare("SELECT payload FROM records WHERE id=? AND kind='product'").bind(d.product).first();if(!product)fail('محصول پیدا نشد.');guard('EXISTS(SELECT 1 FROM records WHERE id=? AND payload=?)',d.product,product.payload);const p=JSON.parse(product.payload);items.push({deviceId:did,serial:d.code,productId:d.product,model:p.model||p.name,capacity:p.packageCapacity});}
  if(!matchesHolds(expected,quantityByWarehouse(chosenBuilds)))fail('تعداد انتخاب‌شده از هر انبار باید با رزرو همان انبار برابر باشد.',409);
- const sender={name:needed(b.senderName),phone:needed(b.senderPhone,50),city:needed(b.senderCity),address:needed(b.senderAddress,2000)};
- const recipient={...sale.data.recipient,city:needed(b.recipientCity||sale.data.recipient?.city),phone:needed(sale.data.recipient?.phone||sale.data.recipient?.mobile,50),address:needed(sale.data.recipient?.address,2000)};
- const packages=splitShippingPackages(items,()=>crypto.randomUUID());
+ const inputMobile=b.senderMobile===undefined?'':text(b.senderMobile,50);
+ const contactName=b.senderContactName===undefined?'':text(b.senderContactName,100);
+ const mobile=shippingMobile(inputMobile);
+ if(inputMobile&&!mobile)fail('شمارهٔ موبایل رابط باربری را با ۰۹ و یازده رقم وارد کنید.');
+ const senderProvince=text(b.senderProvince??'');
+ const recipientProvince=text(b.recipientProvince??sale.data.recipient?.province??'');
+ const sender={...(senderProvince?{province:senderProvince}:{}),name:needed(b.senderName),phone:asciiDigits(needed(b.senderPhone,50)),...(mobile?{mobile}:{}),...(contactName?{contactName}:{}),city:needed(b.senderCity),address:needed(b.senderAddress,2000)};
+ const recipient={...sale.data.recipient,...(recipientProvince?{province:recipientProvince}:{}),city:needed(b.recipientCity||sale.data.recipient?.city),phone:needed(sale.data.recipient?.phone||sale.data.recipient?.mobile,50),address:needed(sale.data.recipient?.address,2000)};
+ const packages=splitShippingPackages(items,()=>crypto.randomUUID()).map(p=>{
+  const warehouseNames=[...new Set(p.deviceIds.map(did=>originByDevice.get(did)).filter(Boolean))];
+  return warehouseNames.length?{...p,warehouseNames}:p;
+ });
  const order=sale.data.salesOrderId?await get(sale.data.salesOrderId,'sales_order'):null;
  put(sale.id,'sale',{...sale.data,deviceIds:selected,quantityHolds:undefined,...(flexible&&original.length?{prePackDeviceIds:original}:{}),shippingPackages:packages,packageOrderCode:order?.data.code||sale.data.salesOrderId||'',packageSender:sender,packageRecipient:recipient,packedAt:now,packedBy:u.userId},sale);
  }else if(mode==='dispatch'){

@@ -26,7 +26,7 @@ for(const [i,id] of devices.entries()){insert(id,'build',{state:'reserved',saleI
  await post(admin,pack);await post(admin,pack);const p=record('sale').data.shippingPackages;assert.deepEqual(p.map(x=>x.deviceIds.length),[4,4,2]);assert.equal(new Set(p.flatMap(x=>x.deviceIds)).size,10);assert.equal(record('device:0').data.state,'reserved');
  assert.equal(contract.parseShippingQr(contract.shippingQr('sale',p[0].id)).saleId,'sale');
  await get(other,'?code='+encodeURIComponent(contract.shippingQr('sale',p[0].id)),404);
- const print=await (await get(rep,'?saleId=sale&format=print')).text();assert.ok(print.includes('NF-0'));assert.equal((print.match(/<svg/g)||[]).length,3);assert.ok(!print.includes('مادر'));assert.equal(record('device:0').data.state,'reserved');
+ const print=await (await get(rep,'?saleId=sale&format=print')).text();assert.ok(print.includes('NF-0'));assert.ok(print.includes('02100000000')&&!print.includes('موبایل رابط باربری'));assert.equal((print.match(/<svg/g)||[]).length,3);assert.ok(!print.includes('مادر'));assert.equal(record('device:0').data.state,'reserved');
  await post(admin,{...pack,id:crypto.randomUUID()},409);
  const dispatch={id:crypto.randomUUID(),mode:'dispatch',saleId:'sale',deviceIds:devices,carrierId:'driver',handedOver:true};await post(admin,dispatch);await post(admin,dispatch);assert.equal(sql.prepare("SELECT SUM(quantity) n FROM inventory_balances WHERE warehouse='finished'").get().n,0);assert.equal(sql.prepare("SELECT SUM(quantity) n FROM inventory_balances WHERE warehouse='in_transit'").get().n,10000);
 
@@ -58,7 +58,20 @@ for(const [i,id] of devices.entries()){insert(id,'build',{state:'reserved',saleI
  // A legacy reservation can change before packing. It cannot change afterwards.
  const keeper=actor('keeper',{flowRoles:['inventory'],warehouses:['finished']});
  const outsider=actor('outsider',{flowRoles:['inventory'],warehouses:['finished']});
- insert('source','material_warehouse',{name:'Warehouse',active:true,warehouseOwner:'keeper',locations:[]});
+ insert('source','material_warehouse',{name:'مرجع پرند',active:true,warehouseOwner:'keeper',locations:[]});
+ const company=load('app/api/company-shipping/route.ts');
+ for(const user of [rep,keeper,outsider,{...admin,rolePreview:{memberId:'keeper'}}]){
+  assert.equal((await context.run(user,()=>company.GET(req('/api/company-shipping')))).status,403);
+  assert.equal((await context.run(user,()=>company.POST(req('/api/company-shipping',{id:crypto.randomUUID(),mobile:'09121111111',confirmed:true,revision:0})))).status,403);
+ }
+ const sourceContact={name:'نفس‌یار طب',province:'تهران',phone:'02111111111',city:'پرند',address:'نشانی نمونه',contactName:'رابط نمونه',mobile:'09121111111'};
+ insert('company_shipping:contact','company_shipping',sourceContact);
+ insert('second','material_warehouse',{name:'Second',active:true,warehouseOwner:'keeper',locations:[]});
+ const desk=async u=>(await context.run(u,()=>api.GET(req('/api/fulfillment')))).json();
+ const packing=await desk(keeper);
+ assert.deepEqual(packing.companySender,{...sourceContact,revision:record('company_shipping:contact').revision});
+ assert.ok(!packing.warehouses.some(w=>w.shippingSender));
+ for(const user of [outsider,rep])assert.equal((await desk(user)).companySender,undefined);
  insert('legacy-order','sales_order',{code:'legacy',state:'approved',lines:[{productId:'product:1',quantity:1}]});
  const legacy={salesOrderId:'legacy-order',salesAgentId:'agent',productId:'product:1',state:'reserved',count:1,deviceIds:['old'],recipient:{name:'Customer',phone:'09000000000',address:'Address'}};
  insert('legacy','sale',legacy);
@@ -75,7 +88,17 @@ for(const [i,id] of devices.entries()){insert(id,'build',{state:'reserved',saleI
  beforeBatch=()=>sql.prepare("UPDATE flow_entities SET revision=revision+1 WHERE id='new'").run();
  await post(keeper,box('new'),409);
  assert.equal(record('old').data.saleId,'legacy');
- await post(keeper,box('new'));
+ await post(keeper,{...box('new'),senderMobile:'5'.repeat(51)},400);
+ await post(keeper,{...box('new'),senderName:'نفس‌یار طب',senderCity:'پرند',senderAddress:'نشانی نمونه، واحد ارسال',senderMobile:'۰۹۱۲۲۲۲۲۲۲۲',senderPhone:'٠٢١٣٣٣٣٣٣٣٣'});
+ assert.deepEqual(record('company_shipping:contact').data,sourceContact);
+ assert.equal(record('company_shipping:contact').data.mobile,'09121111111');
+ sql.prepare("UPDATE flow_entities SET data=? WHERE id='company_shipping:contact'").run(JSON.stringify({mobile:'09129999999'}));
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.name','Renamed') WHERE id='source'").run();
+ const reprint=await (await get(keeper,'?saleId=legacy&format=print')).text();
+ assert.ok(reprint.includes('موبایل رابط باربری')&&reprint.includes('09122222222')&&reprint.includes('تلفن ثابت')&&reprint.includes('02133333333'));
+ assert.ok(!reprint.includes('09129999999')&&!reprint.includes('Renamed'));
+ assert.ok(reprint.includes('مرجع پرند')&&reprint.indexOf('مرجع پرند')>reprint.indexOf('نشانی نمونه'));
+ if(process.env.WAREHOUSE_QA_DIR)fs.writeFileSync(path.join(process.env.WAREHOUSE_QA_DIR,'label.html'),reprint);
  assert.equal(record('old').data.state,'finished');
  assert.equal(record('new').data.saleId,'legacy');
  assert.deepEqual(record('legacy').data.prePackDeviceIds,['old']);
@@ -91,6 +114,47 @@ for(const [i,id] of devices.entries()){insert(id,'build',{state:'reserved',saleI
  await post(keeper,{...box('spare','old'),saleId:'pool'});
  assert.deepEqual(record('pool').data.deviceIds,['spare','old']);
  assert.equal(record('pool').data.quantityHolds,undefined);
+ // Two warehouses and one company liaison. Each carton names only its own source.
+ const sources=['source','second'],units=['qa-1','qa-2'];
+ sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES('product:qa','product',?,?)").run(JSON.stringify({code:'2',name:'سوشیا',model:'SA5',packageCapacity:'1'}),now);
+ for(const [i,did] of units.entries()){
+  insert(did,'build',{state:'finished',warehouseId:sources[i],latestQc:{verdict:'pass'}});
+  sql.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)").run(did,JSON.stringify({code:'TEST-000'+i,product:'product:qa',model:'سوشیا ۵ لیتری'}),now);
+  sql.prepare("INSERT INTO inventory_balances(id,item_id,warehouse,quantity) VALUES(?,?,'finished',1000)").run(did+'@finished',did);
+ }
+ insert('qa-order','sales_order',{code:'TEST-01',state:'approved',lines:[{productId:'product:qa',quantity:2}]});
+ insert('demo','sale',{...legacy,salesOrderId:'qa-order',count:2,productId:'product:qa',deviceIds:[],quantityHolds:sources.map(id=>({id,count:1})),recipient:{name:'گیرندهٔ نمونه',phone:'02100000000',address:'نشانی فرضی'}});
+ sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.name','مرجع پرند') WHERE id='source'").run();
+ await post(keeper,{...box(...units),saleId:'demo',senderProvince:'تهران',recipientProvince:'تهران',senderMobile:'09122222222',senderContactName:'  سارا نمونه  ',senderPhone:'02133333333',senderName:'نفس‌یار طب',senderCity:'پرند',senderAddress:'نشانی نمونه، واحد ارسال',recipientCity:'تهران'});
+ assert.equal(record('demo').data.packageSender.contactName,'سارا نمونه');
+ const cartons=record('demo').data.shippingPackages;
+ assert.equal(cartons.length,2);
+ for(const carton of cartons){
+  const first=carton.deviceIds[0]==='qa-1';
+  const one=await (await get(keeper,'?saleId=demo&format=print&packageId='+encodeURIComponent(carton.id))).text();
+  assert.equal(one.includes('مرجع پرند'),first);assert.equal(one.includes('Second'),!first);
+  assert.ok(one.includes('09122222222'));
+  assert.ok(one.includes('رابط باربری · سارا نمونه'));
+  assert.equal((one.match(/استان تهران/g)||[]).length,2);
+  assert.equal(record('demo').data.recipient.province,undefined);
+  assert.ok(one.includes('/brand/nafasyar-logo.png'));
+  if(first&&process.env.WAREHOUSE_QA_DIR)fs.writeFileSync(path.join(process.env.WAREHOUSE_QA_DIR,'label.html'),one);
+ }
+ const many=await (await get(keeper,'?saleId=demo&format=print')).text();
+ assert.equal((many.match(/<article /g)||[]).length,2);
+ assert.equal((many.match(/<footer>/g)||[]).length,2);
+ assert.ok(many.indexOf('<footer>')<many.indexOf('<svg'));
+ assert.ok(many.includes('width:25mm;height:25mm'));
+ if(process.env.WAREHOUSE_QA_DIR){
+  fs.writeFileSync(path.join(process.env.WAREHOUSE_QA_DIR,'multi.html'),many);
+  const sale=record('demo').data,longId='sale:'+crypto.randomUUID();
+  insert(longId,'sale',{...sale,shippingPackages:[cartons[0]],
+   packageSender:{...sale.packageSender,address:'شهرک صنعتی نمونه، بلوار اصلی، خیابان تولید، کوچهٔ سوم، پلاک ۲۷، ساختمان واحد توزیع، طبقهٔ همکف، ورودی غربی انبار'},
+   packageRecipient:{...sale.packageRecipient,province:'هرمزگان',city:'بندرعباس',name:'فروشگاه تجهیزات پزشکی نمونه',address:'بلوار ساحلی، بعد از تقاطع خیابان بهار، روبه‌روی میدان مرکزی، مجتمع تجاری نمونه، طبقهٔ اول، واحد ۵، دفتر تحویل کالا'}});
+  const long=await (await get(keeper,'?saleId='+encodeURIComponent(longId)+'&format=print')).text();
+  fs.writeFileSync(path.join(process.env.WAREHOUSE_QA_DIR,'long.html'),long);
+ }
+ console.log('PASS two warehouses, two cartons, one company mobile, actual source per carton');
  const catalog=load('lib/mcp/tools.ts');for(const name of ['pack_finished_sale','get_finished_shipping_package'])assert.ok(catalog.tools.some(t=>t.name===name));
  console.log('PASS finished packages: 4+4+2 single-model grouping, immutable/reprint identity, no print stock effect, own-agent access, role denial, repeated operation, per-package receipt does not mark other packages missing, partial+remaining receipt, exactly once stock and final delivery.');
 })().catch(e=>{console.error(e);process.exitCode=1});
