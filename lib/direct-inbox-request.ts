@@ -55,13 +55,71 @@ export async function directInboxRequest<T>(url:string,options:RequestInit={},at
  }
 }
 
+type MailboxSignal={cursor:number;scope?:string};
+function mailboxCursor(result:MailboxSignal){
+ if(result?.scope!=='mailbox'||!Number.isSafeInteger(result.cursor)||result.cursor<0)throw Error('Invalid chat cursor');
+ return result.cursor;
+}
+
+// A handshake alone is not proof of a working stream. Require a valid first
+// revision and periodic heartbeats. Collapse bursts while a list read runs.
+function watchSocket(path:string,signal:AbortSignal,consume:(cursor:number)=>Promise<void>){
+ return new Promise<'renew'|'fallback'>((resolve,reject)=>{
+  let socket:WebSocket;
+  try{
+   const url=new URL(path,window.location.href);
+   url.protocol=url.protocol==='https:'?'wss:':'ws:';
+   url.searchParams.set('transport','ws');
+   socket=new WebSocket(url);
+  }catch{resolve('fallback');return}
+  let timer:ReturnType<typeof setTimeout>,pending:number|undefined;
+  let ended=false,ready=false,busy=false,renew=false;
+  const abort=()=>finish();
+  function finish(){
+   if(ended)return;
+   ended=true;
+   clearTimeout(timer);
+   signal.removeEventListener('abort',abort);
+   socket.onclose=socket.onmessage=socket.onerror=null;
+   socket.close();
+   if(!busy||signal.aborted)resolve(renew?'renew':'fallback');
+  }
+  async function drain(){
+   busy=true;
+   try{
+    while(pending!==undefined&&!ended){
+     const revision=pending;
+     pending=undefined;
+     await consume(revision);
+    }
+   }catch(error){reject(error);finish()}
+   finally{
+    busy=false;
+    if(ended)resolve(renew?'renew':'fallback');
+   }
+  }
+  timer=setTimeout(finish,5000);
+  signal.addEventListener('abort',abort,{once:true});
+  socket.onerror=finish;
+  socket.onclose=event=>{renew=ready&&event.code===4001;finish()};
+  socket.onmessage=event=>{
+   try{pending=mailboxCursor(JSON.parse(event.data))}catch{finish();return}
+   ready=true;
+   clearTimeout(timer);
+   timer=setTimeout(finish,26000);
+   if(!busy)void drain();
+  };
+ });
+}
+
 // Keep one outstanding read per visible messenger. The cursor is advanced only
 // after the consumer has processed the signal, so a failed refresh can be replayed.
 export function followDirectMailbox(mailbox:string,initial:number|undefined,idle:boolean,
  onChange:(cursor:number)=>Promise<void>,health:(healthy:boolean)=>void){
  let cursor=Number.isSafeInteger(initial)?initial!:-1;
  let controller:AbortController|undefined,timer:ReturnType<typeof setTimeout>|undefined;
- let stopped=false,failures=0;
+ let stopped=false,failures=0,nextSocket=0,socketFailures=0;
+ let reportedFallback=false;
  const available=()=>!stopped&&!document.hidden&&navigator.onLine!==false;
  function pause(){
   clearTimeout(timer);
@@ -74,26 +132,50 @@ export function followDirectMailbox(mailbox:string,initial:number|undefined,idle
   const current=new AbortController();
   controller=current;
   const {signal}=current;
+  async function consume(revision:number){
+   if(signal.aborted)return;
+   if(cursor!==revision)await onChange(revision);
+   if(signal.aborted)return;
+   cursor=revision;
+   failures=0;
+   health(true);
+  }
+  let transport:'socket'|'poll'='poll';
   try{
    while(available()&&!signal.aborted){
     const started=Date.now();
     const params=new URLSearchParams({channel:'direct',scope:'mailbox',mailbox,cursor:String(cursor)});
     if(idle)params.set('mode','badge');
-    const result=await directInboxRequest<{cursor:number;scope?:string}>('/api/inbox/live?'+params,{signal},1,idle?18000:11000);
+    const path='/api/inbox/live?'+params;
+    if(typeof WebSocket!=='undefined'&&started>=nextSocket){
+     transport='socket';
+     const reason=await watchSocket(path,signal,consume);
+     if(signal.aborted)return;
+     if(reason==='renew'){
+      socketFailures=0;reportedFallback=false;
+      continue;
+     }
+     // The HTTP path remains active throughout the cooldown. Retry only
+     // between reads, without another reader or advancing the failed cursor.
+     nextSocket=Date.now()+Math.min(300000,30000*2**Math.min(socketFailures++,4))+Math.random()*3000;
+     if(!reportedFallback)console.warn('Messenger live stream unavailable, using HTTP',{idle});
+     reportedFallback=true;
+     continue;
+    }
+    transport='poll';
+    const result=await directInboxRequest<MailboxSignal>(path,{signal},1,idle?18000:11000);
     if(signal.aborted)return;
-    if(result.scope!=='mailbox'||!Number.isSafeInteger(result.cursor)||result.cursor<0)throw Error('Invalid chat cursor');
-    if(cursor===result.cursor&&Date.now()-started<150)throw Error('Live read returned too early');
-    if(cursor!==result.cursor)await onChange(result.cursor);
-    if(signal.aborted)return;
-    cursor=result.cursor;
-    failures=0;
-    health(true);
+    const revision=mailboxCursor(result);
+    if(cursor===revision&&Date.now()-started<150)throw Error('Live read returned too early');
+    await consume(revision);
    }
   }catch(error){
    if(signal.aborted)return;
    health(false);
    const status=error instanceof DirectInboxRequestError?error.status:undefined;
-   const wait=status===401||status===403||status===409?30000:status===429?15000:Math.min(15000,750*2**Math.min(failures++,5));
+   if(!failures)console.warn('Messenger sync interrupted',{transport,status,idle});
+   const wait=status===401||status===403||status===409?30000:status===429?15000:Math.min(15000,750*2**Math.min(failures,5));
+   failures++;
    if(available())timer=setTimeout(listen,wait+Math.floor(Math.random()*350));
   }finally{if(controller===current)controller=undefined}
  }

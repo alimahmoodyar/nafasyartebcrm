@@ -93,5 +93,51 @@ const post={method:'POST',body:JSON.stringify({id:'stable-operation-id',body:'me
  navigator.onLine=true;window.dispatchEvent(new Event('online'));await settle();
  stop();assert.ok(requests.at(-1).options.signal.aborted);
  const total=requests.length;window.dispatchEvent(new Event('online'));assert.equal(requests.length,total);
+ // Synthetic socket and clock let us cover timeouts, cooldown, silent renewal
+ // and reconnect replay without waiting for real network deadlines.
+ const sockets=[],timers=new Map(),transport={},seen=[],warnings=[];
+ let clock=1000,release,fail=true;
+ class TestSocket{
+  constructor(url){this.url=url;sockets.push(this)}
+  close(){this.closed=true}
+  emit(cursor){this.onmessage({data:JSON.stringify({scope:'mailbox',cursor})})}
+ }
+ window.location={href:'https://test.invalid/dashboard'};
+ vm.runInNewContext(source,{exports:transport,AbortController,URL,Headers,window,document,navigator,URLSearchParams,
+  WebSocket:TestSocket,Date:{now:()=>clock},console:{warn:(...args)=>warnings.push(args)},
+  setTimeout:(fn,ms)=>{timers.set(fn,ms);return fn},clearTimeout:fn=>timers.delete(fn),
+  fetch:(url,options)=>{requests.push({url,options});return respond(options)}});
+ requests=[];
+ const end=transport.followDirectMailbox('bob',8,false,async cursor=>{
+  seen.push(cursor);
+  if(fail){fail=false;throw Error('lost response')}
+  if(cursor===10)await new Promise(resolve=>{release=resolve});
+ },value=>{healthy=value});
+ assert.equal(sockets[0].url.protocol,'wss:');
+ assert.equal(sockets[0].url.searchParams.get('cursor'),'8');
+ sockets[0].emit(9);await settle();
+ assert.equal(healthy,false);assert(sockets[0].closed);
+ window.dispatchEvent(new Event('online'));
+ assert.equal(sockets[1].url.searchParams.get('cursor'),'8');
+ sockets[1].emit(9);await settle();sockets[1].emit(9);await settle();
+ assert(healthy);assert.deepEqual(seen,[9,9]);
+ sockets[1].emit(10);sockets[1].emit(11);sockets[1].emit(12);release();await settle();
+ assert.deepEqual(seen,[9,9,10,12]);
+ sockets[1].onclose({code:4001});await settle();
+ assert.equal(sockets[2].url.searchParams.get('cursor'),'12');
+ assert.equal(requests.length,0);
+ const expire=ms=>[...timers].find(([,delay])=>delay===ms)[0]();
+ version=12;expire(5000);await settle();
+ assert.equal(requests.length,1);assert.match(requests[0].url,/cursor=12/);
+ assert.equal(sockets.length,3);
+ clock+=40000;
+ document.hidden=true;document.dispatchEvent(new Event('visibilitychange'));
+ document.hidden=false;document.dispatchEvent(new Event('visibilitychange'));
+ assert(requests[0].options.signal.aborted);
+ sockets[3].emit(13);await settle();version=13;
+ expire(26000);await settle();assert.match(requests[1].url,/cursor=13/);
+ end();await settle();assert(requests[1].options.signal.aborted);assert.equal(timers.size,0);
+ assert(!JSON.stringify(warnings).includes('bob'));
+ console.log('PASS WebSocket cursor replay, burst coalescing, renewal, handshake and heartbeat timeouts, HTTP fallback and socket recovery.');
  console.log('PASS direct inbox retry: transient network and gateway recovery, same operation ID, revision conflict, login and caller cancellation.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

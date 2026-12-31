@@ -173,7 +173,8 @@ function DirectInbox({refreshRef,workspace,history,panelVisible,onVisiblePeer,on
    }catch(e){
     if(version===refreshVersion.current){
      listFailures.current++;
-     connect(navigator.onLine===false||listFailures.current>=2?'offline':'connecting');
+     if(listFailures.current===1)console.warn('Messenger list unavailable',{status:e instanceof DirectInboxRequestError?e.status:undefined});
+     if(navigator.onLine===false||listFailures.current>=2)connect('offline');
     }
     if(version===refreshVersion.current&&(!hasMailbox.current||listFailures.current>=2||!(e instanceof DirectInboxRequestError&&e.retryable)))
      setListError((e as Error).message);
@@ -243,7 +244,7 @@ function DirectInbox({refreshRef,workspace,history,panelVisible,onVisiblePeer,on
     for(const read of activeReads.current.values())read.controller.abort();
     activeReads.current.clear();
    }
-   connect(navigator.onLine===false?'offline':'connecting');
+   if(navigator.onLine===false)connect('offline');
    lastWake=-Infinity;
   };
   const wake=()=>{
@@ -280,7 +281,9 @@ function DirectInbox({refreshRef,workspace,history,panelVisible,onVisiblePeer,on
    await refreshAfterChange(cursor);
   },healthy=>{
    liveHealthy.current=healthy;
-   if(!document.hidden)connect(navigator.onLine===false?'offline':healthy?'online':'connecting');
+   // The list sync determines reachability. A transport change or a
+   // heartbeat cannot invalidate a good snapshot or mask a failed read.
+   if(navigator.onLine===false)connect('offline');
   });
  },[history,box?.me,panelVisible,retryVersion]);
  useEffect(()=>{

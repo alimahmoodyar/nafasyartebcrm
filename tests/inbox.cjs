@@ -59,6 +59,19 @@ let chain=Promise.resolve();const batch=db.batch.bind(db);db.batch=s=>{const p=c
  const tomorrow=new Date(Date.now()+86400000).toISOString().slice(0,10)+'T16:00:00+03:30';
  assert.equal((await post(next,{mode:'snooze',threadId:pt,until:tomorrow})).status,200);assert.equal((await get(next,pt)).data.thread.needsAttention,false);assert.equal(entity(pt).data.due,new Date(future).toISOString());
  const live=load('app/api/inbox/live/route.ts');
+ // No Worker runtime in this harness. Only a valid, authorized mailbox
+ // reaches the 426 response. Other requests must fail before the upgrade.
+ const upgrade=(u,query,origin=base)=>run(u,()=>live.GET(request('/api/inbox/live?channel=direct&'+query,'GET',undefined,{upgrade:'websocket',origin})));
+ const mine='scope=mailbox&mailbox=bob';
+ assert.equal((await upgrade(b,mine)).status,426);
+ assert.equal((await upgrade(b,mine,'https://elsewhere.test')).status,403);
+ assert.equal((await upgrade(a,mine)).status,409);
+ assert.equal((await upgrade(b,'scope=mailbox')).status,400);
+ assert.equal((await upgrade(b,'peer=alice&mailbox=bob')).status,400);
+ assert.equal((await upgrade(b,mine+'&peer=alice')).status,400);
+ assert.equal((await upgrade(b,mine+'&cursor=invalid')).status,400);
+ assert.equal((await upgrade(user('restricted',{hospitalCenterId:'center'}),'scope=mailbox&mailbox=restricted')).status,403);
+ assert.equal((await run(b,()=>live.GET(request('/api/inbox/live?channel=direct&'+mine+'&transport=ws')))).status,426);
  const watch=(user,peer,cursor=-1)=>run(user,async()=>{
   const response=await live.GET(request('/api/inbox/live?channel=direct&peer='+peer+'&mailbox='+user.userId+'&cursor='+cursor));
   assert.equal(response.status,200);

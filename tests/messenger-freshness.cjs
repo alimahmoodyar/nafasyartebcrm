@@ -32,6 +32,19 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
    if(['/brand/hamnafas-messenger.svg','/brand/nafasyar-icon.svg'].includes(url.pathname))return route.fulfill({contentType:'image/svg+xml',body:fs.readFileSync('public'+url.pathname)});
    return route.abort();
   });
+  // Keep the synthetic fixture entirely local even when WebSockets are enabled.
+  let stream,badge=false;
+  const socketMode=process.env.QA_SOCKET==='1';
+  await page.routeWebSocket('**/api/inbox/live*',ws=>{
+   if(!socketMode)return ws.close();
+   const url=new URL(ws.url());
+   assert.equal(url.protocol,'wss:');
+   assert.equal(url.searchParams.get('mailbox'),'alice');
+   assert.equal(url.searchParams.get('transport'),'ws');
+   if(url.searchParams.get('mode')==='badge')badge=true;
+   else stream=ws;
+   ws.send(JSON.stringify({scope:'mailbox',cursor:Math.max(1,Number(url.searchParams.get('cursor')))}));
+  });
   await page.goto('https://fixture.invalid/');
   await page.evaluate(()=>{
    let rev=1,offline=false;
@@ -108,6 +121,10 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   await page.locator('textarea').fill('پیش‌نویس پیام');
   await page.waitForTimeout(200);
   const start=await page.evaluate(()=>{calls.length=0;window.tick();return performance.now()});
+  if(socketMode){
+   assert(badge&&stream,'badge and dialog should each use a socket while active');
+   stream.send(JSON.stringify({scope:'mailbox',cursor:2}));
+  }
   await page.getByText('پیام 2',{exact:true}).first().waitFor();
   const elapsed=Math.round(await page.evaluate(()=>performance.now())-start);
   await page.waitForTimeout(Math.max(100,2750-elapsed));
@@ -116,7 +133,18 @@ const {chromium}=require(require.resolve('playwright',{paths:[root,path.resolve(
   assert(elapsed<2000,'recent page blocked by full list');
   assert.equal(reads.filter(r=>r.startsWith('recent')).length,1);
   assert(reads.includes('recent:high'));
-  for(const name of ['list','badge','live'])assert.equal(reads.filter(r=>r===name).length,1);
+  for(const name of ['list','badge'])assert.equal(reads.filter(r=>r===name).length,1);
+  assert.equal(reads.filter(r=>r==='live').length,socketMode?0:1);
+  if(socketMode){
+   await page.evaluate(()=>{
+    window.flicker=false;
+    new MutationObserver(()=>{if(document.querySelector('.direct-connection.connecting'))window.flicker=true})
+     .observe(document.body,{attributes:true,subtree:true,childList:true});
+   });
+   await stream.close();
+   await page.waitForFunction(()=>calls.includes('live'));
+   assert.equal(await page.evaluate(()=>window.flicker),false);
+  }
   await page.locator('.direct-connection.online').waitFor();
   await snap('connected');
   await page.evaluate(()=>{window.network(false);window.tick()});
