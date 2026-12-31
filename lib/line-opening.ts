@@ -25,7 +25,9 @@ const success=`SELECT j.body serial,s.product_id productId,j.id jobId,j.recorded
  coalesce(json_extract(p.payload,'$.name'),json_extract(r.payload,'$.name'),s.product_id) name,
  coalesce(json_extract(p.payload,'$.model'),json_extract(r.payload,'$.model'),'') model,
  coalesce(json_extract(p.payload,'$.code'),json_extract(r.payload,'$.code'),'') code,
- (SELECT id FROM quality_templates WHERE product_id=s.product_id ORDER BY version DESC LIMIT 1) templateId
+ CASE WHEN upper(trim(json_extract(p.payload,'$.model'))) IN ('SA5','SA05','SA10') AND j.protocol='HN-SWD-2' AND length(j.activation_key)=32
+ AND json_extract(r.payload,'$.serialGeneration')='HN-SWD-2' THEN 'serial-qc-v1'
+ ELSE (SELECT id FROM quality_templates WHERE product_id=s.product_id ORDER BY version DESC LIMIT 1) END templateId
  FROM board_station_jobs j JOIN serial_reservations s ON s.serial=j.body
  JOIN serial_runs r ON r.id=s.run_id AND r.product_id=s.product_id
  JOIN records p ON p.kind='product' AND p.id=s.product_id
@@ -37,6 +39,30 @@ const available=success+`
  AND NOT EXISTS(SELECT 1 FROM inventory_balances WHERE item_id='device:'||j.body)
  AND NOT EXISTS(SELECT 1 FROM flow_entities WHERE id IN ('device:'||j.body,'period-opening:'||json_array('serial',j.body)))
  AND NOT EXISTS(SELECT 1 FROM service_activations WHERE serial=j.body)`;
+// A programmed serial is eligible for a first receipt only while the same
+// approved board has no production sheet, opening entry, stock or activation.
+const approvedStation=`SELECT v.*,q.revision,q.data qc FROM flow_entities q
+ JOIN (${available}) v ON v.serial=substr(q.id,11)
+ WHERE q.type='serial_qc' AND q.id='serial-qc:'||v.serial AND v.templateId='serial-qc-v1'
+ AND json_extract(q.data,'$.stage')='done' AND json_extract(q.data,'$.buildRevision')=0
+ AND json_extract(q.data,'$.latestQc.verdict')='pass' AND json_extract(q.data,'$.product')=v.productId
+ AND json_extract(q.data,'$.model')=upper(trim(v.model))
+ AND json_extract(q.data,'$.generation')=cast(v.jobId as text)||'-'||cast(v.recordedAt as text)`;
+export type StationDevice=Device&{revision:number;qc:string};
+export async function awaitsLineReceipt(db:D1Database,serial:string){
+ return !!await db.prepare("SELECT 1 FROM ("+approvedStation+" AND q.id=?) LIMIT 1").bind('serial-qc:'+serial).first();
+}
+export async function waitingStation(db:D1Database,after='',serial=''){
+ return (await db.prepare("SELECT serial,model,productId,revision FROM ("+approvedStation+") WHERE serial>? AND (?='' OR serial=?) ORDER BY serial LIMIT 51").bind(after,serial,serial)
+  .all<Pick<StationDevice,'serial'|'model'|'productId'|'revision'>>()).results;
+}
+export async function approvedReceipt(db:D1Database,serial:string,revision:number,guard:Context['guard']){
+ const query=approvedStation+' AND q.id=? AND q.revision=?',args=['serial-qc:'+serial,revision];
+ const r=await db.prepare(query).bind(...args).first<StationDevice>();
+ if(!r)throw new AccessError('سریال، برد یا تأیید بسته‌بندی تغییر کرده یا دستگاه قبلاً دریافت شده است. فهرست را تازه کنید.',409);
+ guard('EXISTS('+query+')',...args);
+ return r;
+}
 const snapshot=(db:D1Database,wid:string)=>db.prepare("SELECT id,json_extract(data,'$.incremental') incremental FROM flow_entities WHERE id=? AND type='period_opening'").bind(sessionId(wid)).first();
 export async function linePage(db:D1Database,w:any,after:string){
  const session=await snapshot(db,w.id),started=!!session;
@@ -157,17 +183,26 @@ async function start(ctx:Context){
  }))deny('فهرست پروگرام‌های موفق تغییر کرده است. دوباره بررسی کنید.');
  const set="(SELECT json_group_array(json_array(serial,productId,jobId,recordedAt,templateId)) FROM ("+selected+" ORDER BY j.body))";
  guard(set+'=?',...args,JSON.stringify(rows.map(d=>[d.serial,d.productId,d.jobId,d.recordedAt,d.templateId])));
+ // Link station-only checks when the line records the completed unit. QC never creates stock.
+ const serials=JSON.stringify(rows.filter(d=>d.templateId==='serial-qc-v1').map(r=>'serial-qc:'+r.serial));
+ const tests="SELECT id,revision,data FROM flow_entities WHERE type='serial_qc' AND id IN (SELECT value FROM json_each(?)) ORDER BY id";
+ const states=(await db.prepare(tests).bind(serials).all<{id:string;data:string;revision:number}>()).results;
+ if(serials!=='[]')guard("(SELECT json_group_array(json_array(id,revision)) FROM ("+tests+"))=?",serials,JSON.stringify(states.map(r=>[r.id,r.revision])));
+ const inspected=new Map(states.map(r=>[r.id,JSON.parse(r.data)]));
  await countParts(ctx);
  const source={origin:lineOrigin,warehouseId:w.id,openingWarehouse:w.id,operationId:id,actor:u.userId,at:now};
  if(!session)put(sessionId(w.id),'period_opening',{...source,incremental,kind:'line_session',semiQuality:true,state:'posted',count:rows.length});
  for(const r of rows){
   const complete=lookup.get(r.serial)!.complete;
   const did='device:'+r.serial;
+  const qc=inspected.get('serial-qc:'+r.serial);
+  const approved=complete&&!lookup.get(r.serial)!.blocked&&qc?.stage==='done'&&qc.buildRevision===0&&
+   qc.product===r.productId&&qc.model===r.model.trim().toUpperCase()&&qc.generation===r.jobId+'-'+r.recordedAt&&qc.latestQc?.verdict==='pass';
   const trace={...source,openingNonconforming:!!lookup.get(r.serial)!.blocked,jobId:r.jobId,recordedAt:r.recordedAt,completedBeforeCount:complete};
   stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)")
    .bind(did,JSON.stringify({...trace,code:r.serial,product:r.productId,productName:r.name,productCode:r.code,model:r.model}),now));
   put(did,'build',{...trace,deviceId:did,productId:r.productId,productName:r.name,model:r.model,planId:'line-opening:'+r.serial,
-   templateId:r.templateId,workflowVersion:3,materials:[],lineReceived:false,materialsConsumed:complete,
+   ...(approved?{latestQc:qc.latestQc,serialQc:qc.last,packagedAt:qc.last.at,packagedBy:qc.latestQc.actor}:{}),templateId:r.templateId,workflowVersion:3,materials:[],lineReceived:false,materialsConsumed:complete,
    state:complete?'assembled':'awaiting_line_assembly'});
   put('period-opening:'+JSON.stringify(['serial',r.serial]),'period_opening',{...trace,itemId:r.productId,kind:'product',serial:r.serial,code:r.code,name:r.name,unit:'دستگاه',quantity:complete?1000:0,stockId:did,state:complete?'assembled':'pending'});
  }
@@ -187,8 +222,11 @@ async function production(db:D1Database,wid:string,serial:string){
  const row=await db.prepare("SELECT data FROM flow_entities WHERE id=? AND type='build'").bind('device:'+serial).first<{data:string}>();
  const d=row&&JSON.parse(row.data);
  if(!d||d.origin!==lineOrigin||d.openingWarehouse!==wid||d.state!=='awaiting_line_assembly'||d.materialsConsumed)deny('این دستگاه در انتظار تولید نیست.');
+ return sharedLineParts(db,wid,d.productId);
+}
+export async function sharedLineParts(db:D1Database,wid:string,productId:string){
  const bom=await db.prepare(`SELECT b.id,b.version,b.lines FROM bom_versions b JOIN flow_entities e
-  ON e.id='bom-effective:'||b.product_id AND e.type='bom_effectivity' AND json_extract(e.data,'$.bomId')=b.id WHERE b.product_id=?`).bind(d.productId).first<{id:string;version:number;lines:string}>();
+  ON e.id='bom-effective:'||b.product_id AND e.type='bom_effectivity' AND json_extract(e.data,'$.bomId')=b.id WHERE b.product_id=?`).bind(productId).first<{id:string;version:number;lines:string}>();
  if(!bom)throw new AccessError('نسخهٔ قابل اجرای BOM این مدل را تضمین کیفیت باید مشخص کند.',409);
  const lines:{partCode:string;quantity:string;unit:string}[]=JSON.parse(bom.lines);
  if(!lines.length||new Set(lines.map(l=>l.partCode)).size!==lines.length)deny('ریز قطعات BOM نیاز به بررسی دارد.');
@@ -237,7 +275,7 @@ export async function handleLineOpening(ctx:Context){
  const keys=[b.serial,d.productId,d.jobId];
  if(!await db.prepare('SELECT 1 WHERE '+stillValid).bind(...keys).first())deny('رسید موفق پروگرام را بررسی کنید.');
  guard(stillValid,...keys);
- const templateId=d.templateId||(await db.prepare('SELECT id FROM quality_templates WHERE product_id=? ORDER BY version DESC LIMIT 1').bind(d.productId).first<{id:string}>())?.id;
+ const templateId=d.templateId||(await db.prepare("SELECT templateId FROM ("+success+") WHERE serial=? AND productId=? AND jobId=? AND templateId='serial-qc-v1'").bind(...keys).first<{templateId:string}>())?.templateId||(await db.prepare('SELECT id FROM quality_templates WHERE product_id=? ORDER BY version DESC LIMIT 1').bind(d.productId).first<{id:string}>())?.id;
  if(!templateId)deny('ابتدا فرم کنترل کیفیت این مدل را تعریف کنید.');
  if(b.lineAction==='link_qc'){
   if(d.templateId||d.state!=='assembled')deny('وضعیت فرم تغییر کرده است.');
@@ -245,10 +283,7 @@ export async function handleLineOpening(ctx:Context){
  }
  const p=await production(db,w.id,b.serial);
  if(b.signature!==p.signature)deny('بچ یا مقدار مصرف تغییر کرده است. پیش‌نمایش را تازه کنید.');
- guard("EXISTS(SELECT 1 FROM flow_entities WHERE type='bom_effectivity' AND id=? AND json_extract(data,'$.bomId')=?)",'bom-effective:'+d.productId,p.bom.id);
- guard('NOT EXISTS('+overlap+')',p.args[0]);
- guard('(SELECT json_group_array(json_array(id,quantity,payload,expiry)) FROM ('+p.query+'))=?',...p.args,
-  JSON.stringify(p.stock.map(r=>[r.id,r.quantity,r.payload,r.expiry])));
+ guardLineParts(guard,d.productId,p);
  for(const m of p.materials){
   entry(m.batchId,'line',-m.quantity);
   event(did,'مصرف قطعه',{batch:m.batchId,quantity:String(m.quantity/1000),operator:u.name,productionOrder:did});
@@ -256,4 +291,11 @@ export async function handleLineOpening(ctx:Context){
  put(did,'build',{...d,templateId,bomId:p.bom.id,bomSnapshot:p.lines,state:'assembled',materialsConsumed:true,
   materials:p.materials.map(({batchId,partCode,quantity})=>({batchId,partCode,quantity})),
   builtAt:now,builtBy:u.name,productionActor:u.userId,consumptionOperationId:id},old);
+}
+
+export function guardLineParts(guard:Context['guard'],productId:string,p:Awaited<ReturnType<typeof sharedLineParts>>){
+ guard("EXISTS(SELECT 1 FROM flow_entities WHERE type='bom_effectivity' AND id=? AND json_extract(data,'$.bomId')=?)",'bom-effective:'+productId,p.bom.id);
+ guard('NOT EXISTS('+overlap+')',p.args[0]);
+ guard('(SELECT json_group_array(json_array(id,quantity,payload,expiry)) FROM ('+p.query+'))=?',...p.args,
+  JSON.stringify(p.stock.map(r=>[r.id,r.quantity,r.payload,r.expiry])));
 }

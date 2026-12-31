@@ -1,6 +1,9 @@
+import {lineKeeper,approvedReceipt,waitingStation,sharedLineParts,guardLineParts} from '@/lib/line-opening';
+import {acceptsStock} from '@/lib/warehouse-receipt-policy';
+import {keeperRoot,warehouseEditData} from '@/lib/warehouse-tree';
 import {isFloorLocation,validWarehouseLocation} from '@/lib/warehouse-floor';
 import {assistantWarehouse} from '@/lib/warehouse-assistance';
-import {warehouseDirectory,warehouseMember,stockSlotUpsert} from '@/lib/material-warehouses';
+import {materialWarehouses,warehouseDirectory,warehouseMember,stockSlotUpsert} from '@/lib/material-warehouses';
 import {postSemiBatch} from '@/lib/line-semi';
 import {factoryRecord} from '@/lib/factory-privacy';
 import {drainAccountingQueue} from '@/lib/accounting';
@@ -23,6 +26,27 @@ import {supplyLock,holdChecks} from '@/lib/sourcing';
 const fail=(m:string,s=400):never=>{throw new AccessError(m,s)};
 const text=(v:unknown,n=200)=>{if(typeof v!=='string'||!v.trim()||v.length>n)fail('اطلاعات الزامی معتبر نیست.');return (v as string).trim()};
 const json=(v:unknown)=>Response.json(v,{headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
+function stationPolicy(s:Awaited<ReturnType<typeof routineSource>>,wid:string,productId:string){
+ const line=s.entities.find(e=>e.id===wid&&e.type==='material_warehouse');
+ const counted=s.entities.some(e=>e.type==='period_opening'&&e.data.warehouseId===wid&&e.data.kind==='material'&&e.data.state==='posted');
+ const effective=s.entities.find(e=>e.id==='bom-effective:'+productId&&e.type==='bom_effectivity')?.data.bomId;
+ if(!counted||line?.data.periodOpening)return 'before_count';
+ return effective?'bom:'+effective:'before_bom';
+}
+function readyForTransfer(d:any){
+ return d.materialsConsumed===true||d.origin==='station_receipt'&&d.lineReceived===true&&
+  ['before_count','before_bom'].includes(d.lineReceipt?.materialPolicy)&&d.materials?.length===0;
+}
+function singleLine(rows:any[]){
+ return rows.filter(r=>r.type==='material_warehouse'&&r.data.active&&!r.data.deletedAt&&warehouseEditData(r).warehouseType==='production_line').length===1;
+}
+function lineSources(u:Keeper,rows:any[]){
+ return rows.filter(r=>r.type==='material_warehouse'&&lineKeeper(u,{...r,data:warehouseEditData(r)}));
+}
+function productDestination(w:any){
+ return w.type==='material_warehouse'&&keeperRoot(w)&&w.data.active&&!w.data.serviceDomain&&
+  (!w.data.warehouseType||['storage','other'].includes(w.data.warehouseType))&&acceptsStock(w.data,'raw')&&acceptsStock(w.data,'finished');
+}
 function foreman(u:Keeper){
  const p=u.permissions;
  return !!p.flowRoles?.includes('production')&&!p.serviceAgentId&&!p.salesAgentId&&!p.hospitalCenterId&&!assistantWarehouse(u);
@@ -56,9 +80,42 @@ async function centralView(u:Keeper){
  return json({centralWarehouses:ws.filter((w:any)=>w.data.warehouseType==='storage').map((w:any)=>({id:w.id,name:w.data.name,locations:w.data.locations||[]})),
   scrapWarehouses,stock,lineReturns:transfers('line_return'),scrapTransfers:transfers('scrap_transfer'),scrapSaleRequests:transfers('scrap_sale_request')});
 }
+async function serialPages(u:Keeper,ws:any[],params:URLSearchParams){
+ const db=storage(),assigned=lineSources(u,ws),only=singleLine(ws),owner=only&&assigned.length===1?assigned[0].id:'';
+ const serial=params.get('serial')||'',after=params.get('waitingAfter')||'',cursor=params.get('transitAfter')||'',next=params.get('readyAfter')||'';
+ if([serial,after,next].some(v=>v&&!/^\d{6}$/.test(v))||cursor&&!/^[a-f0-9-]{36}$/i.test(cursor))fail('شناسهٔ صفحه یا سریال معتبر نیست.');
+ const scope=JSON.stringify(assigned.map(w=>w.id));
+ const waiting=owner?await waitingStation(db,after,serial):[];
+ const countDone=waiting.length&&!assigned[0].data.periodOpening&&await db.prepare("SELECT 1 FROM flow_entities WHERE type='period_opening' AND json_extract(data,'$.warehouseId')=? AND json_extract(data,'$.kind')='material' AND json_extract(data,'$.state')='posted' LIMIT 1").bind(owner).first();
+ const boms=countDone?(await db.prepare("SELECT id,json_extract(data,'$.bomId') bom FROM flow_entities WHERE type='bom_effectivity' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(waiting.map(v=>'bom-effective:'+v.productId))).all<{id:string;bom:string}>()).results:[];
+ const ready=assigned.length?(await db.prepare(`SELECT b.id,b.revision,substr(b.id,8) serial,
+  coalesce(json_extract(b.data,'$.model'),json_extract(r.payload,'$.model')) model,
+  coalesce(json_extract(b.data,'$.openingWarehouse'),json_extract(b.data,'$.lineReceipt.warehouseId'),?) source
+  FROM flow_entities b JOIN inventory_balances q ON q.item_id=b.id AND q.warehouse='line_finished' AND q.quantity=1000
+  JOIN records r ON r.id=b.id AND r.kind='device'
+  WHERE b.type='build' AND b.id>? AND (?='' OR b.id='device:'||?)
+  AND source IN (SELECT value FROM json_each(?)) AND json_extract(b.data,'$.state')='assembled'
+  AND json_extract(b.data,'$.lineReceived')=1 AND json_extract(b.data,'$.latestQc.serialQc')=1
+  AND json_extract(b.data,'$.latestQc.verdict')='pass' AND json_extract(b.data,'$.packagedAt') IS NOT NULL
+  AND (json_extract(b.data,'$.materialsConsumed')=1 OR (json_extract(b.data,'$.origin')='station_receipt'
+    AND json_extract(b.data,'$.lineReceipt.materialPolicy') IN ('before_count','before_bom') AND json_array_length(b.data,'$.materials')=0))
+  ORDER BY b.id LIMIT 51`).bind(owner,'device:'+next,serial,serial,scope).all<{id:string;serial:string}>()).results:[];
+ const transit=assigned.length&&!serial?(await db.prepare(`SELECT id,json_extract(data,'$.warehouseId') warehouseId,
+  json_array_length(data,'$.deviceIds') total,json_array_length(data,'$.received') received,json_extract(data,'$.pending') pending
+  FROM flow_entities WHERE type='handoff' AND json_extract(data,'$.serialTransfer')=1 AND id>?
+  AND json_extract(data,'$.sourceWarehouseId') IN (SELECT value FROM json_each(?))
+  AND json_array_length(data,'$.pending')>0 ORDER BY id LIMIT 21`).bind(cursor,scope).all<{id:string;pending:string}>()).results:[];
+ return {waiting:waiting.slice(0,50).map(({serial,model,revision,productId})=>{
+  const bom=boms.find(b=>b.id==='bom-effective:'+productId)?.bom;
+  return {serial,model,revision,warehouseId:owner,materialPolicy:!countDone?'before_count':bom?'bom:'+bom:'before_bom'};
+ }),waitingAfter:waiting.length>50?waiting[49].serial:'',lineFinished:ready.slice(0,50),readyAfter:ready.length>50?ready[49].serial:'',
+ inTransit:transit.slice(0,20).map(t=>({...t,pending:JSON.parse(t.pending).map((id:string)=>id.slice(7))})),transitAfter:transit.length>20?transit[19].id:''};
+}
 export async function GET(request?:Request){try{const u=await requireAccess();if(request&&new URL(request.url).searchParams.get('view')==='central')return await centralView(u);
  const supervision=foreman(u)&&!warehouseAccess(u,'line');
  if(!supervision)access(u);
+ const params=new URLSearchParams(request?new URL(request.url).search:'');
+ if(params.get('view')==='serials'){access(u);return json(await serialPages(u,await materialWarehouses(),params))}
  await syncWorkerCounts();const s=await routineSource();const buffers=s.entities.filter((e:any)=>e.type==='worker_buffer');const needs:any[]=[];for(const position of s.members){const lines=new Map<string,any>();for(const j of s.entities.filter((e:any)=>e.type==='routine_job'&&e.data.custodyVersion===2&&e.data.memberId===position.id&&e.data.state==='open'))for(const l of j.data.step.bom){const key=l.partCode+'|'+l.unit;const old=lines.get(key)||{partCode:l.partCode,unit:l.unit,name:l.name||l.partCode,required:0,reserve:0};old.required+=l.quantity*j.data.remaining;lines.set(key,old);}for(const e of buffers.filter((e:any)=>e.data.positionId===position.id)){const key=e.data.partCode+'|'+e.data.unit;const old=lines.get(key)||{partCode:e.data.partCode,unit:e.data.unit,name:e.data.materialName,required:0,reserve:0};old.reserve=e.data.quantity;lines.set(key,old);}for(const l of lines.values()){const ids=s.records.filter((r:any)=>r.kind==='batch'&&JSON.parse(r.payload).partCode===l.partCode&&JSON.parse(r.payload).unit===l.unit).map((r:any)=>r.id),held=s.balances.filter((b:any)=>b.warehouse===workerStock(position.id)&&ids.includes(b.item_id)).reduce((n:number,b:any)=>n+b.quantity,0),shortage=Math.max(0,l.required+l.reserve-held);if(shortage)needs.push({...l,positionId:position.id,positionName:position.name,held,shortage});}}if(supervision){
   const positions=s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name}));
   const stock=s.balances.filter((b:any)=>b.quantity>0&&b.warehouse.startsWith('worker:')).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))}));
@@ -68,7 +125,11 @@ export async function GET(request?:Request){try{const u=await requireAccess();if
    nonconforming:s.entities.filter((e:any)=>e.type==='worker_nonconforming'&&e.data.state!=='closed')
   });
  }
- return json({countPolicies:s.entities.filter((e:any)=>e.type==='worker_count_policy'),countRounds:s.entities.filter((e:any)=>e.type==='worker_count_round'),isAdmin:u.isAdmin,centralWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='storage').map((e:any)=>({id:e.id,name:e.data.name,locations:e.data.locations||[]})),lineReturns:s.entities.filter((e:any)=>e.type==='line_return'),builds:s.entities.filter((e:any)=>e.type==='build'&&e.data.workflowVersion===3).map((e:any)=>({...e,serial:JSON.parse(s.records.find((r:any)=>r.id===e.id)?.payload||'{}').code||e.id})),scrapTransfers:s.entities.filter((e:any)=>e.type==='scrap_transfer'),scrapSaleRequests:s.entities.filter((e:any)=>e.type==='scrap_sale_request'),scrapWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='scrap').map((e:any)=>({id:e.id,name:e.data.name})),needs,buffers,materials:s.entities.filter((e:any)=>e.type==='material').map((e:any)=>({id:e.id,...factoryRecord(e.data)})),jobs:s.entities.filter((e:any)=>e.type==='routine_job'&&e.data.custodyVersion===2),positions:s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name})),stock:s.balances.filter((b:any)=>b.quantity>0&&(b.warehouse==='line'||b.warehouse.startsWith('worker:')||b.warehouse==='line_scrap'||b.warehouse.startsWith('scrap:'))).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))})),outputs:s.entities.filter((e:any)=>e.type==='worker_output'),nonconforming:s.entities.filter((e:any)=>e.type==='worker_nonconforming')});}catch(e){return accessResponse(e)||Response.json({error:'خواندن موجودی کارگران انجام نشد.'},{status:503})}}
+ const sources=lineSources(u,s.entities),onlyLine=singleLine(s.entities);
+ const owns=(d:any)=>sources.some(w=>w.id===(d.openingWarehouse||d.lineReceipt?.warehouseId))||(!d.openingWarehouse&&!d.lineReceipt?.warehouseId&&onlyLine&&sources.length===1);
+ const pages=await serialPages(u,s.entities,params);
+ const productDestinations=sources.length?s.entities.filter(productDestination).map(w=>({id:w.id,name:w.data.name})):[];
+ return json({...pages,productDestinations,countPolicies:s.entities.filter((e:any)=>e.type==='worker_count_policy'),countRounds:s.entities.filter((e:any)=>e.type==='worker_count_round'),isAdmin:u.isAdmin,centralWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='storage').map((e:any)=>({id:e.id,name:e.data.name,locations:e.data.locations||[]})),lineReturns:s.entities.filter((e:any)=>e.type==='line_return'),builds:s.entities.filter((e:any)=>e.type==='build'&&e.data.workflowVersion===3&&(!e.data.latestQc?.serialQc||owns(e.data))).map((e:any)=>({...e,serial:JSON.parse(s.records.find((r:any)=>r.id===e.id)?.payload||'{}').code||e.id})),scrapTransfers:s.entities.filter((e:any)=>e.type==='scrap_transfer'),scrapSaleRequests:s.entities.filter((e:any)=>e.type==='scrap_sale_request'),scrapWarehouses:s.entities.filter((e:any)=>e.type==='material_warehouse'&&e.data.active&&e.data.warehouseType==='scrap').map((e:any)=>({id:e.id,name:e.data.name})),needs,buffers,materials:s.entities.filter((e:any)=>e.type==='material').map((e:any)=>({id:e.id,...factoryRecord(e.data)})),jobs:s.entities.filter((e:any)=>e.type==='routine_job'&&e.data.custodyVersion===2),positions:s.members.filter((m:any)=>productionEligible(m,s.entities)).map((m:any)=>({id:m.id,name:m.name})),stock:s.balances.filter((b:any)=>b.quantity>0&&(b.warehouse==='line'||b.warehouse.startsWith('worker:')||b.warehouse==='line_scrap'||b.warehouse.startsWith('scrap:'))).map((b:any)=>({...b,batch:factoryRecord(JSON.parse(s.records.find((r:any)=>r.id===b.item_id)?.payload||'{}'))})),outputs:s.entities.filter((e:any)=>e.type==='worker_output'),nonconforming:s.entities.filter((e:any)=>e.type==='worker_nonconforming')});}catch(e){return accessResponse(e)||Response.json({error:'خواندن موجودی کارگران انجام نشد.'},{status:503})}}
 
 export async function POST(request:Request){try{
  checkOrigin(request);const u=await requireAccess();const b=JSON.parse(new TextDecoder().decode(await boundedBody(request,50000)));
@@ -101,19 +162,86 @@ export async function POST(request:Request){try{
  const balance=(id:string,wh:string)=>s.balances.find((x:any)=>x.item_id===id&&x.warehouse===wh)?.quantity||0;
  const member=(id:string)=>{if(!s.members.some((m:any)=>m.id===id&&productionEligible(m,s.entities)))fail('جایگاه تولید یا کارگر فعال را انتخاب کنید.');return id;};
  let pending=false;
- if(b.mode==='package_finished'){
-  const id=text(b.deviceId),d=edit(id,'build');if(d.origin==='line_opening')checkLineOwner(d.openingWarehouse);if(d.workflowVersion!==3||d.latestQc?.verdict!=='pass'||!['prepared','assembled'].includes(d.state)||d.lineReceived)fail('محصول تأیید کیفی نشده یا قبلاً دریافت شده است.');const positionId=member(text(b.positionId));put(id,'build',{...d,state:'assembled',packagedAt:now,packagingPositionId:positionId,packagedBy:u.userId});
+ function serialSource(d:any){
+  const sources=lineSources(u,s.entities),wid=d.openingWarehouse||d.lineReceipt?.warehouseId;
+  const source=wid?sources.find(w=>w.id===wid):singleLine(s.entities)&&sources.length===1?sources[0]:null;
+  if(!source)fail('مسئول همین انبار خط باید تحویل را انجام دهد.',403);
+  return source.id;
+ }
+ function currentBoard(id:string,d:any){
+  guard("EXISTS(SELECT 1 FROM board_station_jobs WHERE body=? AND failure IS NULL AND recorded_at IS NOT NULL AND cast(id as text)||'-'||cast(recorded_at as text)=?)",id.slice(7),d.latestQc.generation);
+ }
+ if(b.mode==='receive_station'){
+  const wid=serialSource({}),line=get(wid,'material_warehouse');
+  if(!acceptsStock(line.data,'finished'))fail('این انبار خط مجوز دریافت محصول نهایی ندارد.',403);
+  const serial=text(b.serial,6),did='device:'+serial;
+  if(!/^\d{6}$/.test(serial)||text(b.scannedCode)!==serial||b.labelVerified!==true||!Number.isSafeInteger(b.revision))
+   fail('سریال دستگاه را اسکن و با لیبل چاپ‌شده تطبیق دهید.');
+  await assertWarehouseNotCounting(db,wid);
+  const r=await approvedReceipt(db,serial,b.revision,guard),qc=JSON.parse(r.qc);
+  const materialPolicy=stationPolicy(s,wid,r.productId);
+  if(b.materialPolicy!==materialPolicy||b.warehouseId!==wid)fail('وضعیت مصرف، نسخهٔ BOM یا انبار خط تغییر کرده است. فهرست را تازه کنید.',409);
+  const planId='station-receipt:'+serial,trace={origin:'station_receipt',jobId:r.jobId,recordedAt:r.recordedAt,operationId:b.id,...stamp};
+  const consumed=materialPolicy.startsWith('bom:');
+  const consumption:any={materials:[],materialsConsumed:consumed};
+  if(consumed){
+   const parts=await sharedLineParts(db,wid,r.productId);
+   if(materialPolicy!=='bom:'+parts.bom.id)fail('نسخهٔ فهرست قطعات تغییر کرده است. دوباره بررسی کنید.',409);
+   guardLineParts(guard,r.productId,parts);
+   for(const m of parts.materials){
+    entry(m.batchId,'line',-m.quantity);
+    stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'event',?,?)")
+     .bind(crypto.randomUUID(),JSON.stringify({device:did,stage:'مصرف قطعه',batch:m.batchId,quantity:String(m.quantity/1000),operator:u.name,productionOrder:did,...stamp}),now));
+   }
+   Object.assign(consumption,{bomId:parts.bom.id,bomSnapshot:parts.lines,consumptionOperationId:b.id,
+    materials:parts.materials.map(({batchId,partCode,quantity})=>({batchId,partCode,quantity}))});
+  }
+  stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'device',?,?)")
+   .bind(did,JSON.stringify({...trace,code:serial,product:r.productId,productName:r.name,productCode:r.code,model:r.model}),now));
+  put(did,'build',{...trace,deviceId:did,productId:r.productId,productName:r.name,model:r.model,planId,
+   templateId:r.templateId,workflowVersion:3,latestQc:qc.latestQc,serialQc:qc.last,packagedAt:qc.last.at,packagedBy:qc.latestQc.actor,
+   state:'assembled',lineReceived:true,lineReceipt:{...stamp,warehouseId:wid,materialPolicy},...consumption});
+  put('station-label:'+did,'print',{planId,deviceId:did,source:'existing_label_scan',by:u.name,...stamp,notes:'تطبیق لیبل چاپ‌شده هنگام دریافت محصول خط'});
+  entry(did,'line_finished',1000);
+ }else if(b.mode==='dispatch_finished'){
+  const items=b.items===undefined?[b]:b.items,dest=get(text(b.warehouseId),'material_warehouse');
+  if(!Array.isArray(items)||!items.length||items.length>100)fail('هر بار بین یک تا ۱۰۰ دستگاه ارسال کنید.');
+  const deviceIds:string[]=[],seen=new Set<string>();let source='';
+  if(s.entities.some(r=>r.id===b.id))fail('شناسهٔ عملیات تکراری است.',409);
+  if(!productDestination(dest))fail('انبار مقصد باید مجاز به پذیرش محصول نهایی باشد.');
+  for(const item of items){
+   const id=text(item?.deviceId),build=get(id,'build'),d=build.data,wid=serialSource(d);
+   if(seen.has(id))fail('یک سریال دو بار در بار قرار گرفته است.');
+   if(build.revision!==item.revision)fail('وضعیت دستگاه تغییر کرده است. فهرست را تازه کنید.',409);
+   if(source&&wid!==source)fail('دستگاه‌ها باید از یک انبار خط باشند.');
+   source=wid;seen.add(id);deviceIds.push(id);
+   if(!d.latestQc?.serialQc||d.latestQc.verdict!=='pass'||d.state!=='assembled'||!d.lineReceived||!readyForTransfer(d)||
+    !d.packagedAt||d.workflowVersion!==3||balance(id,'line_finished')!==1000)fail('محصول آمادهٔ ارسال نیست.',409);
+   if(text(item.scannedCode)!==id.slice(7))fail('سریال روی کارتن با دستگاه انتخاب‌شده یکی نیست.');
+   currentBoard(id,d);
+   if(!s.entities.some(r=>r.type==='print'&&r.data.planId===d.planId))fail('ابتدا ثبت چاپ لیبل این دستگاه را بررسی کنید.');
+   entry(id,'line_finished',-1000);entry(id,'product_transit',1000);
+   put(id,'build',{...d,state:'awaiting_receipt',handoffId:b.id});
+   stmts.push(db.prepare("INSERT INTO records(id,kind,payload,created) VALUES(?,'event',?,?)")
+    .bind(crypto.randomUUID(),JSON.stringify({device:id,stage:'ارجاع به انبار محصول نهایی',date:tehranDay(),operator:u.name,operationId:b.id}),now));
+  }
+  await assertWarehouseNotCounting(db,source);
+  put(b.id,'handoff',{warehouseId:dest.id,sourceWarehouseId:source,serialTransfer:true,deviceIds,pending:deviceIds,received:[],state:'pending',by:u.name,actor:u.userId,notes:'',history:[]});
+ }else if(b.mode==='package_finished'){
+  const id=text(b.deviceId),d=edit(id,'build');if(d.latestQc?.serialQc)fail('کنترل بسته‌بندی این دستگاه در فرم کیفیت انجام شده است.');if(d.origin==='line_opening')checkLineOwner(d.openingWarehouse);if(d.workflowVersion!==3||d.latestQc?.verdict!=='pass'||!['prepared','assembled'].includes(d.state)||d.lineReceived)fail('محصول تأیید کیفی نشده یا قبلاً دریافت شده است.');const positionId=member(text(b.positionId));put(id,'build',{...d,state:'assembled',packagedAt:now,packagingPositionId:positionId,packagedBy:u.userId});
  }else if(b.mode==='receive_finished'){
-  const id=text(b.deviceId),d=edit(id,'build'),r=s.records.find((r:any)=>r.id===id&&r.kind==='device');if(!r||JSON.parse(r.payload).code!==String(b.scannedCode).trim())fail('سریال همین دستگاه را اسکن کنید.');if(d.origin==='line_opening'){
+  const id=text(b.deviceId),d=edit(id,'build'),r=s.records.find((r:any)=>r.id===id&&r.kind==='device');if(!r||JSON.parse(r.payload).code!==String(b.scannedCode).trim())fail('سریال همین دستگاه را اسکن کنید.');const receipt=d.latestQc?.serialQc?{...stamp,warehouseId:serialSource(d)}:stamp;
+  if(d.latestQc?.serialQc){currentBoard(id,d);await assertWarehouseNotCounting(db,serialSource(d))}
+  if(d.origin==='line_opening'){
    checkLineOwner(d.openingWarehouse);
    if(d.workflowVersion!==3||d.state!=='assembled'||!d.packagedAt||d.latestQc?.verdict!=='pass'||d.lineReceived||!d.materialsConsumed||b.labelVerified!==true)fail('تأیید کیفیت، بسته‌بندی و تطبیق لیبل چاپ‌شده لازم است.');
    // Material consumption is settled at cutover or completion, never again on receipt.
    entry(id,'line_finished',1000);
-   put(id,'build',{...d,lineReceived:true,lineReceipt:stamp});
+   put(id,'build',{...d,lineReceived:true,lineReceipt:receipt});
    put('opening-label:'+id,'print',{planId:d.planId,deviceId:id,source:'existing_label_scan',by:u.name,...stamp,notes:'مشاهده و تطبیق لیبل چاپ‌شدهٔ دستگاه ابتدای دوره'});
   }else{
   if(d.workflowVersion!==3||d.state!=='assembled'||!d.packagedAt||d.latestQc?.verdict!=='pass'||d.lineReceived||d.materialsConsumed||!d.assemblerId)fail('دستگاه بسته‌بندی‌شده و تأیید کیفی‌شده آماده دریافت نیست.');for(const material of d.materials)batch(material.batchId);const wh=workerStock(d.assemblerId),missing=d.materials.filter((m:any)=>balance(m.batchId,wh)<m.quantity);
-  if(missing.length){pending=true;put(id,'build',{...d,physicalLineReceipt:stamp,pendingMaterialReceipt:missing});}else{for(const m of d.materials)entry(m.batchId,wh,-m.quantity);entry(id,'line_finished',1000);put(id,'build',{...d,lineReceived:true,lineReceipt:stamp,materialsConsumed:true,pendingMaterialReceipt:[]});put('worker-finished:'+id,'worker_finished_receipt',{deviceId:id,positionId:d.assemblerId,workerName:d.assembler,planId:d.planId,bomId:d.bomId,materials:d.materials,...stamp});}
+  if(missing.length){pending=true;put(id,'build',{...d,physicalLineReceipt:stamp,pendingMaterialReceipt:missing});}else{for(const m of d.materials)entry(m.batchId,wh,-m.quantity);entry(id,'line_finished',1000);put(id,'build',{...d,lineReceived:true,lineReceipt:receipt,materialsConsumed:true,pendingMaterialReceipt:[]});put('worker-finished:'+id,'worker_finished_receipt',{deviceId:id,positionId:d.assemblerId,workerName:d.assembler,planId:d.planId,bomId:d.bomId,materials:d.materials,...stamp});}
   }
  }else if(b.mode==='dispatch_scrap'){
   const itemId=text(b.batchId),d=batch(itemId),q=scaled(b.quantity),w=get(text(b.warehouseId),'material_warehouse');if(!w.data.active||w.data.warehouseType!=='scrap')fail('انبار داغی فعال تعریف‌شده توسط کاربر را انتخاب کنید.');if(![itemId,d.code].includes(batchScanCode(b.scannedCode)))fail('بچ داغی را اسکن کنید.');entry(itemId,'line_scrap',-q);entry(itemId,'scrap_transit',q);put('scrap-transfer:'+b.id,'scrap_transfer',{batchId:itemId,quantity:q,warehouseId:w.id,warehouseName:w.data.name,state:'pending',dispatch:stamp});

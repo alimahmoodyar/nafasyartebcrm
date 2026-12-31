@@ -1,15 +1,21 @@
+import {appliesToSerial,serialGet,serialPost,serialHistory} from '@/lib/serial-qc';
 import {captureForm} from '@/lib/form-control';
 import {checkOrigin,AccessError} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
 import {boundedBody} from '@/lib/firmware-storage';
 import {qualityValues} from '@/lib/quality';
 import {qualityAccess,qualityRecord,qualityTemplate,qualityReport,qualityError} from '@/lib/quality-storage';
-export async function GET(request:Request){try{await qualityAccess();const device=new URL(request.url).searchParams.get('device')||'';await qualityRecord(device,'device');const rows=await storage().prepare('SELECT id FROM quality_reports WHERE device_id=? ORDER BY created DESC,id').bind(device).all<{id:string}>();return Response.json({reports:await Promise.all(rows.results.map(r=>qualityReport(r.id)))},{headers:{'Cache-Control':'no-store'}});}catch(e){return qualityError(e);}}
+export async function GET(request:Request){try{const u=await qualityAccess();const params=new URL(request.url).searchParams;
+ if(params.has('serialQc'))return Response.json(await serialGet(u,params),{headers:{'Cache-Control':'no-store'}});
+ const device=new URL(request.url).searchParams.get('device')||'';await qualityRecord(device,'device');const rows=await storage().prepare('SELECT id FROM quality_reports WHERE device_id=? ORDER BY created DESC,id').bind(device).all<{id:string}>();const managed=await appliesToSerial(storage(),device);
+ return Response.json({...(managed?{serialQc:await serialHistory(storage(),managed.serial,params.get('before')||'')} :{}),reports:await Promise.all(rows.results.map(r=>qualityReport(r.id)))},{headers:{'Cache-Control':'no-store'}});}catch(e){return qualityError(e);}}
 export async function POST(request:Request){try{checkOrigin(request);const actor=await qualityAccess(true),b=JSON.parse(new TextDecoder().decode(await boundedBody(request,128*1024)));
+ if(b.mode==='serial_qc')return Response.json(await serialPost(actor,b));
  if(typeof b.deviceId!=='string'||typeof b.templateId!=='string'||typeof b.notes!=='string'||b.notes.length>4000||!['pass','fail'].includes(b.verdict)||typeof b.requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.requestId))throw new AccessError('مشخصات آزمون معتبر نیست.',400);
  const device=await qualityRecord(b.deviceId,'device'),template=await qualityTemplate(b.templateId);if(template.product_id!==device.product)throw new AccessError('این فرم متعلق به محصول دستگاه نیست.',400);
  const {values,failed}=qualityValues(template.fields,b.values);if(failed&&b.verdict==='pass')throw new AccessError('معیار مردود یا خارج از محدوده وجود دارد؛ نتیجه نهایی نمی‌تواند تأیید باشد.',400);
  const db=storage(),existing=await db.prepare('SELECT id FROM quality_reports WHERE id=?').bind(b.requestId).first();if(existing){const old=await qualityReport(b.requestId);if(old.device_id!==b.deviceId||old.template_id!==b.templateId||JSON.stringify(old.values)!==JSON.stringify(values)||old.verdict!==b.verdict||old.notes!==b.notes.trim())throw new AccessError('شناسه برای آزمون دیگری استفاده شده است.',409);return Response.json({report:old});}
+ if(await appliesToSerial(db,b.deviceId))throw new AccessError('برای این سریال از کنترل دو مرحله‌ای محصول استفاده کنید.',409);
  const flow:any=await db.prepare("SELECT * FROM flow_entities WHERE id=? AND type='build'").bind(b.deviceId).first();
  const build=flow?JSON.parse(flow.data):null;
  if(build&&(!['prepared','assembled'].includes(build.state)||build.templateId!==b.templateId))throw new AccessError('ابتدا بچ‌های مصرفی دستگاه مشخص شوند؛ آزمون باید با فرم متصل به همین سریال باشد.',400);

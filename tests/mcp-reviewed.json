@@ -334,7 +334,7 @@
     ],
     "flow": [
       "flow",
-      "3a664eb73f30270dd8a469e44a2f250dd314cf1ccfbbecaf5a4a8e510e75951e"
+      "1c79df91a6420fd48c619447317d7b7e43507b0a56849ba2d96acfaa4ebcf4c7"
     ],
     "foreign-purchases/files": [
       "foreignPurchaseFiles",
@@ -362,7 +362,7 @@
     ],
     "fulfillment": [
       "fulfillment",
-      "c2729036696fd7e1585723af33c2469289604a7aa07415defe26684fcb05d16e"
+      "d4f90feb9b8a16461203aa1c7b09a12d598e75493d58ed65d33944533f6ffefc"
     ],
     "guarantees/files": [
       "guaranteeFilesApi",
@@ -654,7 +654,7 @@
     ],
     "quality/reports": [
       "reports",
-      "5cf203ff52743d074b2baeb5726d795c3b255186f98a0984b0b7152cb43d99c3"
+      "ef1e20fd3a2cf3bf5cf30655e80120f2de48ca1f1ceb49ff61816758ef3d4b71"
     ],
     "quality/templates": [
       "templates",
@@ -1002,7 +1002,7 @@
     ],
     "worker-inventory": [
       "workerInventoryApi",
-      "fc566e3db80f787cc64c69b6130fc70f205f65a0849458cf6700199039000bbc"
+      "1880e794c367ffce8e21bf1aebdb3ba863a341f283a0c2fac3d47043f91b7307"
     ],
     "workflow-scan": [
       "workflowScanApi",
@@ -2290,6 +2290,10 @@
       "read",
       "9ce807b915ea70bef61eaf867f0688e6227a1c24f78b392a9f3843cd99450f13"
     ],
+    "get_serial_qc": [
+      "read",
+      "b0631b2635c6a742b8bd3fef6b5b65fa12cda63b22d668e03a4e60ce48165ec8"
+    ],
     "get_service_commercial_guide": [
       "read",
       "45e5d6c04c29e6565f9fd28627b0293a58202547fddbbd8a3a89949da299e3de"
@@ -2476,7 +2480,7 @@
     ],
     "get_worker_inventory": [
       "read",
-      "1013246e0cf0e64625028211d0254500a4f598702c4089a2fa66f518ad158ec5"
+      "1fcb0a103ba6542d16c7a0434990919381ab723824d56e13982bac5d999b161a"
     ],
     "get_workflow_guidance": [
       "read",
@@ -2924,7 +2928,7 @@
     ],
     "receive_finished_handoff": [
       "write",
-      "98025bff3dc23146faa3448285c3716833723e4704f1657ebc31b270c30d8c5d"
+      "b2248cdd9d3065ed366c9daccb6dbea079ec169a8c75782682ca8227e8ac4b40"
     ],
     "receive_home_office_parts": [
       "write",
@@ -2961,6 +2965,10 @@
     "record_serial_print": [
       "write",
       "a390597ed1bdf724e0f71bcfbd06ced48da25a15370edbd70c63612e44eab1f6"
+    ],
+    "record_serial_qc": [
+      "write",
+      "1a16f13011751bb1421674f518a7465e594e53c5b7b3b78eb7843e5142aae64b"
     ],
     "record_transport_checklist": [
       "write",
@@ -3148,7 +3156,7 @@
     ],
     "resolve_workflow_label": [
       "read",
-      "ece4c43a8dd7de552ea71ad43292924f1b19b6778800061e53850b52e8a69c00"
+      "ee5289738b4fc8f9cd865e632f0e0f98d9cb2331e5cea370a9b20e1e929a0c56"
     ],
     "respond_development_request": [
       "write",
@@ -3756,7 +3764,7 @@
     ],
     "worker_inventory_apply": [
       "write",
-      "febc8341d9f2bcdbbbaf8ea4ae7f9624f590d2003385de74309bc34364cff522"
+      "bd3e6d54a4da060b36d57bec6073200556f67991bfbae25570cdef5f34167953"
     ]
   }
 }

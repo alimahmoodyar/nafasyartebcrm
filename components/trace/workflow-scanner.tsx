@@ -6,6 +6,7 @@ import {AssetWorkspace} from './asset-workspace';
 import {AfterSalesPanel} from './after-sales-panel';
 import type {Session} from '@/lib/permissions';
 import {useEffect,useRef,useState} from 'react';
+import {offerTransfer,clearTransfer} from './transfer-scan';
 import {CameraCodeScanner} from './camera-code-scanner';
 import {ShippingPackageReceipt} from './shipping-package-receipt';
 import {ServiceReturnParcelsPanel} from './service-return-parcels-panel';
@@ -24,8 +25,9 @@ export function WorkflowScanner({accountKey,onNavigate,user,workspace}:{workspac
    const passport=scanResult?.passport,context=passport?{
     passport,warehouseId:a.warehouseId,sourceId:a.sourceId,scanCode:raw,hasChoices:scanResult.actions.length>1
    }:undefined;
+   if(offerTransfer(a.id,a.code)){close();return}
    const ok=context?navigateRef.current(a.section,a.target,context):navigateRef.current(a.section,a.target);
-   if(ok===false){setError('دسترسی این صفحه تغییر کرده است؛ نقش را تازه‌سازی کنید.');return}
+   if(ok===false){clearTransfer();setError('دسترسی این صفحه تغییر کرده است؛ نقش را تازه‌سازی کنید.');return}
    close();
   }else setSelected(a);
  }
@@ -33,7 +35,7 @@ export function WorkflowScanner({accountKey,onNavigate,user,workspace}:{workspac
   // Keep the passport in the active scanner dialog until the user opens a separate work page.
   if(d.actions.length===1&&(!d.passport||!['navigate','helper'].includes(d.actions[0].kind)))choose(d.actions[0],d,raw);
  }catch(e){if(n===sequence.current)setError((e as Error).message)}finally{if(n===sequence.current){inflight.current=false;setBusy(false)}}}
- useEffect(()=>{close();const listener=(e:Event)=>{sequence.current++;inflight.current=false;setOpen(true);setResult(null);setSelected(null);setIntakeReceipt(null);setReceiptCaseId('');setError('');setBusy(false);const raw=(e as CustomEvent).detail?.code||'';setCode(raw);if(raw)void scan(raw,!(e as CustomEvent).detail?.remote);};const assets=(e:Event)=>{close();setAssetsTarget((e as CustomEvent).detail?.id||'');setAssetsOpen(true);};window.addEventListener('nafasyar-assets',assets);window.addEventListener('nafasyar-workflow-scan',listener);return()=>{sequence.current++;window.removeEventListener('nafasyar-workflow-scan',listener);window.removeEventListener('nafasyar-assets',assets)}},[accountKey,workspace]);
+ useEffect(()=>{close();const listener=(e:Event)=>{sequence.current++;inflight.current=false;setOpen(true);setResult(null);setSelected(null);setIntakeReceipt(null);setReceiptCaseId('');setError('');setBusy(false);const raw=(e as CustomEvent).detail?.code||'';setCode(raw);if(raw)void scan(raw,!(e as CustomEvent).detail?.remote);};const assets=(e:Event)=>{close();setAssetsTarget((e as CustomEvent).detail?.id||'');setAssetsOpen(true);};window.addEventListener('nafasyar-assets',assets);window.addEventListener('nafasyar-workflow-scan',listener);return()=>{clearTransfer();sequence.current++;window.removeEventListener('nafasyar-workflow-scan',listener);window.removeEventListener('nafasyar-assets',assets)}},[accountKey,workspace]);
  const changed=()=>window.dispatchEvent(new Event('nafasyar-tasks-changed'));
  return <><Dialog open={assetsOpen} onOpenChange={setAssetsOpen}><DialogContent dir="rtl" style={{maxWidth:1000,maxHeight:"90vh",overflowY:"auto"}}><DialogTitle>اموال امانی من</DialogTitle><AssetWorkspace initialId={assetsTarget} embedded/></DialogContent></Dialog><Dialog open={open} onOpenChange={v=>{if(!v)close()}}>{open&&<DialogContent dir="rtl" showCloseButton={false} style={{maxWidth:1000,maxHeight:'90vh',overflowY:'auto'}}><div className="panelhead"><DialogTitle>اسکن</DialogTitle><button data-pair-open="workflow-scanner:0e04927bb357" className="btn" onClick={close}>بستن</button></div>{!result&&!busy&&<><CameraCodeScanner autoStart onScan={value=>void scan(value)}/><form className="tools" onSubmit={e=>{e.preventDefault();void scan(code)}}><label className="field">کد روی لیبل یا متن QR<textarea maxLength={3000} value={code} onChange={e=>setCode(e.target.value)}/></label><button className="btn" disabled={!code.trim()}>بازکردن کار</button></form></>}{busy&&<p role="status">در حال تشخیص کار مجاز…</p>}{error&&<p role="alert" className="notice error">{error}</p>}{result&&<>{(!result.passport||result.actions.length>0)&&<p>{result.message}</p>}{result.passport&&!result.actions.length&&<BatchScanPassportView passport={result.passport}/>}
  {(!selected&&result.actions.length>0)&&<div className="batch-scan-actions">{result.actions.map(a=><button className="btn" key={a.id} onClick={()=>choose(a,result,code)}>{a.title}{(a.detail||result.passport?.warehouses.some(w=>w.id===a.warehouseId))&&<small>{[result.passport?.warehouses.find(w=>w.id===a.warehouseId)?.name,a.detail].filter(Boolean).join(" · ")}</small>}</button>)}</div>}

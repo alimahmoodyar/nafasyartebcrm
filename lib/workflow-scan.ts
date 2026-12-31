@@ -1,3 +1,6 @@
+import {awaitsLineReceipt,lineKeeper} from './line-opening';
+import {warehouseEditData} from './warehouse-tree';
+import {inspectableSerial,serialInspector} from './serial-qc';
 import {resolveBoardLink} from './registered-board';
 import {boardLinkKey,serviceDeviceQr} from './service-device-contract';
 import {isWarehouseRoleWorkspace} from './employee-workspaces';
@@ -288,7 +291,10 @@ async function resolveCentralStoreScan(u:Session,label:ReturnType<typeof parseWo
  const work=materialProfileWork(centralStoreScanWorkspace,candidates.map(row=>({...row,data:JSON.parse(row.data)})));
  if(!work.length)throw missing();
  return {kind:label.kind,message:work.length===1?'کار مرتبط با لیبل شناسایی شد.':'کار موردنظر را انتخاب کنید.',
-  actions:work.map(row=>nav(row.id,row.title,row.section,row.target))};
+  actions:work.map(row=>{
+    const h=candidates.find(c=>c.id===row.sourceId&&c.type==='handoff');
+    return h&&JSON.parse(h.data).serialTransfer===true?{...nav('serial-in:'+h.id,row.title,row.section,row.target),code:label.code}:nav(row.id,row.title,row.section,row.target);
+   })};
 }
 /** Read-only resolution. All subsequent writes still execute the owning domain's guards. */
 export async function resolveWorkflowScan(u:Session,raw:string,origin:string,workspace=''):Promise<ScanResult>{
@@ -305,10 +311,12 @@ export async function resolveWorkflowScan(u:Session,raw:string,origin:string,wor
  if(workspace===agencyScanWorkspace)return resolveAgencyScan(u,label);
  if(workspace===customerScanWorkspace)return resolveCustomerScan(u,label);
  if(workspace===lineManagerScanWorkspace)return resolveLineManagerScan(u,label);
+ let lineScope:string[]|undefined;
  if(isWarehouseRoleWorkspace(workspace)){
   const scope=await inventoryWorkspaceScope(u,workspace);
   if(!scope)throw new AccessError('این انبار به حساب شما اختصاص ندارد.',403);
   if(scope.profileId!=='line-store')return resolveCentralStoreScan(u,label,[...scope.ids]);
+  lineScope=[...scope.ids];
   if(label.kind==='batch')return resolveLineStoreScan(u,label.code,[...scope.ids]);
  }
  if(workspace===centralStoreScanWorkspace)return resolveCentralStoreScan(u,label);
@@ -354,6 +362,25 @@ export async function resolveWorkflowScan(u:Session,raw:string,origin:string,wor
  // Permanent device labels and legacy serials resolve to their current workflow.
  const serial=label.code;
  if(label.kind==='device'||label.kind==='unknown'&&serial.length<=160&&!/[:/\n]/.test(serial)){
+  if(/^\d{6}$/.test(serial)&&!external(u)&&warehouseAccess(u,'line')&&(!workspace||lineScope||workspace===lineStoreScanWorkspace)){
+   const lines=(await materialWarehouses()).map(w=>({...w,data:warehouseEditData(w)})).filter(w=>w.data.active&&!w.data.deletedAt&&w.data.warehouseType==='production_line');
+   const assigned=lines.filter(w=>(!lineScope||lineScope.includes(w.id))&&lineKeeper(u,w));
+   if(assigned.length){
+    const row=await db.prepare("SELECT data FROM flow_entities WHERE type='build' AND id=?").bind('device:'+serial).first<{data:string}>();
+    const d=row?JSON.parse(row.data):null,source=d?.openingWarehouse||d?.lineReceipt?.warehouseId;
+    const allowed=source?assigned.some(w=>w.id===source):lines.length===1;
+    const incoming=allowed&&(!d?await awaitsLineReceipt(db,serial):d.workflowVersion===3&&d.latestQc?.verdict==='pass'&&!d.lineReceived&&['prepared','assembled'].includes(d.state));
+    const outgoing=allowed&&d?.latestQc?.serialQc&&d.latestQc.verdict==='pass'&&d.lineReceived&&d.state==='assembled'&&d.packagedAt;
+    if(incoming||outgoing){
+     const a={...nav(outgoing?'serial-out':'line-intake',outgoing?'افزودن به ارسال خط':'تحویل به انبار خط','routine-production','worker-custody:finished:device:'+serial),code:serial};
+     if(workspace)return {kind:'device',message:a.title,actions:[a]};
+     actions.push(a);
+    }
+   }
+  }
+  if(serialInspector(u)&&await inspectableSerial(db,serial)){
+   actions.push({...nav('final-qc','کنترل کیفیت سریال '+serial,'flow','serial-qc:'+serial),code:serial});
+  }
   if(officeServiceAccess(u)){const d=await readOfficeService(u,new URLSearchParams({serial}));if(label.kind==='device'||d.known){const active=d.rows.filter(r=>!['closed','resolved','returned'].includes(r.state));if(active.length>1)throw new AccessError('بیش از یک پروندهٔ باز برای این سریال وجود دارد؛ پرونده را از فهرست تعمیرات انتخاب کنید.',409);actions.push(nav('office',d.activeCaseId?(u.permissions.serviceRoles?.includes('technician')?d.activeRepairProgress:'پروندهٔ جاری تعمیر دستگاه'):(u.permissions.serviceRoles?.includes('technician')?'پروندهٔ تعمیر باز نیست · سوابق دستگاه':'سوابق و پذیرش دستگاه'),'after-sales',d.activeCaseId?'service-office:case:'+d.activeCaseId:'service-office:serial:'+encodeURIComponent(serial)));}}
   if(!external(u)&&(warehouseAccess(u,'finished')||flowRole(u,'production')||u.permissions.flowRoles?.includes('qc'))){
    const ds=(await db.prepare("SELECT id FROM records WHERE kind='device' AND json_extract(payload,'$.code')=? LIMIT 2").bind(serial).all()).results as any[];
@@ -361,10 +388,10 @@ export async function resolveWorkflowScan(u:Session,raw:string,origin:string,wor
    if(ds.length){const id=ds[0].id,ws=await warehouseDirectory(),ids=ws.filter(w=>w.data.active&&!w.data.deletedAt&&warehouseMember(u,w,'inventory')).map(w=>w.id);
     actions.push(...await transferActions(u,id,'device'));
     const build:any=await db.prepare("SELECT data FROM flow_entities WHERE type='build' AND id=?").bind(id).first();
-    if(build){const b=JSON.parse(build.data);if(flowRole(u,'production')&&b.state==='planned')actions.push(nav('production','برگ تولید همین دستگاه','flow',id));if((u.isAdmin||u.permissions.flowRoles?.includes('qc'))&&['prepared','assembled'].includes(b.state)&&b.latestQc?.verdict!=='pass')actions.push(nav('final-qc','کنترل کیفیت محصول نهایی','flow',id));}
+    if(build){const b=JSON.parse(build.data);if(flowRole(u,'production')&&b.state==='planned')actions.push(nav('production','برگ تولید همین دستگاه','flow',id));if(!actions.some(a=>a.id==='final-qc')&&(u.isAdmin||u.permissions.flowRoles?.includes('qc'))&&['prepared','assembled'].includes(b.state)&&b.latestQc?.verdict!=='pass')actions.push(nav('final-qc','کنترل کیفیت محصول نهایی','flow',id));}
     const hs=(await db.prepare("SELECT id,data FROM flow_entities WHERE type='handoff' AND EXISTS(SELECT 1 FROM json_each(data,'$.deviceIds') WHERE value=?) AND (?=1 OR json_extract(data,'$.warehouseId') IN (SELECT value FROM json_each(?))) ORDER BY created DESC,id LIMIT 21").bind(id,u.isAdmin||flowRole(u,'production')?1:0,JSON.stringify(ids)).all()).results as any[];
     if(hs.length>20)throw new AccessError('سابقهٔ تحویل متعدد است؛ از کارتابل ردیف موردنظر را انتخاب کنید.',409);
-    for(const h of hs){const d=JSON.parse(h.data);if(d.pending?.includes(id)||d.shortages?.[id]&&!['lost','recovered'].includes(d.shortages[id].stage))actions.push(nav('handoff:'+h.id,'تحویل محصول نهایی · '+serial,'warehouse',warehouseTarget('fulfillment',h.id,'handoff-receive')));}
+    for(const h of hs){const d=JSON.parse(h.data);if(d.pending?.includes(id)||d.shortages?.[id]&&!['lost','recovered'].includes(d.shortages[id].stage))actions.push({...nav((d.serialTransfer&&d.pending?.includes(id)&&ids.includes(d.warehouseId)&&warehouseAccess(u,'finished')?'serial-in:':'handoff:')+h.id,'تحویل محصول نهایی · '+serial,'warehouse',warehouseTarget('fulfillment',h.id,'handoff-receive')),code:serial});}
     if(!actions.length&&hs.length)actions.push(nav('handoff-history','سابقهٔ تحویل محصول نهایی','warehouse',warehouseTarget('fulfillment',hs[0].id,'handoff-receive')));
    }
   }

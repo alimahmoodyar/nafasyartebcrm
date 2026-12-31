@@ -3,6 +3,8 @@ import {PriorRequest} from './prior-dispatch';
 import {PackingSender,senderDefaults} from './shipping-sender';
 import {flexibleSale} from '@/lib/sale-quantity';
 import {splitShippingPackages} from '@/lib/shipping-packages';
+import {SerialHandoff} from './serial-handoff';
+import {takeTransfer,listenTransfer} from './transfer-scan';
 import {RefreshButton} from './refresh-button';
 import {CartonSerials} from './carton-serials';
 import {MaterialSelect} from './material-select';
@@ -32,6 +34,19 @@ export function FulfillmentPanel({demo,onSaved,initialTab='handoff-receive',embe
  const rec=(id:string)=>rows.find((r:any)=>r.id===id)?.data||{},serial=(id:string)=>rec(id).code||id;
  const products:[string,string][]=rows.filter((r:any)=>r.kind==='product').map((r:any)=>[r.id,r.data.name+' · '+r.data.model+' · '+(r.data.code||'')]);
  const receivable=(h:any)=>roles.inventory&&(h.data.warehouseId?(data?.warehouses||[]).some((w:any)=>w.id===h.data.warehouseId&&w.canReceive):!data?.warehouses?.length||data.warehouses.some((w:any)=>w.canReceive));
+ const [group,setGroup]=useState<{id:string;first:string}|null>(null);
+ useEffect(()=>{
+  if(!data||demo||group||draft||!productEntry)return;
+  const eligible=(h:any)=>h.data.serialTransfer&&h.data.pending?.length&&receivable(h);
+  for(const h of handoffs.filter(eligible)){
+   const first=takeTransfer('serial-in:'+h.id);
+   if(first){setGroup({id:h.id,first});return}
+  }
+  return listenTransfer((id,first)=>{
+   const h=handoffs.find((v:any)=>id==='serial-in:'+v.id&&eligible(v));
+   if(!h)return false;setGroup({id:h.id,first});return true;
+  });
+ },[data,group,draft,productEntry,handoffId,demo]);
  const ready=(b:any)=>b.printRecorded&&b.data.state==='assembled'&&b.data.latestQc?.verdict==='pass'&&(!(b.data.workflowVersion>=3)||b.data.lineReceived&&b.data.materialsConsumed);
  const candidates=builds.filter((b:any)=>(!handoffDeviceId||b.id===handoffDeviceId)&&['planned','prepared','assembled'].includes(b.data.state)&&(!product||rec(b.id).product===product)&&(!query||serial(b.id).toLowerCase().includes(query.trim().toLowerCase())));
  function start(mode:string,extra:any={}){setCartonScan('');setError('');setMessage('');setDraft({id:crypto.randomUUID(),mode,...extra})}
@@ -77,6 +92,10 @@ export function FulfillmentPanel({demo,onSaved,initialTab='handoff-receive',embe
     <PriorRequest sale={s} onSaved={()=>{void load()}}/>
    </>}
   </>}</article>)}</div>:<FulfillmentShipmentReport revision={data} renderActions={id=>{const sale=sales.find((s:any)=>s.id===id);return sale?shipmentActions(sale):null;}}/>;
+ const current=group&&handoffs.find((h:any)=>h.id===group.id);
+ if(group&&current&&!demo)return <div className="panel"><SerialHandoff key={group.id} first={group.first} handoff={current}
+  units={current.data.deviceIds.map((id:string)=>({id,serial:serial(id),model:rec(id).model}))} destinations={data.warehouses}
+  onClose={()=>{setGroup(null);void load();void onSaved()}}/></div>;
  return <ProgramWorkspace programId="fulfillment-panel" title="تحویل و ارسال" direct={embedded}><section className="panel"><div className="panelhead"><div><h2>{dispatchOrderId?'عملیات همین سفارش':shortageReview?'پیگیری کسری محصول نهایی':productEntry?'تحویل و دریافت محصول نهایی':tab==='receive'?'دریافت محصول از تولید':tab==='handoff'?'تحویل از خط تولید':'محصول نهایی و ارسال'}</h2>{!dispatchOrderId&&!shortageReview&&<p className="subtle">{['receive','handoff','handoff-receive'].includes(tab)?'تحویل تولید ← تأیید دریافت انبار ← موجودی محصول نهایی':'تحویل تولید ← دریافت انبار ← رزرو فروش ← خروج به تدارکات'}</p>}</div><RefreshButton retry={!!error} className="btn" disabled={loading||busy} onRefresh={()=>load()} /></div><div className="inside">
  {!embedded&&<SubprogramNavigation items={([['handoff-receive','تحویل و دریافت محصول نهایی',roles.production||roles.inventory],['sales','موجودی و فروش',roles.sales||roles.inventory],['dispatch','کارتابل ارسال',roles.inventory||roles.logistics]].filter(x=>x[2])).map(([key,title])=>[String(key),String(title)] as [string,string])} value={tab} onChange={key=>{setTab(key);setSelected([])}}/>}
  {error&&!draft&&<p className="notice error" role="alert">{error}</p>}{message&&<p className="notice" role="status">{message}</p>}{loading&&<p role="status">در حال دریافت…</p>}{data&&!loading&&!error&&((productEntry&&!roles.inventory&&!roles.production&&!shortageReview)||(tab==='receive'&&!roles.inventory)||(tab==='handoff'&&!roles.production))&&<p className="notice" role="status">{productEntry?'دسترسی تحویل یا دریافت محصول نهایی برای این حساب فعال نیست.':tab==='receive'?'دسترسی دریافت محصول نهایی برای این حساب فعال نیست.':'دسترسی تحویل از خط تولید برای این حساب فعال نیست.'}</p>}
@@ -86,7 +105,7 @@ export function FulfillmentPanel({demo,onSaved,initialTab='handoff-receive',embe
  return <section key={did} className="flow-card"><h4>{serial(did)} · {shortageStages[item.stage]}</h4><p>{item.notes}</p>
  {roles.shortage&&canActOnShortage(roles.shortage,item.stage)&&<div className="tools">{Object.entries(shortageActions).filter(([,v])=>v[0]===item.stage).map(([action,[,label]])=><button data-pair-open="fulfillment-panel:67bce9f8c179" data-pair-item={JSON.stringify([action,h.id])} className="btn" key={action} onClick={()=>start('shortage_action',{handoffId:h.id,deviceId:did,action,notes:'',scannedCode:'',confirmed:false})}>{label}</button>)}</div>}
  </section>;
- })}{h.data.state==='pending'&&h.data.pending.length>0&&<IconActions inline scope="fulfillment-panel-actions-8da9176889">{receivable(h)&&<button data-pair-open="fulfillment-panel:6ff166ae49a6" data-pair-item={JSON.stringify([h.id])} className="btn primary" onClick={()=>start('receive',{handoffId:h.id,deviceIds:[],scannedCodes:[],reportShortage:true,warehouseId:h.data.warehouseId||'',notes:''})}>ثبت دریافت فیزیکی</button>}{roles.production&&<button data-pair-open="fulfillment-panel:e713d26a7c74" data-pair-item={JSON.stringify([h.id])} className="btn" onClick={()=>start('cancel_handoff',{handoffId:h.id,deviceIds:h.data.pending,warehouseId:h.data.warehouseId||'',notes:''})}>بازگرداندن درخواست به خط</button>}</IconActions>}</article>)}</>}
+ })}{h.data.state==='pending'&&h.data.pending.length>0&&<IconActions inline scope="fulfillment-panel-actions-8da9176889">{receivable(h)&&<button data-pair-open="fulfillment-panel:6ff166ae49a6" data-pair-item={JSON.stringify([h.id])} className="btn primary" onClick={()=>h.data.serialTransfer?setGroup({id:h.id,first:''}):start('receive',{handoffId:h.id,deviceIds:[],scannedCodes:[],reportShortage:true,warehouseId:h.data.warehouseId||'',notes:''})}>ثبت دریافت فیزیکی</button>}{roles.production&&<button data-pair-open="fulfillment-panel:e713d26a7c74" data-pair-item={JSON.stringify([h.id])} className="btn" onClick={()=>start('cancel_handoff',{handoffId:h.id,deviceIds:h.data.pending,warehouseId:h.data.warehouseId||'',notes:''})}>بازگرداندن درخواست به خط</button>}</IconActions>}</article>)}</>}
  {tab==='sales'&&<><IconActions scope="fulfillment-panel-actions-580f38f28d">{roles.sales&&<button data-pair-open="fulfillment-panel:ca89f5905b35" className="btn primary" onClick={()=>start('reserve',{productId:'',salesOrderId:'',count:1,deviceIds:[],notes:''})}>رزرو سفارش تأییدشده</button>}</IconActions>{products.map(([id,name])=><article className="flow-card" key={id}><h3>{name}</h3><p>آزاد: {Math.max(0,builds.filter((b:any)=>rec(b.id).product===id&&b.data.state==='finished').length-heldCount(id))} · رزرو: {builds.filter((b:any)=>rec(b.id).product===id&&b.data.state==='reserved').length+heldCount(id)} · تحویل تدارکات: {builds.filter((b:any)=>rec(b.id).product===id&&b.data.state==='in_transit').length}</p><IconDisclosure scope="fulfillment-panel-details-dc3297bc9c" title={<> سریال‌های انبار </>}>{builds.filter((b:any)=>rec(b.id).product===id&&['finished','reserved'].includes(b.data.state)).map((b:any)=><p key={b.id}>{serial(b.id)} · {labels[b.data.state]}</p>)}</IconDisclosure></article>)}<h3>حواله‌های فروش</h3>{shipmentReport}</>}
  {tab==='dispatch'&&shipmentReport}
  </div><Dialog open={!!draft} onOpenChange={v=>{if(!v&&!busy)setDraft(null)}}><DialogContent className="modal sm:max-w-2xl"><DialogTitle>{mode==='shortage_action'?shortageActions[draft.action as ShortageAction]?.[1]:({handoff:'ارجاع به انبار محصول نهایی',receive:'تأیید دریافت انبار',cancel_handoff:'بازگرداندن درخواست به خط',reserve:'رزرو فروش',pack:'بسته‌بندی و تولید برچسب',dispatch:'خروج و تحویل تدارکات',acknowledge:'تأیید دریافت تدارکات',handover:'تحویل نهایی به مشتری',cancel_sale:'لغو رزرو'} as any)[mode]}</DialogTitle><DialogDescription>قبل از ثبت، مشخصات و سریال‌ها را بررسی کنید.</DialogDescription>{draft&&<form data-work-operation={draft?.id} onSubmit={submit}><fieldset disabled={busy} style={{border:0,padding:0}}>
