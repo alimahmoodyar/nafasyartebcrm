@@ -111,12 +111,24 @@ export async function salesQuote(agent:any,items:any[],rows:any[],options:any={}
  return {...quote,quoteHash:await sha256(new TextEncoder().encode(JSON.stringify(quote)).buffer)};
 }
 export function publicSalesFile(f:any){const {objectKey,uploadSignature,actor,...data}=f.data;return {...f,data};}
-export async function salesDelivery(rows:any[],agentIds:string[]){
+export async function salesDelivery(rows:any[],agentIds:string[],view?:{showDriver:boolean}){
  const orders=rows.filter(r=>r.type==='sales_order'&&agentIds.includes(r.data.agentId)),orderIds=new Set(orders.map(o=>o.id));
  const sales=(await storage().prepare("SELECT * FROM flow_entities WHERE type='sale'").all()).results.map(salesDecode).filter(s=>orderIds.has(s.data.salesOrderId)&&!s.data.replacementReturnId);
  const missions=(await storage().prepare("SELECT * FROM flow_entities WHERE type='transport' AND json_extract(data,'$.kind')='sale'").all()).results.map(salesDecode);
  const devices=(await storage().prepare("SELECT id,payload FROM records WHERE kind='device'").all()).results as any[];
- const waybillFiles=(await storage().prepare("SELECT id,json_extract(data,'$.missionId') AS missionId FROM flow_entities WHERE type='transport_file' AND json_extract(data,'$.purpose')='waybill' ORDER BY created,id").all<{id:string;missionId:string}>()).results;
- const waybillMissions=new Map(waybillFiles.map(row=>[row.missionId,row.id]));
- return sales.map(s=>{const m=missions.find(m=>(m.data.sourceIds||[m.data.sourceId]).includes(s.id)&&m.data.state!=='cancelled');return {id:s.id,revision:s.revision,...(s.data.priorRequestId?{priorDispatch:true,priorAmount:s.data.priorAmount,actualDispatchDay:s.data.actualDispatchDay,receiptReference:s.data.receiptReference,coveredByOpening:s.data.coveredByOpening}:{}),orderId:s.data.salesOrderId,invoiceId:s.data.invoiceId,productId:s.data.productId,state:s.data.state,count:s.data.count,deviceIds:s.data.deviceIds,devices:s.data.deviceIds.map((id:string)=>({id,serial:devices.find(d=>d.id===id)?JSON.parse(devices.find(d=>d.id===id).payload).code:id})),dispatchedAt:s.data.dispatchedAt||'',deliveredAt:s.data.deliveredAt||'',transport:m?{id:m.id,revision:m.revision,state:m.data.state,waybillFileId:waybillMissions.get(m.id),awaitingWaybill:needsSalesWaybill(m.data)&&m.data.state==='carrier'&&!waybillMissions.has(m.id),code:m.data.code,due:m.data.due,carrier:m.data.carrier,waybill:m.data.waybill,tracking:m.data.tracking,packages:m.data.packages,items:m.data.items,receivedDeviceIds:m.data.receivedDeviceIds,receipt:m.data.receipt||null}:null};});
+ const waybillFiles=(await storage().prepare("SELECT id,json_extract(data,'$.missionId') AS missionId,json_extract(data,'$.mime') AS mime FROM flow_entities WHERE type='transport_file' AND json_extract(data,'$.purpose')='waybill' ORDER BY created,id").all<{id:string;missionId:string;mime:string}>()).results;
+ const waybillMissions=new Map(waybillFiles.map(row=>[row.missionId,row]));
+ const visibleBuyers=new Map(orders.map(o=>[o.id,o.data.agentId]));
+ return sales.map(s=>{const m=missions.find(m=>(m.data.sourceIds||[m.data.sourceId]).includes(s.id)&&m.data.state!=='cancelled');const d=m?.data;
+ const events=new Map<string,string>(view&&d?(d.history||[]).map((h:any)=>[h.mode,h.at]):[]);
+ const doc=m&&waybillMissions.get(m.id);
+ const milestones=view&&d?{
+  route:d.route,pickedCount:d.collectedDeviceIds?.length,pickupMissing:d.pickupShortageIds?.length,
+  pickedAt:d.state!=='assigned'&&d.state!=='requested'?(events.get('pickup_package')||events.get('collect')||s.data.acknowledgedAt):undefined,
+  collectedDay:d.collectedDay,carrierDay:d.carrierDay,offeredDay:d.offeredDay,
+  carrierAt:events.get('carrier'),offeredAt:events.get('offer'),receiptAt:events.get('receipt'),
+  deliveredAt:d.deliveredAt,imageMime:doc?.mime?.startsWith('image/')?doc.mime:undefined,
+  ...(view.showDriver&&d.salesAgentId&&d.salesAgentId===visibleBuyers.get(s.data.salesOrderId)?{driverName:d.driverName}:{})
+ }:undefined;
+ return {id:s.id,revision:s.revision,...(s.data.priorRequestId?{priorDispatch:true,priorAmount:s.data.priorAmount,actualDispatchDay:s.data.actualDispatchDay,receiptReference:s.data.receiptReference,coveredByOpening:s.data.coveredByOpening}:{}),orderId:s.data.salesOrderId,invoiceId:s.data.invoiceId,productId:s.data.productId,state:s.data.state,count:s.data.count,deviceIds:s.data.deviceIds,devices:s.data.deviceIds.map((id:string)=>({id,serial:devices.find(d=>d.id===id)?JSON.parse(devices.find(d=>d.id===id).payload).code:id})),...(view?{packedAt:s.data.packedAt}:{}),dispatchedAt:s.data.dispatchedAt||'',deliveredAt:s.data.deliveredAt||'',transport:m?{...milestones,id:m.id,revision:m.revision,state:m.data.state,waybillFileId:doc?.id,awaitingWaybill:needsSalesWaybill(m.data)&&m.data.state==='carrier'&&!waybillMissions.has(m.id),code:m.data.code,due:m.data.due,carrier:m.data.carrier,waybill:m.data.waybill,tracking:m.data.tracking,packages:m.data.packages,items:m.data.items,receivedDeviceIds:m.data.receivedDeviceIds,receipt:m.data.receipt||null}:null};});
 }

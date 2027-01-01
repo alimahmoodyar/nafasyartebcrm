@@ -310,7 +310,7 @@
     ],
     "finished-packages": [
       "finishedPackagesApi",
-      "28a73ecd0018d833c56601de287ae7d14fcb9217a76b76ff773504c859d051f9"
+      "bdd76311ea6aae3a9fc178eeb1ab83dabc6a73577c9b199f7e601b49b2f1aff7"
     ],
     "firmware/files": [
       "firmwareFiles",
@@ -362,7 +362,7 @@
     ],
     "fulfillment": [
       "fulfillment",
-      "d4f90feb9b8a16461203aa1c7b09a12d598e75493d58ed65d33944533f6ffefc"
+      "52cbc6688c358b3bdfe0390e56bb0e58f0f007c1b74e966e7c56eb86b5df0fc8"
     ],
     "guarantees/files": [
       "guaranteeFilesApi",
@@ -754,7 +754,7 @@
     ],
     "sales/monitor": [
       "salesMonitorApi",
-      "14a2334e03408adb2462321e38ffa4765909c8ac979f39827c2c581c6fbb970a"
+      "9c985e82d906e25b5c50936dccfe46493c33227b572ca62418c1a39b07eba93d"
     ],
     "sales/network": [
       "salesNetworkApi",
@@ -786,7 +786,7 @@
     ],
     "sales": [
       "salesApi",
-      "621598a44e5681588a66fe3428ce73415035942779f9b21531704327955ce7cf"
+      "1660d14c503663f3ddf012de0931c833eaefe8576a6adfad789c63d993739509"
     ],
     "sales/templates": [
       "salesTemplatesApi",
@@ -914,7 +914,7 @@
     ],
     "transport/driver-workspace": [
       "driverWorkspaceApi",
-      "d219ce0fed02cb69e13b0b34a30ff3c578da3c69a8bf35a6e547192df2801439"
+      "74994f86cbcc4ad6305199364c9b0d20c7913f2d12f2e77794d815378008d46d"
     ],
     "transport/external-link": [
       "transportExternalLink",
@@ -938,7 +938,7 @@
     ],
     "transport": [
       "transport",
-      "cd3c4f90c252ff3719a395505eb7a065cf21fd3e5abcabb7e4c0084b47fe00f1"
+      "f63199f307834fa8e57dba1dd1ea70004cf81cb827da33c2baee03cf78058fda"
     ],
     "treasury/files": [
       "treasuryFiles",
@@ -1424,7 +1424,7 @@
     ],
     "dispatch_finished_sale": [
       "write",
-      "5b13abeada20d6898b73583b1cbe7d25754e3ddd31b2dd8f151b1e93a23a81f1"
+      "2c1f1cca22525b1bf8c0a477e311a154c28552330e893b6018ef0b1fd3f0196e"
     ],
     "distribution_history": [
       "read",
@@ -1808,7 +1808,7 @@
     ],
     "get_driver_workspace": [
       "read",
-      "5d700de370bdd003ec4d54ab6c8e81f2413ca34543c07a0ac2bc4a07d0282b41"
+      "df4050de5441847fcc67e8b49e3306a4c47db387ed1b41a36765928bcaf91a47"
     ],
     "get_employee_purchase_requests": [
       "read",
@@ -1836,7 +1836,7 @@
     ],
     "get_finished_shipping_package": [
       "read",
-      "32527bb28466a5fafe5a27e3ca1e8dda8630b0c835eee1dd2d63e544d4aebda2"
+      "b6bcf4bcd877a2e48b2eee3c4ea79699c13f63b0e1a562bc7ff3a97d76ff0349"
     ],
     "get_finnotech_registration": [
       "read",
@@ -2200,7 +2200,7 @@
     ],
     "get_sales": [
       "read",
-      "e19224ace3d29024da19274a3318e58e76ef63994d0e1edabbb1a376e1020034"
+      "49fcab577168c5d7aac125e58339236a88811ea9932d769d127d6185b86c5c38"
     ],
     "get_sales_bank": [
       "read",
@@ -2240,7 +2240,7 @@
     ],
     "get_sales_monitor": [
       "read",
-      "b31d192bb0b5c7a2a380ff297560a309797ca023e862a9ca6c98f5944e258cd5"
+      "47bdc2053bc97a482b6f4070382abbfd4b9b235442ee1fc0c8271214e8d0023b"
     ],
     "get_sales_monitor_guide": [
       "read",
@@ -2424,7 +2424,7 @@
     ],
     "get_transport": [
       "read",
-      "458194e296dbc11765a04c49fae1b749652e9984c71583c8ee7b4d9cb03c333a"
+      "92ed23a6be44cba8a18a5a2c59e653ac11bd3416f6a115bdfb4cd1034971de1c"
     ],
     "get_transport_contract": [
       "read",
@@ -2772,7 +2772,7 @@
     ],
     "pickup_finished_package": [
       "write",
-      "063074bab055394e44101fca8603bb8e2d4ce8d521c55594a52a72c957dc9e34"
+      "c3a1ef14fc45dc964ff21dfa90ae3951815a1b3972e82b9f13dff410ecba17d2"
     ],
     "place_premises_asset": [
       "write",

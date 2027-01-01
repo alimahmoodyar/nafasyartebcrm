@@ -77,10 +77,16 @@ async function upload(u=rep,extra={},status=201){const meta={id:crypto.randomUUI
  await reserve(1,403,rep);const shipment=await reserve(1),shipmentId=shipment.body.id;await reserve(3,400);await reserve(2);assert.equal(all('sale').length,2);assert.deepEqual((await get()).deliveries[0].devices,[]);assert.equal(entity('device1').data.state,'finished');
 
  await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'pack',saleId:shipmentId,deviceIds:['device1'],confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'},warehouse);
+ const dispatchView=process.env.DRIVER_ORDER_BROWSER==='1'?await context.run(warehouse,async()=> (await fulfillment.GET(request('/api/fulfillment'))).json()):null;
  await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',saleId:shipmentId,deviceIds:['device1'],carrierId:'driver',handedOver:true},warehouse);
  const report=load('app/api/fulfillment/report/route.ts');const shipping=async(q='')=>{const response=await context.run(warehouse,()=>report.GET(request('/api/fulfillment/report'+q)));assert.equal(response.status,200,await response.clone().text());return response.json();};assert.ok((await shipping()).rows.some(r=>r.id===shipmentId),'Dispatched shipment remains in open inbox');
  assert.equal(entity(shipmentId).data.sourceWarehouses[0].name,'Original warehouse');sql.prepare("UPDATE flow_entities SET data=json_set(data,'$.name','Renamed warehouse') WHERE id='dispatch-warehouse'").run();assert.equal((await shipping()).rows.find(r=>r.id===shipmentId).sources[0].name,'Original warehouse','Historical dispatch origin survives later warehouse renames');
- seed('vehicle','transport_vehicle',{name:'Van',plate:'A1',active:true});const move=await post(transport,'/api/transport',{id:crypto.randomUUID(),mode:'create',sourceKey:'sale:'+shipmentId,receiverId:'',route:'carrier',due:today,packages:1,pickup:'Factory',destination:'Rep A',recipient:'Rep A',phone:'123',notes:'Delivery'},transportManager);
+ seed('vehicle','transport_vehicle',{name:'Van',plate:'A1',active:true});const move={id:entity(shipmentId).data.transportId};assert.equal(entity(move.id).data.state,'assigned');
+ if(process.env.DRIVER_ORDER_BROWSER==='1'){
+  sql.prepare("UPDATE app_members SET permissions=? WHERE id='staff'").run(JSON.stringify({roleAssignment:{roles:['home_sales']}}));
+  seed('member-role-assignment:staff','member_role_assignment',{bindings:[{profileId:'home-sales'}]});
+  return require('./driver-order-browser.cjs')({sql,balance,staff,admin,today,load,entity,move,shipmentId,seed,driver,rep,other,all,context,base,dispatchView});
+ }
  const tr=(mode,extra={},u=transportManager,status=200)=>post(transport,'/api/transport',{id:crypto.randomUUID(),mode,missionId:move.id,revision:version(move.id),notes:'Checked',...extra},u,status);
  await tr('assign',{driverId:'driver',vehicleId:'vehicle',due:today});if(load('lib/transport-contract.ts').transportActions.checklist)await tr('checklist',{packagesChecked:true,itemsChecked:true,documentsChecked:true,conditionChecked:true},driver);await tr('collect',{packages:1,day:today,condition:'Intact',deviceIds:['device1']},driver);await tr('carrier',{carrier:'Carrier test',waybill:'WB-ORDER',day:today},driver);
  const firstReceipt={packages:1,day:today,result:'complete',deviceIds:['device1']};
@@ -197,8 +203,8 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  const referrer=(await op('agent',{...create,agentId:'',kind:'referrer',name:'Referrer'},manager)).id;await op('payment',{agentId:referrer,method:'cash',amount:'1',day:today,reference:'REFERRER'},staff,400);
  // Finish the remaining two real serials through delegated receipt, with proof and revision-safe retries.
  assert.equal((await get(manager)).pipeline.find(p=>p.orderId===order.id).stage,'partial');
- const shipment2=all('sale').find(s=>s.id!==shipmentId);await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'pack',saleId:shipment2.id,deviceIds:['device2','device3'],confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'},warehouse);await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',saleId:shipment2.id,deviceIds:['device2','device3'],carrierId:'driver',handedOver:true},warehouse);
- const move2=await post(transport,'/api/transport',{id:crypto.randomUUID(),mode:'create',sourceKey:'sale:'+shipment2.id,receiverId:'',route:'direct',due:today,packages:2,pickup:'Factory',destination:'Rep A',recipient:'Rep A',phone:'123',notes:'Second shipment'},staff);
+ const shipment2=all('sale').find(s=>s.id!==shipmentId);await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'pack',saleId:shipment2.id,deviceIds:['device2','device3'],confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'},warehouse);await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',transportRoute:'direct',saleId:shipment2.id,deviceIds:['device2','device3'],carrierId:'driver',handedOver:true},warehouse);
+ const move2={id:entity(shipment2.id).data.transportId};
  const tr2=(mode,extra={},u=transportManager,status=200)=>post(transport,'/api/transport',{id:crypto.randomUUID(),mode,missionId:move2.id,revision:version(move2.id),notes:'Checked',...extra},u,status);
  await tr2('assign',{driverId:'driver',vehicleId:'vehicle',due:today});if(load('lib/transport-contract.ts').transportActions.checklist)await tr2('checklist',{packagesChecked:true,itemsChecked:true,documentsChecked:true,conditionChecked:true},driver);await tr2('collect',{packages:2,day:today,condition:'Intact',deviceIds:['device2','device3']},driver);await tr2('offer',{handoverTo:'Rep A',day:today},driver);
  const receipt={packages:2,day:today,result:'complete',deviceIds:['device2','device3'],requestSource:source,confirmed:true};await tr2('receipt',{...receipt,confirmed:false},staff,400);await tr2('receipt',{...receipt,requestSource:undefined},staff,400);await tr2('receipt',receipt,staff,400);await tr2('receipt',receipt,finance,403);await tr2('receipt',receipt,driver,403);await tr2('receipt',receipt,other,404);
@@ -287,13 +293,13 @@ assert.equal(entity(co.id).data.submission.reference,'','No message reference is
  const replacementSale=entity(staffReturn.id).data.replacement.saleId;
  const replacementSerial=entity(replacementSale).data.deviceIds[0];
  assert.notEqual(replacementSerial,'device2');
- const stockExit=()=>post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',saleId:replacementSale,deviceIds:[replacementSerial],carrierId:'driver',handedOver:true},warehouse,409);
+ const stockExit=()=>post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',transportRoute:'direct',saleId:replacementSale,deviceIds:[replacementSerial],carrierId:'driver',handedOver:true},warehouse,409);
  await stockExit();
  await replacementApply('dispatch',{},staff);
  await replacementApply('dispatch',{},staff,409);
  await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'pack',saleId:replacementSale,deviceIds:[replacementSerial],confirmed:true,senderName:'Factory',senderPhone:'02112345678',senderCity:'تهران',senderAddress:'Factory address',recipientCity:'تهران'},warehouse);
- await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',saleId:replacementSale,deviceIds:[replacementSerial],carrierId:'driver',handedOver:true},warehouse);
- const replacementTransport=await post(transport,'/api/transport',{id:crypto.randomUUID(),mode:'create',sourceKey:'sale:'+replacementSale,receiverId:'',route:'direct',due:today,packages:1,pickup:'Factory',destination:'Rep A',recipient:'Rep A',phone:'123',notes:'Replacement'},transportManager);
+ await post(fulfillment,'/api/fulfillment',{id:crypto.randomUUID(),mode:'dispatch',transportRoute:'direct',saleId:replacementSale,deviceIds:[replacementSerial],carrierId:'driver',handedOver:true},warehouse);
+ const replacementTransport={id:entity(replacementSale).data.transportId};
  const rt=(mode,fields,user)=>post(transport,'/api/transport',{id:crypto.randomUUID(),mode,missionId:replacementTransport.id,revision:version(replacementTransport.id),notes:'Verified',...fields},user);
  await rt('assign',{driverId:'driver',vehicleId:'vehicle',due:today},transportManager);
  if(load('lib/transport-contract.ts').transportActions.checklist)await rt('checklist',{packagesChecked:true,itemsChecked:true,documentsChecked:true,conditionChecked:true},driver);

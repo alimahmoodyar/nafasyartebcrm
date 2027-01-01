@@ -14,6 +14,7 @@ import {productionStageStatements} from '@/lib/production-payment-stage';
 import {customSource} from '@/lib/custom-production';
 import {customPaymentProgress} from '@/lib/custom-production-contract';
 import {drainAccountingQueue} from '@/lib/accounting';
+import {checkTransportChecklist} from '@/lib/transport-driver';
 import {syncTransportTasks} from '@/lib/transport';
 import {assignedPackageDriver,packageReceiptSelection,splitShippingPackages} from '@/lib/shipping-packages';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
@@ -340,8 +341,14 @@ async function post(request:Request){try{
 
  const carrierId=needed(b.carrierId),carrier:any=await db.prepare("SELECT id,name,subject,permissions FROM app_members WHERE id=? AND status='active'").bind(carrierId).first();if(!carrier||!(storedAccessPermissions(carrier.permissions).flowRoles?.includes('logistics')||storedAccessPermissions(carrier.permissions).transportRoles?.includes('driver')))fail('تحویل‌گیرنده فعال از واحد تدارکات انتخاب کنید.');
  guard("EXISTS(SELECT 1 FROM app_members WHERE id=? AND status='active' AND permissions=?)",carrier.id,carrier.permissions);
+ // One transport assignment per physical dispatch, committed with every linked sale.
+ const transportId=crypto.randomUUID(),route=b.transportRoute??'carrier';
+ if(route!=='carrier'&&route!=='direct')fail('روش حمل معتبر نیست.');
+ const transportItems:{deviceId:string;serial:string;model:string;quantity:number}[]=[];
+ const origins=new Set<string>();
  const shipped:{productId:string;deviceIds:string[]}[]=[];
  for(const sale of sales){
+ if(sale.data.transportId)fail('این حواله از قبل مأموریت حمل دارد.',409);
  const selected=chosen.filter(did=>sale.data.deviceIds.includes(did));
 
  if(sale.data.replacementReturnId&&selected.some(did=>!sale.data.deviceIds.includes(did)))fail('سریال جایگزین را از همان پرونده مرجوعی پیگیری کنید.',409);
@@ -351,10 +358,35 @@ async function post(request:Request){try{
  const sourceWarehouses:{id:string;name:string}[]=[];
  for(const did of selected){checks.push(await qmsDispatchGuard(did,id));const build=await get(did,'build'),d=await device(did);if(d.product!==sale.data.productId||!(build.data.state==='reserved'&&build.data.saleId===sale.id))fail('سریال خروج موجود نیست یا برای حواله دیگری رزرو شده است.',409);
  if(build.data.warehouseId){const w=(await warehouseDirectory()).find(w=>w.id===build.data.warehouseId&&w.data.active);if(!w||!warehouseMember(u,w,'inventory'))fail('خروج این محصول در مسئولیت انبار شما نیست.',403);guard('EXISTS(SELECT 1 FROM flow_entities WHERE id=? AND revision=?)',w.id,w.revision);if(!sourceWarehouses.some(v=>v.id===w.id))sourceWarehouses.push({id:w.id,name:w.data.name});}
+ transportItems.push({deviceId:did,serial:d.code,model:d.model,quantity:1});
  entry(did,'finished',-1000);entry(did,'in_transit',1000);put(did,'build',{...build.data,state:'in_transit',saleId:sale.id,dispatchedAt:now,carrierId:carrier.id,recipient:sale.data.recipient},build);event(did,'خروج انبار ـ تحویل تدارکات',{notes:'مقصد: '+sale.data.recipient.name+' · تحویل‌گیرنده: '+carrier.name,recipient:sale.data.recipient.name,carrier:carrier.name});}
+ for(const w of sourceWarehouses)origins.add(w.name);
  if(!sale.data.replacementReturnId)shipped.push({productId:sale.data.productId,deviceIds:selected});
- put(sale.id,'sale',{...sale.data,...(dispatchInvoice&&!sale.data.replacementReturnId?{invoiceId:dispatchInvoice}:{}),originalDeviceIds:sale.data.deviceIds,dispatchBatchId:id,sourceWarehouses,deviceIds:selected,state:'in_transit',carrierId:carrier.id,carrierSubject:carrier.subject||'',carrierName:carrier.name,dispatchedBy:u.name,dispatchedActor:u.userId,dispatchedAt:now,reason,receiptReference:text(b.receiptReference||'',300)},sale);
+ put(sale.id,'sale',{...sale.data,...(dispatchInvoice&&!sale.data.replacementReturnId?{invoiceId:dispatchInvoice}:{}),originalDeviceIds:sale.data.deviceIds,dispatchBatchId:id,transportId,sourceWarehouses,deviceIds:selected,state:'in_transit',carrierId:carrier.id,carrierSubject:carrier.subject||'',carrierName:carrier.name,dispatchedBy:u.name,dispatchedActor:u.userId,dispatchedAt:now,reason,receiptReference:text(b.receiptReference||'',300)},sale);
  }
+ const destination=primary.data.packageRecipient||primary.data.recipient;
+ let agentId='',domain='';
+ if(primary.data.salesAgentId){
+  const party=await get(primary.data.salesAgentId,'sales_agent');
+  if(party.data.serviceAgentId){
+   const service=await get(party.data.serviceAgentId,'as_agent');
+   if(service.data.active){agentId=service.id;domain=service.data.domain||'';}
+  }
+ }
+ const notes='ایجاد خودکار هنگام تحویل انبار به راننده';
+ put(transportId,'transport',{
+  code:'TR-'+transportId.slice(0,8).toUpperCase(),kind:'sale',autoDispatch:true,orderCode:primary.data.packageOrderCode||primary.data.salesOrderId||'',
+  salesAgentId:primary.data.salesAgentId||'',agentId,domain,dispatchActor:u.userId,
+  sourceId:primary.id,sourceIds:sales.map(line=>line.id),sourceRevision:primary.revision+1,
+  serialHandover:true,collectedDeviceIds:[],receivedDeviceIds:[],inbound:false,
+  items:transportItems,route,state:'assigned',packages:sales.reduce((n,line)=>n+line.data.shippingPackages.length,0),
+  packageNumbers:sales.flatMap(line=>line.data.shippingPackages.map((p:any)=>p.number)).join(' '),
+  pickup:[...origins].join('، ')||primary.data.packageSender?.address||'انبار محصول نهایی',
+  destination:[destination.province,destination.city,destination.address].filter(Boolean).join('، '),
+  recipient:destination.name,phone:destination.phone||destination.mobile||'',due:tehranDay(),
+  receiverId:'',driverId:carrier.id,driverName:carrier.name,vehicleId:'',carrier:'',waybill:'',tracking:'',
+  missingDocuments:false,notes,expenses:[],history:[{mode:'create',actor:u.userId,actorName:u.name,at:now,notes,driverId:carrier.id}]
+ });
  await billShipment(primary,shipped,dispatchInvoice);
  }else if(mode==='handover'){
  const sale=await get(needed(b.saleId),'sale');const agent=await get(sale.data.salesAgentId||sale.data.partyId,'sales_agent');if(!agent.data.active)fail('نماینده یا شعبه غیرفعال است.');if(salesRep(u)&&agent.id!==u.permissions.salesAgentId)fail('این حواله متعلق به حساب شما نیست.',403);if(!['branch','representative','reseller','end_customer'].includes(agent.data.kind))fail('این حواله برای تحویل مشتری معتبر نیست.');const selected=ids(b.deviceIds);const handed=new Set<string>(sale.data.handedOverDeviceIds||[]);if(selected.some(d=>!sale.data.deviceIds.includes(d)||handed.has(d)))fail('سریال برای این تحویل معتبر نیست یا قبلاً ثبت شده است.',409);const customerName=needed(b.customerName,200),customerMobile=text(b.customerMobile||'',50),customerNationalId=text(b.customerNationalId||'',20),customerCity=text(b.customerCity||'',100),customerAddress=needed(b.customerAddress,2000),notes=text(b.notes||'',2000);if(customerNationalId&&!/^\d{10}$/.test(customerNationalId))fail('کد ملی مشتری باید ۱۰ رقم باشد.');if(customerMobile&&!/^(?:09\d{9}|\+989\d{9})$/.test(customerMobile))fail('موبایل مشتری معتبر نیست.');const order= sale.data.salesOrderId?await get(sale.data.salesOrderId,'sales_order'):null;const invoice=order?.data.invoiceId||sale.data.invoiceId||'';const day=tehranDay(),dealerName=agent.data.name,distributionId=(did:string)=>'distribution:'+did;
@@ -368,6 +400,7 @@ async function post(request:Request){try{
  if(mission&&(mission.data.kind!=='sale'||!(mission.data.sourceIds||[mission.data.sourceId]).includes(sale.id)))fail('مرجع حمل با بسته سازگار نیست.',409);
  const p=d.shippingPackages?.find((p:any)=>p.id===b.packageId);if(!p)fail('بسته در این حواله پیدا نشد.',404);
  if(b.confirmed!==true)fail('دریافت همین بسته را تأیید کنید.');
+ if(mission?.data.blocker?.state==='open')fail('ابتدا مانع باز مأموریت را رفع کنید.',409);
  const prior:string[]=d.acknowledgedDeviceIds||[];
  if(p.deviceIds.every((did:string)=>prior.includes(did)))fail('این بسته قبلاً دریافت شده است.',409);
  const result=packageReceiptSelection(d.deviceIds,prior,b.deviceIds,p.deviceIds),notes=result.missing.length?needed(b.notes||'',4000):text(b.notes||'',4000);
@@ -377,7 +410,9 @@ async function post(request:Request){try{
  put(sale.id,'sale',{...d,acknowledgedDeviceIds,pickupShortageIds,pickupPackageReceipts:[...(d.pickupPackageReceipts||[]),stamp],carrierReceipts:[...(d.carrierReceipts||[]),stamp],...(complete?{acknowledgedAt:now,acknowledgedBy:u.name,acknowledgedActor:u.userId}:{})},sale);
  if(mission){const m=mission.data,sourceIds=m.sourceIds||[m.sourceId],sources=await Promise.all(sourceIds.map((sid:string)=>sid===sale.id?Promise.resolve(sale):get(sid,'sale')));const collectedDeviceIds=[...new Set([...(m.collectedDeviceIds||[]),...sources.flatMap((s:any)=>s.id===sale.id?acknowledgedDeviceIds:s.data.acknowledgedDeviceIds||[])])];
  const pending=m.items.map((i:any)=>i.deviceId).filter((did:string)=>!collectedDeviceIds.includes(did));
- put(mission.id,'transport',{...m,collectedDeviceIds,pickupShortageIds:[...new Set([...(m.pickupShortageIds||[]).filter((did:string)=>!result.chosen.includes(did)),...result.missing])],...(!pending.length?{state:'collected',collectedDay:tehranDay(),condition:notes||'دریافت بسته‌ها با تأیید راننده ثبت شد.'}:{}),history:[...m.history,{mode:'pickup_package',...stamp}]},mission);
+ const checklist=m.checklist||{...checkTransportChecklist(b.checklist||{}),packages:m.packages,items:m.items,by:u.userId,at:now};
+ checkTransportChecklist(checklist);
+ put(mission.id,'transport',{...m,checklist,collectedDeviceIds,pickupShortageIds:[...new Set([...(m.pickupShortageIds||[]).filter((did:string)=>!result.chosen.includes(did)),...result.missing])],...(!pending.length?{state:'collected',collectedDay:tehranDay(),condition:notes||'دریافت بسته‌ها با تأیید راننده ثبت شد.'}:{}),history:[...m.history,{mode:'pickup_package',...stamp}]},mission);
  }
  for(const did of result.chosen)event(did,'تأیید دریافت تدارکات',{packageId:p.id,notes});
  }else if(mode==='acknowledge'){
@@ -402,7 +437,7 @@ async function post(request:Request){try{
  const formStatements=await captureForm(id,'fulfillment.'+mode,b,u);
  await db.batch([db.prepare('INSERT INTO inventory_operations(id,kind,payload,actor,created,guard) VALUES(?,?,?,?,?,1)').bind(id,'fulfillment_'+mode,signature,u.userId,now),...checks,...await annualCountMovementStatements(db,id,movementBody,countMovements),...statements,...formStatements,db.prepare('INSERT INTO access_audit(id,actor,target,action,after,at) VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),u.userId,id,'fulfillment_'+mode,signature,now)]);
  await drainAccountingQueue().catch(()=>{});
- let followup=true;try{if(mode==='pickup_package')await syncTransportTasks();await syncSalesTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followup=false;}return json({saved:true,followupPending:!followup});
+ let followup=true;try{if(mode==='pickup_package'||mode==='dispatch')await syncTransportTasks();await syncSalesTasks();await scanSalesMonitor({reports:false,source:'event'});}catch{followup=false;}return json({saved:true,followupPending:!followup});
  }catch(e){return accessResponse(e)||Response.json({error:/constraint|SQLITE|D1|Database/i.test(String(e))?'موجودی یا وضعیت هم‌زمان تغییر کرده است؛ هیچ تغییری ثبت نشد. تازه‌سازی کنید.':'ثبت انجام نشد؛ ورودی‌ها را بررسی کنید.'},{status:409})}}
 
 export const GET=withServiceRolePreview(get);

@@ -1,5 +1,11 @@
 # Nafasyar MCP and LLM configuration
 
+## Release 308 — order handover and sales reports
+
+Use dispatch_finished_sale with the confirmed physical handover and transportRoute (carrier by default or direct). One new mission is linked atomically. Use get_driver_workspace with view pickup, get_finished_shipping_package for eligibility and get_transport with id and label to check an assigned mission. For pickup_finished_package, record the real transport checklist first or pass it with the pickup. Never assume that an inspection or a handover happened. Existing waybill upload and receipt actions keep their own scope and confirmation.
+
+get_sales includes scoped shipment milestones for buyer and staff. get_sales_monitor accepts insight (ceo, finance-director, sales-finance or treasurer), then an optional returned metric key, search and one-based page. Each read reflects current records. Twelve rows per page. Reads exceeding the source limit of 15,000 in a projection fail explicitly. Amounts are IRR strings, with counts and unavailable amounts labeled separately. Reconciliation differences can reflect incomplete delivery or posting. Treasury forecasts group by due day. Open bank entries use get_sales_bank.
+
 ## Release 307 — buyer cutover receipt
 
 For a signed-in buyer, `get_sales({cutoverStatus: buyerId})` is a private, uncached lookup of that buyer's visible cutover. It returns only agentId, revision, state and acceptedAt. Other buyers and staff cannot use this buyer-only projection. Normal staff reads remain unchanged. The existing sales_apply cutover agree command keeps the same authority, expected revision, explicit confirmation, immutable operation ID on retry and transactional audit. A finance receipt means buyer acceptance only. Independent finance review is still required. When the response is missing or a retry returns repeated, read the status before offering another submission.

@@ -1,0 +1,45 @@
+.si-report {
+  direction:rtl; text-align:right; background:#fff; color:#24324a; border:1px solid #dfe6ee;
+  border-radius:10px; padding:10px 16px; margin:12px 0; min-width:0; max-width:100%;
+  line-height:1.85; font-size:.94rem; overflow-wrap:anywhere; box-sizing:border-box;
+}
+.si-report h4,.si-report p {margin:6px 0}
+.si-report small,.si-report li span {font-size:.85rem; color:#57677e}
+.si-report summary {cursor:pointer; min-height:44px; padding:9px 0; box-sizing:border-box; color:#343f85; font-weight:700}
+.si-report details {border-top:1px solid #e7ecf2; padding:3px 0}
+.si-report summary::marker {color:#167449}
+.si-report :is(header,footer,form,li>div) {display:flex; position:static; background:none; width:auto; min-height:0; padding:0; gap:6px 14px; align-items:center; flex-wrap:wrap; margin:4px 0; box-shadow:none; border:0}
+.si-report :is(header,footer) {justify-content:space-between}
+.si-report :is(button,input) {font:inherit; min-height:44px; padding:7px 14px; border-radius:9px; background:#fff; border:1px solid #cbd6e3; color:#343f85; cursor:pointer}
+.si-report input {flex:1; width:100%; min-width:108px; cursor:text}
+.si-report button:disabled {opacity:.65; cursor:default}
+.si-report button:enabled:hover,.si-report button[aria-pressed=true] {border-color:#167449; background:#eff9f4; color:#135a39}
+.si-report .si-grid {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px; margin:10px 0}
+.si-report .si-grid>* {background:#f5f7fa; display:flex; flex-direction:column; align-items:stretch; text-align:right; padding:12px; border-radius:9px; min-width:0; line-height:1.9}
+.si-report b {color:#126640; font-size:1.03rem; margin-inline-start:auto}
+.si-report .si-grid b {margin:4px 0; font-size:1.08rem}
+.si-report .si-grid small {margin-top:auto}
+.si-report em,.si-report [role=alert] {color:#983c13}
+.si-report ul {list-style:none; margin:0; padding:0}
+.si-report li {display:block; border-top:1px solid #e3eaf0; padding:9px 2px}
+.si-report .si-detail {margin:14px 0 6px}
+@media (min-width:950px) {
+ .si-report[data-report=ceo] .si-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+ .si-report[data-report=finance-director] .si-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:650px){
+ .trace .si-buyer-account {min-width:0; max-width:100%; overflow-wrap:anywhere}
+ .trace .si-buyer-account :is(p,h4,.notice,.sales-table) {white-space:normal; min-width:0; max-width:100%; flex-wrap:wrap}
+ .trace .si-buyer-account .notice {display:block}
+ .trace .si-buyer-account .sales-table :is(table,tbody,tr) {display:block; min-width:0; width:100%}
+ .trace .si-buyer-account .sales-table thead {position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden}
+ .trace .si-buyer-account .sales-table tr {padding:6px 0; border-top:1px solid #d5ddeb}
+ .trace .si-buyer-account .sales-table td[data-account-field] {display:flex; justify-content:space-between; gap:6px; white-space:normal; padding:3px 7px; border:0}
+ .trace .si-buyer-account td[data-account-field]::before {content:attr(data-account-field); color:#57677e}
+
+ .si-report {padding:8px 10px; font-size:.88rem}
+ .si-report .si-grid {grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px}
+ .si-report .si-grid>* {padding:8px}
+ .si-report .si-grid b {font-size:.93rem}
+ .si-report small {font-size:.8rem}
+}

@@ -1,4 +1,5 @@
 'use client';
+import {ManagementReport} from './sales-insights';
 import {dailyFormFetch} from '@/lib/daily-form-request';
 import {ServicePaymentsPanel} from './service-payments-panel';
 import {RefreshButton} from './refresh-button';
@@ -55,6 +56,7 @@ export function SalesBankPanel({onChange,roleTest=false,targetId=''}:{onChange?:
  if(!data)return <section dir="rtl"><h3>پوز و تطبیق دریافت‌ها</h3>{error?<p className="error" role="alert">{error}</p>:<p role="status">در حال دریافت اطلاعات…</p>}</section>;
  if(!roles.manage&&!roles.bank)return <p role="alert">دسترسی به تنظیمات پوز و تطبیق بانکی برای نقش شما فعال نیست.</p>;
  return <section dir="rtl"><div className="panelhead"><h3>پوز و تطبیق دریافت‌ها</h3><RefreshButton retry={!!error} type="button" className="btn" disabled={busy} onRefresh={()=>load().catch(e=>setError(e.message))} /></div><p>وصول پوز با ترمینال و تاریخ ارتباط آن به خریدار متصل می‌شود. سایر واریزها با حساب مقصد، مبلغ، تاریخ و شماره پیگیریِ ثبت‌شده کنترل می‌شوند؛ موارد مبهم برای بررسی مالی باقی می‌مانند.</p>{roleTest&&<p className="notice">آزمون تطبیق بانکی با دادهٔ جداگانه. از فایل بانکی فرضی استفاده کنید.</p>}{error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+ {data.canImport&&!roleTest&&<ManagementReport view="treasurer" bankRows={data.rows}/>}
  {gap&&<p className="notice">{sourceName(gap[3])} برای {accounts[gap[1]]||'حساب شرکت'} · {formatDate(gap[2])} دریافت نشده است.</p>}
  {data.canAssign&&data.destinationRequests?.map((row:any)=>{
   const agent=assignableAgents.find((item:any)=>item.id===row.agentId&&item.data.active&&usesAssignedSalesAccounts(item.data.kind));

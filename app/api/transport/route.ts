@@ -2,6 +2,9 @@ import {saleDeliveryAccounting} from '@/lib/sale-accounting';
 import {productionDeliveryStatements} from '@/lib/production-payment-stage';
 import {drainAccountingQueue} from '@/lib/accounting';
 import {purchaseTransportRequester} from '@/lib/transport';
+import {boardLinkKey,parseServiceDeviceQr} from '@/lib/service-device-contract';
+import {resolveBoardLink} from '@/lib/registered-board';
+import {parseShippingQr} from '@/lib/shipping-packages';
 import {packageReceiptSelection} from '@/lib/shipping-packages';
 import {transportScanItems,checkTransportScans} from '@/lib/transport-scan';
 import {withServiceRolePreview} from '@/lib/service-role-preview';
@@ -24,7 +27,31 @@ import {transportManager,transportDriver,transportDriverPreview,transportDriverC
 import {driverPreviewActions,transportForms,transportActions,transportHelp,transportDriverHelp} from '@/lib/transport-contract';
 import {checkTransportChecklist,checkTransportBlocker,checkVehicleReading} from '@/lib/transport-driver';
 const json=(v:unknown,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
-async function get(request:Request){try{const u=await requireAccess();if(request.headers.get('X-Transport-Account')&&request.headers.get('X-Transport-Account')!==u.userId)fail('حساب ورود تغییر کرده است؛ پیش‌نویس برای این حساب نیست.',403);if(!transportEntry(u))fail('دسترسی تدارکات ندارید.',403);const mid=await memberId(u),q=new URL(request.url).searchParams,id=q.get('id');if(id){const m=await transportAccess(u,id),operation=q.get('operation');if(operation){if(!/^[a-f0-9-]{36}$/i.test(operation))fail('شناسه عملیات معتبر نیست.');const prior:any=await storage().prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(operation).first(),file:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='transport_file'").bind(operation).first();const stored=prior&&prior.actor===u.userId&&JSON.parse(prior.payload).missionId===m.id,storedFile=file&&JSON.parse(file.data).actor===u.userId&&JSON.parse(file.data).missionId===m.id;return json({saved:!!(stored||storedFile),id:m.id,revision:m.revision});}return json({mission:await transportPublic(u,m),files:await transportFiles(u,m),scanItems:await transportScanItems(m.data.items||[])});}
+async function get(request:Request){try{const u=await requireAccess();if(request.headers.get('X-Transport-Account')&&request.headers.get('X-Transport-Account')!==u.userId)fail('حساب ورود تغییر کرده است؛ پیش‌نویس برای این حساب نیست.',403);if(!transportEntry(u))fail('دسترسی تدارکات ندارید.',403);const mid=await memberId(u),q=new URL(request.url).searchParams,id=q.get('id');if(id){const m=await transportAccess(u,id),operation=q.get('operation');if(q.has('label')){
+  if(m.data.kind!=='sale'||!transportDriverCanAct(u,m,mid))fail('این مأموریت در اختیار شما نیست.',403);
+  const label=(q.get('label')||'').trim();
+  if(!label||label.length>3000)fail('برچسب معتبر نیست.');
+  const mismatch=()=>fail('این برچسب با مأموریت جاری تطبیق ندارد.',404);
+  const items=m.data.items as {deviceId:string;serial:string}[];
+  let matches:{deviceId:string;serial:string}[];
+  if(label.startsWith('NAFASYAR-SHIP/1:')){
+   const parsed=parseShippingQr(label);
+   if(!(m.data.sourceIds||[m.data.sourceId]).includes(parsed.saleId))return mismatch();
+   const line:any=await storage().prepare("SELECT data FROM flow_entities WHERE type='sale' AND id=?").bind(parsed.saleId).first();
+   const sale=line&&JSON.parse(line.data),pack=sale?.shippingPackages?.find((p:any)=>p.id===parsed.packageId);
+   if(!pack||sale.transportId!==m.id)return mismatch();
+   matches=items.filter(i=>pack.deviceIds.includes(i.deviceId));
+   if(matches.length!==pack.deviceIds.length)return mismatch();
+  }else{
+   const key=boardLinkKey(label,new URL(request.url).origin);
+   const serial=key?(await resolveBoardLink(storage(),key))?.serial:parseServiceDeviceQr(label);
+   if(!serial)return mismatch();
+   matches=items.filter(i=>i.serial===serial);
+   if(matches.length!==1)return mismatch();
+  }
+  if(!matches.length)return mismatch();
+  return json({items:matches.map(({deviceId,serial})=>({deviceId,serial}))});
+ }if(operation){if(!/^[a-f0-9-]{36}$/i.test(operation))fail('شناسه عملیات معتبر نیست.');const prior:any=await storage().prepare('SELECT actor,payload FROM inventory_operations WHERE id=?').bind(operation).first(),file:any=await storage().prepare("SELECT data FROM flow_entities WHERE id=? AND type='transport_file'").bind(operation).first();const stored=prior&&prior.actor===u.userId&&JSON.parse(prior.payload).missionId===m.id,storedFile=file&&JSON.parse(file.data).actor===u.userId&&JSON.parse(file.data).missionId===m.id;return json({saved:!!(stored||storedFile),id:m.id,revision:m.revision});}return json({mission:await transportPublic(u,m),files:await transportFiles(u,m),scanItems:await transportScanItems(m.data.items||[])});}
  const missions=[];for(const m of await list('transport'))if(await transportCanSee(u,m,mid))missions.push(await transportPublic(u,m));const sources=[];
  for(const type of ['purchase_order','sale','as_shipment','as_claim','as_case']){
   const candidates=(await list(type)).filter(s=>sourceReady(s)&&!s.data.transportId);
@@ -81,6 +108,7 @@ async function post(request:Request){try{checkOrigin(request);const u=await requ
   if(!Array.isArray(chosen)||new Set(chosen).size!==chosen.length||chosen.some(id=>typeof id!=='string'||!expected.includes(id)||previous.includes(id)))fail('سریال‌های این نوبت باید از فهرست مانده و غیرتکراری باشند.');
   return {chosen:chosen as string[],pending:expected.filter(id=>!previous.includes(id)&&!chosen.includes(id))};
  }
+ if(['assign','cancel'].includes(mode)&&d.autoDispatch&&d.collectedDeviceIds?.length)fail('بخشی از این بار دریافت شده است. ابتدا وضعیت دریافت را پیگیری کنید.',409);
  if(['collect','carrier','offer'].includes(mode)&&d.blocker?.state==='open')fail('ابتدا مانع باز را با مدرک رفع کنید.');
  if(mode==='checklist'){driver();if(d.state!=='assigned')fail('چک‌لیست برای مأموریت تخصیص‌یافته است.');const checks=checkTransportChecklist(b);d.checklist={...checks,packages:d.packages,items:d.items,by:u.userId,at:now};detail={checklist:d.checklist};
  }else if(mode==='blocker'){driver();open();if(d.blocker?.state==='open')fail('مانع باز قبلی را رفع کنید.',409);const reason=checkTransportBlocker(b.reason),retryDay=date(b.retryDay);if(retryDay<dayAt())fail('پیگیری بعدی در گذشته نباشد.');d.blocker={id:op,reason,retryDay,state:'open',notes,by:u.userId,at:now};detail={blocker:d.blocker};

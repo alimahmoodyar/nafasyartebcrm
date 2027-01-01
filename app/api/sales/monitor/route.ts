@@ -1,3 +1,4 @@
+import {managementReport} from '@/lib/sales-insights';
 import {salesVisible,liveSalesUser,salesViewer,salesReportRead,salesScope} from '@/lib/sales';
 import {requireAccess,checkOrigin,accessResponse} from '@/lib/authorization';
 import {storage} from '@/lib/storage';
@@ -11,7 +12,10 @@ import {monitorPolicy,monitorMembers,monitorTasks,monitorDeliveries,monitorHealt
 const json=(d:any,status=200)=>Response.json(d,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie, Authorization'}});
 const entry=(u:any)=>!salesRep(u)&&(salesManager(u)||salesStaff(u)||salesFinance(u)||salesViewer(u)||salesReportRead(u));
 export async function GET(request:Request){try{
- const u=await liveSalesUser(await requireAccess());if(!entry(u))fail('دسترسی پیگیری فروش ندارید.',403);
+ const u=await liveSalesUser(await requireAccess());
+ const query=new URL(request.url).searchParams;
+ if(query.has('insight'))return json(await managementReport(u,query.get('insight')||'',query));
+ if(!entry(u))fail('دسترسی پیگیری فروش ندارید.',403);
  const mid=await memberId(u),manager=salesManager(u),reportRead=salesReportRead(u),q=new URL(request.url).searchParams;
  const [rows,policy,members,health]=await Promise.all([salesRows(),monitorPolicy(),monitorMembers(),monitorHealth()]);
  const candidates=rows.filter(r=>r.type==='sales_agent'),visible=await Promise.all(candidates.map(a=>salesVisible(u,a,'read'))),agents=candidates.filter((_,i)=>visible[i]),ids=new Set(agents.map(a=>a.id));

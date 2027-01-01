@@ -1,6 +1,13 @@
 import {batchScanCode} from './batch-qr';
 import {asciiDigits} from './batch-number';
 export type TransportScanItem={deviceId?:string;serial?:string;partCode?:string;batchId?:string;batchCode?:string;model?:string;name?:string;quantity?:number;unit?:string};
+// Resolve issued labels server-side. Persist only canonical mission serials in scans/drafts.
+export async function missionLabelItems(id:string,label:string):Promise<{deviceId:string;serial:string}[]>{
+ const r=await fetch('/api/transport?'+new URLSearchParams({id,label}),{cache:'no-store'});
+ const data=await r.json() as {error?:string;items?:{deviceId:string;serial:string}[]};
+ if(!r.ok||!data.items?.length)throw Error(data.error||'برچسب با مأموریت مطابقت ندارد.');
+ return data.items;
+}
 export function normalizeTransportScan(value:string){
  if(typeof value!=='string'||value.length>3000)return '';
  let code=batchScanCode(value).trim();

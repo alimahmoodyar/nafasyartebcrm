@@ -2,9 +2,9 @@
 import {useRef,useState} from 'react';
 
 import {CameraCodeScanner} from './camera-code-scanner';
-import {normalizeTransportScan} from '@/lib/transport-scan-contract';
+import {missionLabelItems,normalizeTransportScan} from '@/lib/transport-scan-contract';
 export type CartonSerial={deviceId:string;serial:string;model:string};
-export function CartonSerials({items,selected,onChange,limit,manual=true,camera=false,disabled=false}:{items:CartonSerial[];selected:string[];onChange:(ids:string[])=>void;limit?:number;manual?:boolean;camera?:boolean;disabled?:boolean}){
+export function CartonSerials({items,selected,onChange,limit,manual=true,camera=false,disabled=false,missionId}:{missionId?:string;items:CartonSerial[];selected:string[];onChange:(ids:string[])=>void;limit?:number;manual?:boolean;camera?:boolean;disabled?:boolean}){
  const [code,setCode]=useState(''),[error,setError]=useState('');
  const latest=useRef(selected);latest.current=selected;
  const chosen=new Set(selected);
@@ -26,8 +26,19 @@ export function CartonSerials({items,selected,onChange,limit,manual=true,camera=
   group.rows.push(item);
   results++;
  }
- function scan(value=code){
-  if(disabled)return;
+ const resolving=useRef(false);
+ async function scan(value=code){
+  if(disabled||resolving.current)return;
+  if(missionId&&/^(NAFASYAR-(SHIP|DEVICE)\/1:|https?:)/i.test(value.trim())){
+   resolving.current=true;
+   try{
+    const rows=await missionLabelItems(missionId,value);
+    const ids=rows.filter(r=>items.some(i=>i.deviceId===r.deviceId&&i.serial===r.serial)&&!latest.current.includes(r.deviceId)).map(r=>r.deviceId);
+    if(!ids.length)throw Error('این برچسب سریال دریافت‌نشده‌ای در این فهرست ندارد.');
+    const next=[...latest.current,...ids];latest.current=next;onChange(next);setCode('');setError('');
+   }catch(e){setError((e as Error).message)}finally{resolving.current=false}
+   return;
+  }
   const serial=normalizeTransportScan(value);
   const matches=items.filter(row=>normalizeTransportScan(row.serial)===serial);
   const item=matches.length===1?matches[0]:undefined;

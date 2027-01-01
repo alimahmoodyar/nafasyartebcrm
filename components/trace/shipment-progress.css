@@ -1,0 +1,31 @@
+.notice.shipment-card{display:block;min-width:0;max-width:100%}
+.shipment-card .representative-order-links{margin-top:12px}
+.order-totals,.shipment-trace,.shipment-trace *{box-sizing:border-box;min-width:0}
+.order-totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-block:12px}
+.order-totals span{display:grid;align-content:space-between;text-align:center;font-size:13px;color:#425875;background:#eff6f8;border-radius:10px;padding:7px 3px}
+.order-totals strong{font-size:19px;color:#105d56}
+.shipment-trace{display:grid;gap:9px;color:#193b55;overflow-wrap:anywhere;text-align:right}
+.shipment-trace .shipment-title,.shipment-stage,.shipment-info{display:flex;flex-wrap:wrap;gap:5px 16px;align-items:center}
+.shipment-trace .shipment-title{justify-content:space-between;background:transparent;color:inherit;position:static;padding:0}
+.shipment-stage{color:#056052}
+.shipment-stage[data-warning=true]{color:#954306}
+.shipment-trace ol{display:grid;grid-template-columns:repeat(5,1fr);margin:0;padding:10px 4px;list-style:none;background:white;border-radius:12px}
+.shipment-trace li{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;font-size:13px;color:#546881}
+.shipment-trace li:not(:last-child):before{content:"";position:absolute;inset-inline-start:50%;top:13px;width:100%;height:2px;background:#dce5ed}
+.shipment-trace .shipment-dot{position:relative;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#e9eef4;font-weight:bold}
+.shipment-trace li[data-done=true]:before,.shipment-trace li[data-done=true] .shipment-dot{background:#087563;color:white}
+.shipment-trace li[data-done=true] strong{color:#086354}
+.shipment-trace li[aria-current=step] .shipment-dot{background:#fff1d2;color:#924204;border:1px solid #d38b2c}
+.shipment-trace small{display:block;font-size:12px;line-height:1.85;color:#50647a}
+.shipment-trace summary{cursor:pointer;color:#184e78;font-weight:600;padding-block:5px}
+.shipment-trace img{display:block;max-width:100%;max-height:65vh;object-fit:contain;margin:8px auto}
+.shipment-trace{width:100%;container-type:inline-size}
+@container (max-width:680px){
+ .shipment-trace ol{grid-template-columns:1fr;padding:12px}
+ .shipment-trace li{flex-direction:row;align-items:flex-start;text-align:right;gap:10px}
+ .shipment-trace li:not(:last-child){padding-bottom:10px}
+ .shipment-trace li:not(:last-child):before{inset-inline-start:13px;top:14px;width:2px;height:100%}
+ .shipment-trace .shipment-dot{flex:none}
+ .shipment-trace li div{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px}
+}
+@media(max-width:520px){.order-totals{grid-template-columns:1fr 1fr}}
