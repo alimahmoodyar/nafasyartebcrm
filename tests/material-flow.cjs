@@ -177,7 +177,21 @@ const p=await create('product',{productionMode:'routine',code:'FLOW',name:'FlowD
  await finish('dispatch',dispatch,403,salesActor);await finish('pack',{saleId,deviceIds:[builds[0].id],senderName:'Synthetic company',senderPhone:'02100000000',senderCity:'Synthetic city',senderAddress:'Synthetic address',recipientCity:'Synthetic destination'},200,wh);await finish('dispatch',{...dispatch,handedOver:false},400,wh);
  await finish('dispatch',dispatch,200,wh);await finish('dispatch',dispatch,200,wh);assert.equal(stock(builds[0].id,'finished'),0);assert.equal(stock(builds[0].id,'in_transit'),1000);assert.equal(entities('build').find(x=>x.id===builds[1].id).data.state,'finished');
  await finish('cancel_sale',{saleId,reason:'too late'},400,salesActor);
- await finish('acknowledge',{saleId,notes:''},403,{...log,userId:'wrongCarrier'});await finish('acknowledge',{saleId,deviceIds:[builds[0].id],notes:'received'},200,log);
+ const linkedSale=entities('sale').find(s=>s.id===saleId).data;
+ assert.ok(linkedSale.transportId);
+ const pickup={saleId,packageId:linkedSale.shippingPackages[0].id,confirmed:true,deviceIds:[builds[0].id],notes:'received',
+  checklist:{packagesChecked:true,itemsChecked:true,documentsChecked:true,conditionChecked:true}};
+ await finish('acknowledge',pickup,400,log);
+ await finish('pickup_package',pickup,403,{...log,userId:'wrongCarrier'});
+ await finish('pickup_package',{...pickup,checklist:undefined},400,log);
+ assert.equal(entities('transport').find(m=>m.id===linkedSale.transportId).data.state,'assigned');
+ await finish('pickup_package',pickup,200,log);
+ assert.equal(entities('transport').find(m=>m.id===linkedSale.transportId).data.state,'collected');
+ assert.deepEqual(entities('sale').find(s=>s.id===saleId).data.acknowledgedDeviceIds,[builds[0].id]);
+ // Keep the historical unlinked dispatch contract covered independently.
+ const legacySaleId=crypto.randomUUID();
+ sql.prepare("INSERT INTO flow_entities(id,type,data,revision,created,updated) VALUES(?,'sale',?,1,?,?)").run(legacySaleId,JSON.stringify({...linkedSale,transportId:undefined,dispatchBatchId:legacySaleId}),now,now);
+ await finish('acknowledge',{saleId:legacySaleId,notes:''},403,{...log,userId:'wrongCarrier'});await finish('acknowledge',{saleId:legacySaleId,deviceIds:[builds[0].id],notes:'received'},200,log);
  const cancelled=crypto.randomUUID();await finish('reserve',{id:cancelled,productId:p.id,salesOrderId,count:1,deviceIds:[builds[1].id],notes:''},200,salesActor);await finish('cancel_sale',{saleId:cancelled,reason:'customer cancelled'},200,salesActor);assert.equal(entities('build').find(x=>x.id===builds[1].id).data.state,'finished');
  assert.equal(stock(r1.id,'line'),4000);assert.equal(stock(r2.id,'line'),0); // no double consumption at warehouse receipt or dispatch
  const outsider=await load('lib/mcp/context.ts').mcpActor.run({...log,userId:'wrongCarrier'},()=>fulfillment.GET());assert.equal((await outsider.json()).sales.length,0);
