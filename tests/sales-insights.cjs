@@ -14,6 +14,16 @@ module.exports=async function checkReports({sql,load,base,rep,salesUser,other,br
   return r;
  };
  const views=['ceo','finance-director','sales-finance','treasurer'];
+ const {operationSession,profileSession}=load('lib/profile-review.ts');
+ const root={userId:'local:test-admin',email:'admin@example.com',name:'test-admin',isAdmin:true,permissions:{}};
+ const director=await operationSession(root,'finance-director','','local-test');
+ assert.equal(director.permissions.roleAssignment,undefined);
+ const details=await get(director,'finance-director','&metric=delivered');
+ assert.deepEqual(details.rows,(await get(actors['finance-director'],'finance-director','&metric=delivered')).rows);
+ await get({...director,permissions:{...director.permissions,financialRead:[]}},'finance-director','',403);
+ await get(profileSession(root,'finance-director',[]),'finance-director','',403);
+ await get(await operationSession(root,'ceo','','local-test'),'finance-director','',403);
+ await get(director,'ceo','',403);
  for(const view of views)for(const u of [rep,other,salesUser,actors.manager,...views.filter(k=>k!==view).map(k=>actors[k])])await get(u,view,'',403);
  const ceo=await get(actors.ceo,'ceo','&metric=revenue');
  const value=(report,k)=>report.metrics.find(m=>m.key===k).value;
@@ -37,7 +47,7 @@ module.exports=async function checkReports({sql,load,base,rep,salesUser,other,br
  assert.equal(value(results,'orders'),String(BigInt(13)*BigInt('9007199254740993')));
  seed('report-bank-row','sales_bank_row',{day:today,direction:'in',kind:'transfer',reference:'BANK-731',accountId:'missing',amount:'1250000'});
  const before=sql.prepare('select total_changes() n').get().n;
- for(const [id,u] of Object.entries(actors)){
+ for(const [id,u] of [...Object.entries(actors),['finance-director',director]]){
   const p=await browser.newPage({viewport:{width:390,height:900}}),errors=[];
   try{
    p.setDefaultTimeout(5500);
@@ -69,7 +79,7 @@ module.exports=async function checkReports({sql,load,base,rep,salesUser,other,br
    for(const width of [390,1280]){
     await p.setViewportSize({width,height:940});await card.evaluate(e=>e.scrollIntoView({block:'start'}));await p.waitForTimeout(220);
     if(id==='buyer')assert.ok(await p.locator('.si-buyer-account').first().evaluate(e=>e.scrollWidth<=e.clientWidth+1),'buyer account width');
-    await p.screenshot({path:path.join(folder,'report-'+id+'-'+width+'.png')});
+    await p.screenshot({path:path.join(folder,'report-'+id+(u===director?'-operation':'')+'-'+width+'.png')});
     assert.equal(await card.evaluate(e=>e.scrollWidth>e.clientWidth+1||document.documentElement.scrollWidth>innerWidth+1),false,id+' '+width+' overflow');
    }
    assert.deepEqual(errors,[]);console.log(id,'390/1280 passed');

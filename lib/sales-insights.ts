@@ -18,7 +18,8 @@ export function allowReport(u:Session,view:string){
  if(p.salesAgentId||p.salesRoles?.includes('agent')||p.serviceRoles?.includes('agent')||p.serviceAgentId||p.hospitalCenterId||u.rolePreview)return false;
  if(profile&&profile!==view)return false;
  if(view==='ceo')return salesReportRead(u)&&(u.isAdmin||roles.includes('ceo')||!!p.supplyRoles?.includes('ceo'));
- if(view==='finance-director')return accountingRoles(u).read&&(u.isAdmin||roles.includes('finance_director'));
+ // Operation sessions keep accounting grants but omit the employee's roleAssignment.
+ if(view==='finance-director')return accountingRoles(u).read&&(u.isAdmin||roles.includes('finance_director')||u.actingRole?.id==='finance-director');
  if(view==='sales-finance')return salesFinance(u);
  if(view==='treasurer')return u.isAdmin||financialWorkflowRole(p,'',[],'treasury');
  return false;

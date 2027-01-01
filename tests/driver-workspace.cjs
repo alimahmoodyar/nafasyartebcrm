@@ -16,6 +16,20 @@ seed('sale','sale',{carrierId:'driver',carrierSubject:'local:driver',state:'in_t
 seed('mission','transport',{driverId:'driver',state:'assigned',code:'TR-1',recipient:'Receiver',destination:'Destination',items:[{deviceId:'D1',serial:'SN-1'}]});seed('secret-mission','transport',{driverId:'other',state:'assigned',code:'PRIVATE'});
 async function get(u,q='',status=200){const r=await context.run(u,()=>api.GET(new Request('https://test.local/api/transport/driver-workspace'+q)));const d=await r.json();assert.equal(r.status,status,JSON.stringify(d));return d}
 (async()=>{
+const catalog=load('lib/mcp/tools.ts');
+const lookup=(user,args)=>catalog.executeTool('get_driver_workspace',args,'https://test.local',{user,scope:'read',tokenId:'local-test'});
+for(const view of ['active','pickup','work','history']){
+ const listed=await lookup(driver,{view});
+ assert.deepEqual(listed,await get(driver,'?view='+view));
+ assert.deepEqual(await lookup(driver,{view,page:1,q:'',code:''}),listed);
+}
+assert.equal((await lookup(driver,{view:'pickup',q:'SN-۲',page:1})).total,1);
+assert.equal((await lookup(driver,{code:'SN-2'})).kind,'product');
+await assert.rejects(lookup(driver,{code:''}),e=>e.status===400);
+await assert.rejects(lookup(other,{code:'SN-2'}),e=>e.status===404);
+await assert.rejects(lookup(staff,{view:'pickup'}),e=>e.status===403);
+assert.equal(catalog.validateToolArguments('get_driver_workspace',{page:0}),false);
+assert.equal(catalog.validateToolArguments('get_driver_workspace',{driverId:'other'}),false);
 const pending=await get(driver,'?view=pickup&q=SN-۲');assert.equal(pending.total,1);assert.deepEqual(pending.rows[0].serials,['SN-2']);
 assert.equal((await get(driver,'?view=work&q=SN-۱')).total,1);assert.equal((await get(driver,'?view=pickup&q=SN-1')).total,0);
 const active=await get(driver);assert.equal(active.total,3);assert.equal(active.counts.work,1);assert.ok(!JSON.stringify(active).includes('SECRET'));assert.equal(active.rows.find(r=>r.kind==='product').serials.join(','),'SN-1','Only actually collected serials shown');const mine=await get(other);assert.equal(mine.total,1);await get(staff,'',403);assert.equal((await get(driver,'?view=history')).total,1);assert.equal((await get(driver,'?view=work')).rows[0].id,'mission');assert.equal((await get(driver,'?q=S-ONE')).total,1);await get(driver,'?view=wrong',400);await get(driver,'?page=501',400);
